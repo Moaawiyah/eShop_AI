@@ -93,7 +93,8 @@
         "tags": [
           "catalog"
         ],
-        "summary": "Paginated active products",
+        "summary": "Paginated active products with filters and facets",
+        "description": "Attribute filters for the selected `category`: `attr.<key>=<value>` (repeat to combine values with OR) and, for numeric attributes, `attr.<key>.min` and `attr.<key>.max`. Keys come from the category's facets. Unknown parameters return 422.",
         "operationId": "catalog_list_products",
         "parameters": [
           {
@@ -122,6 +123,26 @@
             }
           },
           {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keywords.",
+              "title": "Q"
+            },
+            "description": "Keywords."
+          },
+          {
             "name": "category",
             "in": "query",
             "required": false,
@@ -142,20 +163,312 @@
             "description": "Category slug; includes its subcategories."
           },
           {
+            "name": "brand",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 20,
+              "title": "Brand"
+            }
+          },
+          {
+            "name": "price_min_cents",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 100000000,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Price Min Cents"
+            }
+          },
+          {
+            "name": "price_max_cents",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 100000000,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Price Max Cents"
+            }
+          },
+          {
+            "name": "availability",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "in_stock",
+                  "low_stock",
+                  "out_of_stock"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "title": "Availability"
+            }
+          },
+          {
+            "name": "rating_min",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 5,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rating Min"
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
             "schema": {
-              "enum": [
-                "newest",
-                "price_asc",
-                "price_desc",
-                "rating"
+              "anyOf": [
+                {
+                  "enum": [
+                    "relevance",
+                    "newest",
+                    "price_asc",
+                    "price_desc",
+                    "rating"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
               ],
-              "type": "string",
-              "default": "newest",
+              "description": "Defaults to `relevance` with `q`, otherwise `newest`.",
               "title": "Sort"
+            },
+            "description": "Defaults to `relevance` with `q`, otherwise `newest`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductListResponse"
+                }
+              }
             }
+          },
+          "404": {
+            "description": "Not found (problem details)."
+          },
+          "422": {
+            "description": "Invalid parameters (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "Keyword search with typo tolerance, filters and facets",
+        "description": "Attribute filters for the selected `category`: `attr.<key>=<value>` (repeat to combine values with OR) and, for numeric attributes, `attr.<key>.min` and `attr.<key>.max`. Keys come from the category's facets. Unknown parameters return 422.",
+        "operationId": "catalog_search_products",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "1-based page number.",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "1-based page number."
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 24,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Keywords (required).",
+              "title": "Q"
+            },
+            "description": "Keywords (required)."
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 80,
+                  "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Category slug; includes its subcategories.",
+              "title": "Category"
+            },
+            "description": "Category slug; includes its subcategories."
+          },
+          {
+            "name": "brand",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 20,
+              "title": "Brand"
+            }
+          },
+          {
+            "name": "price_min_cents",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 100000000,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Price Min Cents"
+            }
+          },
+          {
+            "name": "price_max_cents",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 100000000,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Price Max Cents"
+            }
+          },
+          {
+            "name": "availability",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "in_stock",
+                  "low_stock",
+                  "out_of_stock"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "title": "Availability"
+            }
+          },
+          {
+            "name": "rating_min",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 5,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rating Min"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "relevance",
+                    "newest",
+                    "price_asc",
+                    "price_desc",
+                    "rating"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Defaults to `relevance` with `q`, otherwise `newest`.",
+              "title": "Sort"
+            },
+            "description": "Defaults to `relevance` with `q`, otherwise `newest`."
           }
         ],
         "responses": {
@@ -275,6 +588,56 @@
   },
   "components": {
     "schemas": {
+      "AttributeFacet": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "description": "Filter with `attr.<key>` (or `.min`/`.max` when numeric)."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "data_type": {
+            "type": "string",
+            "enum": [
+              "numeric",
+              "text",
+              "boolean"
+            ],
+            "title": "Data Type"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/FacetValue"
+            },
+            "type": "array",
+            "title": "Values"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "data_type",
+          "unit",
+          "values"
+        ],
+        "title": "AttributeFacet"
+      },
       "AttributeSchema": {
         "properties": {
           "key": {
@@ -453,6 +816,88 @@
         ],
         "title": "CategoryTreeResponse"
       },
+      "FacetValue": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value",
+            "description": "Query parameter value that selects this option."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "description": "Results if this value is selected (other facets applied)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value",
+          "label",
+          "count"
+        ],
+        "title": "FacetValue"
+      },
+      "Facets": {
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/FacetValue"
+            },
+            "type": "array",
+            "title": "Categories",
+            "description": "Subcategories of the current category."
+          },
+          "brands": {
+            "items": {
+              "$ref": "#/components/schemas/FacetValue"
+            },
+            "type": "array",
+            "title": "Brands"
+          },
+          "availability": {
+            "items": {
+              "$ref": "#/components/schemas/FacetValue"
+            },
+            "type": "array",
+            "title": "Availability"
+          },
+          "rating": {
+            "items": {
+              "$ref": "#/components/schemas/FacetValue"
+            },
+            "type": "array",
+            "title": "Rating",
+            "description": "`rating_min` thresholds."
+          },
+          "price": {
+            "$ref": "#/components/schemas/PriceRange"
+          },
+          "attributes": {
+            "items": {
+              "$ref": "#/components/schemas/AttributeFacet"
+            },
+            "type": "array",
+            "title": "Attributes",
+            "description": "Only when a category is selected."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "categories",
+          "brands",
+          "availability",
+          "rating",
+          "price",
+          "attributes"
+        ],
+        "title": "Facets"
+      },
       "Image": {
         "properties": {
           "url": {
@@ -526,6 +971,39 @@
           "total_pages"
         ],
         "title": "Pagination"
+      },
+      "PriceRange": {
+        "properties": {
+          "min_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Cents"
+          },
+          "max_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Cents"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "min_cents",
+          "max_cents"
+        ],
+        "title": "PriceRange"
       },
       "ProductDetailResponse": {
         "properties": {
@@ -652,13 +1130,17 @@
           },
           "pagination": {
             "$ref": "#/components/schemas/Pagination"
+          },
+          "facets": {
+            "$ref": "#/components/schemas/Facets"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "items",
-          "pagination"
+          "pagination",
+          "facets"
         ],
         "title": "ProductListResponse"
       },

@@ -65,8 +65,31 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Paginated active products */
+        /**
+         * Paginated active products with filters and facets
+         * @description Attribute filters for the selected `category`: `attr.<key>=<value>` (repeat to combine values with OR) and, for numeric attributes, `attr.<key>.min` and `attr.<key>.max`. Keys come from the category's facets. Unknown parameters return 422.
+         */
         get: operations["catalog_list_products"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Keyword search with typo tolerance, filters and facets
+         * @description Attribute filters for the selected `category`: `attr.<key>=<value>` (repeat to combine values with OR) and, for numeric attributes, `attr.<key>.min` and `attr.<key>.max`. Keys come from the category's facets. Unknown parameters return 422.
+         */
+        get: operations["catalog_search_products"];
         put?: never;
         post?: never;
         delete?: never;
@@ -136,6 +159,25 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AttributeFacet */
+        AttributeFacet: {
+            /**
+             * Key
+             * @description Filter with `attr.<key>` (or `.min`/`.max` when numeric).
+             */
+            key: string;
+            /** Name */
+            name: string;
+            /**
+             * Data Type
+             * @enum {string}
+             */
+            data_type: "numeric" | "text" | "boolean";
+            /** Unit */
+            unit: string | null;
+            /** Values */
+            values: components["schemas"]["FacetValue"][];
+        };
         /** AttributeSchema */
         AttributeSchema: {
             /** Key */
@@ -201,6 +243,44 @@ export interface components {
             /** Items */
             items: components["schemas"]["CategoryNode"][];
         };
+        /** FacetValue */
+        FacetValue: {
+            /**
+             * Value
+             * @description Query parameter value that selects this option.
+             */
+            value: string;
+            /** Label */
+            label: string;
+            /**
+             * Count
+             * @description Results if this value is selected (other facets applied).
+             */
+            count: number;
+        };
+        /** Facets */
+        Facets: {
+            /**
+             * Categories
+             * @description Subcategories of the current category.
+             */
+            categories: components["schemas"]["FacetValue"][];
+            /** Brands */
+            brands: components["schemas"]["FacetValue"][];
+            /** Availability */
+            availability: components["schemas"]["FacetValue"][];
+            /**
+             * Rating
+             * @description `rating_min` thresholds.
+             */
+            rating: components["schemas"]["FacetValue"][];
+            price: components["schemas"]["PriceRange"];
+            /**
+             * Attributes
+             * @description Only when a category is selected.
+             */
+            attributes: components["schemas"]["AttributeFacet"][];
+        };
         /** Image */
         Image: {
             /**
@@ -233,6 +313,13 @@ export interface components {
             total_items: number;
             /** Total Pages */
             total_pages: number;
+        };
+        /** PriceRange */
+        PriceRange: {
+            /** Min Cents */
+            min_cents: number | null;
+            /** Max Cents */
+            max_cents: number | null;
         };
         /** ProductDetailResponse */
         ProductDetailResponse: {
@@ -280,6 +367,7 @@ export interface components {
             /** Items */
             items: components["schemas"]["ProductSummary"][];
             pagination: components["schemas"]["Pagination"];
+            facets: components["schemas"]["Facets"];
         };
         /** ProductSummary */
         ProductSummary: {
@@ -461,9 +549,66 @@ export interface operations {
                 /** @description 1-based page number. */
                 page?: number;
                 page_size?: number;
+                /** @description Keywords. */
+                q?: string | null;
                 /** @description Category slug; includes its subcategories. */
                 category?: string | null;
-                sort?: "newest" | "price_asc" | "price_desc" | "rating";
+                brand?: string[];
+                price_min_cents?: number | null;
+                price_max_cents?: number | null;
+                availability?: ("in_stock" | "low_stock" | "out_of_stock")[];
+                rating_min?: number | null;
+                /** @description Defaults to `relevance` with `q`, otherwise `newest`. */
+                sort?: ("relevance" | "newest" | "price_asc" | "price_desc" | "rating") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductListResponse"];
+                };
+            };
+            /** @description Not found (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid parameters (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    catalog_search_products: {
+        parameters: {
+            query: {
+                /** @description 1-based page number. */
+                page?: number;
+                page_size?: number;
+                /** @description Keywords (required). */
+                q: string;
+                /** @description Category slug; includes its subcategories. */
+                category?: string | null;
+                brand?: string[];
+                price_min_cents?: number | null;
+                price_max_cents?: number | null;
+                availability?: ("in_stock" | "low_stock" | "out_of_stock")[];
+                rating_min?: number | null;
+                /** @description Defaults to `relevance` with `q`, otherwise `newest`. */
+                sort?: ("relevance" | "newest" | "price_asc" | "price_desc" | "rating") | null;
             };
             header?: never;
             path?: never;

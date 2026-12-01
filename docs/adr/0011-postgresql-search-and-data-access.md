@@ -111,6 +111,30 @@ Data access rules:
 - Facet queries run once per facet; acceptable at the target size and
   measured in SHOP-028.
 
+## Implementation Notes (SHOP-027, 2026-12-01)
+
+These notes record how the decision is implemented; the decision and its
+match rule are unchanged.
+
+- Query limits: at most 100 characters; terms are reduced to `[0-9a-z]`,
+  deduplicated, at most 8 terms of up to 40 characters. A query with no
+  searchable term is rejected with 422. English stop words are dropped by
+  `to_tsquery`.
+- Match rule thresholds: whole-query `word_similarity` ≥ 0.5.
+- Keywords are matched **once per request**. Whole-query trigram similarity
+  cannot use an index, so it is evaluated only on rows selected by an
+  index-backed prefilter (any term matches by prefix full-text search or by
+  per-term trigram similarity ≥ 0.3, the `pg_trgm.word_similarity_threshold`
+  set for the read transaction). The ranked product IDs are passed as one
+  bound `bigint[]` parameter to the count, page and facet queries; relevance
+  order is the position in that array.
+- A per-term-only rule (every term must match on its own) was measured and
+  rejected: it failed AC-007 for short words with a transposed character.
+- Measured on the 10,000-product performance dataset (single client,
+  in-process, development machine): keyword search p95 32–110 ms and faceted
+  listings p95 26–68 ms, against the 300 ms target of NFR-PERF-001. Before
+  matching once per request, a typo query took 528 ms p95.
+
 ## Related Requirements and Tasks
 
 - Requirements: FR-SRCH-001 to 007, FR-CAT-010, FR-DEV-018, NFR-MNT-004

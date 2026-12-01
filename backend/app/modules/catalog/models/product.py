@@ -1,7 +1,7 @@
 """Products, typed specifications and images (FR-CAT-004, FR-CAT-006, FR-IMP-006).
 
 Prices are integer USD cents (ADR-0005). `search_text` is maintained by the
-catalog service; the search vector and its indexes follow in SHOP-027.
+catalog writers; `search_vector` is generated from it by PostgreSQL (ADR-0011).
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from decimal import Decimal
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Computed,
     DateTime,
     ForeignKey,
     Identity,
@@ -23,6 +24,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
@@ -47,6 +49,15 @@ class Product(Base):
         Index("ix_products_brand_id", "brand_id"),
         # Price range filters and price sorting (ARCHITECTURE 7.4).
         Index("ix_products_price_cents", "price_cents"),
+        # Keyword search: prefix full-text matching and ranking (ADR-0011).
+        Index("ix_products_search_vector", "search_vector", postgresql_using="gin"),
+        # Keyword search: trigram word similarity for typos (ADR-0011).
+        Index(
+            "ix_products_search_text_trgm",
+            "search_text",
+            postgresql_using="gin",
+            postgresql_ops={"search_text": "gin_trgm_ops"},
+        ),
         # Optional identifiers are unique where present (ARCHITECTURE 7.3).
         Index("uq_products_gtin", "gtin", unique=True, postgresql_where="gtin IS NOT NULL"),
         Index(
@@ -76,6 +87,12 @@ class Product(Base):
     rating_average: Mapped[Decimal | None] = mapped_column(Numeric(3, 2))
     rating_count: Mapped[int] = mapped_column(Integer, server_default="0")
     search_text: Mapped[str] = mapped_column(Text, server_default="")
+    # Never loaded with products; used only inside search queries.
+    search_vector: Mapped[str] = mapped_column(
+        TSVECTOR,
+        Computed("to_tsvector('english'::regconfig, search_text)", persisted=True),
+        deferred=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
