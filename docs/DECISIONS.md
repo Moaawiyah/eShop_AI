@@ -17,6 +17,7 @@ Architecture Decision Records (ADRs) live in [`docs/adr/`](adr/). Use the
 | [ADR-0008](adr/0008-docker-and-kubernetes-adoption.md) | Docker and Kubernetes adoption strategy | Accepted | 2026-11-25 |
 | [ADR-0009](adr/0009-typed-settings-feature-flags.md) | Typed settings for feature flags | Accepted | 2026-11-28 |
 | [ADR-0010](adr/0010-openapi-typescript-client.md) | OpenAPI type generation with a thin hand-written client | Accepted | 2026-11-28 |
+| [ADR-0011](adr/0011-postgresql-search-and-data-access.md) | PostgreSQL-native search and data access conventions | Accepted | 2026-12-01 |
 
 ## Pending Decisions
 
@@ -31,7 +32,6 @@ they are made.
 | UD-04 | Background job runner | SHOP-051 |
 | UD-05 | Monthly AWS budget ceiling | Before cloud deployment |
 | UD-06 | LLM providers and daily token budget | SHOP-064 |
-| UD-07 | Search implementation | SHOP-021 |
 | UD-08 | Session store | SHOP-030 |
 | UD-09 | Object storage for images | SHOP-051 (local), SHOP-093 (cloud) |
 | UD-10 | MCP transport and external exposure | SHOP-064 |

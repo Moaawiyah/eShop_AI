@@ -1,0 +1,124 @@
+# ADR-0011: PostgreSQL-Native Search and Data Access Conventions
+
+| Field | Value |
+|---|---|
+| Status | Accepted |
+| Date | 2026-12-01 |
+| Deciders | Project owner |
+| Jira | SHOP-021 |
+
+## Context
+
+M2 needs keyword search with typo tolerance and partial terms, facets with
+counts, filters and sorting (FR-SRCH-001 to 007) over a catalog of at most
+10,000 products (FR-IMP-024). PRD UD-07 lists three options: PostgreSQL
+full-text search with trigrams, pgvector for semantic search, or a
+dedicated search engine. ADR-0007 already makes PostgreSQL the system of
+record and asks for built-in search to be evaluated first. M2 also
+introduces the first persistence code, so the session, transaction,
+repository, query, index and migration conventions must be fixed before
+modules depend on them.
+
+## Decision
+
+**UD-07:** keyword search uses **PostgreSQL full-text search plus
+`pg_trgm`**, inside the existing database. No search service is added.
+pgvector is not used in M2; semantic retrieval is reconsidered with the AI
+work (M6).
+
+Search rules:
+
+- Each product stores a denormalized `search_text` (name, brand, model
+  number and key specifications), maintained by the catalog module when a
+  product is written, and a generated `search_vector`
+  (`to_tsvector('english', search_text)`, stored).
+- A query matches when the prefix full-text query (each sanitized term
+  with `:*`, combined with AND) matches `search_vector`, **or** when the
+  trigram word similarity between the query and `search_text` is at least
+  a fixed threshold (typos). Both use GIN indexes.
+- Relevance = full-text rank plus trigram word similarity; ties are
+  broken by product ID so results are stable.
+- Query text is limited in length and term count, and terms are reduced to
+  letters and digits before building the `tsquery`; user input never
+  reaches `tsquery` syntax or SQL text.
+- Facets are computed with SQL `GROUP BY` queries. Each facet's counts
+  apply every active filter except the facet's own (values within one
+  facet are OR-combined), so selecting an unselected value returns exactly
+  the count shown.
+
+Data access rules:
+
+- **Driver and engine:** SQLAlchemy 2.x with psycopg 3 (`postgresql+psycopg`),
+  async engine for the application and sync engine for Alembic. One engine
+  per process is created by the composition root (`app/bootstrap.py`) and
+  disposed on shutdown.
+- **Sessions:** one `AsyncSession` per request (FastAPI dependency) or job,
+  `expire_on_commit=False`, closed by the dependency.
+- **Transactions:** the service method implementing a use case owns the
+  boundary (`async with session.begin()`); repositories never commit
+  (ARCHITECTURE 3.5 and 3.7). Read-only use cases do not commit.
+- **Repositories:** concrete classes per module; a module's tables are
+  read and written only by its own repositories. **Documented exception:**
+  catalog listing and search queries filter, sort and facet by
+  availability, which belongs to `inventory`. `inventory` exposes a
+  public, read-only selectable (product ID and availability category) that
+  catalog queries may join. `inventory` keeps ownership of the table and
+  the availability rule, and exact stock counts never leave it.
+- **Queries:** SQLAlchemy Core or ORM expressions with bound parameters
+  only. No string-built SQL, and no `text()` with interpolated values.
+  Sort keys and filter fields come from allow-lists. A per-connection
+  `statement_timeout` limits runaway queries.
+- **Indexes:** every foreign key column is indexed; other indexes are
+  added only for a stated query pattern, and the migration that adds one
+  names the query it serves. Constraint names follow a fixed naming
+  convention (`pk_`, `fk_`, `uq_`, `ck_`, `ix_`).
+- **Migrations:** Alembic only (NFR-MNT-004), in `backend/migrations/`,
+  with one revision per logical change and an explicit downgrade.
+  Expand/contract for changes to existing tables (FR-DEV-018). Applied
+  revisions are never edited. CI applies upgrade, downgrade to base and
+  upgrade again on an empty database, and checks that the models match
+  the migrations.
+- **Roles:** a migration role owns the schema; the application role has
+  only data privileges (`SELECT`, `INSERT`, `UPDATE`, `DELETE`). Tests use
+  a separate database whose name must end in `_test`.
+
+## Alternatives Considered
+
+| Alternative | Reason not chosen |
+|---|---|
+| Dedicated search engine (OpenSearch, Meilisearch, Typesense) | Extra service, synchronization and cost for at most 10,000 products; PostgreSQL meets the requirements |
+| pgvector semantic search now | No embedding provider before M6; keyword search is the M2 requirement |
+| Full-text search only | No typo tolerance (FR-SRCH-002) |
+| Trigram similarity only | Weak ranking and no stemming of multi-word queries |
+| `ILIKE '%term%'` | No ranking, no typo tolerance and poor index use |
+| asyncpg driver | psycopg 3 serves both the async application and synchronous Alembic with one dependency |
+| Facets counted over the fully filtered result | Counts of the other values in a facet become zero after one selection, which prevents multi-select within a facet |
+
+## Consequences
+
+**Positive**
+
+- No new infrastructure; search, facets and data share one transaction
+  and one backup.
+- Search behaviour is testable against real PostgreSQL in CI.
+- The data access conventions apply to every later module.
+
+**Negative**
+
+- Relevance tuning is limited compared with a search engine.
+- `search_text` is denormalized and must be rebuilt when a brand or key
+  specification changes.
+- Facet queries run once per facet; acceptable at the target size and
+  measured in SHOP-028.
+
+## Related Requirements and Tasks
+
+- Requirements: FR-SRCH-001 to 007, FR-CAT-010, FR-DEV-018, NFR-MNT-004
+- Tasks: SHOP-021, SHOP-023, SHOP-024, SHOP-026, SHOP-027, SHOP-028, SHOP-029
+- Documents: `docs/ARCHITECTURE.md` sections 3.4 to 3.7, 7.3 and 7.4; ADR-0007
+
+## Reconsideration Conditions
+
+Revisit if p95 search latency misses the PRD targets on the performance
+dataset, if the catalog grows well beyond 10,000 products, or when semantic
+search is required (M6).
