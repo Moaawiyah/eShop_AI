@@ -7,7 +7,8 @@ Objectives and scope: `docs/PRD.md`. Delivery plan: `docs/ROADMAP.md`.
 ## 1. Current Status
 - Milestone: **M2 — PostgreSQL, Database Migrations, Product Catalog and Demo Data**. M1 closed on 2026-12-01 with the
   owner's approval of the M1 final acceptance and of the start of M2 (M0 closed 2026-11-28;
-  SHOP-009 and SHOP-125 remain deferred).
+  SHOP-009 and SHOP-125 remain deferred). All nine M2 tasks are done (2026-12-01); M2 awaits
+  the owner's final acceptance. Do not start M3 before it.
 - Implement only approved M2 tasks within their roadmap scope (`docs/ROADMAP.md` section 7).
 
 ## 2. Instruction Sources and Precedence

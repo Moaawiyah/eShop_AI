@@ -15,8 +15,8 @@
 > import) and SHOP-125 are deferred. The project owner approved the M0
 > documents and the start of M1. M1 is closed (2026-12-01): all M1 tasks
 > are done and the project owner approved the final acceptance and the
-> start of M2. M2 is in progress; the Status column of the M2 table
-> (section 7) shows which tasks are done. Everything from M3 onwards is
+> start of M2. All M2 tasks are done (2026-12-01; Status column of the M2
+> table, section 7); M2 awaits the project owner's final acceptance. Everything from M3 onwards is
 > **planned**.
 
 ## 1. How to Read This Roadmap
