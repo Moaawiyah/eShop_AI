@@ -58,6 +58,8 @@ warn_required_dynamic_aliases = true
 [tool.coverage.run]
 source = ["app"]
 branch = true
+# SQLAlchemy's async layer switches greenlets; trace them so awaited code is measured.
+concurrency = ["thread", "greenlet"]
 
 [tool.coverage.report]
 show_missing = true

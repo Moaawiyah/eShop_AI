@@ -1276,7 +1276,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | Idempotency | `Idempotency-Key` header required on `POST /api/v1/orders`; same key and payload returns the original order; same key with a different payload returns 409. |
 | OpenAPI | Served at `/api/v1/openapi.json`; interactive docs enabled locally and protected or disabled in shared environments. |
 
-**Representative endpoint groups** (only Health, SHOP-013, and Config, SHOP-016, are implemented; the rest is planned):
+**Representative endpoint groups** (Health, SHOP-013, Config, SHOP-016, and the catalog reads, SHOP-026, are implemented; the rest is planned):
 
 | Group | Base path | Examples | Access |
 |---|---|---|---|
@@ -1284,7 +1284,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | Config (implemented, SHOP-016) | `/api/v1/config` | `GET /config/public-flags` (`200 {"ai_assistant": false}`; allow-listed flags only, `Cache-Control: no-store`) | Public |
 | Auth | `/api/v1/auth` | `POST /register`, `POST /sign-in`, `POST /sign-out`, `GET /csrf` | Public or session |
 | Profile | `/api/v1/me` | `GET /me`, `PATCH /me`, `GET/POST /me/addresses` | Customer |
-| Catalog | `/api/v1/categories`, `/api/v1/products` | `GET /categories`, `GET /products?…`, `GET /products/{slug}`, `GET /products/compare?slugs=…` | Public |
+| Catalog (implemented, SHOP-026) | `/api/v1/categories`, `/api/v1/products` | `GET /categories` (tree), `GET /categories/{slug}` (breadcrumb, subcategories, own and inherited attribute schema), `GET /products?category=&sort=newest\|price_asc\|price_desc\|rating&page=&page_size=` (active products only, category includes subcategories, `page * page_size` ≤ 10,000), `GET /products/{slug}` (specifications, images, labeled demo reviews; draft and archived products are 404). Availability categories only, never stock counts. Planned: filters and facets (SHOP-027), `GET /products/compare?slugs=…` (M3) | Public |
 | Search | `/api/v1/search` | `GET /search?q=…` | Public |
 | Cart and wishlist | `/api/v1/cart`, `/api/v1/me/wishlist` | `GET /cart`, `PUT /cart/items/{product_id}`, `DELETE /cart/items/{product_id}` | Guest or customer |
 | Orders | `/api/v1/orders` | `POST /orders`, `GET /orders`, `GET /orders/{order_number}`, `POST /orders/{order_number}/cancel` | Customer |
