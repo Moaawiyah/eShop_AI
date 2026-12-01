@@ -24,6 +24,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Category tree */
+        get: operations["catalog_list_categories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/categories/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Category with breadcrumb, subcategories and attribute schema */
+        get: operations["catalog_get_category"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paginated active products */
+        get: operations["catalog_list_products"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active product details */
+        get: operations["catalog_get_product"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -68,6 +136,85 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AttributeSchema */
+        AttributeSchema: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /**
+             * Data Type
+             * @enum {string}
+             */
+            data_type: "numeric" | "text" | "boolean";
+            /** Unit */
+            unit: string | null;
+            /** Filterable */
+            filterable: boolean;
+            /** Comparable */
+            comparable: boolean;
+        };
+        /** BrandRef */
+        BrandRef: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+        };
+        /** CategoryDetailResponse */
+        CategoryDetailResponse: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /**
+             * Path
+             * @description Breadcrumb from the top level to this category.
+             */
+            path: components["schemas"]["CategoryRef"][];
+            /** Children */
+            children: components["schemas"]["CategoryRef"][];
+            /**
+             * Attributes
+             * @description Own and inherited attributes.
+             */
+            attributes: components["schemas"]["AttributeSchema"][];
+        };
+        /** CategoryNode */
+        CategoryNode: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /** Children */
+            children: components["schemas"]["CategoryNode"][];
+        };
+        /** CategoryRef */
+        CategoryRef: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+        };
+        /** CategoryTreeResponse */
+        CategoryTreeResponse: {
+            /** Items */
+            items: components["schemas"]["CategoryNode"][];
+        };
+        /** Image */
+        Image: {
+            /**
+             * Url
+             * @description Path relative to the storefront origin.
+             */
+            url: string;
+            /** Alt Text */
+            alt_text: string;
+            /** License */
+            license: string;
+            /** Attribution */
+            attribution: string;
+        };
         /** LivenessResponse */
         LivenessResponse: {
             /**
@@ -75,6 +222,90 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** Pagination */
+        Pagination: {
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total Items */
+            total_items: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /** ProductDetailResponse */
+        ProductDetailResponse: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            brand: components["schemas"]["BrandRef"];
+            category: components["schemas"]["CategoryRef"];
+            /**
+             * Price Cents
+             * @description Price in USD cents.
+             */
+            price_cents: number;
+            /**
+             * List Price Cents
+             * @description Reference price in USD cents, if any.
+             */
+            list_price_cents: number | null;
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "in_stock" | "low_stock" | "out_of_stock";
+            rating: components["schemas"]["RatingSummary"];
+            image: components["schemas"]["Image"] | null;
+            /** Sku */
+            sku: string;
+            /** Description */
+            description: string;
+            /** Category Path */
+            category_path: components["schemas"]["CategoryRef"][];
+            /** Specifications */
+            specifications: components["schemas"]["Specification"][];
+            /** Images */
+            images: components["schemas"]["Image"][];
+            /**
+             * Reviews
+             * @description Most recent reviews first, at most 20.
+             */
+            reviews: components["schemas"]["Review"][];
+        };
+        /** ProductListResponse */
+        ProductListResponse: {
+            /** Items */
+            items: components["schemas"]["ProductSummary"][];
+            pagination: components["schemas"]["Pagination"];
+        };
+        /** ProductSummary */
+        ProductSummary: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            brand: components["schemas"]["BrandRef"];
+            category: components["schemas"]["CategoryRef"];
+            /**
+             * Price Cents
+             * @description Price in USD cents.
+             */
+            price_cents: number;
+            /**
+             * List Price Cents
+             * @description Reference price in USD cents, if any.
+             */
+            list_price_cents: number | null;
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "in_stock" | "low_stock" | "out_of_stock";
+            rating: components["schemas"]["RatingSummary"];
+            image: components["schemas"]["Image"] | null;
         };
         /**
          * PublicFlagsResponse
@@ -84,6 +315,16 @@ export interface components {
             /** Ai Assistant */
             ai_assistant: boolean;
         };
+        /** RatingSummary */
+        RatingSummary: {
+            /**
+             * Average
+             * @description Mean of the demo reviews, 1 to 5.
+             */
+            average: number | null;
+            /** Count */
+            count: number;
+        };
         /** ReadinessResponse */
         ReadinessResponse: {
             /**
@@ -91,6 +332,43 @@ export interface components {
              * @enum {string}
              */
             status: "ready" | "not_ready";
+        };
+        /** Review */
+        Review: {
+            /** Author Display Name */
+            author_display_name: string;
+            /** Rating */
+            rating: number;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Is Demo
+             * @description Synthetic demo review (FR-REV-002).
+             */
+            is_demo: boolean;
+        };
+        /** Specification */
+        Specification: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Value */
+            value: boolean | number | string;
+            /** Unit */
+            unit: string | null;
+            /**
+             * Display
+             * @description Formatted value with unit, e.g. `16 GB`.
+             */
+            display: string;
         };
     };
     responses: never;
@@ -118,6 +396,139 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PublicFlagsResponse"];
                 };
+            };
+        };
+    };
+    catalog_list_categories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryTreeResponse"];
+                };
+            };
+        };
+    };
+    catalog_get_category: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryDetailResponse"];
+                };
+            };
+            /** @description Not found (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid parameters (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    catalog_list_products: {
+        parameters: {
+            query?: {
+                /** @description 1-based page number. */
+                page?: number;
+                page_size?: number;
+                /** @description Category slug; includes its subcategories. */
+                category?: string | null;
+                sort?: "newest" | "price_asc" | "price_desc" | "rating";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductListResponse"];
+                };
+            };
+            /** @description Not found (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid parameters (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    catalog_get_product: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductDetailResponse"];
+                };
+            };
+            /** @description Not found (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid parameters (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

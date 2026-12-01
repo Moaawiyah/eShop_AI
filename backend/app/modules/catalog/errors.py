@@ -1,0 +1,19 @@
+"""Catalog errors mapped to problem details by the API layer (ARCHITECTURE 3.8)."""
+
+from __future__ import annotations
+
+from app.core.errors import AppError
+
+
+class CategoryNotFoundError(AppError):
+    status_code = 404
+    code = "category_not_found"
+    title = "Category not found"
+
+
+class ProductNotFoundError(AppError):
+    """Also raised for draft and archived products: they are not public (FR-CAT-006)."""
+
+    status_code = 404
+    code = "product_not_found"
+    title = "Product not found"

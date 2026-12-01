@@ -1,0 +1,144 @@
+"""Catalog read queries (ADR-0011): SQLAlchemy expressions with bound parameters only.
+
+Listings join the inventory module's read-only availability selectable;
+customers only ever see active products.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import ColumnElement, Select, func, select
+from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.catalog.categories import AttributeRow, CategoryRow
+from app.modules.catalog.domain import ProductStatus
+from app.modules.catalog.models import (
+    Brand,
+    Category,
+    CategoryAttribute,
+    Product,
+    ProductImage,
+    ProductReview,
+    ProductSpec,
+)
+from app.modules.inventory import Availability, availability_rows
+
+MAX_REVIEWS = 20
+
+
+@dataclass(frozen=True, slots=True)
+class ProductRow:
+    product: Product
+    brand_slug: str
+    brand_name: str
+    category_slug: str
+    category_name: str
+    availability: str
+
+
+@dataclass(frozen=True, slots=True)
+class SpecRow:
+    spec: ProductSpec
+    attribute: CategoryAttribute
+
+
+def summary_select() -> Select[Product, str, str, str, str, Any]:
+    """Active products with brand, category and availability columns."""
+    availability = availability_rows()
+    return (
+        select(
+            Product,
+            Brand.slug,
+            Brand.name,
+            Category.slug,
+            Category.name,
+            func.coalesce(availability.c.availability, Availability.OUT_OF_STOCK.value),
+        )
+        .join(Brand, Brand.id == Product.brand_id)
+        .join(Category, Category.id == Product.category_id)
+        .outerjoin(availability, availability.c.product_id == Product.id)
+        .where(Product.status == ProductStatus.ACTIVE.value)
+    )
+
+
+class CatalogRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def categories(self) -> list[CategoryRow]:
+        rows = await self._session.execute(
+            select(
+                Category.id, Category.parent_id, Category.slug, Category.name, Category.sort_order
+            )
+        )
+        return [CategoryRow(*row) for row in rows]
+
+    async def attributes(self, category_ids: Sequence[int]) -> list[AttributeRow]:
+        a = CategoryAttribute
+        rows = await self._session.execute(
+            select(
+                a.id,
+                a.category_id,
+                a.key,
+                a.name,
+                a.data_type,
+                a.unit,
+                a.filterable,
+                a.comparable,
+                a.sort_order,
+            ).where(a.category_id.in_(category_ids))
+        )
+        return [AttributeRow(*row) for row in rows]
+
+    async def count(self, conditions: Sequence[ColumnElement[bool]]) -> int:
+        query = summary_select().where(*conditions).subquery()
+        return (await self._session.execute(select(func.count()).select_from(query))).scalar_one()
+
+    async def page(
+        self,
+        conditions: Sequence[ColumnElement[bool]],
+        order_by: Sequence[ColumnElement[Any]],
+        limit: int,
+        offset: int,
+    ) -> list[ProductRow]:
+        query = summary_select().where(*conditions).order_by(*order_by).limit(limit).offset(offset)
+        return [ProductRow(*row) for row in await self._session.execute(query)]
+
+    async def active_by_slug(self, slug: str) -> ProductRow | None:
+        query = summary_select().where(Product.slug == slug)
+        row = (await self._session.execute(query)).first()
+        return ProductRow(*row) if row else None
+
+    async def primary_images(self, product_ids: Sequence[int]) -> dict[int, ProductImage]:
+        rows = await self._session.scalars(
+            select(ProductImage)
+            .where(ProductImage.product_id.in_(product_ids))
+            .order_by(ProductImage.product_id, ProductImage.position)
+            .ext(distinct_on(ProductImage.product_id))
+        )
+        return {image.product_id: image for image in rows}
+
+    async def images(self, product_id: int) -> Sequence[ProductImage]:
+        query = select(ProductImage).where(ProductImage.product_id == product_id)
+        return (await self._session.scalars(query.order_by(ProductImage.position))).all()
+
+    async def specs(self, product_id: int) -> list[SpecRow]:
+        query = (
+            select(ProductSpec, CategoryAttribute)
+            .join(CategoryAttribute, CategoryAttribute.id == ProductSpec.attribute_id)
+            .where(ProductSpec.product_id == product_id)
+        )
+        return [SpecRow(*row) for row in await self._session.execute(query)]
+
+    async def reviews(self, product_id: int) -> Sequence[ProductReview]:
+        query = (
+            select(ProductReview)
+            .where(ProductReview.product_id == product_id)
+            .order_by(ProductReview.created_at.desc(), ProductReview.id.desc())
+            .limit(MAX_REVIEWS)
+        )
+        return (await self._session.scalars(query)).all()
