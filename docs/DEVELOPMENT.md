@@ -389,8 +389,8 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 ```
 
 - **Guard:** `load` and `benchmark` refuse to run (exit 1, logged reason, no
-  writes) unless `POSTGRES_DB` ends in `_perf` and `APP_ENV` is not
-  `production`. `load` deletes all catalog and inventory rows of that database
+  writes) unless `POSTGRES_DB` ends in `_perf`, `POSTGRES_HOST` is the
+  local Compose database and `APP_ENV` is `development` or `test`. `load` deletes all catalog and inventory rows of that database
   first, so it never touches `eshop` or `eshop_test`. It is never run at
   application start-up.
 - Run step 4 before measuring: right after a reload the planner has no

@@ -10,6 +10,9 @@ from app.core.settings import Settings
 PERF_DATABASE_SUFFIX = "_perf"
 # Integration tests load small datasets into their own `*_test` database.
 CLEARABLE_SUFFIXES = (PERF_DATABASE_SUFFIX, "_test")
+ALLOWED_ENVIRONMENTS = frozenset({"development", "test"})
+# The local Compose database (from the host, or from a container on the Compose network).
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "postgres"})
 
 
 class RefusedError(RuntimeError):
@@ -17,9 +20,12 @@ class RefusedError(RuntimeError):
 
 
 def ensure_perf_target(settings: Settings) -> None:
-    """Raise unless the configured database is a `*_perf` database outside production."""
-    if settings.app_env == "production":
-        raise RefusedError("refusing to run: APP_ENV is production")
+    """Raise unless the target is a local `*_perf` database in a development or test
+    environment: reloading deletes every catalog row of that database."""
+    if settings.app_env not in ALLOWED_ENVIRONMENTS:
+        raise RefusedError(f"refusing to run: APP_ENV is {settings.app_env}")
+    if settings.postgres_host not in LOCAL_HOSTS:
+        raise RefusedError("refusing to run: POSTGRES_HOST is not the local database")
     if not settings.postgres_db.endswith(PERF_DATABASE_SUFFIX):
         raise RefusedError(
             f"refusing to run: database {settings.postgres_db!r} does not end in "

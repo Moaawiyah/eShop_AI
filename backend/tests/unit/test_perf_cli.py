@@ -51,8 +51,27 @@ def test_invalid_configuration_is_refused(monkeypatch: pytest.MonkeyPatch) -> No
 
 def test_guard_accepts_only_perf_databases(make_settings: Callable[..., Settings]) -> None:
     ensure_perf_target(make_settings(postgres_db="eshop_perf"))
+    ensure_perf_target(make_settings(postgres_db="eshop_perf", postgres_host="postgres"))
     with pytest.raises(RefusedError):
         ensure_perf_target(make_settings(postgres_db="eshop_test"))
+
+
+@pytest.mark.parametrize(
+    ("overrides", "reason"),
+    [
+        (
+            {"app_env": "staging", "allowed_origins": ["https://shop.example.test"]},
+            "APP_ENV is staging",
+        ),
+        ({"postgres_host": "db.example.test"}, "not the local database"),
+        ({"postgres_host": "10.0.0.5"}, "not the local database"),
+    ],
+)
+def test_guard_refuses_shared_environments_and_remote_hosts(
+    make_settings: Callable[..., Settings], overrides: dict[str, object], reason: str
+) -> None:
+    with pytest.raises(RefusedError, match=reason):
+        ensure_perf_target(make_settings(postgres_db="eshop_perf", **overrides))
 
 
 @pytest.mark.parametrize(
