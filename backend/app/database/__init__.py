@@ -1,1 +1,1 @@
-"""PostgreSQL engine and sessions, Redis client and migrations environment (from M2, SHOP-023)."""
+"""PostgreSQL access: declarative base, engine and sessions (ADR-0011)."""

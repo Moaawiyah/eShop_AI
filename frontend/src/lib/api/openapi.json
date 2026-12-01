@@ -55,7 +55,7 @@
           "health"
         ],
         "summary": "Readiness probe",
-        "description": "200 once start-up has finished; 503 before that and during shutdown.",
+        "description": "200 once start-up has finished and dependencies respond; otherwise 503.",
         "operationId": "health_ready",
         "responses": {
           "200": {
@@ -69,7 +69,7 @@
             }
           },
           "503": {
-            "description": "Not started yet or shutting down.",
+            "description": "Not started yet, shutting down or a dependency is unavailable.",
             "content": {
               "application/json": {
                 "schema": {

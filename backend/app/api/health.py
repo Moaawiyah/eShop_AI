@@ -4,8 +4,8 @@ Known limitation: Uvicorn stops accepting new connections when shutdown
 starts and runs the lifespan shutdown after in-flight requests finish, so
 within one process the 503 during shutdown only reaches in-flight or
 keep-alive requests; it matters mainly to orchestrator probes (M8).
-Database and Redis readiness checks arrive in M2, Watchdog checks in M8.
-Bodies deliberately contain only `status`: no version, host or config.
+Readiness includes the database check (SHOP-023); Redis arrives in M3 and
+Watchdog checks in M8. Bodies deliberately contain only `status`: no version, host or config.
 """
 
 from __future__ import annotations
@@ -54,15 +54,15 @@ async def live(response: Response) -> LivenessResponse:
     responses={
         status.HTTP_503_SERVICE_UNAVAILABLE: {
             "model": ReadinessResponse,
-            "description": "Not started yet or shutting down.",
+            "description": "Not started yet, shutting down or a dependency is unavailable.",
         }
     },
 )
 async def ready(request: Request, response: Response) -> ReadinessResponse:
-    """200 once start-up has finished; 503 before that and during shutdown."""
+    """200 once start-up has finished and dependencies respond; otherwise 503."""
     response.headers["Cache-Control"] = NO_STORE
     readiness: Readiness = request.app.state.readiness
-    if readiness.is_ready:
+    if await readiness.evaluate():
         return ReadinessResponse(status="ready")
     response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return ReadinessResponse(status="not_ready")

@@ -5,7 +5,7 @@
 | Version | 0.2 |
 | Jira | SHOP-004; setup and verification commands completed in SHOP-020 |
 | Milestone | M2 — PostgreSQL, Database Migrations, Product Catalog and Demo Data |
-| Last updated | 2026-11-28 |
+| Last updated | 2026-12-01 |
 | Related | [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](../CONTRIBUTING.md) |
 
 > **Status:** the backend, the frontend and the basic Docker Compose stack
@@ -36,7 +36,7 @@
 | Python | 3.13 (installed by uv; `.python-version`); 3.11+ for `scripts/` | Backend and repository scripts | Now |
 | Node.js | 26 LTS (`frontend/.nvmrc`, `engines` `>=26 <27`); use nvm or fnm | Frontend | Now |
 | npm | Bundled with Node.js | Frontend dependencies | Now |
-| Docker Desktop (Compose v2.24 or newer, needed for the optional `env_file`) | Recent | Compose stack; optional local Gitleaks | Now (optional for native work) |
+| Docker Desktop (Compose v2.24 or newer, needed for the optional `env_file`) | Recent | Compose stack, PostgreSQL for native work and integration tests; optional local Gitleaks | Now |
 | VS Code | Recent | Recommended editor (section 4) | Optional |
 | kind, kubectl, Helm | Recent | Local Kubernetes | M8 |
 | Terraform | Pinned in `infrastructure/` | Infrastructure as code (offline checks only without approval) | M9 |
@@ -68,11 +68,13 @@ Native run (**available now**):
 
 ```bash
 git clone https://github.com/Moaawiyah/eShop_AI.git && cd eShop_AI
-cp .env.example .env                  # optional: defaults work without it
+cp .env.example .env                  # required: database passwords (local placeholders)
+docker compose up -d postgres         # PostgreSQL on 127.0.0.1:5432 (first start creates roles)
 
 # Terminal 1: backend (http://127.0.0.1:8000)
 cd backend && unset VIRTUAL_ENV
 uv sync --locked                      # installs Python 3.13 and locked dependencies
+uv run alembic upgrade head           # apply migrations as the migration role
 uv run python -m app
 
 # Terminal 2: frontend (http://127.0.0.1:3000)
@@ -86,11 +88,12 @@ Open <http://127.0.0.1:3000> and <http://127.0.0.1:3000/status> (shows
 "Backend ready" when both apps run). Backend API documentation:
 <http://127.0.0.1:8000/api/v1/docs>.
 
-Docker alternative (**available now**; needs network for the image build):
+Docker alternative (**available now**; needs network for the image build and
+the `.env` created above):
 
 ```bash
 docker compose up --build -d          # then open http://127.0.0.1:3000/status
-docker compose ps                     # both services should become healthy
+docker compose ps                     # postgres, backend and frontend healthy; migrate exited (0)
 docker compose down                   # stop
 ```
 
@@ -225,7 +228,17 @@ git ls-files .env.example                 # must list the file
 | Full stack | Profiles and one-command verification | M7 (SHOP-076) |
 | Observability | Optional profile, or the kind cluster | M8 |
 
-**Basic stage — implemented (SHOP-122).** `compose.yaml` (repository root) runs:
+**Basic and data stages — implemented (SHOP-122, SHOP-022).** `compose.yaml`
+(repository root) runs:
+
+- `postgres` (`postgres:18.7-trixie`, port 5432): data in the named volume
+  `postgres-data`. On the first start, `deployment/docker/postgres/initdb/`
+  creates the migration and application roles and the databases `eshop`,
+  `eshop_test` and `eshop_perf` (section 8). It receives only the database
+  values it needs, never the whole `.env`.
+- `migrate`: a one-shot container from the backend image that runs
+  `alembic upgrade head` as the migration role after PostgreSQL is healthy,
+  then exits with code 0. The backend starts only after it succeeded.
 
 - `backend` (`eshop-ai-backend:local`, port 8000) and `frontend`
   (`eshop-ai-frontend:local`, port 3000). The frontend starts after the backend
@@ -237,12 +250,18 @@ git ls-files .env.example                 # must list the file
 - Health checks are defined in the Dockerfiles (backend `/health/ready`,
   frontend `/`). `docker compose ps` shows `starting`, then `healthy`; the
   frontend waits for a healthy backend, so it may take up to a minute.
-- `.env` is optional: the backend reads it when present, the frontend never
-  does. Compose forces `BACKEND_HOST=0.0.0.0` and `BACKEND_PORT=8000` inside the
+- `.env` is required from M2: Compose refuses to start without
+  `POSTGRES_PASSWORD`, `POSTGRES_MIGRATION_PASSWORD` and
+  `POSTGRES_SUPERUSER_PASSWORD`. The backend reads `.env`, the frontend never
+  does and receives no database credentials. The `migrate` container gets
+  only the migration role's password, the backend only the application
+  role's. Compose forces `BACKEND_HOST=0.0.0.0` and `BACKEND_PORT=8000` inside the
   container; override only the published host ports with `BACKEND_PORT` and
   `FRONTEND_PORT` in `.env`.
-- Containers run as non-root with a read-only root file system, `/tmp` as
-  tmpfs, all capabilities dropped and `no-new-privileges`.
+- Application containers run as non-root with a read-only root file system,
+  `/tmp` as tmpfs, all capabilities dropped and `no-new-privileges`.
+  PostgreSQL keeps only the capabilities its entrypoint needs to switch to
+  the `postgres` user.
 - The frontend build downloads fonts (`next/font/google`), so
   `docker compose build` needs network access.
 - Images are basic (pinned tags, no digest pins, no scanning); production
@@ -253,7 +272,7 @@ docker compose up --build -d   # build and start in the background
 docker compose ps              # state and health
 docker compose logs -f         # follow logs
 docker compose logs backend    # logs of one service (also: frontend)
-docker compose down            # stop and remove containers (no volumes yet)
+docker compose down            # stop and remove containers; keeps the database volume
 ```
 
 Port override (host ports only; the apps still listen on 8000 and 3000
@@ -289,14 +308,40 @@ committed files for personal convenience.
 
 ## 8. Database Migrations and Seed Data
 
-**Available from M2** (SHOP-023, SHOP-025).
+**Available from M2** (SHOP-022, SHOP-023; conventions in
+[ADR-0011](adr/0011-postgresql-search-and-data-access.md)).
 
+| Database | Purpose | Used by |
+|---|---|---|
+| `eshop` (`POSTGRES_DB`) | Development data and demo dataset | Backend, `alembic`, seeder |
+| `eshop_test` | Automated integration tests; rebuilt from base by the tests | `pytest` |
+| `eshop_perf` | Performance dataset only (SHOP-028) | Performance generator and measurements |
+
+| Role | Privileges | Used by |
+|---|---|---|
+| `eshop_migrator` (`POSTGRES_MIGRATION_USER`) | Owns the databases and the `public` schema (DDL, trusted extensions) | Alembic, test set-up |
+| `eshop_app` (`POSTGRES_USER`) | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tables only | The running backend |
+| `postgres` (`POSTGRES_SUPERUSER_PASSWORD`) | Superuser of the local container only | Container initialization |
+
+- Roles and databases are created once, when the volume is first
+  initialized. If you change a password in `.env` afterwards, either run
+  `ALTER ROLE` as `postgres` or recreate the volume (which deletes local data).
 - Schema changes are made only through Alembic migrations
-  (`backend/migrations/`); never edit an applied migration.
+  (`backend/migrations/versions/`, numbered revision IDs such as `0002`);
+  never edit an applied migration. New revision:
+  `uv run alembic revision -m "short description" --rev-id 0003` (`backend/`).
 - Migrations follow expand/contract so the previous release keeps working.
-- CI verifies upgrade and downgrade.
+- The application connects with a 5-second statement timeout
+  (`DATABASE_STATEMENT_TIMEOUT_MS`); readiness (`/health/ready`) returns 503
+  while PostgreSQL is unreachable, liveness stays 200.
+- Integration tests (`backend/tests/integration/`) run against `eshop_test`
+  using the credentials from `.env`, rebuild it with downgrade and upgrade,
+  and refuse any database whose name does not end in `_test`. Without a
+  reachable database they are skipped locally; CI sets
+  `REQUIRE_DATABASE_TESTS=1` so they fail instead. CI verifies upgrade,
+  downgrade and upgrade again, and that the models match the migrations.
 - The demo seeder is deterministic (fixed seed) and creates synthetic
-  data only; it is safe to re-run on a local database.
+  data only; it is safe to re-run on a local database (SHOP-025).
 - Dropping or resetting a shared or cloud database is a destructive
   operation and requires explicit owner approval.
 
@@ -327,14 +372,17 @@ committed files for personal convenience.
 | Frontend production build | `npm run build` (`frontend/`; standalone output) | **Available now** |
 | Generate API types | `npm run generate:api` (`frontend/`; needs `uv` and `uv sync --locked` in `backend/`) | **Available now** |
 | Check API types for drift | `npm run check:api` (`frontend/`; fails when generated files are stale) | **Available now** |
-| Start containers | `docker compose up --build -d` (root) | **Available now** |
+| Start containers | `docker compose up --build -d` (root; needs `.env`) | **Available now** |
 | Container state and logs | `docker compose ps`, `docker compose logs backend` (root) | **Available now** |
 | Stop containers | `docker compose down` (root) | **Available now** |
-| Validate Compose file | `docker compose config --quiet` (root) | **Available now** |
+| Validate Compose file | `docker compose config --quiet` (root; without `.env`: `docker compose --env-file .env.example config --quiet`) | **Available now** |
 | Secret scan (Gitleaks) | `docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --config /repo/.gitleaks.toml --redact` (root; needs Docker; uses `.gitleaks.toml`) | **Available now** once `.gitleaks.toml` is merged |
 | Python dependency audit | See [section 10.2](#102-security-checks) (`backend/`) | **Available now** |
 | npm dependency audit | `npm audit --omit=dev` (`frontend/`) | **Available now** |
-| Apply migrations | `uv run alembic upgrade head` (`backend/`) | M2 (SHOP-023) |
+| Start only PostgreSQL | `docker compose up -d postgres` (root; for native backend work and integration tests) | **Available now** |
+| Apply migrations | `uv run alembic upgrade head` (`backend/`; current revision: `uv run alembic current`) | **Available now** |
+| Roll back one migration | `uv run alembic downgrade -1` (`backend/`; local database only) | **Available now** |
+| Integration tests only | `uv run pytest tests/integration` (`backend/`; needs PostgreSQL running) | **Available now** |
 | Seed demo data | Seeder command defined in SHOP-025 (`backend/`) | M2 |
 | End-to-end tests | Tool per UD-12 (SHOP-030) | M3 |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
@@ -346,7 +394,8 @@ committed files for personal convenience.
   `.claude/rules/frontend.md`.
 - Run the checks below before opening a pull request; CI runs the same
   commands.
-- Integration tests use PostgreSQL in Docker, not SQLite (from M2).
+- Integration tests use PostgreSQL in Docker, not SQLite; start it with
+  `docker compose up -d postgres` before running the backend checks.
 - Tests never call live external services; mocks are the default.
 - Report only results you actually observed.
 
@@ -410,8 +459,12 @@ Actions (`.github/dependabot.yml`); review them like any other change.
 - Branch protection on `main` requires `CI result` and `Gitleaks`.
 - Results: the pull request's *Checks* tab, or the repository's *Actions*
   tab. Rerun a failed job with *Re-run failed jobs*, or push a new commit.
+- `Backend` starts a PostgreSQL 18 service container, creates the roles
+  and `eshop_test` with the same SQL files as Compose, and runs unit, API
+  and integration tests together (`REQUIRE_DATABASE_TESTS=1`). `Repository`
+  also validates `compose.yaml`.
 - On pull requests a job runs only when its paths changed: `Backend` for
-  `backend/**`, `Frontend` for `frontend/**`, `API types drift` for either,
+  `backend/**` and `deployment/docker/postgres/**`, `Frontend` for `frontend/**`, `API types drift` for either,
   and all three when `ci.yml` itself changes; `Repository` always runs.
   `CI result` always reports and treats skipped jobs as passed, failed or
   cancelled jobs as failed. Every job runs on pushes to `main`.
@@ -456,6 +509,12 @@ Actions (`.github/dependabot.yml`); review them like any other change.
 | `npm ci` or `npm run dev` refuses to run (`EBADENGINE`) | Node.js is not 26.x; run `nvm use` (or `fnm use`) in `frontend/` and check `node --version` |
 | Gitleaks reports a finding | Treat it as a leak: rotate or revoke the secret, remove it from the code, and ask the owner how to handle history. Add an allow-list entry only for a verified false positive, never for a real secret |
 | Backend cannot reach PostgreSQL or Redis | `docker compose ps` and service health; host and port in `.env`; use service names inside Compose, `localhost` outside |
+| `/health/ready` returns 503 while `/health/live` is 200 | PostgreSQL is unreachable or rejects the credentials: `docker compose ps postgres`, then `docker compose logs postgres`; the backend log shows `Database readiness check failed` (details are not logged) |
+| `docker compose up` stops with `required variable POSTGRES_PASSWORD is missing` | Create `.env` from `.env.example` (section 2.2) |
+| `password authentication failed` after editing `.env` | Roles keep the passwords they were created with; run `ALTER ROLE ... PASSWORD` as `postgres`, or recreate the volume with `docker compose down -v` (deletes local data) |
+| `migrate` exits with a non-zero code | `docker compose logs migrate`; fix the migration or the credentials, then `docker compose up -d` again |
+| Integration tests are all skipped | PostgreSQL is not running or `.env` is missing; start it with `docker compose up -d postgres` |
+| `permission denied for schema public` | DDL was attempted as the application role; run migrations with `uv run alembic upgrade head`, which uses the migration role |
 | Sign-in works but requests fail with 403 | Missing CSRF header or mismatched origin; check the browser's request headers |
 | Session cookie not sent | Frontend and API must be reached through the same origin; `Secure` cookies need HTTPS outside local development |
 | VS Code uses the wrong Python | Select `backend/.venv/bin/python` |

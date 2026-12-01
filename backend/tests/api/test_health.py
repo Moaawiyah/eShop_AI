@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.core.settings import Settings
+from app.database.engine import Database
 from app.main import create_app
 from tests.conftest import LogCapture
 
@@ -122,3 +123,21 @@ def test_bodies_contain_only_status(health_app: FastAPI) -> None:
         assert client.get("/health/live").json() == {"status": "ok"}
         assert client.get("/health/ready").json() == {"status": "ready"}
     assert TestClient(health_app).get("/health/ready").json() == {"status": "not_ready"}
+
+
+def test_ready_is_503_when_the_database_check_fails(
+    make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def down(_: object) -> bool:
+        return False
+
+    monkeypatch.setattr(Database, "ping", down)  # before the check is registered
+    with TestClient(create_app(make_settings(app_env="test"))) as client:
+        response = client.get("/health/ready")
+        live = client.get("/health/live")
+    assert (response.status_code, response.json()) == (503, {"status": "not_ready"})
+    assert live.status_code == 200  # liveness never depends on the database
+
+
+def test_database_check_is_registered(health_app: FastAPI) -> None:
+    assert health_app.state.readiness.check_names == ["database"]
