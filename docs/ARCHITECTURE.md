@@ -570,7 +570,10 @@ The module call graph (section 2.3) is acyclic. Product imports live in
 - A module's tables are read and written only by that module's
   repositories. Read-heavy cross-module views (for example availability on
   listings) use batched public service calls, not cross-module joins in
-  repositories.
+  repositories. One documented exception: catalog listing and search
+  queries join the public, read-only availability selectable that
+  `inventory` exposes, so they can filter, sort and facet by availability
+  ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)).
 
 ### 3.5 Repositories
 
@@ -1094,7 +1097,7 @@ the same conventions and are omitted for readability.
 | Access pattern | Index |
 |---|---|
 | Category listings | `products (category_id, status)`, plus `price_cents` for range filters and sorting |
-| Keyword search | Full-text and trigram indexes on product text (exact design per UD-07, SHOP-021) |
+| Keyword search | GIN full-text index on `products.search_vector` and GIN trigram index on `products.search_text` ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)) |
 | Facets | `product_specs (attribute_id, value_numeric)` and `(attribute_id, value_text)` |
 | Customer orders | `orders (user_id, created_at DESC)` |
 | Admin order queues | `orders (status, created_at)` |
