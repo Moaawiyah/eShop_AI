@@ -8,18 +8,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import ColumnElement, func
+from sqlalchemy import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.catalog import presenters
 from app.modules.catalog.categories import CategoryTree, effective_attributes
 from app.modules.catalog.errors import CategoryNotFoundError, InvalidFilterError
 from app.modules.catalog.facets import FacetQueries
-from app.modules.catalog.filters import build_filters, ids_array
+from app.modules.catalog.filters import build_filters
 from app.modules.catalog.models import Product
 from app.modules.catalog.params import ProductListParams
 from app.modules.catalog.query_text import KeywordQuery, parse_keywords
-from app.modules.catalog.repository import CatalogRepository
+from app.modules.catalog.repository import CatalogRepository, ProductRow
 from app.modules.catalog.schemas import Pagination, ProductListResponse
 from app.modules.catalog.search_queries import keyword_matches
 
@@ -55,11 +55,14 @@ class ProductListing:
             raise InvalidFilterError("Attribute filters require a category.")
         keyword_ids = None if query is None else await keyword_matches(self._session, query)
         filters = build_filters(params, keyword_ids, category_ids, attributes)
-        conditions = filters.all()
-        total = await self._repository.count(conditions)
-        rows = await self._repository.page(
-            conditions, self._order(params, keyword_ids), params.page_size, params.offset
-        )
+        if keyword_ids is not None and params.effective_sort == "relevance":
+            total, rows = await self._relevance_page(params, keyword_ids, filters.all())
+        else:
+            conditions = filters.all()
+            total = await self._repository.count(conditions)
+            rows = await self._repository.page(
+                conditions, SORTS[params.effective_sort], params.page_size, params.offset
+            )
         images = await self._repository.primary_images([r.product.id for r in rows])
         facets = await FacetQueries(self._session).facets(filters, tree, parent_id, attributes)
         return ProductListResponse(
@@ -79,13 +82,19 @@ class ProductListing:
             return None
         query = parse_keywords(raw)
         if query is None:
-            raise InvalidFilterError("The search query must contain letters or digits.")
+            raise InvalidFilterError(
+                "The search query needs a number or a word of at least two letters."
+            )
         return query
 
-    @staticmethod
-    def _order(
-        params: ProductListParams, keyword_ids: list[int] | None
-    ) -> list[ColumnElement[Any]]:
-        if params.effective_sort == "relevance" and keyword_ids is not None:
-            return [func.array_position(ids_array(keyword_ids), Product.id)]
-        return SORTS[params.effective_sort]
+    async def _relevance_page(
+        self,
+        params: ProductListParams,
+        keyword_ids: list[int],
+        conditions: list[ColumnElement[bool]],
+    ) -> tuple[int, list[ProductRow]]:
+        """Keep the relevance order of the ranked IDs; linear in the match count."""
+        matching = await self._repository.matching_ids(conditions)
+        ordered = [i for i in keyword_ids if i in matching]
+        page = ordered[params.offset : params.offset + params.page_size]
+        return len(ordered), await self._repository.by_ids(page)

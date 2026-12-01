@@ -18,7 +18,7 @@ def test_terms_are_lowercase_alphanumeric_prefix_queries() -> None:
 
 @pytest.mark.parametrize(
     "raw",
-    ["x' OR '1'='1", "a & b | !c", "foo:* <-> bar", "'); DROP TABLE products;--", "(a|b)&!c"],
+    ["x' OR '1'='1", "ab & cd | !ef", "foo:* <-> bar", "'); DROP TABLE products;--", "(ab|cd)&!ef"],
 )
 def test_operators_and_quotes_are_removed(raw: str) -> None:
     query = parse_keywords(raw)
@@ -29,15 +29,21 @@ def test_operators_and_quotes_are_removed(raw: str) -> None:
     )
 
 
-@pytest.mark.parametrize("raw", ["", "   ", "!!!", "-- ; '", "ü"])
+@pytest.mark.parametrize("raw", ["", "   ", "!!!", "-- ; '", "ü", "a", "a e i o u"])
 def test_nothing_searchable_returns_none(raw: str) -> None:
     assert parse_keywords(raw) is None
 
 
-def test_terms_are_deduplicated_and_limited() -> None:
-    query = parse_keywords("a b a c d e f g h i j " + "z" * 100)
+def test_single_letters_are_ignored_but_digits_kept() -> None:
+    query = parse_keywords("Vexel 5 x 15")
     assert query is not None
-    assert query.terms == ("a", "b", "c", "d", "e", "f", "g", "h")
+    assert query.terms == ("vexel", "5", "15")
+
+
+def test_terms_are_deduplicated_and_limited() -> None:
+    query = parse_keywords("aa bb aa cc dd ee ff gg hh ii jj " + "z" * 100)
+    assert query is not None
+    assert query.terms == ("aa", "bb", "cc", "dd", "ee", "ff", "gg", "hh")
     assert len(query.terms) == MAX_TERMS
     long_query = parse_keywords("y" * 100)
     assert long_query is not None

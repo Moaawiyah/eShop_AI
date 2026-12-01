@@ -8,6 +8,8 @@ x-backend-image: &backend-image
   build:
     context: ./backend
   image: eshop-ai-backend:local
+  # Non-database settings come from .env. Each service below blanks the
+  # database credentials it must not hold (`environment` overrides `env_file`).
   env_file:
     - path: .env
       required: false
@@ -63,6 +65,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-eshop}
       POSTGRES_MIGRATION_USER: ${POSTGRES_MIGRATION_USER:-eshop_migrator}
       POSTGRES_MIGRATION_PASSWORD: ${POSTGRES_MIGRATION_PASSWORD:?set POSTGRES_MIGRATION_PASSWORD in .env}
+      POSTGRES_PASSWORD: ""
+      POSTGRES_SUPERUSER_PASSWORD: ""
     depends_on:
       postgres:
         condition: service_healthy
@@ -82,6 +86,9 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-eshop}
       POSTGRES_USER: ${POSTGRES_USER:-eshop_app}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # The application role only: never the migration or superuser password.
+      POSTGRES_MIGRATION_PASSWORD: ""
+      POSTGRES_SUPERUSER_PASSWORD: ""
     depends_on:
       migrate:
         condition: service_completed_successfully

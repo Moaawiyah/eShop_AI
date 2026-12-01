@@ -20,9 +20,13 @@ from app.modules.catalog.models import Product
 from app.modules.catalog.query_text import KeywordQuery
 from app.modules.inventory import Availability, availability_rows
 
+# Only the most relevant matches are listed, counted and faceted. The cap is applied
+# before every other filter, so facet counts still equal the filtered results.
+MAX_KEYWORD_MATCHES = 1_000
+
 
 async def keyword_matches(session: AsyncSession, query: KeywordQuery) -> list[int]:
-    """IDs of active products matching the keywords, most relevant first.
+    """IDs of the most relevant active products matching the keywords, best first.
 
     Evaluated once per request: whole-query trigram similarity cannot use an
     index, so it runs only on rows the index-backed prefilter selects."""
@@ -36,6 +40,7 @@ async def keyword_matches(session: AsyncSession, query: KeywordQuery) -> list[in
             keyword_match(query),
         )
         .order_by(keyword_rank(query).desc(), Product.id.asc())
+        .limit(MAX_KEYWORD_MATCHES)
     )
     return list((await session.scalars(statement)).all())
 
