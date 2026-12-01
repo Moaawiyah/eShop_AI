@@ -12,7 +12,6 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import ValidationError
-from sqlalchemy import text
 
 from app.core.logging import configure_logging
 from app.core.settings import Settings
@@ -32,7 +31,6 @@ from perf.loader import load_dataset
 
 logger = logging.getLogger("perf")
 DEFAULT_OUTPUT_DIR = Path(".perf-data")
-ANALYZE_TABLES = "products, product_specs, product_reviews, product_images, inventory_items"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -66,9 +64,6 @@ async def run_load(settings: Settings, args: argparse.Namespace, size: DatasetSi
     try:
         async with database.session() as session, session.begin():
             counts = await load_dataset(session, dataset)
-        async with database.session() as session:
-            await session.execute(text(f"ANALYZE {ANALYZE_TABLES}"))  # no-op without ownership
-            await session.commit()
     finally:
         await database.dispose()
     logger.info("Loaded in %.1f s: %s", time.perf_counter() - started, counts)

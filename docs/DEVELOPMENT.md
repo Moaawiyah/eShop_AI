@@ -382,7 +382,9 @@ POSTGRES_DB=eshop_perf uv run alembic upgrade head
 uv run python -m perf generate --output .perf-data
 # 3. Load products into the performance database (replaces its previous data)
 POSTGRES_DB=eshop_perf uv run python -m perf load
-# 4. Benchmark catalog queries (JSON to stdout, or --output result.json)
+# 4. Refresh planner statistics (the table owner, i.e. the migration role)
+docker compose exec postgres psql -U eshop_migrator -d eshop_perf -c ANALYZE
+# 5. Benchmark catalog queries (JSON to stdout, or --output result.json)
 POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 ```
 
@@ -391,6 +393,9 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
   `production`. `load` deletes all catalog and inventory rows of that database
   first, so it never touches `eshop` or `eshop_test`. It is never run at
   application start-up.
+- Run step 4 before measuring: right after a reload the planner has no
+  statistics for the new rows, and the first measurements can be several
+  times slower until autovacuum analyzes the tables.
 - `generate` writes `products.jsonl`, `customers.jsonl`, `orders.jsonl` and
   `manifest.json` (seed, version, counts, SHA-256 per file). `load` generates
   the same data in memory from `--seed` (same options as `generate`:
