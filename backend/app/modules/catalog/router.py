@@ -7,7 +7,8 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Path, Query
 
 from app.database.session import SessionDep
-from app.modules.catalog.params import ProductListParams
+from app.modules.catalog.listing import ProductListing
+from app.modules.catalog.params import ProductListParams, SearchParams
 from app.modules.catalog.schemas import (
     CategoryDetailResponse,
     CategoryTreeResponse,
@@ -22,6 +23,13 @@ NOT_FOUND: dict[int | str, dict[str, Any]] = {
     404: {"description": "Not found (problem details)."},
     422: {"description": "Invalid parameters (problem details)."},
 }
+
+FILTER_HELP = (
+    "Attribute filters for the selected `category`: `attr.<key>=<value>` (repeat to"
+    " combine values with OR) and, for numeric attributes, `attr.<key>.min` and"
+    " `attr.<key>.max`. Keys come from the category's facets. Unknown parameters"
+    " return 422."
+)
 
 router = APIRouter(tags=["catalog"])
 
@@ -50,14 +58,29 @@ async def get_category(slug: SlugPath, session: SessionDep) -> CategoryDetailRes
 @router.get(
     "/products",
     operation_id="catalog_list_products",
-    summary="Paginated active products",
+    summary="Paginated active products with filters and facets",
+    description=FILTER_HELP,
     response_model=ProductListResponse,
     responses=NOT_FOUND,
 )
 async def list_products(
     params: Annotated[ProductListParams, Query()], session: SessionDep
 ) -> ProductListResponse:
-    return await CatalogService(session).list_products(params)
+    return await ProductListing(session).run(params)
+
+
+@router.get(
+    "/search",
+    operation_id="catalog_search_products",
+    summary="Keyword search with typo tolerance, filters and facets",
+    description=FILTER_HELP,
+    response_model=ProductListResponse,
+    responses=NOT_FOUND,
+)
+async def search_products(
+    params: Annotated[SearchParams, Query()], session: SessionDep
+) -> ProductListResponse:
+    return await ProductListing(session).run(params)
 
 
 @router.get(

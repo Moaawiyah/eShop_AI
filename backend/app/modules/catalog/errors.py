@@ -17,3 +17,11 @@ class ProductNotFoundError(AppError):
     status_code = 404
     code = "product_not_found"
     title = "Product not found"
+
+
+class InvalidFilterError(AppError):
+    """A filter names an attribute outside the category schema or has a bad value."""
+
+    status_code = 422
+    code = "invalid_filter"
+    title = "Invalid filter"

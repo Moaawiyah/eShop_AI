@@ -83,9 +83,38 @@ class Pagination(Model):
     total_pages: int
 
 
+class FacetValue(Model):
+    value: str = Field(description="Query parameter value that selects this option.")
+    label: str
+    count: int = Field(description="Results if this value is selected (other facets applied).")
+
+
+class PriceRange(Model):
+    min_cents: int | None
+    max_cents: int | None
+
+
+class AttributeFacet(Model):
+    key: str = Field(description="Filter with `attr.<key>` (or `.min`/`.max` when numeric).")
+    name: str
+    data_type: Literal["numeric", "text", "boolean"]
+    unit: str | None
+    values: list[FacetValue]
+
+
+class Facets(Model):
+    categories: list[FacetValue] = Field(description="Subcategories of the current category.")
+    brands: list[FacetValue]
+    availability: list[FacetValue]
+    rating: list[FacetValue] = Field(description="`rating_min` thresholds.")
+    price: PriceRange
+    attributes: list[AttributeFacet] = Field(description="Only when a category is selected.")
+
+
 class ProductListResponse(Model):
     items: list[ProductSummary]
     pagination: Pagination
+    facets: Facets
 
 
 class Specification(Model):
