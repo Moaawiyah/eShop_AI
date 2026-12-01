@@ -72,5 +72,18 @@ async def test_error_after_response_started_is_logged_without_second_response(
     assert error["exc_type"] == "builtins.RuntimeError"
     access = next(r for r in log_capture.records if r["logger"] == "app.api.access")
     assert access["status_code"] == 200
+    assert access["response_aborted"] is True
     assert "never-logged-message" not in log_capture.text
     assert get_request_id() is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("inner", "status"), [(ok_app, 200), (failing_app, 500)])
+async def test_access_log_marks_only_post_start_failures_as_aborted(
+    inner: ASGIApp, status: int, log_capture: LogCapture
+) -> None:
+    configure_logging("INFO", "json")
+    await run(inner)
+    access = next(r for r in log_capture.records if r["logger"] == "app.api.access")
+    assert access["status_code"] == status
+    assert access["response_aborted"] is False

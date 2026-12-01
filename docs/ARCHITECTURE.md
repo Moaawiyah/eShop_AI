@@ -650,14 +650,16 @@ Implemented contract (SHOP-012):
   `https://eshop-ai.local/problems/<code-with-dashes>`. Validation `errors`
   contain only field paths and error codes, never input values.
 - Unexpected exceptions are caught by the request middleware, logged at
-  ERROR and answered with a generic 500.
+  ERROR and answered with a generic 500. If the response has already
+  started, no second response is sent: the server aborts the connection
+  and the access log marks the request with `response_aborted: true`.
 
 Logging: one JSON object per line on stdout with `timestamp` (UTC, ms,
 `Z`), `level`, `service`, `logger`, `event`, `correlation_id` (null outside
 a request) and any `extra` fields that do not override core fields. The access log (`app.api.access`,
 "request completed") records `method`, `route` (matched template or
-`<unmatched>`, never the raw path or query), `status_code` and
-`duration_ms`. Keys containing password, secret, token, authorization,
+`<unmatched>`, never the raw path or query), `status_code` (as sent),
+`response_aborted` and `duration_ms`. Keys containing password, secret, token, authorization,
 cookie, session, csrf, api_key or credential are replaced with
 `[REDACTED]` by the formatter. Exceptions are logged as `exc_type` and
 `exc_frames` only, never the message. `LOG_LEVEL` and `LOG_FORMAT`

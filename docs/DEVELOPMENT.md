@@ -482,7 +482,7 @@ The response echoes `X-Request-ID` (invalid values are replaced by a
 generated one); search the logs for it. Example JSON line:
 
 ```json
-{"timestamp": "2026-11-28T12:55:21.787Z", "level": "INFO", "service": "eshop-backend", "logger": "app.api.access", "event": "request completed", "correlation_id": "my-test-request-01", "method": "GET", "route": "/api/v1/example/{id}", "status_code": 200, "duration_ms": 0.166}
+{"timestamp": "2026-11-28T12:55:21.787Z", "level": "INFO", "service": "eshop-backend", "logger": "app.api.access", "event": "request completed", "correlation_id": "my-test-request-01", "method": "GET", "route": "/api/v1/example/{id}", "status_code": 200, "response_aborted": false, "duration_ms": 0.166}
 ```
 
 ## 13. Branch Workflow
