@@ -13,3 +13,5 @@ tests
 scripts
 Dockerfile
 .dockerignore
+.perf-data
+perf

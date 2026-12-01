@@ -345,6 +345,46 @@ committed files for personal convenience.
 - Dropping or resetting a shared or cloud database is a destructive
   operation and requires explicit owner approval.
 
+### 8.2 Performance dataset (SHOP-028)
+
+A deterministic synthetic dataset (FR-IMP-024, AC-028) for performance
+measurements: 10,000 products across eight top-level categories (with
+specifications, synthetic reviews, images and stock in all three availability
+categories), 500 customers and 5,000 orders. It is generated from a fixed seed
+(default `20261201`, version `perf-v1`); the same seed gives byte-identical
+output. The tooling lives in `backend/perf/` (outside `app`, so it never ships
+in the backend image) and runs from `backend/`:
+
+```bash
+# 1. Create the schema in the dedicated database (migration role; once)
+POSTGRES_DB=eshop_perf uv run alembic upgrade head
+# 2. Write the dataset files (default directory .perf-data/, git-ignored)
+uv run python -m perf generate --output .perf-data
+# 3. Load products into the performance database (replaces its previous data)
+POSTGRES_DB=eshop_perf uv run python -m perf load
+# 4. Benchmark catalog queries (JSON to stdout, or --output result.json)
+POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
+```
+
+- **Guard:** `load` and `benchmark` refuse to run (exit 1, logged reason, no
+  writes) unless `POSTGRES_DB` ends in `_perf` and `APP_ENV` is not
+  `production`. `load` deletes all catalog and inventory rows of that database
+  first, so it never touches `eshop` or `eshop_test`. It is never run at
+  application start-up.
+- `generate` writes `products.jsonl`, `customers.jsonl`, `orders.jsonl` and
+  `manifest.json` (seed, version, counts, SHA-256 per file). `load` generates
+  the same data in memory from `--seed` (same options as `generate`:
+  `--products`, `--customers`, `--orders`).
+- **Customers and orders exist only as files.** Their tables arrive in M3 and
+  M4; loading them is deferred until then.
+- The benchmark runs eight scenarios in-process through `CatalogService`
+  (single client, 20 warm-up and 200 measured iterations by default) and
+  records min, p50, p95 and max with commit SHA, versions, platform, CPU count,
+  dataset version, seed and row counts. NFR-PERF-001 (listing p95 at most
+  300 ms) and NFR-PERF-002 (detail p95 at most 200 ms) are defined for the PE-1
+  load test (SHOP-081, HTTP, 20 virtual users), so the result is an indicative
+  baseline only. Add scenarios (for example search) in `perf/scenarios.py`.
+
 ## 9. Command Reference
 
 | Purpose | Command (run from) | Availability |
@@ -383,6 +423,9 @@ committed files for personal convenience.
 | Apply migrations | `uv run alembic upgrade head` (`backend/`; current revision: `uv run alembic current`) | **Available now** |
 | Roll back one migration | `uv run alembic downgrade -1` (`backend/`; local database only) | **Available now** |
 | Integration tests only | `uv run pytest tests/integration` (`backend/`; needs PostgreSQL running) | **Available now** |
+| Generate performance dataset files | `uv run python -m perf generate --output .perf-data` (`backend/`; see section 8.2) | **Available now** |
+| Load performance dataset | `POSTGRES_DB=eshop_perf uv run python -m perf load` (`backend/`; refuses non-`_perf` databases) | **Available now** |
+| Benchmark catalog queries | `POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json` (`backend/`) | **Available now** |
 | Seed demo data | Seeder command defined in SHOP-025 (`backend/`) | M2 |
 | End-to-end tests | Tool per UD-12 (SHOP-030) | M3 |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |

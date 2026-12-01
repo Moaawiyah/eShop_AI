@@ -106,11 +106,11 @@ jobs:
       - name: Ruff format check
         run: uv run ruff format --check .
       - name: Mypy
-        run: uv run mypy app
+        run: uv run mypy app perf
       - name: Import contracts
         run: uv run lint-imports
       - name: Tests with coverage (unit, API and PostgreSQL integration)
-        run: uv run pytest --cov=app --cov-branch --cov-report=term-missing --cov-report=xml
+        run: uv run pytest --cov=app --cov=perf --cov-branch --cov-report=term-missing --cov-report=xml
       - name: Coverage summary
         run: |
           {

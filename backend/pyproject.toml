@@ -39,6 +39,8 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "C4", "RUF", "N", "PT", "ASYNC",
 [tool.ruff.lint.per-file-ignores]
 # pytest relies on bare assert statements; tests use obvious fake credentials.
 "tests/**" = ["S101", "S105", "S106"]
+# Seeded `random.Random` is the point: reproducible synthetic data, never security-relevant.
+"perf/**" = ["S311"]
 
 [tool.ruff.format]
 docstring-code-format = true
@@ -47,7 +49,7 @@ docstring-code-format = true
 python_version = "3.13"
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["app"]
+files = ["app", "perf"]
 warn_unreachable = true
 
 [tool.pydantic-mypy]
@@ -56,7 +58,7 @@ init_typed = true
 warn_required_dynamic_aliases = true
 
 [tool.coverage.run]
-source = ["app"]
+source = ["app", "perf"]
 branch = true
 # SQLAlchemy's async layer switches greenlets; trace them so awaited code is measured.
 concurrency = ["thread", "greenlet"]

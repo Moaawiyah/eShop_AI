@@ -1,0 +1,81 @@
+"""CLI refusals: performance data never goes into the demo or production database."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from app.core.settings import Settings
+from perf import cli
+from perf.guard import RefusedError, ensure_perf_target
+
+
+def explode(*_: object, **__: object) -> None:
+    raise AssertionError("the database must not be touched")
+
+
+@pytest.fixture(autouse=True)
+def no_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli, "Database", explode)
+
+
+@pytest.mark.parametrize("command", ["load", "benchmark"])
+def test_refuses_non_perf_database(
+    command: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("POSTGRES_DB", "eshop")
+    with caplog.at_level(logging.ERROR):
+        assert cli.main([command]) == 1
+    assert "does not end in '_perf'" in caplog.text
+
+
+def test_refuses_production(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("POSTGRES_DB", "eshop_perf")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "x")
+    monkeypatch.setenv("ALLOWED_ORIGINS", "https://shop.example.test")
+    with caplog.at_level(logging.ERROR):
+        assert cli.main(["load"]) == 1
+    assert "production" in caplog.text
+
+
+def test_invalid_configuration_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES_DB", "Not-Valid!")
+    assert cli.main(["load"]) == 1
+
+
+def test_guard_accepts_only_perf_databases(make_settings: Callable[..., Settings]) -> None:
+    ensure_perf_target(make_settings(postgres_db="eshop_perf"))
+    with pytest.raises(RefusedError):
+        ensure_perf_target(make_settings(postgres_db="eshop_test"))
+
+
+@pytest.mark.parametrize(
+    "argv", [[], ["unknown"], ["generate", "--bogus"], ["load", "--input", "x"]]
+)
+def test_unknown_arguments_exit_2(argv: list[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(argv)
+    assert exit_info.value.code == 2
+
+
+def test_invalid_size_exits_2() -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["generate", "--products", "3"])
+    assert exit_info.value.code == 2
+
+
+def test_generate_writes_files(tmp_path: Path) -> None:
+    out = tmp_path / "data"
+    assert cli.main(["generate", "--output", str(out), "--products", "40", "--orders", "5"]) == 0
+    assert sorted(p.name for p in out.iterdir()) == [
+        "customers.jsonl",
+        "manifest.json",
+        "orders.jsonl",
+        "products.jsonl",
+    ]
