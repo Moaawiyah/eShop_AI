@@ -467,7 +467,7 @@ Each milestone adds its own criteria below.
 | SHOP-022 | Extend Docker Compose with PostgreSQL (health checks, localhost-only ports, named volume) | MVP | Highest | 1 | SHOP-020, SHOP-122 | Done (PR #32) |
 | SHOP-023 | SQLAlchemy setup, Alembic migrations, migration upgrade/downgrade check in CI | MVP | Highest | 2 | SHOP-022 | Done (PR #32) |
 | SHOP-024 | Catalog domain model: category hierarchy, attribute schemas, products, images, cents pricing, status, source metadata, availability categories | MVP | Highest | 3 | SHOP-021, SHOP-023 | Done (PR #33) |
-| SHOP-025 | Deterministic demo data seeder: ≥ 50 products across eight categories with specifications, prices, stock and labeled demo reviews | MVP | Highest | 2 | SHOP-024 | To Do |
+| SHOP-025 | Deterministic demo data seeder: ≥ 50 products across eight categories with specifications, prices, stock and labeled demo reviews | MVP | Highest | 2 | SHOP-024 | Done (PR #35) |
 | SHOP-026 | Catalog read API: categories, paginated listings, product details (availability categories only) | MVP | Highest | 2 | SHOP-024 | Done (PR #34) |
 | SHOP-027 | Search and facets API: keyword search with typo tolerance, facet counts, filters, sorting | MVP | High | 3 | SHOP-021, SHOP-026 | To Do |
 | SHOP-028 | Synthetic performance dataset generator (10,000 products, 500 customers, 5,000 orders) | MVP | Medium | 1 | SHOP-025 | To Do |

@@ -1,0 +1,2594 @@
+{
+  "products": [
+    {
+      "external_id": "demo-0001",
+      "sku": "LC-GL-0001",
+      "slug": "vexel-strider-15-gaming-laptop",
+      "name": "Vexel Strider 15 Gaming Laptop",
+      "brand": "Vexel",
+      "category": "laptops-computers/laptops/gaming-laptops",
+      "mpn": "VX-STR15-A1",
+      "description": "A 15.6 inch gaming laptop with a fast 165 Hz screen and a vapor chamber cooling system. Handles current games at high settings.",
+      "price_cents": 149999,
+      "list_price_cents": 164999,
+      "status": "active",
+      "released_on": "2025-09-14",
+      "stock": {
+        "on_hand": 23,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "cpu": "Vexel V9 12-core 4.2 GHz",
+        "ram_gb": 16,
+        "storage_gb": 1000,
+        "os": "Strata OS 11",
+        "screen_size_in": 15.6,
+        "weight_kg": 2.3,
+        "battery_hours": 7,
+        "gpu": "Arcwave AX 760 class",
+        "refresh_rate_hz": 165
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Dev",
+          "rating": 5,
+          "title": "Smooth at high settings",
+          "body": "Runs every game I own at high settings and the screen is very fluid. Fans are audible under load but not annoying."
+        },
+        {
+          "author": "Demo shopper Kira",
+          "rating": 4,
+          "title": "Great value",
+          "body": "Strong performance for the price. The keyboard feels good, though battery life away from a socket is short."
+        },
+        {
+          "author": "Demo shopper Rosa",
+          "rating": 3,
+          "title": "Heavy to carry",
+          "body": "Performance is fine but it is bulkier than I expected and the charger is large."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0002",
+      "sku": "LC-GL-0002",
+      "slug": "orbiton-titan-17-gaming-laptop",
+      "name": "Orbiton Titan 17 Gaming Laptop",
+      "brand": "Orbiton",
+      "category": "laptops-computers/laptops/gaming-laptops",
+      "mpn": "OB-TT17-B2",
+      "description": "A large 17.3 inch desktop replacement with a 240 Hz display, 32 GB of memory and a high-wattage graphics card.",
+      "price_cents": 219999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2026-02-03",
+      "stock": {
+        "on_hand": 8,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "cpu": "Orbiton Apex 16-core 4.8 GHz",
+        "ram_gb": 32,
+        "storage_gb": 2000,
+        "os": "Strata OS 11",
+        "screen_size_in": 17.3,
+        "weight_kg": 3.0,
+        "battery_hours": 6,
+        "gpu": "Arcwave AX 790 class",
+        "refresh_rate_hz": 240
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Grace",
+          "rating": 5,
+          "title": "Desktop power on a desk",
+          "body": "Easily the fastest laptop I have used. The 240 Hz panel makes fast shooters feel great."
+        },
+        {
+          "author": "Demo shopper Noah",
+          "rating": 2,
+          "title": "Runs hot",
+          "body": "Performance is excellent but the chassis gets very warm after an hour of play and the fans are loud."
+        },
+        {
+          "author": "Demo shopper Uma",
+          "rating": 4,
+          "title": "Impressive display",
+          "body": "Bright, sharp screen and plenty of ports. Too heavy to take anywhere regularly."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0003",
+      "sku": "LC-UB-0003",
+      "slug": "lumora-aero-14-ultrabook",
+      "name": "Lumora Aero 14 Ultrabook",
+      "brand": "Lumora",
+      "category": "laptops-computers/laptops/ultrabooks",
+      "mpn": "LM-AER14-C1",
+      "description": "A thin 14 inch ultrabook weighing 1.2 kg with all-day battery life and a quiet fanless-feeling design for work and study.",
+      "price_cents": 129999,
+      "list_price_cents": 149999,
+      "status": "active",
+      "released_on": "2025-05-20",
+      "stock": {
+        "on_hand": 41,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "cpu": "Lumora L5 8-core 3.6 GHz",
+        "ram_gb": 16,
+        "storage_gb": 512,
+        "os": "Strata OS 11",
+        "screen_size_in": 14.0,
+        "weight_kg": 1.2,
+        "battery_hours": 16
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Jonas",
+          "rating": 5,
+          "title": "Lasts all day",
+          "body": "I get through a full workday on a single charge. Light enough to forget in my bag."
+        },
+        {
+          "author": "Demo shopper Quinn",
+          "rating": 4,
+          "title": "Solid everyday laptop",
+          "body": "Fast enough for documents, browsing and video calls. Speakers are a little thin."
+        },
+        {
+          "author": "Demo shopper Yara",
+          "rating": 3,
+          "title": "Fine but plain",
+          "body": "Does what it should. Wish it had a few more ports."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0004",
+      "sku": "LC-UB-0004",
+      "slug": "zenvara-slate-13-ultrabook",
+      "name": "Zenvara Slate 13 Ultrabook",
+      "brand": "Zenvara",
+      "category": "laptops-computers/laptops/ultrabooks",
+      "mpn": "ZV-SLT13-A1",
+      "description": "An affordable 13.3 inch ultrabook running a lightweight cloud-focused operating system, suited to browsing and schoolwork.",
+      "price_cents": 99999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2024-11-08",
+      "stock": {
+        "on_hand": 0,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "cpu": "Zenvara Z3 6-core 3.2 GHz",
+        "ram_gb": 8,
+        "storage_gb": 256,
+        "os": "Lumen OS",
+        "screen_size_in": 13.3,
+        "weight_kg": 1.1,
+        "battery_hours": 12
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Maya",
+          "rating": 4,
+          "title": "Good for school",
+          "body": "Boots quickly and handles web apps without fuss. Storage fills up if you keep local files."
+        },
+        {
+          "author": "Demo shopper Tara",
+          "rating": 2,
+          "title": "Limited multitasking",
+          "body": "With many tabs open it slows down. Fine for light use only."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0005",
+      "sku": "LC-UB-0005",
+      "slug": "quillon-prism-16-ultrabook",
+      "name": "Quillon Prism 16 Ultrabook",
+      "brand": "Quillon",
+      "category": "laptops-computers/laptops/ultrabooks",
+      "mpn": "QL-PRM16-D1",
+      "description": "A 16 inch ultrabook with 32 GB of memory and a roomy screen, aimed at creators who want power without much weight.",
+      "price_cents": 159999,
+      "list_price_cents": 174999,
+      "status": "active",
+      "released_on": "2026-04-17",
+      "stock": {
+        "on_hand": 12,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "cpu": "Quillon Q7 10-core 3.9 GHz",
+        "ram_gb": 32,
+        "storage_gb": 1000,
+        "os": "Strata OS 11",
+        "screen_size_in": 16.0,
+        "weight_kg": 1.5,
+        "battery_hours": 14
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Priya",
+          "rating": 5,
+          "title": "Roomy and light",
+          "body": "The big screen is a pleasure for editing and it is far lighter than other 16 inch machines."
+        },
+        {
+          "author": "Demo shopper Wren",
+          "rating": 4,
+          "title": "Quiet performer",
+          "body": "Stays cool during photo work. Battery is good but not class leading."
+        },
+        {
+          "author": "Demo shopper Elena",
+          "rating": 4,
+          "title": "Great keyboard",
+          "body": "Typing is comfortable and the trackpad is large and accurate."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0006",
+      "sku": "LC-DT-0006",
+      "slug": "helion-works-forge-tower-desktop",
+      "name": "Helion Works Forge Tower Desktop",
+      "brand": "Helion Works",
+      "category": "laptops-computers/desktop-computers",
+      "mpn": "HW-FRG-T1",
+      "description": "A mid-size tower desktop with a capable graphics card and room to upgrade storage and memory later.",
+      "price_cents": 179999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-07-02",
+      "stock": {
+        "on_hand": 15,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "cpu": "Vexel V9 12-core 4.2 GHz",
+        "ram_gb": 32,
+        "storage_gb": 1000,
+        "os": "Strata OS 11",
+        "form_factor": "Tower",
+        "gpu": "Arcwave AX 760 class"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Sam",
+          "rating": 5,
+          "title": "Easy to upgrade",
+          "body": "Tool-free side panel made adding a drive simple. Runs cool and quiet."
+        },
+        {
+          "author": "Demo shopper Ava",
+          "rating": 4,
+          "title": "Good all-rounder",
+          "body": "Handles gaming and video editing well. Cable management inside could be tidier."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0007",
+      "sku": "LC-DT-0007",
+      "slug": "brightlane-cube-mini-desktop",
+      "name": "Brightlane Cube Mini Desktop",
+      "brand": "Brightlane",
+      "category": "laptops-computers/desktop-computers",
+      "mpn": "BL-CUB-M2",
+      "description": "A palm-sized mini desktop running Linux, ideal for a home office, media centre or a small server.",
+      "price_cents": 69999,
+      "list_price_cents": 79999,
+      "status": "active",
+      "released_on": "2025-10-26",
+      "stock": {
+        "on_hand": 60,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "cpu": "Zenvara Z3 6-core 3.2 GHz",
+        "ram_gb": 16,
+        "storage_gb": 512,
+        "os": "Linux",
+        "form_factor": "Mini PC",
+        "gpu": "Integrated graphics"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Victor",
+          "rating": 5,
+          "title": "Tiny and silent",
+          "body": "Sits behind my monitor and I never hear it. Perfect for office work."
+        },
+        {
+          "author": "Demo shopper Dev",
+          "rating": 3,
+          "title": "Not for gaming",
+          "body": "Integrated graphics are limited, as expected. Great as a work machine."
+        },
+        {
+          "author": "Demo shopper Kira",
+          "rating": 4,
+          "title": "Easy Linux setup",
+          "body": "Everything worked out of the box, including Wi-Fi and Bluetooth."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0008",
+      "sku": "ST-FP-0008",
+      "slug": "tarsa-nova-x-pro-phone",
+      "name": "Tarsa Nova X Pro Phone",
+      "brand": "Tarsa",
+      "category": "smartphones-tablets/smartphones/flagship-phones",
+      "mpn": "TR-NVX-P1",
+      "description": "A flagship phone with a bright 6.7 inch display, a 50 megapixel main camera and a two-day battery.",
+      "price_cents": 109999,
+      "list_price_cents": 119999,
+      "status": "active",
+      "released_on": "2026-09-12",
+      "stock": {
+        "on_hand": 34,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "storage_gb": 256,
+        "ram_gb": 12,
+        "screen_size_in": 6.7,
+        "os": "Aurora OS",
+        "camera_mp": 50,
+        "battery_mah": 5000,
+        "has_5g": true
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Zane",
+          "rating": 5,
+          "title": "Excellent camera",
+          "body": "Photos are sharp in low light and the battery easily lasts two days."
+        },
+        {
+          "author": "Demo shopper Grace",
+          "rating": 4,
+          "title": "Premium feel",
+          "body": "Screen is gorgeous and the phone feels fast. Charging speed is only average."
+        },
+        {
+          "author": "Demo shopper Noah",
+          "rating": 2,
+          "title": "Pricey",
+          "body": "It is a great phone but the price is steep for what you get over cheaper models."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0009",
+      "sku": "ST-FP-0009",
+      "slug": "lumora-halo-12-phone",
+      "name": "Lumora Halo 12 Phone",
+      "brand": "Lumora",
+      "category": "smartphones-tablets/smartphones/flagship-phones",
+      "mpn": "LM-HAL12-A1",
+      "description": "A refined 6.5 inch phone with a 48 megapixel camera and a clean, smooth software experience.",
+      "price_cents": 89999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2026-03-09",
+      "stock": {
+        "on_hand": 3,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "storage_gb": 256,
+        "ram_gb": 8,
+        "screen_size_in": 6.5,
+        "os": "Lumen OS",
+        "camera_mp": 48,
+        "battery_mah": 4800,
+        "has_5g": true
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Chloe",
+          "rating": 5,
+          "title": "Clean and fast",
+          "body": "Software is smooth with no clutter. Camera results are consistently good."
+        },
+        {
+          "author": "Demo shopper Jonas",
+          "rating": 4,
+          "title": "Comfortable size",
+          "body": "Easy to use one-handed. Wish the battery were a little larger."
+        },
+        {
+          "author": "Demo shopper Quinn",
+          "rating": 3,
+          "title": "Average speakers",
+          "body": "Everything else is great but the speaker sounds thin."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0010",
+      "sku": "ST-BP-0010",
+      "slug": "corvane-spark-lite-phone",
+      "name": "Corvane Spark Lite Phone",
+      "brand": "Corvane",
+      "category": "smartphones-tablets/smartphones/budget-phones",
+      "mpn": "CV-SPK-L1",
+      "description": "A budget phone with a large 6.5 inch screen and a five-day-style standby battery for everyday calls and messaging.",
+      "price_cents": 17999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-08-15",
+      "stock": {
+        "on_hand": 120,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "storage_gb": 64,
+        "ram_gb": 4,
+        "screen_size_in": 6.5,
+        "os": "Aurora OS",
+        "camera_mp": 13,
+        "battery_mah": 5000,
+        "has_5g": false
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Farid",
+          "rating": 4,
+          "title": "Does the basics",
+          "body": "Calls, messages and maps all work well. The battery lasts ages."
+        },
+        {
+          "author": "Demo shopper Maya",
+          "rating": 2,
+          "title": "Slow camera",
+          "body": "The camera is slow to focus and photos are soft indoors."
+        },
+        {
+          "author": "Demo shopper Tara",
+          "rating": 3,
+          "title": "Fair for the price",
+          "body": "You get what you pay for. Fine as a backup phone."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0011",
+      "sku": "ST-BP-0011",
+      "slug": "solvik-pebble-5g-phone",
+      "name": "Solvik Pebble 5G Phone",
+      "brand": "Solvik",
+      "category": "smartphones-tablets/smartphones/budget-phones",
+      "mpn": "SV-PBL-5G",
+      "description": "A low-cost 5G phone with 128 GB of storage and a 50 megapixel camera for first-time smartphone owners.",
+      "price_cents": 24999,
+      "list_price_cents": 29999,
+      "status": "active",
+      "released_on": "2025-12-01",
+      "stock": {
+        "on_hand": 0,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "storage_gb": 128,
+        "ram_gb": 6,
+        "screen_size_in": 6.6,
+        "os": "Aurora OS",
+        "camera_mp": 50,
+        "battery_mah": 5000,
+        "has_5g": true
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Iris",
+          "rating": 5,
+          "title": "Great starter phone",
+          "body": "5G speeds at a low price. Setup took minutes."
+        },
+        {
+          "author": "Demo shopper Priya",
+          "rating": 4,
+          "title": "Good value",
+          "body": "Display is bright enough outdoors and the camera is decent in daylight."
+        },
+        {
+          "author": "Demo shopper Wren",
+          "rating": 3,
+          "title": "Some lag",
+          "body": "Occasionally stutters when switching between several apps."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0012",
+      "sku": "ST-TB-0012",
+      "slug": "orbiton-slate-pad-11-tablet",
+      "name": "Orbiton Slate Pad 11 Tablet",
+      "brand": "Orbiton",
+      "category": "smartphones-tablets/tablets",
+      "mpn": "OB-SLP-11",
+      "description": "An 11 inch tablet with stylus support, a sharp screen and enough power for note taking, streaming and light drawing.",
+      "price_cents": 39999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-03-30",
+      "stock": {
+        "on_hand": 48,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "storage_gb": 128,
+        "ram_gb": 6,
+        "screen_size_in": 11.0,
+        "os": "Lumen OS",
+        "has_cellular": false,
+        "stylus_support": true
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Leo",
+          "rating": 5,
+          "title": "Perfect for notes",
+          "body": "The stylus feels natural and handwriting recognition works well."
+        },
+        {
+          "author": "Demo shopper Sam",
+          "rating": 4,
+          "title": "Nice screen",
+          "body": "Great for video and reading. Speakers could be louder."
+        },
+        {
+          "author": "Demo shopper Ava",
+          "rating": 3,
+          "title": "Stylus sold separately",
+          "body": "Works nicely, but it is an extra cost I did not expect."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0013",
+      "sku": "ST-TB-0013",
+      "slug": "quillon-canvas-tab-12-tablet",
+      "name": "Quillon Canvas Tab 12 Tablet",
+      "brand": "Quillon",
+      "category": "smartphones-tablets/tablets",
+      "mpn": "QL-CNV-12",
+      "description": "A 12.4 inch cellular-ready tablet with a large display and a precise stylus for sketching and document work.",
+      "price_cents": 64999,
+      "list_price_cents": 74999,
+      "status": "active",
+      "released_on": "2026-01-22",
+      "stock": {
+        "on_hand": 5,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "storage_gb": 256,
+        "ram_gb": 8,
+        "screen_size_in": 12.4,
+        "os": "Aurora OS",
+        "has_cellular": true,
+        "stylus_support": true
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Omar",
+          "rating": 5,
+          "title": "Big canvas for drawing",
+          "body": "Stylus latency is very low and the big screen is a joy for sketching."
+        },
+        {
+          "author": "Demo shopper Victor",
+          "rating": 4,
+          "title": "Cellular works well",
+          "body": "Connected right away on mobile data. Battery drains faster on cellular."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0014",
+      "sku": "ST-TB-0014",
+      "slug": "brightlane-kid-tab-8-tablet",
+      "name": "Brightlane Kid Tab 8 Tablet",
+      "brand": "Brightlane",
+      "category": "smartphones-tablets/tablets",
+      "mpn": "BL-KID-08",
+      "description": "A compact 8 inch tablet with a protective bumper case and parental controls, designed for young children.",
+      "price_cents": 12999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2024-10-05",
+      "stock": {
+        "on_hand": 90,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "storage_gb": 32,
+        "ram_gb": 3,
+        "screen_size_in": 8.0,
+        "os": "Aurora OS",
+        "has_cellular": false,
+        "stylus_support": false
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Rosa",
+          "rating": 5,
+          "title": "Survived many drops",
+          "body": "My child has dropped it more than once and it still works fine."
+        },
+        {
+          "author": "Demo shopper Zane",
+          "rating": 3,
+          "title": "Limited storage",
+          "body": "Fills up quickly with games and videos. A memory card would help."
+        },
+        {
+          "author": "Demo shopper Grace",
+          "rating": 4,
+          "title": "Easy parental controls",
+          "body": "Setting screen time limits was simple and clear."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0015",
+      "sku": "TV-OL-0015",
+      "slug": "lumora-lux-65-oled-tv",
+      "name": "Lumora Lux 65 OLED TV",
+      "brand": "Lumora",
+      "category": "tvs-monitors/tvs/oled-tvs",
+      "mpn": "LM-LUX65-O1",
+      "description": "A 65 inch OLED television with deep blacks, a 120 Hz panel and a simple smart interface.",
+      "price_cents": 179999,
+      "list_price_cents": 219999,
+      "status": "active",
+      "released_on": "2025-04-11",
+      "stock": {
+        "on_hand": 9,
+        "low_stock_threshold": 3
+      },
+      "specs": {
+        "screen_size_in": 65,
+        "resolution": "3840x2160",
+        "refresh_rate_hz": 120,
+        "panel_type": "OLED",
+        "smart_platform": "Lumen TV",
+        "hdr_format": "HDR10+"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Uma",
+          "rating": 5,
+          "title": "Stunning picture",
+          "body": "Blacks are perfect and movies look cinematic in a dark room."
+        },
+        {
+          "author": "Demo shopper Chloe",
+          "rating": 4,
+          "title": "Great for gaming",
+          "body": "Fast response and smooth motion. Reflections can be seen in bright rooms."
+        },
+        {
+          "author": "Demo shopper Jonas",
+          "rating": 3,
+          "title": "Menu is slow",
+          "body": "Picture is superb but the menus lag a little."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0016",
+      "sku": "TV-OL-0016",
+      "slug": "vexel-vista-55-oled-tv",
+      "name": "Vexel Vista 55 OLED TV",
+      "brand": "Vexel",
+      "category": "tvs-monitors/tvs/oled-tvs",
+      "mpn": "VX-VST55-O2",
+      "description": "A 55 inch OLED television that suits smaller living rooms, with vivid colour and wide viewing angles.",
+      "price_cents": 129999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2026-05-19",
+      "stock": {
+        "on_hand": 18,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "screen_size_in": 55,
+        "resolution": "3840x2160",
+        "refresh_rate_hz": 120,
+        "panel_type": "OLED",
+        "smart_platform": "Aurora TV",
+        "hdr_format": "HDR10+"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Yara",
+          "rating": 5,
+          "title": "Perfect size",
+          "body": "Fits our living room well and the colours are rich."
+        },
+        {
+          "author": "Demo shopper Farid",
+          "rating": 4,
+          "title": "Wide viewing angles",
+          "body": "Looks good from every seat. Built-in speakers are only adequate."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0017",
+      "sku": "TV-LT-0017",
+      "slug": "brightlane-clarity-50-led-tv",
+      "name": "Brightlane Clarity 50 LED TV",
+      "brand": "Brightlane",
+      "category": "tvs-monitors/tvs/led-tvs",
+      "mpn": "BL-CLR50-L1",
+      "description": "A 50 inch 4K LED television with an open smart platform and good value for a bedroom or spare room.",
+      "price_cents": 37999,
+      "list_price_cents": 44999,
+      "status": "active",
+      "released_on": "2024-08-12",
+      "stock": {
+        "on_hand": 70,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "screen_size_in": 50,
+        "resolution": "3840x2160",
+        "refresh_rate_hz": 60,
+        "panel_type": "VA",
+        "smart_platform": "Open Linux TV",
+        "hdr_format": "HDR10"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Ben",
+          "rating": 4,
+          "title": "Good bedroom TV",
+          "body": "Sharp picture and quick setup. Sound is a bit flat."
+        },
+        {
+          "author": "Demo shopper Iris",
+          "rating": 3,
+          "title": "Fine for the price",
+          "body": "Does the job. HDR is mild and motion can blur in sports."
+        },
+        {
+          "author": "Demo shopper Priya",
+          "rating": 5,
+          "title": "Easy setup",
+          "body": "Connected to Wi-Fi and updated itself with no trouble."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0018",
+      "sku": "TV-LT-0018",
+      "slug": "zenvara-horizon-75-led-tv",
+      "name": "Zenvara Horizon 75 LED TV",
+      "brand": "Zenvara",
+      "category": "tvs-monitors/tvs/led-tvs",
+      "mpn": "ZV-HRZ75-L2",
+      "description": "A huge 75 inch 120 Hz LED television for movie nights and sport with a bright HDR panel.",
+      "price_cents": 74999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-06-25",
+      "stock": {
+        "on_hand": 0,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "screen_size_in": 75,
+        "resolution": "3840x2160",
+        "refresh_rate_hz": 120,
+        "panel_type": "VA",
+        "smart_platform": "Aurora TV",
+        "hdr_format": "HDR10+"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Elena",
+          "rating": 5,
+          "title": "Cinema at home",
+          "body": "The size is incredible for the money and it is bright in daytime."
+        },
+        {
+          "author": "Demo shopper Leo",
+          "rating": 3,
+          "title": "Local dimming is basic",
+          "body": "Some blooming in dark scenes, but still enjoyable."
+        },
+        {
+          "author": "Demo shopper Sam",
+          "rating": 4,
+          "title": "Great for sport",
+          "body": "Smooth motion on fast action."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0019",
+      "sku": "TV-GM-0019",
+      "slug": "pyrewave-striker-27-gaming-monitor",
+      "name": "Pyrewave Striker 27 Gaming Monitor",
+      "brand": "Pyrewave",
+      "category": "tvs-monitors/monitors/gaming-monitors",
+      "mpn": "PW-STK27-G1",
+      "description": "A 27 inch 1440p gaming monitor with a 165 Hz refresh rate, 1 ms response and adaptive sync.",
+      "price_cents": 44999,
+      "list_price_cents": 49999,
+      "status": "active",
+      "released_on": "2025-02-18",
+      "stock": {
+        "on_hand": 36,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "screen_size_in": 27,
+        "resolution": "2560x1440",
+        "refresh_rate_hz": 165,
+        "panel_type": "IPS",
+        "response_time_ms": 1,
+        "adaptive_sync": true
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Hugo",
+          "rating": 5,
+          "title": "Buttery smooth",
+          "body": "The jump from 60 Hz is dramatic. Colours are good for an IPS gaming panel."
+        },
+        {
+          "author": "Demo shopper Omar",
+          "rating": 4,
+          "title": "Great value",
+          "body": "No dead pixels and the stand is sturdy. Menu navigation is clumsy."
+        },
+        {
+          "author": "Demo shopper Victor",
+          "rating": 3,
+          "title": "Slight backlight bleed",
+          "body": "Mine has a little glow in the corners in dark scenes."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0020",
+      "sku": "TV-GM-0020",
+      "slug": "corvane-eclipse-34-ultrawide-gaming-monitor",
+      "name": "Corvane Eclipse 34 Ultrawide Gaming Monitor",
+      "brand": "Corvane",
+      "category": "tvs-monitors/monitors/gaming-monitors",
+      "mpn": "CV-ECL34-G2",
+      "description": "A curved 34 inch ultrawide monitor at 144 Hz that adds immersion to racing and strategy games.",
+      "price_cents": 69999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2026-07-07",
+      "stock": {
+        "on_hand": 3,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "screen_size_in": 34,
+        "resolution": "3440x1440",
+        "refresh_rate_hz": 144,
+        "panel_type": "VA",
+        "response_time_ms": 1,
+        "adaptive_sync": true
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Kira",
+          "rating": 5,
+          "title": "So immersive",
+          "body": "Racing games feel amazing on this wide screen."
+        },
+        {
+          "author": "Demo shopper Rosa",
+          "rating": 4,
+          "title": "Good contrast",
+          "body": "Deep blacks thanks to the VA panel. Needs a deep desk."
+        },
+        {
+          "author": "Demo shopper Zane",
+          "rating": 2,
+          "title": "Ghosting in dark scenes",
+          "body": "Noticed smearing in some fast dark scenes, which was disappointing."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0021",
+      "sku": "TV-OM-0021",
+      "slug": "marlowe-labs-clearview-24-office-monitor",
+      "name": "Marlowe Labs Clearview 24 Office Monitor",
+      "brand": "Marlowe Labs",
+      "category": "tvs-monitors/monitors/office-monitors",
+      "mpn": "ML-CLV24-O1",
+      "description": "A 24 inch full HD IPS monitor with slim bezels and a flicker-free backlight for long office days.",
+      "price_cents": 14999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2024-05-14",
+      "stock": {
+        "on_hand": 150,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "screen_size_in": 24,
+        "resolution": "1920x1080",
+        "refresh_rate_hz": 60,
+        "panel_type": "IPS",
+        "response_time_ms": 5,
+        "adaptive_sync": false
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Noah",
+          "rating": 4,
+          "title": "Easy on the eyes",
+          "body": "Flicker-free and comfortable for long spreadsheets sessions."
+        },
+        {
+          "author": "Demo shopper Uma",
+          "rating": 5,
+          "title": "Great second screen",
+          "body": "Matches my laptop screen well and costs very little."
+        },
+        {
+          "author": "Demo shopper Chloe",
+          "rating": 3,
+          "title": "Stand is basic",
+          "body": "Tilt only, no height adjustment."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0022",
+      "sku": "GC-CO-0022",
+      "slug": "nimbus-forge-core-console",
+      "name": "Nimbus Forge Core Console",
+      "brand": "Nimbus Forge",
+      "category": "gaming-consoles-accessories/consoles",
+      "mpn": "NF-CORE-C1",
+      "description": "A living-room games console with a fast solid state drive and support for 1440p output at high frame rates.",
+      "price_cents": 29999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-11-11",
+      "stock": {
+        "on_hand": 55,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "platform": "Forge Core",
+        "storage_gb": 512,
+        "max_resolution": "2560x1440",
+        "portable": false
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Quinn",
+          "rating": 5,
+          "title": "Quick load times",
+          "body": "Games load in seconds and the console is very quiet."
+        },
+        {
+          "author": "Demo shopper Yara",
+          "rating": 4,
+          "title": "Solid library",
+          "body": "Plenty of games available. Storage fills fast."
+        },
+        {
+          "author": "Demo shopper Farid",
+          "rating": 3,
+          "title": "No disc drive",
+          "body": "Digital only, which does not suit everyone."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0023",
+      "sku": "GC-CO-0023",
+      "slug": "trinova-orbit-go-handheld-console",
+      "name": "Trinova Orbit Go Handheld Console",
+      "brand": "Trinova",
+      "category": "gaming-consoles-accessories/consoles",
+      "mpn": "TN-ORB-G2",
+      "description": "A handheld console with a bright 7 inch screen that docks to a TV, for gaming at home or on the move.",
+      "price_cents": 39999,
+      "list_price_cents": 44999,
+      "status": "active",
+      "released_on": "2026-06-06",
+      "stock": {
+        "on_hand": 4,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "platform": "Trinova Orbit",
+        "storage_gb": 256,
+        "max_resolution": "1920x1080",
+        "portable": true
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Tara",
+          "rating": 5,
+          "title": "Perfect for travel",
+          "body": "Comfortable grips and a great screen. Docking works seamlessly."
+        },
+        {
+          "author": "Demo shopper Ben",
+          "rating": 3,
+          "title": "Battery is short",
+          "body": "About three hours on demanding games."
+        },
+        {
+          "author": "Demo shopper Iris",
+          "rating": 4,
+          "title": "Great build",
+          "body": "Feels solid and the buttons are responsive."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0024",
+      "sku": "GC-CT-0024",
+      "slug": "pyrewave-pulse-wireless-controller",
+      "name": "Pyrewave Pulse Wireless Controller",
+      "brand": "Pyrewave",
+      "category": "gaming-consoles-accessories/gaming-accessories/controllers",
+      "mpn": "PW-PLS-C1",
+      "description": "A comfortable wireless controller with textured grips and a long-lasting rechargeable battery.",
+      "price_cents": 5999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-01-27",
+      "stock": {
+        "on_hand": 200,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "platform": "Trinova Orbit",
+        "wireless": true,
+        "battery_hours": 30
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Wren",
+          "rating": 4,
+          "title": "Comfortable grip",
+          "body": "Fits my hands well and connects instantly."
+        },
+        {
+          "author": "Demo shopper Elena",
+          "rating": 5,
+          "title": "Great battery",
+          "body": "I charge it about once a week."
+        },
+        {
+          "author": "Demo shopper Leo",
+          "rating": 2,
+          "title": "Triggers feel loose",
+          "body": "The shoulder triggers feel a little loose after a month."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0025",
+      "sku": "GC-CT-0025",
+      "slug": "nimbus-forge-elite-pro-controller",
+      "name": "Nimbus Forge Elite Pro Controller",
+      "brand": "Nimbus Forge",
+      "category": "gaming-consoles-accessories/gaming-accessories/controllers",
+      "mpn": "NF-ELT-C2",
+      "description": "A premium controller with remappable back paddles, adjustable trigger stops and a carrying case.",
+      "price_cents": 14999,
+      "list_price_cents": 17999,
+      "status": "active",
+      "released_on": "2025-09-30",
+      "stock": {
+        "on_hand": 0,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "platform": "Forge Core",
+        "wireless": true,
+        "battery_hours": 40
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Ava",
+          "rating": 5,
+          "title": "Competitive edge",
+          "body": "Back paddles are a big improvement for shooters."
+        },
+        {
+          "author": "Demo shopper Hugo",
+          "rating": 4,
+          "title": "Premium build",
+          "body": "Great weight and feel. The case is a nice bonus."
+        },
+        {
+          "author": "Demo shopper Omar",
+          "rating": 3,
+          "title": "Expensive",
+          "body": "Good quality but the price is hard to justify for casual play."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0026",
+      "sku": "GC-GH-0026",
+      "slug": "kestrel-audio-gamer-h7-headset",
+      "name": "Kestrel Audio Gamer H7 Headset",
+      "brand": "Kestrel Audio",
+      "category": "gaming-consoles-accessories/gaming-accessories/gaming-headsets",
+      "mpn": "KA-GH7-H1",
+      "description": "A wired gaming headset with virtual surround sound, a detachable microphone and soft memory foam ear cups.",
+      "price_cents": 8999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-03-03",
+      "stock": {
+        "on_hand": 45,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "platform": "Multi-platform",
+        "wireless": false,
+        "battery_hours": 0,
+        "surround_sound": true
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Dev",
+          "rating": 4,
+          "title": "Comfortable for long sessions",
+          "body": "Light and soft. The microphone is clear."
+        },
+        {
+          "author": "Demo shopper Kira",
+          "rating": 3,
+          "title": "Surround is subtle",
+          "body": "The effect is nice but not dramatic."
+        },
+        {
+          "author": "Demo shopper Rosa",
+          "rating": 5,
+          "title": "Great value",
+          "body": "Excellent sound for the money."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0027",
+      "sku": "GC-GH-0027",
+      "slug": "orbiton-echo-w-wireless-headset",
+      "name": "Orbiton Echo W Wireless Headset",
+      "brand": "Orbiton",
+      "category": "gaming-consoles-accessories/gaming-accessories/gaming-headsets",
+      "mpn": "OB-ECW-H2",
+      "description": "A low-latency wireless gaming headset with 35 hours of battery life and a retractable boom microphone.",
+      "price_cents": 15999,
+      "list_price_cents": 19999,
+      "status": "active",
+      "released_on": "2026-08-21",
+      "stock": {
+        "on_hand": 22,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "platform": "Multi-platform",
+        "wireless": true,
+        "battery_hours": 35,
+        "surround_sound": true
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Grace",
+          "rating": 5,
+          "title": "No lag at all",
+          "body": "Wireless connection is rock solid and battery lasts for days."
+        },
+        {
+          "author": "Demo shopper Noah",
+          "rating": 4,
+          "title": "Clear microphone",
+          "body": "Teammates say I sound great. Ear cups get warm."
+        },
+        {
+          "author": "Demo shopper Uma",
+          "rating": 2,
+          "title": "Disconnects sometimes",
+          "body": "Had two dropouts in a week, which was frustrating."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0028",
+      "sku": "GC-GH-0028",
+      "slug": "pyrewave-whisper-gaming-headset",
+      "name": "Pyrewave Whisper Gaming Headset",
+      "brand": "Pyrewave",
+      "category": "gaming-consoles-accessories/gaming-accessories/gaming-headsets",
+      "mpn": "PW-WHS-H3",
+      "description": "A lightweight wired stereo headset for casual gaming and voice chat with an inline volume control.",
+      "price_cents": 4999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2024-12-09",
+      "stock": {
+        "on_hand": 2,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "platform": "Trinova Orbit",
+        "wireless": false,
+        "battery_hours": 0,
+        "surround_sound": false
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Jonas",
+          "rating": 3,
+          "title": "Basic but fine",
+          "body": "Sound is okay and it is very light."
+        },
+        {
+          "author": "Demo shopper Quinn",
+          "rating": 4,
+          "title": "Cheap and cheerful",
+          "body": "Does the job for casual play."
+        },
+        {
+          "author": "Demo shopper Yara",
+          "rating": 2,
+          "title": "Cable is short",
+          "body": "The cable barely reaches my console."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0029",
+      "sku": "CC-GC-0029",
+      "slug": "arcwave-ridge-ax-760-8gb-graphics-card",
+      "name": "Arcwave Ridge AX 760 8GB Graphics Card",
+      "brand": "Arcwave",
+      "category": "computer-components/graphics-cards",
+      "mpn": "AW-AX760-8",
+      "description": "An efficient 8 GB graphics card built for smooth 1080p gaming and compact cases.",
+      "price_cents": 29999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-05-05",
+      "stock": {
+        "on_hand": 26,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "memory_gb": 8,
+        "chipset": "Arcwave AX 760",
+        "tdp_w": 165
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Maya",
+          "rating": 5,
+          "title": "Great 1080p card",
+          "body": "Plays modern games smoothly and stays quiet."
+        },
+        {
+          "author": "Demo shopper Tara",
+          "rating": 4,
+          "title": "Easy install",
+          "body": "Fit well in my small case. Only needs one power connector."
+        },
+        {
+          "author": "Demo shopper Ben",
+          "rating": 3,
+          "title": "Not for 4K",
+          "body": "Fine for 1080p but struggles with higher resolutions."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0030",
+      "sku": "CC-GC-0030",
+      "slug": "arcwave-summit-ax-790-16gb-graphics-card",
+      "name": "Arcwave Summit AX 790 16GB Graphics Card",
+      "brand": "Arcwave",
+      "category": "computer-components/graphics-cards",
+      "mpn": "AW-AX790-16",
+      "description": "A high-end 16 GB graphics card for 1440p and 4K gaming with a triple-fan cooler.",
+      "price_cents": 69999,
+      "list_price_cents": 79999,
+      "status": "active",
+      "released_on": "2026-03-28",
+      "stock": {
+        "on_hand": 7,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "memory_gb": 16,
+        "chipset": "Arcwave AX 790",
+        "tdp_w": 285
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Priya",
+          "rating": 5,
+          "title": "Powerful and cool",
+          "body": "Handles 4K gaming well and the fans rarely spin up loudly."
+        },
+        {
+          "author": "Demo shopper Wren",
+          "rating": 4,
+          "title": "Large card",
+          "body": "Check the length of your case before buying."
+        },
+        {
+          "author": "Demo shopper Elena",
+          "rating": 3,
+          "title": "Power hungry",
+          "body": "Needs a strong power supply."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0031",
+      "sku": "CC-GC-0031",
+      "slug": "vexel-graphene-g5-12gb-graphics-card",
+      "name": "Vexel Graphene G5 12GB Graphics Card",
+      "brand": "Vexel",
+      "category": "computer-components/graphics-cards",
+      "mpn": "VX-GRG5-12",
+      "description": "A 12 GB graphics card tuned for 1440p gaming and video editing with efficient power use.",
+      "price_cents": 44999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-10-14",
+      "stock": {
+        "on_hand": 0,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "memory_gb": 12,
+        "chipset": "Vexel Graphene G5",
+        "tdp_w": 200
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Sam",
+          "rating": 4,
+          "title": "Good 1440p performance",
+          "body": "Solid frame rates in every game I tried."
+        },
+        {
+          "author": "Demo shopper Ava",
+          "rating": 5,
+          "title": "Helps with video editing",
+          "body": "Exports are noticeably faster than my old card."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0032",
+      "sku": "CC-PR-0032",
+      "slug": "vexel-v9-12-core-processor",
+      "name": "Vexel V9 12-core Processor",
+      "brand": "Vexel",
+      "category": "computer-components/processors",
+      "mpn": "VX-V9-12C",
+      "description": "A 12-core desktop processor with a 4.2 GHz base clock, ideal for gaming and multitasking.",
+      "price_cents": 37999,
+      "list_price_cents": 41999,
+      "status": "active",
+      "released_on": "2025-02-11",
+      "stock": {
+        "on_hand": 33,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "cores": 12,
+        "base_clock_ghz": 4.2,
+        "socket": "VX5",
+        "tdp_w": 105
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Victor",
+          "rating": 5,
+          "title": "Fast and efficient",
+          "body": "Compiles and games equally well. Runs cool with a decent cooler."
+        },
+        {
+          "author": "Demo shopper Dev",
+          "rating": 4,
+          "title": "Great upgrade",
+          "body": "Big improvement over my old chip."
+        },
+        {
+          "author": "Demo shopper Kira",
+          "rating": 3,
+          "title": "Cooler not included",
+          "body": "You need to buy a cooler separately."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0033",
+      "sku": "CC-PR-0033",
+      "slug": "zenvara-z3-6-core-processor",
+      "name": "Zenvara Z3 6-core Processor",
+      "brand": "Zenvara",
+      "category": "computer-components/processors",
+      "mpn": "ZV-Z3-6C",
+      "description": "A budget 6-core processor with low power use, a good fit for office and entertainment PCs.",
+      "price_cents": 17999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2024-09-19",
+      "stock": {
+        "on_hand": 80,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "cores": 6,
+        "base_clock_ghz": 3.2,
+        "socket": "ZX4",
+        "tdp_w": 65
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Zane",
+          "rating": 4,
+          "title": "Good for office builds",
+          "body": "Cool, quiet and fast enough for everyday tasks."
+        },
+        {
+          "author": "Demo shopper Grace",
+          "rating": 3,
+          "title": "Entry level",
+          "body": "Fine, but heavy multitasking shows its limits."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0034",
+      "sku": "CC-ME-0034",
+      "slug": "quillon-swift-ddr5-32gb-memory-kit",
+      "name": "Quillon Swift DDR5 32GB Memory Kit",
+      "brand": "Quillon",
+      "category": "computer-components/memory",
+      "mpn": "QL-SWF-D5-32",
+      "description": "A 32 GB kit of DDR5 memory running at 6000 MT/s with low-profile heat spreaders.",
+      "price_cents": 11999,
+      "list_price_cents": 14999,
+      "status": "active",
+      "released_on": "2025-06-18",
+      "stock": {
+        "on_hand": 120,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "capacity_gb": 32,
+        "ddr_generation": "DDR5",
+        "speed_mts": 6000
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Chloe",
+          "rating": 5,
+          "title": "Stable at rated speed",
+          "body": "Enabled the profile and it ran stable immediately."
+        },
+        {
+          "author": "Demo shopper Jonas",
+          "rating": 4,
+          "title": "Low profile",
+          "body": "Fits under my large cooler."
+        },
+        {
+          "author": "Demo shopper Quinn",
+          "rating": 3,
+          "title": "Plain looks",
+          "body": "No lighting but it works well."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0035",
+      "sku": "CC-ME-0035",
+      "slug": "helion-works-anchor-ddr4-16gb-memory-kit",
+      "name": "Helion Works Anchor DDR4 16GB Memory Kit",
+      "brand": "Helion Works",
+      "category": "computer-components/memory",
+      "mpn": "HW-ANC-D4-16",
+      "description": "A dependable 16 GB DDR4 kit at 3200 MT/s for upgrading older desktops.",
+      "price_cents": 5999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2024-03-22",
+      "stock": {
+        "on_hand": 75,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "capacity_gb": 16,
+        "ddr_generation": "DDR4",
+        "speed_mts": 3200
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Farid",
+          "rating": 5,
+          "title": "Easy upgrade",
+          "body": "Revived my older PC without any problem."
+        },
+        {
+          "author": "Demo shopper Maya",
+          "rating": 4,
+          "title": "Good value",
+          "body": "Reliable and cheap."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0036",
+      "sku": "SN-SS-0036",
+      "slug": "solvik-bolt-nvme-1tb-ssd",
+      "name": "Solvik Bolt NVMe 1TB SSD",
+      "brand": "Solvik",
+      "category": "storage-networking/storage/ssds",
+      "mpn": "SV-BLT-1T",
+      "description": "A 1 TB NVMe solid state drive with read speeds up to 7000 MB/s for fast boots and quick game loading.",
+      "price_cents": 8999,
+      "list_price_cents": 10999,
+      "status": "active",
+      "released_on": "2025-04-04",
+      "stock": {
+        "on_hand": 140,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "capacity_gb": 1000,
+        "interface": "NVMe PCIe 4.0",
+        "read_speed_mbs": 7000,
+        "form_factor": "M.2 2280"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Iris",
+          "rating": 5,
+          "title": "Blazing fast",
+          "body": "Large files copy in seconds."
+        },
+        {
+          "author": "Demo shopper Priya",
+          "rating": 4,
+          "title": "Runs warm",
+          "body": "Add a heatsink if your board lacks one."
+        },
+        {
+          "author": "Demo shopper Wren",
+          "rating": 5,
+          "title": "Simple install",
+          "body": "Cloned my old drive and booted straight away."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0037",
+      "sku": "SN-SS-0037",
+      "slug": "corvane-drift-sata-500gb-ssd",
+      "name": "Corvane Drift SATA 500GB SSD",
+      "brand": "Corvane",
+      "category": "storage-networking/storage/ssds",
+      "mpn": "CV-DFT-500",
+      "description": "A 500 GB SATA solid state drive that gives older laptops and desktops a quick speed boost.",
+      "price_cents": 4499,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2024-06-30",
+      "stock": {
+        "on_hand": 160,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "capacity_gb": 500,
+        "interface": "SATA III",
+        "read_speed_mbs": 550,
+        "form_factor": "2.5 inch"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Leo",
+          "rating": 4,
+          "title": "Revived my old laptop",
+          "body": "Boot time dropped from minutes to seconds."
+        },
+        {
+          "author": "Demo shopper Sam",
+          "rating": 3,
+          "title": "Average speed",
+          "body": "As expected for SATA."
+        },
+        {
+          "author": "Demo shopper Ava",
+          "rating": 5,
+          "title": "Reliable",
+          "body": "Used for a year without a single problem."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0038",
+      "sku": "SN-ED-0038",
+      "slug": "tarsa-vault-portable-ssd-2tb",
+      "name": "Tarsa Vault Portable SSD 2TB",
+      "brand": "Tarsa",
+      "category": "storage-networking/storage/external-drives",
+      "mpn": "TR-VLT-2T",
+      "description": "A pocket-sized 2 TB portable solid state drive with fast transfers and a rubberised shell.",
+      "price_cents": 17999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-09-09",
+      "stock": {
+        "on_hand": 28,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "capacity_gb": 2000,
+        "interface": "USB 3.2",
+        "drive_type": "Portable SSD"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Omar",
+          "rating": 5,
+          "title": "Fast and tiny",
+          "body": "Backed up my photo library in minutes."
+        },
+        {
+          "author": "Demo shopper Victor",
+          "rating": 4,
+          "title": "Sturdy",
+          "body": "Survived a drop on a tile floor."
+        },
+        {
+          "author": "Demo shopper Dev",
+          "rating": 3,
+          "title": "Gets warm",
+          "body": "Warm to touch during long copies."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0039",
+      "sku": "SN-ED-0039",
+      "slug": "marlowe-labs-archive-desktop-hard-drive-4tb",
+      "name": "Marlowe Labs Archive Desktop Hard Drive 4TB",
+      "brand": "Marlowe Labs",
+      "category": "storage-networking/storage/external-drives",
+      "mpn": "ML-ARC-4T",
+      "description": "A 4 TB external desktop hard drive for backups and large media libraries, with automatic backup software.",
+      "price_cents": 10999,
+      "list_price_cents": 12999,
+      "status": "active",
+      "released_on": "2024-12-17",
+      "stock": {
+        "on_hand": 1,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "capacity_gb": 4000,
+        "interface": "USB 3.0",
+        "drive_type": "Desktop HDD"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Rosa",
+          "rating": 4,
+          "title": "Lots of space",
+          "body": "Plenty of room for backups at a low price."
+        },
+        {
+          "author": "Demo shopper Zane",
+          "rating": 3,
+          "title": "A little noisy",
+          "body": "The drive spins audibly in a quiet room."
+        },
+        {
+          "author": "Demo shopper Grace",
+          "rating": 5,
+          "title": "Dependable backups",
+          "body": "Setup took two minutes."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0040",
+      "sku": "SN-RO-0040",
+      "slug": "helion-works-strata-ax-router",
+      "name": "Helion Works Strata AX Router",
+      "brand": "Helion Works",
+      "category": "storage-networking/networking/routers",
+      "mpn": "HW-STR-AX",
+      "description": "A dual-band Wi-Fi 6 router with four gigabit ports and a simple setup process.",
+      "price_cents": 12999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-01-14",
+      "stock": {
+        "on_hand": 52,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "wifi_standard": "Wi-Fi 6",
+        "max_speed_mbps": 3000,
+        "lan_ports": 4
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Uma",
+          "rating": 5,
+          "title": "Covers my flat",
+          "body": "Strong signal in every room."
+        },
+        {
+          "author": "Demo shopper Chloe",
+          "rating": 4,
+          "title": "Simple setup",
+          "body": "Online in ten minutes."
+        },
+        {
+          "author": "Demo shopper Jonas",
+          "rating": 2,
+          "title": "Firmware updates are manual",
+          "body": "Would prefer automatic updates."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0041",
+      "sku": "SN-RO-0041",
+      "slug": "zenvara-gale-wi-fi-7-router",
+      "name": "Zenvara Gale Wi-Fi 7 Router",
+      "brand": "Zenvara",
+      "category": "storage-networking/networking/routers",
+      "mpn": "ZV-GAL-W7",
+      "description": "A Wi-Fi 7 router with speeds up to 9300 Mbps and a multi-gigabit port for fast home networks.",
+      "price_cents": 27999,
+      "list_price_cents": 31999,
+      "status": "active",
+      "released_on": "2026-10-02",
+      "stock": {
+        "on_hand": 5,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "wifi_standard": "Wi-Fi 7",
+        "max_speed_mbps": 9300,
+        "lan_ports": 5
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Yara",
+          "rating": 5,
+          "title": "Very fast",
+          "body": "Wireless speeds match my wired connection."
+        },
+        {
+          "author": "Demo shopper Farid",
+          "rating": 3,
+          "title": "Few compatible devices",
+          "body": "Most of my devices cannot use Wi-Fi 7 yet."
+        },
+        {
+          "author": "Demo shopper Maya",
+          "rating": 4,
+          "title": "Strong range",
+          "body": "Great coverage in a two-storey home."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0042",
+      "sku": "SN-MS-0042",
+      "slug": "brightlane-weave-3-pack-mesh-system",
+      "name": "Brightlane Weave 3-Pack Mesh System",
+      "brand": "Brightlane",
+      "category": "storage-networking/networking/mesh-systems",
+      "mpn": "BL-WVE-3P",
+      "description": "A three-node Wi-Fi 6E mesh system for seamless coverage across larger homes.",
+      "price_cents": 24999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-08-08",
+      "stock": {
+        "on_hand": 0,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "wifi_standard": "Wi-Fi 6E",
+        "max_speed_mbps": 5400,
+        "nodes": 3
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Ben",
+          "rating": 5,
+          "title": "No more dead zones",
+          "body": "Even the garden has a strong signal."
+        },
+        {
+          "author": "Demo shopper Iris",
+          "rating": 4,
+          "title": "Easy app setup",
+          "body": "Added each node in a few taps."
+        },
+        {
+          "author": "Demo shopper Priya",
+          "rating": 3,
+          "title": "Pricey for small homes",
+          "body": "Overkill for an apartment."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0043",
+      "sku": "AU-OE-0043",
+      "slug": "kestrel-audio-summit-nc-over-ear-headphones",
+      "name": "Kestrel Audio Summit NC Over-Ear Headphones",
+      "brand": "Kestrel Audio",
+      "category": "audio/headphones/over-ear-headphones",
+      "mpn": "KA-SMT-O1",
+      "description": "Wireless over-ear headphones with active noise cancelling and up to 40 hours of battery life.",
+      "price_cents": 24999,
+      "list_price_cents": 29999,
+      "status": "active",
+      "released_on": "2025-07-23",
+      "stock": {
+        "on_hand": 31,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "wireless": true,
+        "battery_hours": 40,
+        "noise_cancelling": true,
+        "fit": "Over-ear"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Elena",
+          "rating": 5,
+          "title": "Quiet on the train",
+          "body": "Noise cancelling removes most engine hum."
+        },
+        {
+          "author": "Demo shopper Leo",
+          "rating": 4,
+          "title": "Comfortable",
+          "body": "Soft cushions, but a bit warm after hours."
+        },
+        {
+          "author": "Demo shopper Sam",
+          "rating": 3,
+          "title": "App is basic",
+          "body": "Sound is great but the app has few options."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0044",
+      "sku": "AU-OE-0044",
+      "slug": "lumora-studio-40-wired-headphones",
+      "name": "Lumora Studio 40 Wired Headphones",
+      "brand": "Lumora",
+      "category": "audio/headphones/over-ear-headphones",
+      "mpn": "LM-STD-O2",
+      "description": "Wired studio-style headphones with a flat sound signature and replaceable ear pads.",
+      "price_cents": 12999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2024-04-18",
+      "stock": {
+        "on_hand": 44,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "wireless": false,
+        "battery_hours": 0,
+        "noise_cancelling": false,
+        "fit": "Over-ear"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Hugo",
+          "rating": 5,
+          "title": "Honest sound",
+          "body": "Very balanced, great for mixing."
+        },
+        {
+          "author": "Demo shopper Omar",
+          "rating": 4,
+          "title": "Durable",
+          "body": "Feels like they will last years."
+        },
+        {
+          "author": "Demo shopper Victor",
+          "rating": 3,
+          "title": "Cable is long",
+          "body": "Fine at a desk, awkward elsewhere."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0045",
+      "sku": "AU-EB-0045",
+      "slug": "kestrel-audio-pebble-buds",
+      "name": "Kestrel Audio Pebble Buds",
+      "brand": "Kestrel Audio",
+      "category": "audio/headphones/earbuds",
+      "mpn": "KA-PBL-E1",
+      "description": "Compact true wireless earbuds with a pocketable case and clear calls.",
+      "price_cents": 7999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-12-12",
+      "stock": {
+        "on_hand": 130,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "wireless": true,
+        "battery_hours": 28,
+        "noise_cancelling": false,
+        "fit": "In-ear",
+        "water_resistance": "IPX4"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Kira",
+          "rating": 4,
+          "title": "Good everyday buds",
+          "body": "Light and comfortable with decent bass."
+        },
+        {
+          "author": "Demo shopper Rosa",
+          "rating": 3,
+          "title": "Average battery",
+          "body": "About five hours per charge."
+        },
+        {
+          "author": "Demo shopper Zane",
+          "rating": 5,
+          "title": "Great price",
+          "body": "Excellent for the cost."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0046",
+      "sku": "AU-EB-0046",
+      "slug": "orbiton-air-pro-earbuds",
+      "name": "Orbiton Air Pro Earbuds",
+      "brand": "Orbiton",
+      "category": "audio/headphones/earbuds",
+      "mpn": "OB-AIR-E2",
+      "description": "Noise cancelling true wireless earbuds with a secure fit and sweat resistance for workouts.",
+      "price_cents": 17999,
+      "list_price_cents": 19999,
+      "status": "active",
+      "released_on": "2026-02-25",
+      "stock": {
+        "on_hand": 64,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "wireless": true,
+        "battery_hours": 32,
+        "noise_cancelling": true,
+        "fit": "In-ear",
+        "water_resistance": "IPX5"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Noah",
+          "rating": 5,
+          "title": "Great for the gym",
+          "body": "They stay in place and survive sweat."
+        },
+        {
+          "author": "Demo shopper Uma",
+          "rating": 4,
+          "title": "Effective noise cancelling",
+          "body": "Blocks most office chatter."
+        },
+        {
+          "author": "Demo shopper Chloe",
+          "rating": 2,
+          "title": "Case feels fragile",
+          "body": "The hinge on the case feels flimsy."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0047",
+      "sku": "AU-SP-0047",
+      "slug": "nimbus-forge-boom-mini-speaker",
+      "name": "Nimbus Forge Boom Mini Speaker",
+      "brand": "Nimbus Forge",
+      "category": "audio/speakers",
+      "mpn": "NF-BOM-S1",
+      "description": "A small waterproof Bluetooth speaker with surprisingly full sound.",
+      "price_cents": 5999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-05-29",
+      "stock": {
+        "on_hand": 85,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "wireless": true,
+        "battery_hours": 12,
+        "power_w": 10,
+        "water_resistance": "IPX7"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Quinn",
+          "rating": 5,
+          "title": "Pool-side hero",
+          "body": "Dropped it in the pool and it kept playing."
+        },
+        {
+          "author": "Demo shopper Yara",
+          "rating": 3,
+          "title": "Limited bass",
+          "body": "Great for its size, but do not expect a lot of bass."
+        },
+        {
+          "author": "Demo shopper Farid",
+          "rating": 4,
+          "title": "Easy pairing",
+          "body": "Connects in seconds."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0048",
+      "sku": "AU-SP-0048",
+      "slug": "solvik-cinema-bar-soundbar",
+      "name": "Solvik Cinema Bar Soundbar",
+      "brand": "Solvik",
+      "category": "audio/speakers",
+      "mpn": "SV-CIN-S2",
+      "description": "A 120 watt soundbar with a wireless subwoofer for clear dialogue and deeper movie sound.",
+      "price_cents": 19999,
+      "list_price_cents": 24999,
+      "status": "active",
+      "released_on": "2025-11-03",
+      "stock": {
+        "on_hand": 19,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "wireless": false,
+        "battery_hours": 0,
+        "power_w": 120,
+        "water_resistance": "None"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Tara",
+          "rating": 5,
+          "title": "Big upgrade over TV speakers",
+          "body": "Dialogue is much clearer and bass shakes the room."
+        },
+        {
+          "author": "Demo shopper Ben",
+          "rating": 4,
+          "title": "Easy to connect",
+          "body": "One cable and it worked."
+        },
+        {
+          "author": "Demo shopper Iris",
+          "rating": 3,
+          "title": "Remote is basic",
+          "body": "No dedicated night mode button."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0049",
+      "sku": "AU-SP-0049",
+      "slug": "kestrel-audio-terra-portable-speaker",
+      "name": "Kestrel Audio Terra Portable Speaker",
+      "brand": "Kestrel Audio",
+      "category": "audio/speakers",
+      "mpn": "KA-TRR-S3",
+      "description": "A rugged portable speaker with 20 hours of battery life and a carry strap.",
+      "price_cents": 12999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2026-04-01",
+      "stock": {
+        "on_hand": 37,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "wireless": true,
+        "battery_hours": 20,
+        "power_w": 30,
+        "water_resistance": "IPX5"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Wren",
+          "rating": 5,
+          "title": "Great for camping",
+          "body": "Loud, rugged and the battery lasts."
+        },
+        {
+          "author": "Demo shopper Elena",
+          "rating": 4,
+          "title": "Clear sound",
+          "body": "Good vocals and balanced treble."
+        },
+        {
+          "author": "Demo shopper Leo",
+          "rating": 3,
+          "title": "Strap is short",
+          "body": "Hard to carry on a bag."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0050",
+      "sku": "EA-CH-0050",
+      "slug": "quillon-volt-65w-gan-charger",
+      "name": "Quillon Volt 65W GaN Charger",
+      "brand": "Quillon",
+      "category": "electronics-accessories/charging/chargers",
+      "mpn": "QL-VLT-65",
+      "description": "A compact 65 watt gallium nitride charger with two USB-C ports for laptops and phones.",
+      "price_cents": 4499,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-02-06",
+      "stock": {
+        "on_hand": 210,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "power_w": 65,
+        "connector": "USB-C",
+        "ports": 2
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Ava",
+          "rating": 5,
+          "title": "Charges my laptop",
+          "body": "Small enough for my bag."
+        },
+        {
+          "author": "Demo shopper Hugo",
+          "rating": 4,
+          "title": "Stays cool",
+          "body": "Barely warm when charging two devices."
+        },
+        {
+          "author": "Demo shopper Omar",
+          "rating": 2,
+          "title": "Slow with two devices",
+          "body": "Power drops significantly when both ports are used."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0051",
+      "sku": "EA-CH-0051",
+      "slug": "marlowe-labs-hub-100w-4-port-charger",
+      "name": "Marlowe Labs Hub 100W 4-Port Charger",
+      "brand": "Marlowe Labs",
+      "category": "electronics-accessories/charging/chargers",
+      "mpn": "ML-HUB-100",
+      "description": "A desktop charger with four ports and 100 watts of total output, great for a shared desk.",
+      "price_cents": 7999,
+      "list_price_cents": 8999,
+      "status": "active",
+      "released_on": "2025-10-20",
+      "stock": {
+        "on_hand": 58,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "power_w": 100,
+        "connector": "USB-C",
+        "ports": 4
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Dev",
+          "rating": 5,
+          "title": "One charger for everything",
+          "body": "Charges my laptop, phone and tablet."
+        },
+        {
+          "author": "Demo shopper Kira",
+          "rating": 4,
+          "title": "Solid build",
+          "body": "Feels sturdy, cable is quite short."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0052",
+      "sku": "EA-PB-0052",
+      "slug": "tarsa-reserve-20000-power-bank",
+      "name": "Tarsa Reserve 20000 Power Bank",
+      "brand": "Tarsa",
+      "category": "electronics-accessories/charging/power-banks",
+      "mpn": "TR-RSV-20K",
+      "description": "A 20000 mAh power bank with 30 watt fast charging for phones, tablets and small laptops.",
+      "price_cents": 5999,
+      "list_price_cents": 6999,
+      "status": "active",
+      "released_on": "2024-07-11",
+      "stock": {
+        "on_hand": 96,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "power_w": 30,
+        "connector": "USB-C",
+        "capacity_mah": 20000
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Grace",
+          "rating": 5,
+          "title": "Charges my phone 4 times",
+          "body": "Great on a long trip."
+        },
+        {
+          "author": "Demo shopper Noah",
+          "rating": 3,
+          "title": "Heavy",
+          "body": "It is heavy to carry."
+        },
+        {
+          "author": "Demo shopper Uma",
+          "rating": 4,
+          "title": "Fast recharge",
+          "body": "Fills up in a few hours."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0053",
+      "sku": "EA-PB-0053",
+      "slug": "pyrewave-slim-10000-power-bank",
+      "name": "Pyrewave Slim 10000 Power Bank",
+      "brand": "Pyrewave",
+      "category": "electronics-accessories/charging/power-banks",
+      "mpn": "PW-SLM-10K",
+      "description": "A slim 10000 mAh power bank that fits in a pocket and delivers 20 watt fast charging.",
+      "price_cents": 3499,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-06-02",
+      "stock": {
+        "on_hand": 72,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "power_w": 20,
+        "connector": "USB-C",
+        "capacity_mah": 10000
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Jonas",
+          "rating": 4,
+          "title": "Pocket friendly",
+          "body": "Slim and light for daily use."
+        },
+        {
+          "author": "Demo shopper Quinn",
+          "rating": 5,
+          "title": "Reliable",
+          "body": "Charged my phone twice."
+        },
+        {
+          "author": "Demo shopper Yara",
+          "rating": 3,
+          "title": "Slow charging when full",
+          "body": "Slower than the box suggests."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0054",
+      "sku": "EA-KB-0054",
+      "slug": "corvane-type-75-mechanical-keyboard",
+      "name": "Corvane Type-75 Mechanical Keyboard",
+      "brand": "Corvane",
+      "category": "electronics-accessories/peripherals/keyboards",
+      "mpn": "CV-T75-K1",
+      "description": "A compact 75 percent mechanical keyboard with linear switches and a sturdy aluminium case.",
+      "price_cents": 12999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-03-17",
+      "stock": {
+        "on_hand": 40,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "connection": "USB-C",
+        "wireless": false,
+        "switch_type": "Linear"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Maya",
+          "rating": 5,
+          "title": "Great typing feel",
+          "body": "Smooth and satisfying keystrokes."
+        },
+        {
+          "author": "Demo shopper Tara",
+          "rating": 4,
+          "title": "Compact layout",
+          "body": "Saves desk space."
+        },
+        {
+          "author": "Demo shopper Ben",
+          "rating": 3,
+          "title": "A bit loud",
+          "body": "Neighbours might notice."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0055",
+      "sku": "EA-KB-0055",
+      "slug": "brightlane-flow-wireless-keyboard",
+      "name": "Brightlane Flow Wireless Keyboard",
+      "brand": "Brightlane",
+      "category": "electronics-accessories/peripherals/keyboards",
+      "mpn": "BL-FLW-K2",
+      "description": "A quiet wireless keyboard with a low-profile design and multi-device pairing.",
+      "price_cents": 6999,
+      "list_price_cents": 8499,
+      "status": "active",
+      "released_on": "2024-09-02",
+      "stock": {
+        "on_hand": 66,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "connection": "Bluetooth",
+        "wireless": true,
+        "switch_type": "Membrane"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Priya",
+          "rating": 4,
+          "title": "Quiet at the office",
+          "body": "Colleagues do not complain."
+        },
+        {
+          "author": "Demo shopper Wren",
+          "rating": 3,
+          "title": "Mushy keys",
+          "body": "Not as precise as a mechanical board."
+        },
+        {
+          "author": "Demo shopper Elena",
+          "rating": 5,
+          "title": "Switches between devices",
+          "body": "Easy to jump from laptop to tablet."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0056",
+      "sku": "EA-MO-0056",
+      "slug": "helion-works-glide-pro-wireless-mouse",
+      "name": "Helion Works Glide Pro Wireless Mouse",
+      "brand": "Helion Works",
+      "category": "electronics-accessories/peripherals/mice",
+      "mpn": "HW-GLD-M1",
+      "description": "A lightweight wireless mouse with adjustable sensitivity up to 16000 DPI.",
+      "price_cents": 5999,
+      "list_price_cents": null,
+      "status": "active",
+      "released_on": "2025-08-28",
+      "stock": {
+        "on_hand": 88,
+        "low_stock_threshold": 10
+      },
+      "specs": {
+        "connection": "2.4 GHz",
+        "wireless": true,
+        "dpi": 16000
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Sam",
+          "rating": 5,
+          "title": "Light and precise",
+          "body": "Tracks accurately on any surface."
+        },
+        {
+          "author": "Demo shopper Ava",
+          "rating": 4,
+          "title": "Battery lasts weeks",
+          "body": "Never charge it."
+        },
+        {
+          "author": "Demo shopper Hugo",
+          "rating": 3,
+          "title": "Small for large hands",
+          "body": "Better for medium hands."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0057",
+      "sku": "LC-GL-0057",
+      "slug": "vexel-strider-17-gaming-laptop",
+      "name": "Vexel Strider 17 Gaming Laptop",
+      "brand": "Vexel",
+      "category": "laptops-computers/laptops/gaming-laptops",
+      "mpn": "VX-STR17-A1",
+      "description": "A larger 17.3 inch version of the Strider gaming laptop, awaiting launch.",
+      "price_cents": 189999,
+      "list_price_cents": null,
+      "status": "draft",
+      "released_on": "2026-11-20",
+      "stock": {
+        "on_hand": 0,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "cpu": "Vexel V9 12-core 4.2 GHz",
+        "ram_gb": 32,
+        "storage_gb": 1000,
+        "os": "Strata OS 11",
+        "screen_size_in": 17.3,
+        "weight_kg": 2.8,
+        "battery_hours": 6,
+        "gpu": "Arcwave AX 790 class",
+        "refresh_rate_hz": 165
+      },
+      "reviews": []
+    },
+    {
+      "external_id": "demo-0058",
+      "sku": "TV-OL-0058",
+      "slug": "zenvara-aura-77-oled-tv",
+      "name": "Zenvara Aura 77 OLED TV",
+      "brand": "Zenvara",
+      "category": "tvs-monitors/tvs/oled-tvs",
+      "mpn": "ZV-AUR77-O3",
+      "description": "A 77 inch flagship OLED television in preparation for release.",
+      "price_cents": 249999,
+      "list_price_cents": null,
+      "status": "draft",
+      "released_on": "2026-11-25",
+      "stock": {
+        "on_hand": 0,
+        "low_stock_threshold": 3
+      },
+      "specs": {
+        "screen_size_in": 77,
+        "resolution": "3840x2160",
+        "refresh_rate_hz": 120,
+        "panel_type": "OLED",
+        "smart_platform": "Aurora TV",
+        "hdr_format": "HDR10+"
+      },
+      "reviews": []
+    },
+    {
+      "external_id": "demo-0059",
+      "sku": "ST-BP-0059",
+      "slug": "corvane-spark-4-phone",
+      "name": "Corvane Spark 4 Phone",
+      "brand": "Corvane",
+      "category": "smartphones-tablets/smartphones/budget-phones",
+      "mpn": "CV-SPK-04",
+      "description": "An earlier budget phone from Corvane, no longer sold.",
+      "price_cents": 12999,
+      "list_price_cents": null,
+      "status": "archived",
+      "released_on": "2024-02-10",
+      "stock": {
+        "on_hand": 0,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "storage_gb": 32,
+        "ram_gb": 3,
+        "screen_size_in": 6.1,
+        "os": "Aurora OS",
+        "camera_mp": 8,
+        "battery_mah": 4000,
+        "has_5g": false
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Chloe",
+          "rating": 3,
+          "title": "Basic phone",
+          "body": "Worked well for calls but was slow."
+        },
+        {
+          "author": "Demo shopper Jonas",
+          "rating": 4,
+          "title": "Long battery",
+          "body": "Lasted two days easily."
+        }
+      ]
+    },
+    {
+      "external_id": "demo-0060",
+      "sku": "SN-SS-0060",
+      "slug": "solvik-bolt-nvme-500gb-ssd",
+      "name": "Solvik Bolt NVMe 500GB SSD",
+      "brand": "Solvik",
+      "category": "storage-networking/storage/ssds",
+      "mpn": "SV-BLT-500",
+      "description": "A previous generation 500 GB NVMe drive, replaced by the 1 TB model.",
+      "price_cents": 4999,
+      "list_price_cents": null,
+      "status": "archived",
+      "released_on": "2024-01-20",
+      "stock": {
+        "on_hand": 0,
+        "low_stock_threshold": 5
+      },
+      "specs": {
+        "capacity_gb": 500,
+        "interface": "NVMe PCIe 3.0",
+        "read_speed_mbs": 3500,
+        "form_factor": "M.2 2280"
+      },
+      "reviews": [
+        {
+          "author": "Demo shopper Farid",
+          "rating": 5,
+          "title": "Fast for the price",
+          "body": "Fast and reliable."
+        },
+        {
+          "author": "Demo shopper Maya",
+          "rating": 4,
+          "title": "Good upgrade",
+          "body": "Great boot drive."
+        }
+      ]
+    }
+  ]
+}
