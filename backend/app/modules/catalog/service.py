@@ -2,37 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Any
-
-from sqlalchemy import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.catalog import presenters
 from app.modules.catalog.categories import CategoryTree, effective_attributes
 from app.modules.catalog.errors import CategoryNotFoundError, ProductNotFoundError
-from app.modules.catalog.models import Product
-from app.modules.catalog.params import ProductListParams
 from app.modules.catalog.repository import CatalogRepository
 from app.modules.catalog.schemas import (
     AttributeSchema,
     CategoryDetailResponse,
     CategoryNode,
     CategoryTreeResponse,
-    Pagination,
     ProductDetailResponse,
-    ProductListResponse,
 )
-
-SORTS: dict[str, list[ColumnElement[Any]]] = {
-    "newest": [Product.created_at.desc(), Product.id.desc()],
-    "price_asc": [Product.price_cents.asc(), Product.id.asc()],
-    "price_desc": [Product.price_cents.desc(), Product.id.desc()],
-    "rating": [
-        Product.rating_average.desc().nulls_last(),
-        Product.rating_count.desc(),
-        Product.id.asc(),
-    ],
-}
 
 
 class CatalogService:
@@ -69,29 +51,6 @@ class CatalogService:
                 AttributeSchema.model_validate(a, from_attributes=True)
                 for a in effective_attributes(tree, row.id, attributes)
             ],
-        )
-
-    async def list_products(self, params: ProductListParams) -> ProductListResponse:
-        conditions: list[ColumnElement[bool]] = []
-        if params.category is not None:
-            tree = await self.tree()
-            row = tree.by_slug.get(params.category)
-            if row is None:
-                raise CategoryNotFoundError
-            conditions.append(Product.category_id.in_(tree.subtree_ids(row.id)))
-        total = await self._repository.count(conditions)
-        rows = await self._repository.page(
-            conditions, SORTS[params.sort], params.page_size, params.offset
-        )
-        images = await self._repository.primary_images([r.product.id for r in rows])
-        return ProductListResponse(
-            items=[presenters.summary(r, images.get(r.product.id)) for r in rows],
-            pagination=Pagination(
-                page=params.page,
-                page_size=params.page_size,
-                total_items=total,
-                total_pages=(total + params.page_size - 1) // params.page_size,
-            ),
         )
 
     async def product(self, slug: str) -> ProductDetailResponse:

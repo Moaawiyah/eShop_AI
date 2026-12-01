@@ -1278,7 +1278,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | Idempotency | `Idempotency-Key` header required on `POST /api/v1/orders`; same key and payload returns the original order; same key with a different payload returns 409. |
 | OpenAPI | Served at `/api/v1/openapi.json`; interactive docs enabled locally and protected or disabled in shared environments. |
 
-**Representative endpoint groups** (Health, SHOP-013, Config, SHOP-016, and the catalog reads, SHOP-026, are implemented; the rest is planned):
+**Representative endpoint groups** (Health, SHOP-013, Config, SHOP-016, catalog reads, SHOP-026, and search, SHOP-027, are implemented; the rest is planned):
 
 | Group | Base path | Examples | Access |
 |---|---|---|---|
@@ -1286,8 +1286,8 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | Config (implemented, SHOP-016) | `/api/v1/config` | `GET /config/public-flags` (`200 {"ai_assistant": false}`; allow-listed flags only, `Cache-Control: no-store`) | Public |
 | Auth | `/api/v1/auth` | `POST /register`, `POST /sign-in`, `POST /sign-out`, `GET /csrf` | Public or session |
 | Profile | `/api/v1/me` | `GET /me`, `PATCH /me`, `GET/POST /me/addresses` | Customer |
-| Catalog (implemented, SHOP-026) | `/api/v1/categories`, `/api/v1/products` | `GET /categories` (tree), `GET /categories/{slug}` (breadcrumb, subcategories, own and inherited attribute schema), `GET /products?category=&sort=newest\|price_asc\|price_desc\|rating&page=&page_size=` (active products only, category includes subcategories, `page * page_size` ≤ 10,000), `GET /products/{slug}` (specifications, images, labeled demo reviews; draft and archived products are 404). Availability categories only, never stock counts. Planned: filters and facets (SHOP-027), `GET /products/compare?slugs=…` (M3) | Public |
-| Search | `/api/v1/search` | `GET /search?q=…` | Public |
+| Catalog (implemented, SHOP-026, SHOP-027) | `/api/v1/categories`, `/api/v1/products` | `GET /categories` (tree), `GET /categories/{slug}` (breadcrumb, subcategories, own and inherited attribute schema), `GET /products` (active products; `q`, `category` including subcategories, `brand`, `price_min_cents`, `price_max_cents`, `availability`, `rating_min`, and for the selected category `attr.<key>` or `attr.<key>.min`/`.max`; `sort=relevance\|newest\|price_asc\|price_desc\|rating`; `page`, `page_size` with `page * page_size` ≤ 10,000; response `items`, `pagination` and `facets`), `GET /products/{slug}` (specifications, images, labeled demo reviews; draft and archived products are 404). Availability categories only, never stock counts. Planned: `GET /products/compare?slugs=…` (M3) | Public |
+| Search (implemented, SHOP-027) | `/api/v1/search` | `GET /search?q=…` (required keywords with typo tolerance, the same filters, facets and sorting as `GET /products`, default sort `relevance`; [ADR-0011](adr/0011-postgresql-search-and-data-access.md)) | Public |
 | Cart and wishlist | `/api/v1/cart`, `/api/v1/me/wishlist` | `GET /cart`, `PUT /cart/items/{product_id}`, `DELETE /cart/items/{product_id}` | Guest or customer |
 | Orders | `/api/v1/orders` | `POST /orders`, `GET /orders`, `GET /orders/{order_number}`, `POST /orders/{order_number}/cancel` | Customer |
 | Assistant | `/api/v1/assistant` | `POST /assistant/messages` | Guest or customer, rate limited |

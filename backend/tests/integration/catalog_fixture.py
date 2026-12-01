@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.catalog.domain import build_search_text
 from app.modules.catalog.models import Brand, Product, ProductImage, ProductReview, ProductSpec
 from app.modules.inventory import InventoryService
 from tests.integration.catalog_factories import add_attribute, add_category
@@ -118,6 +119,13 @@ async def build_catalog(session: AsyncSession) -> None:
             created_at=created,
             rating_count=len(ratings),
             rating_average=Decimal(sum(ratings)) / len(ratings) if ratings else None,
+            search_text=build_search_text(
+                slug.replace("-", " ").title(),
+                brand.title(),
+                f"SKU-{number}",
+                None,
+                [str(v) for v in specs.values()],
+            ),
         )
         session.add(product)
         await session.flush()

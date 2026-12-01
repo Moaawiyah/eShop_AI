@@ -1,0 +1,91 @@
+"""Product listing and keyword search use case (FR-SRCH-001 to 006, ADR-0011).
+
+Read-only. Keywords are matched once (ranked IDs); the count, the page and the
+facet queries then filter by those IDs in the same read transaction.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy import ColumnElement, func
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.catalog import presenters
+from app.modules.catalog.categories import CategoryTree, effective_attributes
+from app.modules.catalog.errors import CategoryNotFoundError, InvalidFilterError
+from app.modules.catalog.facets import FacetQueries
+from app.modules.catalog.filters import build_filters, ids_array
+from app.modules.catalog.models import Product
+from app.modules.catalog.params import ProductListParams
+from app.modules.catalog.query_text import KeywordQuery, parse_keywords
+from app.modules.catalog.repository import CatalogRepository
+from app.modules.catalog.schemas import Pagination, ProductListResponse
+from app.modules.catalog.search_queries import keyword_matches
+
+SORTS: dict[str, list[ColumnElement[Any]]] = {
+    "newest": [Product.created_at.desc(), Product.id.desc()],
+    "price_asc": [Product.price_cents.asc(), Product.id.asc()],
+    "price_desc": [Product.price_cents.desc(), Product.id.desc()],
+    "rating": [
+        Product.rating_average.desc().nulls_last(),
+        Product.rating_count.desc(),
+        Product.id.asc(),
+    ],
+}
+
+
+class ProductListing:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+        self._repository = CatalogRepository(session)
+
+    async def run(self, params: ProductListParams) -> ProductListResponse:
+        query = self._keywords(params.q)
+        tree = CategoryTree(await self._repository.categories())
+        category_ids, parent_id, attributes = None, None, []
+        if params.category is not None:
+            row = tree.by_slug.get(params.category)
+            if row is None:
+                raise CategoryNotFoundError
+            parent_id, category_ids = row.id, tree.subtree_ids(row.id)
+            schema = await self._repository.attributes([c.id for c in tree.path(row.id)])
+            attributes = effective_attributes(tree, row.id, schema)
+        if params.attributes and params.category is None:
+            raise InvalidFilterError("Attribute filters require a category.")
+        keyword_ids = None if query is None else await keyword_matches(self._session, query)
+        filters = build_filters(params, keyword_ids, category_ids, attributes)
+        conditions = filters.all()
+        total = await self._repository.count(conditions)
+        rows = await self._repository.page(
+            conditions, self._order(params, keyword_ids), params.page_size, params.offset
+        )
+        images = await self._repository.primary_images([r.product.id for r in rows])
+        facets = await FacetQueries(self._session).facets(filters, tree, parent_id, attributes)
+        return ProductListResponse(
+            items=[presenters.summary(r, images.get(r.product.id)) for r in rows],
+            pagination=Pagination(
+                page=params.page,
+                page_size=params.page_size,
+                total_items=total,
+                total_pages=(total + params.page_size - 1) // params.page_size,
+            ),
+            facets=facets,
+        )
+
+    @staticmethod
+    def _keywords(raw: str | None) -> KeywordQuery | None:
+        if raw is None:
+            return None
+        query = parse_keywords(raw)
+        if query is None:
+            raise InvalidFilterError("The search query must contain letters or digits.")
+        return query
+
+    @staticmethod
+    def _order(
+        params: ProductListParams, keyword_ids: list[int] | None
+    ) -> list[ColumnElement[Any]]:
+        if params.effective_sort == "relevance" and keyword_ids is not None:
+            return [func.array_position(ids_array(keyword_ids), Product.id)]
+        return SORTS[params.effective_sort]
