@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.2 |
 | Jira | SHOP-004; setup and verification commands completed in SHOP-020 |
-| Milestone | M1 — Frontend and Backend Foundations, Local Development and Basic CI |
+| Milestone | M2 — PostgreSQL, Database Migrations, Product Catalog and Demo Data |
 | Last updated | 2026-11-28 |
 | Related | [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](../CONTRIBUTING.md) |
 

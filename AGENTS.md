@@ -42,5 +42,5 @@ the agent rules below and never overrides `CLAUDE.md`.
 
 ## 3. Current Milestone
 
-M1 — Frontend and Backend Foundations, Local Development and Basic CI. M0 closed on 2026-11-28 with the
-owner's approval. Implement only approved M1 tasks within their roadmap scope.
+M2 — PostgreSQL, Database Migrations, Product Catalog and Demo Data. M1 closed on 2026-12-01 with the
+owner's approval. Implement only approved M2 tasks within their roadmap scope.
