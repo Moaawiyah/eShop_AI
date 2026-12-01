@@ -8,7 +8,7 @@ must end in `_test`, so these tests can never touch development data.
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import pytest
@@ -16,9 +16,12 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import REPOSITORY_ENV_FILE, Settings
+from app.database.engine import Database
 from app.database.urls import connect_args, migration_url
+from app.model_registry import metadata
 
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 REQUIRED = os.environ.get("REQUIRE_DATABASE_TESTS") == "1"
@@ -78,3 +81,24 @@ def migrated(migration_engine: Engine) -> Engine:
 @pytest.fixture(autouse=True)
 def require_database(migration_engine: Engine) -> None:
     """Every integration test skips (or fails in CI) when PostgreSQL is unreachable."""
+
+
+@pytest.fixture
+def clean_tables(migrated: Engine, database_settings: Settings) -> Engine:
+    """Empty every application table in the `_test` database before a test."""
+    assert database_settings.postgres_db.endswith("_test")
+    tables = ", ".join(table.name for table in metadata.sorted_tables)
+    with migrated.begin() as conn:
+        conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+    return migrated
+
+
+@pytest.fixture
+async def session(clean_tables: Engine, database_settings: Settings) -> AsyncIterator[AsyncSession]:
+    """An application-role session on the emptied test database."""
+    database = Database(database_settings)
+    try:
+        async with database.session() as db_session:
+            yield db_session
+    finally:
+        await database.dispose()

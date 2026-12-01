@@ -14,14 +14,14 @@ from alembic import context
 from sqlalchemy import Connection, create_engine, pool
 
 from app.core.settings import get_settings
-from app.database.base import Base
 from app.database.urls import migration_url
+from app.model_registry import metadata
 
 config = context.config
 if config.config_file_name is not None and config.attributes.get("configure_logging", True):
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-target_metadata = Base.metadata
+target_metadata = metadata
 LOCK_TIMEOUT = "5s"  # fail fast instead of queueing behind long-running transactions
 
 

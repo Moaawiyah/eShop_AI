@@ -14,8 +14,8 @@ from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.exc import ProgrammingError
 
 from app.core.settings import Settings
-from app.database.base import Base
 from app.database.urls import application_url
+from app.model_registry import metadata
 from tests.integration.conftest import ALEMBIC_INI, run_alembic
 
 
@@ -47,7 +47,7 @@ def test_upgrade_downgrade_upgrade_on_empty_database(migrated: Engine) -> None:
 
 def test_models_match_migrations(migrated: Engine) -> None:
     with migrated.connect() as conn:
-        diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+        diff = compare_metadata(MigrationContext.configure(conn), metadata)
     assert diff == []
 
 

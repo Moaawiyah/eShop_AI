@@ -549,7 +549,7 @@ which runs in CI from SHOP-017.
 |---|---|---|---|
 | auth | Registration, sign-in/out, sessions, CSRF tokens, password policy and hashing | sessions (per UD-08) | users |
 | users | Profiles, addresses, roles and role assignment | users, roles, user_roles, addresses | (none) |
-| catalog | Categories, brands, attribute schemas, products, specifications, images, search and facets, price history, product imports | categories, brands, products, specs, images, price_history, import_jobs | inventory |
+| catalog | Categories, brands, attribute schemas, products, specifications, images, demo reviews, search and facets, price history, product imports | categories, brands, products, specs, images, product_reviews, price_history, import_jobs | inventory |
 | inventory | Stock levels, movements, availability categories, low-stock thresholds | inventory_items, inventory_movements | (none) |
 | cart | Guest and customer carts, wishlist, cart merge, server-side totals | carts, cart_items, wishlist_items | catalog, inventory |
 | orders | Checkout use case, order state machine, history, tracking events, cancellation | orders, order_items, order_status_events | cart, catalog, inventory, payments |
@@ -843,7 +843,8 @@ with CloudFront, or hybrid) is **Deferred** (UD-02, SHOP-093).
 
 Status: PostgreSQL **Approved**
 ([ADR-0007](adr/0007-postgresql-primary-database.md)); the schema below is
-**Proposed** and finalized in SHOP-024. Implemented in SHOP-023: async
+**Proposed** for later milestones; the catalog and inventory part is
+implemented (SHOP-024, section 7.1.1). Implemented in SHOP-023: async
 engine (psycopg 3) and per-request sessions, Alembic with numbered
 revisions, separate migration and application roles, statement timeout and
 a database readiness check ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)).
@@ -1067,6 +1068,106 @@ erDiagram
 
 Wishlist items, demo reviews, platform job tables and notifications follow
 the same conventions and are omitted for readability.
+
+### 7.1.1 Implemented Catalog and Inventory Schema (SHOP-024)
+
+Migration `0002` creates the tables below. Differences from the conceptual
+diagram: category slugs are unique across the tree (not only per parent),
+so a category URL needs one slug; categories store `depth` (0 to 3);
+products carry the denormalized rating (`rating_average`, `rating_count`)
+and `search_text` for search (ADR-0011); demo reviews are stored in
+`product_reviews` with `is_demo`. Price history arrives with the back
+office (M4), the inventory movement ledger with checkout (M3).
+
+```mermaid
+erDiagram
+  CATEGORIES ||--o{ CATEGORIES : parent_of
+  CATEGORIES ||--o{ CATEGORY_ATTRIBUTES : defines
+  CATEGORIES ||--o{ PRODUCTS : contains
+  BRANDS ||--o{ PRODUCTS : makes
+  PRODUCTS ||--o{ PRODUCT_SPECS : has
+  CATEGORY_ATTRIBUTES ||--o{ PRODUCT_SPECS : types
+  PRODUCTS ||--o{ PRODUCT_IMAGES : shows
+  PRODUCTS ||--o{ PRODUCT_REVIEWS : reviewed_in
+  PRODUCTS ||--o| INVENTORY_ITEMS : stocked_as
+  CATEGORIES {
+    bigint id PK
+    bigint parent_id FK
+    text slug UK
+    text name
+    smallint depth "0-3, root iff no parent"
+    smallint sort_order
+  }
+  CATEGORY_ATTRIBUTES {
+    bigint id PK
+    bigint category_id FK
+    text key "UK with category_id"
+    text data_type "numeric, text, boolean"
+    text unit
+    boolean filterable
+    boolean comparable
+  }
+  BRANDS {
+    bigint id PK
+    text slug UK
+    text name
+  }
+  PRODUCTS {
+    bigint id PK
+    text sku UK
+    text slug UK
+    bigint category_id FK
+    bigint brand_id FK
+    text name
+    int price_cents ">= 0"
+    int list_price_cents ">= price_cents"
+    text status "draft, active, archived"
+    text source "UK with external_id"
+    text external_id
+    timestamptz last_synced_at
+    numeric rating_average "1-5 or null"
+    int rating_count
+    text search_text
+  }
+  PRODUCT_SPECS {
+    bigint product_id PK
+    bigint attribute_id PK
+    numeric value_numeric
+    text value_text
+    boolean value_bool "exactly one value set"
+  }
+  PRODUCT_IMAGES {
+    bigint id PK
+    bigint product_id FK
+    text storage_key
+    text license
+    text attribution
+    smallint position "UK with product_id"
+  }
+  PRODUCT_REVIEWS {
+    bigint id PK
+    bigint product_id FK
+    smallint rating "1-5"
+    boolean is_demo
+    text source "UK with external_id"
+  }
+  INVENTORY_ITEMS {
+    bigint product_id PK
+    int on_hand ">= 0"
+    int low_stock_threshold ">= 0"
+  }
+```
+
+- Availability is derived, never stored: `out_of_stock` at zero,
+  `low_stock` up to the threshold, otherwise `in_stock`
+  (`app/modules/inventory/domain.py`; the SQL selectable used by catalog
+  queries applies the same rule and is tested against it).
+- A product's attribute schema is its category's attributes plus those of
+  its ancestors; specification values are validated against the attribute
+  type before they are written (`app/modules/catalog/domain.py`).
+- Import contracts (`backend/pyproject.toml`) forbid the catalog module
+  from importing inventory ORM models and the inventory module from
+  importing the catalog.
 
 ### 7.2 Principal Entities
 
