@@ -1,22 +1,90 @@
-# eShop_AI local stack (SHOP-122, basic): backend and frontend.
-# Local development only. Published ports bind to 127.0.0.1.
-# Usage: docker compose up --build -d   (see docs/DEVELOPMENT.md section 7)
+# eShop_AI local stack (SHOP-122, SHOP-022): PostgreSQL, migrations, backend
+# and frontend. Local development only. Published ports bind to 127.0.0.1.
+# Usage: cp .env.example .env && docker compose up --build -d
+# (see docs/DEVELOPMENT.md sections 7 and 8). Database passwords must be set
+# in .env; Compose refuses to start without them.
+
+x-backend-image: &backend-image
+  build:
+    context: ./backend
+  image: eshop-ai-backend:local
+  env_file:
+    - path: .env
+      required: false
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
 
 services:
+  postgres:
+    image: postgres:18.7-trixie
+    # No env_file: the server receives only the values below. POSTGRES_USER
+    # here is the image's bootstrap superuser, not the application role.
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set POSTGRES_SUPERUSER_PASSWORD in .env}
+      POSTGRES_DB: postgres
+      POSTGRES_APP_DB: ${POSTGRES_DB:-eshop}
+      POSTGRES_APP_USER: ${POSTGRES_USER:-eshop_app}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_MIGRATION_USER: ${POSTGRES_MIGRATION_USER:-eshop_migrator}
+      POSTGRES_MIGRATION_PASSWORD: ${POSTGRES_MIGRATION_PASSWORD:?set POSTGRES_MIGRATION_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./deployment/docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+      - ./deployment/docker/postgres/sql:/opt/eshop/sql:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      # TCP on 127.0.0.1: the temporary server used during initialization
+      # listens on the socket only, so the check passes after init finished.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--port=5432", "--quiet"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+    stop_grace_period: 30s
+    shm_size: 128mb
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+
+  migrate:
+    <<: *backend-image
+    # One-shot: applies Alembic migrations as the migration role, then exits.
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-eshop}
+      POSTGRES_MIGRATION_USER: ${POSTGRES_MIGRATION_USER:-eshop_migrator}
+      POSTGRES_MIGRATION_PASSWORD: ${POSTGRES_MIGRATION_PASSWORD:?set POSTGRES_MIGRATION_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    read_only: true
+
   backend:
-    build:
-      context: ./backend
-    image: eshop-ai-backend:local
-    # Optional: a fresh clone works without .env (defaults apply).
-    env_file:
-      - path: .env
-        required: false
+    <<: *backend-image
     environment:
       # Container-specific values override .env: the app must listen on
       # 0.0.0.0:8000 inside the container; BACKEND_PORT on the host only
-      # changes the published port.
+      # changes the published port. The database is reached by service name.
       BACKEND_HOST: 0.0.0.0
       BACKEND_PORT: "8000"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-eshop}
+      POSTGRES_USER: ${POSTGRES_USER:-eshop_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     init: true
@@ -26,17 +94,13 @@ services:
     read_only: true
     tmpfs:
       - /tmp
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
 
   frontend:
     build:
       context: ./frontend
     image: eshop-ai-frontend:local
     # No env_file: the frontend receives only the variables it needs, so
-    # backend settings and future secrets in .env never reach it.
+    # backend settings and database credentials in .env never reach it.
     environment:
       BACKEND_INTERNAL_URL: http://backend:8000
     ports:
@@ -54,3 +118,6 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+
+volumes:
+  postgres-data:
