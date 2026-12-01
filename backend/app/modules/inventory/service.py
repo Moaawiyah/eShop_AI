@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,8 +68,3 @@ class InventoryService:
                 },
             )
         )
-
-    async def delete_all_stock(self) -> None:
-        """Remove every stock level. Destructive: only for dedicated datasets whose
-        caller has verified the target database (performance data loader)."""
-        await self._session.execute(delete(InventoryItem))

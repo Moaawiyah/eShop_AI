@@ -10,7 +10,7 @@ import pytest
 
 from app.core.settings import Settings
 from perf import cli
-from perf.guard import RefusedError, ensure_perf_target
+from perf.guard import RefusedError, ensure_clearable, ensure_perf_target
 
 
 def explode(*_: object, **__: object) -> None:
@@ -79,3 +79,29 @@ def test_generate_writes_files(tmp_path: Path) -> None:
         "orders.jsonl",
         "products.jsonl",
     ]
+
+
+class _NamedDatabase:
+    """Minimal session stand-in answering `SELECT current_database()`."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    async def execute(self, _statement: object) -> _NamedDatabase:
+        return self
+
+    def scalar_one(self) -> str:
+        return self.name
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("name", ["eshop", "postgres", "eshop_perf_backup", "test"])
+async def test_clear_refuses_other_connected_databases(name: str) -> None:
+    with pytest.raises(RefusedError, match="refusing to clear"):
+        await ensure_clearable(_NamedDatabase(name))  # type: ignore[arg-type]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("name", ["eshop_perf", "eshop_perfgen_test"])
+async def test_clear_allows_perf_and_test_databases(name: str) -> None:
+    await ensure_clearable(_NamedDatabase(name))  # type: ignore[arg-type]

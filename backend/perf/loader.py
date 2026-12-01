@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy import Table, delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.model_registry import metadata
 from app.modules.catalog.domain import AttributeType
 from app.modules.catalog.models import (
     Brand,
@@ -32,12 +33,13 @@ from app.modules.catalog.models import (
 from app.modules.inventory import InventoryService, availability_rows
 from perf import SOURCE
 from perf.dataset import Dataset
+from perf.guard import ensure_clearable
 from perf.products import Record
 from perf.taxonomy import OWNERS, TAXONOMY, AttributeDef
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 1000
-# Children first (foreign keys use RESTRICT); inventory is cleared through its service.
+# Children first (foreign keys use RESTRICT), after `inventory_items`.
 CLEAR_ORDER: tuple[type, ...] = (
     ProductReview,
     ProductImage,
@@ -76,7 +78,9 @@ async def insert_plain(session: AsyncSession, model: type, rows: Sequence[dict[s
 
 
 async def clear(session: AsyncSession) -> None:
-    await InventoryService(session).delete_all_stock()
+    """Delete every catalog and inventory row; only in `*_perf` or `*_test` databases."""
+    await ensure_clearable(session)
+    await session.execute(delete(metadata.tables["inventory_items"]))
     for model in CLEAR_ORDER:
         await session.execute(delete(table(model)))
 

@@ -5,13 +5,15 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import Settings
 from app.database.engine import Database
+from app.modules.catalog.models import Product
 from app.modules.catalog.params import ProductListParams
 from app.modules.catalog.service import CatalogService
-from app.modules.inventory import InventoryService
+from app.modules.inventory import Availability, InventoryService
 from perf.benchmark import run_benchmark
 from perf.dataset import DatasetSize, generate
 from perf.loader import load_dataset, row_counts
@@ -51,11 +53,17 @@ async def test_loaded_catalog_is_served_by_the_catalog_service(session: AsyncSes
 async def test_set_stock_many_upserts_and_validates(session: AsyncSession) -> None:
     await load_dataset(session, generate(7, SIZE))
     service = InventoryService(session)
+    ids = list((await session.scalars(select(Product.id).order_by(Product.id).limit(3))).all())
     await service.set_stock_many([])
+    await service.set_stock_many([(ids[0], 0, 5), (ids[1], 3, 5), (ids[2], 50, 5)])
+    await service.set_stock_many([(ids[0], 9, 5)])  # replaces the existing level
+    assert await service.availability_for(ids) == {
+        ids[0]: Availability.IN_STOCK,
+        ids[1]: Availability.LOW_STOCK,
+        ids[2]: Availability.IN_STOCK,
+    }
     with pytest.raises(ValueError, match="non-negative"):
-        await service.set_stock_many([(1, -1, 5)])
-    page = await CatalogService(session).list_products(ProductListParams(page_size=1))
-    assert page.items
+        await service.set_stock_many([(ids[0], -1, 5)])
 
 
 @pytest.fixture

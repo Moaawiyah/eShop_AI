@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.settings import Settings
 
 PERF_DATABASE_SUFFIX = "_perf"
+# Integration tests load small datasets into their own `*_test` database.
+CLEARABLE_SUFFIXES = (PERF_DATABASE_SUFFIX, "_test")
 
 
 class RefusedError(RuntimeError):
@@ -20,3 +25,11 @@ def ensure_perf_target(settings: Settings) -> None:
             f"refusing to run: database {settings.postgres_db!r} does not end in "
             f"{PERF_DATABASE_SUFFIX!r} (set POSTGRES_DB to the performance database)"
         )
+
+
+async def ensure_clearable(session: AsyncSession) -> None:
+    """Second check before deleting rows: the connected database itself must be a
+    performance or test database, whatever the caller's settings say."""
+    name = (await session.execute(select(func.current_database()))).scalar_one()
+    if not str(name).endswith(CLEARABLE_SUFFIXES):
+        raise RefusedError(f"refusing to clear database {name!r}")
