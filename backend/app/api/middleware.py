@@ -63,6 +63,7 @@ class RequestContextMiddleware:
             logger.warning("Invalid X-Request-ID header replaced")  # never log the value
         scope.setdefault("state", {})["request_id"] = request_id
         started = False
+        aborted = False
         status_code = 500
 
         async def send_with_id(message: Message) -> None:
@@ -79,7 +80,11 @@ class RequestContextMiddleware:
                 await self.app(scope, receive, send_with_id)
             except Exception:
                 logger.error("Unhandled exception", exc_info=True)
-                if not started:
+                if started:
+                    # Headers are already sent: the server aborts the connection,
+                    # so the client sees a truncated response, not the logged status.
+                    aborted = True
+                else:
                     response = internal_error_response()
                     await response(scope, receive, send_with_id)
             route = route_label(scope)
@@ -89,6 +94,7 @@ class RequestContextMiddleware:
                     "method": scope["method"],
                     "route": route,
                     "status_code": status_code,
+                    "response_aborted": aborted,
                     "duration_ms": round((time.perf_counter() - start) * 1000, 3),
                 },
             )
