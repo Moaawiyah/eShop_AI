@@ -10,6 +10,8 @@ from app.modules.catalog.domain import (
     MAX_PRICE_CENTS,
     AttributeType,
     CatalogValidationError,
+    build_search_text,
+    format_spec_value,
     validate_attribute_key,
     validate_price_cents,
     validate_prices,
@@ -97,3 +99,17 @@ def test_spec_values_of_the_wrong_type_are_rejected(
 ) -> None:
     with pytest.raises(CatalogValidationError, match=data_type.value):
         validate_spec_value(data_type, value)
+
+
+def test_format_spec_value() -> None:
+    assert format_spec_value(Decimal("16.000"), "GB") == "16 GB"
+    assert format_spec_value(Decimal("15.600"), "in") == "15.6 in"
+    assert format_spec_value(Decimal("1E+3"), None) == "1000"
+    assert format_spec_value("OLED", None) == "OLED"
+    assert (format_spec_value(True, None), format_spec_value(False, "x")) == ("yes", "no")
+
+
+def test_build_search_text_joins_and_limits() -> None:
+    text = build_search_text("Strider  15", "Vexel", "LC-1", None, ["16 GB", " ", "OLED"])
+    assert text == "Strider 15 Vexel LC-1 16 GB OLED"
+    assert len(build_search_text("x" * 2000, "b", "s", "m", [])) == 1000

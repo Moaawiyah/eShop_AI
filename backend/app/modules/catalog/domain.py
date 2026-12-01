@@ -7,6 +7,7 @@ the database repeats the essential rules as constraints (ARCHITECTURE 7.3).
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 
@@ -15,6 +16,7 @@ SKU_PATTERN = re.compile(r"[A-Z0-9]+(?:-[A-Z0-9]+)*")
 ATTRIBUTE_KEY_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,39}")
 MAX_PRICE_CENTS = 100_000_000  # $1,000,000.00; item prices fit in a PostgreSQL integer
 NUMERIC_LIMIT = Decimal("999999999.999")  # numeric(12, 3)
+SEARCH_TEXT_LIMIT = 1000
 
 SpecValue = Decimal | str | bool
 
@@ -88,3 +90,21 @@ def validate_spec_value(data_type: AttributeType, value: object) -> SpecValue:
         if number.is_finite() and 0 <= number <= NUMERIC_LIMIT:
             return number.quantize(Decimal("0.001")).normalize()
     raise CatalogValidationError(f"specification value must be of type {data_type.value}")
+
+
+def format_spec_value(value: SpecValue, unit: str | None) -> str:
+    """Human-readable value, e.g. `16 GB`, `15.6 in`, `OLED`, `yes`."""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    text = format(value.normalize(), "f") if isinstance(value, Decimal) else value
+    return f"{text} {unit}" if unit else text
+
+
+def build_search_text(
+    name: str, brand: str, sku: str, mpn: str | None, key_specs: Iterable[str]
+) -> str:
+    """Denormalized text for keyword search (ADR-0011): name, brand, identifiers and
+    key specification values (text values and numbers with units)."""
+    parts = [name, brand, sku, mpn or "", *key_specs]
+    text = " ".join(" ".join(part.split()) for part in parts if part and part.strip())
+    return text[:SEARCH_TEXT_LIMIT]
