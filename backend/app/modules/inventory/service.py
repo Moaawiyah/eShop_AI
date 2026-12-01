@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -36,6 +36,28 @@ class InventoryService:
         availability_of(on_hand, low_stock_threshold)  # validates non-negative values
         statement = insert(InventoryItem).values(
             product_id=product_id, on_hand=on_hand, low_stock_threshold=low_stock_threshold
+        )
+        await self._session.execute(
+            statement.on_conflict_do_update(
+                index_elements=[InventoryItem.product_id],
+                set_={
+                    "on_hand": statement.excluded.on_hand,
+                    "low_stock_threshold": statement.excluded.low_stock_threshold,
+                },
+            )
+        )
+
+    async def set_stock_many(self, levels: Sequence[tuple[int, int, int]]) -> None:
+        """Create or replace many stock levels: `(product_id, on_hand, low_stock_threshold)`.
+
+        One multi-row statement per call; callers batch (bulk data loading only).
+        """
+        if not levels:
+            return
+        for _, on_hand, threshold in levels:
+            availability_of(on_hand, threshold)  # validates non-negative values
+        statement = insert(InventoryItem).values(
+            [{"product_id": p, "on_hand": o, "low_stock_threshold": t} for p, o, t in levels]
         )
         await self._session.execute(
             statement.on_conflict_do_update(
