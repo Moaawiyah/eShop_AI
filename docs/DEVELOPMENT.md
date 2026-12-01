@@ -345,6 +345,26 @@ committed files for personal convenience.
 - Dropping or resetting a shared or cloud database is a destructive
   operation and requires explicit owner approval.
 
+### 8.1 Demo dataset (SHOP-025)
+
+- Content: 8 top-level categories with nested subcategories (45 in total, up
+  to three levels) and their attribute schemas, 60 products (56 active, 2 draft,
+  2 archived; at least 7 active per top-level category) with typed
+  specifications, stock levels covering all availability categories, and 164
+  synthetic reviews (all flagged `is_demo`). Data files:
+  `backend/app/modules/catalog/demo/`.
+- Command (after `uv run alembic upgrade head`): `uv run python -m app.seed demo`
+  from `backend/`, or `docker compose run --rm backend python -m app.seed demo`.
+  It runs as the application role and logs a summary.
+- Idempotent and deterministic: rows are upserted by natural keys in one
+  transaction, so re-running changes nothing; edited demo rows are restored and
+  demo products removed from the dataset are archived, never deleted.
+- The command refuses to run when `APP_ENV=production` or when the database
+  name ends with `_perf`.
+- Brands are fictional and all text is synthetic; never load real customer
+  data. Placeholder images (`frontend/public/demo/placeholders/<category>.svg`)
+  are self-authored and licensed CC0-1.0.
+
 ## 9. Command Reference
 
 | Purpose | Command (run from) | Availability |
@@ -383,7 +403,7 @@ committed files for personal convenience.
 | Apply migrations | `uv run alembic upgrade head` (`backend/`; current revision: `uv run alembic current`) | **Available now** |
 | Roll back one migration | `uv run alembic downgrade -1` (`backend/`; local database only) | **Available now** |
 | Integration tests only | `uv run pytest tests/integration` (`backend/`; needs PostgreSQL running) | **Available now** |
-| Seed demo data | Seeder command defined in SHOP-025 (`backend/`) | M2 |
+| Seed demo data | `uv run python -m app.seed demo` (`backend/`; Compose: `docker compose run --rm backend python -m app.seed demo`) | **Available now** |
 | End-to-end tests | Tool per UD-12 (SHOP-030) | M3 |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
 | Local Kubernetes | `kind create cluster`, Helm and Argo CD steps defined in M8 | M8 |

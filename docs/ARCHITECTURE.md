@@ -1079,6 +1079,8 @@ and `search_text` for search (ADR-0011); demo reviews are stored in
 `product_reviews` with `is_demo`. Price history arrives with the back
 office (M4), the inventory movement ledger with checkout (M3).
 
+The idempotent demo data seeder (`python -m app.seed demo`, SHOP-025) loads the demo catalog, reviews and stock into these tables.
+
 ```mermaid
 erDiagram
   CATEGORIES ||--o{ CATEGORIES : parent_of
