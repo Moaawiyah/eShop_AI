@@ -13,9 +13,9 @@
 > **Implementation status:** M0 is closed (2026-11-28): SHOP-001 to
 > SHOP-008 and SHOP-124 are complete; SHOP-009 (Jira configuration and
 > import) and SHOP-125 are deferred. The project owner approved the M0
-> documents and the start of M1. M1 is in progress; the Status column of
-> the M1 table (section 7) shows which tasks are done. Everything else
-> from M1 onwards is **planned**.
+> documents and the start of M1. All M1 tasks are done and the M1 exit
+> review passed on 2026-12-01 (section 7); closing M1 awaits the project
+> owner's approval. Everything from M2 onwards is **planned**.
 
 ## 1. How to Read This Roadmap
 
@@ -439,6 +439,13 @@ Each milestone adds its own criteria below.
 - **Definition of Done (additional):** CI required on pull requests.
 - **Exit criteria:** a new contributor can clone, set up and run both
   applications and all checks using `DEVELOPMENT.md` alone.
+- **Exit status:** final acceptance review passed on 2026-12-01: local
+  backend, frontend and repository checks; production build; integrated
+  Compose stack with health, proxy, CORS, origin and header checks; CI and
+  security workflows on pull requests #27 and #28; `main` ruleset requires
+  `CI result` and `Gitleaks`. Follow-ups found in the review: SHOP-012
+  access log marks aborted responses (PR #27), cross-spawn advisory fixed
+  (PR #28). Closing M1 and starting M2 await the project owner's approval.
 
 ### M2 — PostgreSQL, Database Migrations, Product Catalog and Demo Data
 
