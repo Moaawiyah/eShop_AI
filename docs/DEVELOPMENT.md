@@ -397,13 +397,15 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
   `--products`, `--customers`, `--orders`).
 - **Customers and orders exist only as files.** Their tables arrive in M3 and
   M4; loading them is deferred until then.
-- The benchmark runs eight scenarios in-process through `CatalogService`
-  (single client, 20 warm-up and 200 measured iterations by default) and
-  records min, p50, p95 and max with commit SHA, versions, platform, CPU count,
-  dataset version, seed and row counts. NFR-PERF-001 (listing p95 at most
-  300 ms) and NFR-PERF-002 (detail p95 at most 200 ms) are defined for the PE-1
-  load test (SHOP-081, HTTP, 20 virtual users), so the result is an indicative
-  baseline only. Add scenarios (for example search) in `perf/scenarios.py`.
+- The benchmark runs thirteen scenarios in-process through the catalog use
+  cases (listings with filters and facets, keyword and typo searches, product
+  detail, category tree and detail; single client, 20 warm-up and 200 measured
+  iterations by default) and records min, p50, p95 and max with commit SHA,
+  versions, platform, CPU count, dataset version, seed and row counts.
+  NFR-PERF-001 (listing and search p95 at most 300 ms) and NFR-PERF-002
+  (detail p95 at most 200 ms) are defined for the PE-1 load test (SHOP-081,
+  HTTP, 20 virtual users), so the result is an indicative baseline only.
+  Scenarios are listed in `perf/scenarios.py`.
 
 ## 9. Command Reference
 

@@ -1,4 +1,4 @@
-"""In-process catalog benchmark through `CatalogService` (single client, indicative only).
+"""In-process catalog and search benchmark (single client, indicative only).
 
 The PRD targets (NFR-PERF-001, NFR-PERF-002) are defined for the PE-1 load test
 with 20 virtual users over HTTP (SHOP-081); these numbers are a baseline.
@@ -19,7 +19,6 @@ from typing import Any
 from sqlalchemy import text
 
 from app.database.engine import Database
-from app.modules.catalog.service import CatalogService
 from perf import DATASET_VERSION
 from perf.loader import row_counts
 from perf.scenarios import Scenario, build_scenarios, sample_slugs
@@ -64,7 +63,7 @@ async def run_scenario(
     for i in range(warmup + iterations):
         started = time.perf_counter()
         async with database.session() as session:
-            await scenario.operation(CatalogService(session))
+            await scenario.operation(session)
         elapsed_ms = (time.perf_counter() - started) * 1000
         if i >= warmup:
             samples.append(elapsed_ms)

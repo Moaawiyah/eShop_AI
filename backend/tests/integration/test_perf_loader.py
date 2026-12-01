@@ -10,9 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import Settings
 from app.database.engine import Database
+from app.modules.catalog.listing import ProductListing
 from app.modules.catalog.models import Product
 from app.modules.catalog.params import ProductListParams
-from app.modules.catalog.service import CatalogService
 from app.modules.inventory import Availability, InventoryService
 from perf.benchmark import run_benchmark
 from perf.dataset import DatasetSize, generate
@@ -45,7 +45,7 @@ async def test_reload_replaces_previous_data(session: AsyncSession) -> None:
 
 async def test_loaded_catalog_is_served_by_the_catalog_service(session: AsyncSession) -> None:
     await load_dataset(session, generate(7, SIZE))
-    page = await CatalogService(session).list_products(ProductListParams(category="perf-computers"))
+    page = await ProductListing(session).run(ProductListParams(category="perf-computers"))
     assert page.pagination.total_items > 0
     assert {item.availability for item in page.items} <= {"in_stock", "low_stock", "out_of_stock"}
 
