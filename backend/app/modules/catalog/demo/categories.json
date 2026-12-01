@@ -1,0 +1,877 @@
+{
+  "categories": [
+    {
+      "slug": "laptops-computers",
+      "name": "Laptops & Computers",
+      "attributes": [
+        {
+          "key": "cpu",
+          "name": "Processor",
+          "data_type": "text",
+          "unit": null,
+          "filterable": true,
+          "comparable": true
+        },
+        {
+          "key": "ram_gb",
+          "name": "Memory",
+          "data_type": "numeric",
+          "unit": "GB",
+          "filterable": true,
+          "comparable": true
+        },
+        {
+          "key": "storage_gb",
+          "name": "Storage",
+          "data_type": "numeric",
+          "unit": "GB",
+          "filterable": true,
+          "comparable": true
+        },
+        {
+          "key": "os",
+          "name": "Operating system",
+          "data_type": "text",
+          "unit": null,
+          "filterable": true,
+          "comparable": true
+        }
+      ],
+      "children": [
+        {
+          "slug": "laptops",
+          "name": "Laptops",
+          "attributes": [
+            {
+              "key": "screen_size_in",
+              "name": "Screen size",
+              "data_type": "numeric",
+              "unit": "in",
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "weight_kg",
+              "name": "Weight",
+              "data_type": "numeric",
+              "unit": "kg",
+              "filterable": false,
+              "comparable": true
+            },
+            {
+              "key": "battery_hours",
+              "name": "Battery life",
+              "data_type": "numeric",
+              "unit": "h",
+              "filterable": false,
+              "comparable": true
+            }
+          ],
+          "children": [
+            {
+              "slug": "gaming-laptops",
+              "name": "Gaming Laptops",
+              "attributes": [
+                {
+                  "key": "gpu",
+                  "name": "Graphics",
+                  "data_type": "text",
+                  "unit": null,
+                  "filterable": true,
+                  "comparable": true
+                },
+                {
+                  "key": "refresh_rate_hz",
+                  "name": "Refresh rate",
+                  "data_type": "numeric",
+                  "unit": "Hz",
+                  "filterable": true,
+                  "comparable": true
+                }
+              ],
+              "children": []
+            },
+            {
+              "slug": "ultrabooks",
+              "name": "Ultrabooks",
+              "attributes": [],
+              "children": []
+            }
+          ]
+        },
+        {
+          "slug": "desktop-computers",
+          "name": "Desktop Computers",
+          "attributes": [
+            {
+              "key": "form_factor",
+              "name": "Form factor",
+              "data_type": "text",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "gpu",
+              "name": "Graphics",
+              "data_type": "text",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            }
+          ],
+          "children": []
+        }
+      ]
+    },
+    {
+      "slug": "smartphones-tablets",
+      "name": "Smartphones & Tablets",
+      "attributes": [
+        {
+          "key": "storage_gb",
+          "name": "Storage",
+          "data_type": "numeric",
+          "unit": "GB",
+          "filterable": true,
+          "comparable": true
+        },
+        {
+          "key": "ram_gb",
+          "name": "Memory",
+          "data_type": "numeric",
+          "unit": "GB",
+          "filterable": true,
+          "comparable": true
+        },
+        {
+          "key": "screen_size_in",
+          "name": "Screen size",
+          "data_type": "numeric",
+          "unit": "in",
+          "filterable": true,
+          "comparable": true
+        },
+        {
+          "key": "os",
+          "name": "Operating system",
+          "data_type": "text",
+          "unit": null,
+          "filterable": true,
+          "comparable": true
+        }
+      ],
+      "children": [
+        {
+          "slug": "smartphones",
+          "name": "Smartphones",
+          "attributes": [
+            {
+              "key": "camera_mp",
+              "name": "Main camera",
+              "data_type": "numeric",
+              "unit": "MP",
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "battery_mah",
+              "name": "Battery",
+              "data_type": "numeric",
+              "unit": "mAh",
+              "filterable": false,
+              "comparable": true
+            },
+            {
+              "key": "has_5g",
+              "name": "5G",
+              "data_type": "boolean",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            }
+          ],
+          "children": [
+            {
+              "slug": "flagship-phones",
+              "name": "Flagship Phones",
+              "attributes": [],
+              "children": []
+            },
+            {
+              "slug": "budget-phones",
+              "name": "Budget Phones",
+              "attributes": [],
+              "children": []
+            }
+          ]
+        },
+        {
+          "slug": "tablets",
+          "name": "Tablets",
+          "attributes": [
+            {
+              "key": "has_cellular",
+              "name": "Cellular",
+              "data_type": "boolean",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "stylus_support",
+              "name": "Stylus support",
+              "data_type": "boolean",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            }
+          ],
+          "children": []
+        }
+      ]
+    },
+    {
+      "slug": "tvs-monitors",
+      "name": "TVs & Monitors",
+      "attributes": [
+        {
+          "key": "screen_size_in",
+          "name": "Screen size",
+          "data_type": "numeric",
+          "unit": "in",
+          "filterable": true,
+          "comparable": true
+        },
+        {
+          "key": "resolution",
+          "name": "Resolution",
+          "data_type": "text",
+          "unit": null,
+          "filterable": true,
+          "comparable": true
+        },
+        {
+          "key": "refresh_rate_hz",
+          "name": "Refresh rate",
+          "data_type": "numeric",
+          "unit": "Hz",
+          "filterable": true,
+          "comparable": true
+        },
+        {
+          "key": "panel_type",
+          "name": "Panel type",
+          "data_type": "text",
+          "unit": null,
+          "filterable": true,
+          "comparable": true
+        }
+      ],
+      "children": [
+        {
+          "slug": "tvs",
+          "name": "TVs",
+          "attributes": [
+            {
+              "key": "smart_platform",
+              "name": "Smart platform",
+              "data_type": "text",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "hdr_format",
+              "name": "HDR format",
+              "data_type": "text",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            }
+          ],
+          "children": [
+            {
+              "slug": "oled-tvs",
+              "name": "OLED TVs",
+              "attributes": [],
+              "children": []
+            },
+            {
+              "slug": "led-tvs",
+              "name": "LED TVs",
+              "attributes": [],
+              "children": []
+            }
+          ]
+        },
+        {
+          "slug": "monitors",
+          "name": "Monitors",
+          "attributes": [
+            {
+              "key": "response_time_ms",
+              "name": "Response time",
+              "data_type": "numeric",
+              "unit": "ms",
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "adaptive_sync",
+              "name": "Adaptive sync",
+              "data_type": "boolean",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            }
+          ],
+          "children": [
+            {
+              "slug": "gaming-monitors",
+              "name": "Gaming Monitors",
+              "attributes": [],
+              "children": []
+            },
+            {
+              "slug": "office-monitors",
+              "name": "Office Monitors",
+              "attributes": [],
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "gaming-consoles-accessories",
+      "name": "Gaming Consoles & Accessories",
+      "attributes": [
+        {
+          "key": "platform",
+          "name": "Platform",
+          "data_type": "text",
+          "unit": null,
+          "filterable": true,
+          "comparable": true
+        }
+      ],
+      "children": [
+        {
+          "slug": "consoles",
+          "name": "Consoles",
+          "attributes": [
+            {
+              "key": "storage_gb",
+              "name": "Storage",
+              "data_type": "numeric",
+              "unit": "GB",
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "max_resolution",
+              "name": "Maximum resolution",
+              "data_type": "text",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "portable",
+              "name": "Portable",
+              "data_type": "boolean",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            }
+          ],
+          "children": []
+        },
+        {
+          "slug": "gaming-accessories",
+          "name": "Gaming Accessories",
+          "attributes": [
+            {
+              "key": "wireless",
+              "name": "Wireless",
+              "data_type": "boolean",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "battery_hours",
+              "name": "Battery life",
+              "data_type": "numeric",
+              "unit": "h",
+              "filterable": false,
+              "comparable": true
+            }
+          ],
+          "children": [
+            {
+              "slug": "controllers",
+              "name": "Controllers",
+              "attributes": [],
+              "children": []
+            },
+            {
+              "slug": "gaming-headsets",
+              "name": "Gaming Headsets",
+              "attributes": [
+                {
+                  "key": "surround_sound",
+                  "name": "Surround sound",
+                  "data_type": "boolean",
+                  "unit": null,
+                  "filterable": true,
+                  "comparable": true
+                }
+              ],
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "computer-components",
+      "name": "Computer Components",
+      "attributes": [],
+      "children": [
+        {
+          "slug": "graphics-cards",
+          "name": "Graphics Cards",
+          "attributes": [
+            {
+              "key": "memory_gb",
+              "name": "Video memory",
+              "data_type": "numeric",
+              "unit": "GB",
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "chipset",
+              "name": "Chipset",
+              "data_type": "text",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "tdp_w",
+              "name": "Power draw",
+              "data_type": "numeric",
+              "unit": "W",
+              "filterable": false,
+              "comparable": true
+            }
+          ],
+          "children": []
+        },
+        {
+          "slug": "processors",
+          "name": "Processors",
+          "attributes": [
+            {
+              "key": "cores",
+              "name": "Cores",
+              "data_type": "numeric",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "base_clock_ghz",
+              "name": "Base clock",
+              "data_type": "numeric",
+              "unit": "GHz",
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "socket",
+              "name": "Socket",
+              "data_type": "text",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "tdp_w",
+              "name": "Power draw",
+              "data_type": "numeric",
+              "unit": "W",
+              "filterable": false,
+              "comparable": true
+            }
+          ],
+          "children": []
+        },
+        {
+          "slug": "memory",
+          "name": "Memory",
+          "attributes": [
+            {
+              "key": "capacity_gb",
+              "name": "Capacity",
+              "data_type": "numeric",
+              "unit": "GB",
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "ddr_generation",
+              "name": "Generation",
+              "data_type": "text",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "speed_mts",
+              "name": "Speed",
+              "data_type": "numeric",
+              "unit": "MT/s",
+              "filterable": true,
+              "comparable": true
+            }
+          ],
+          "children": []
+        }
+      ]
+    },
+    {
+      "slug": "storage-networking",
+      "name": "Storage & Networking",
+      "attributes": [],
+      "children": [
+        {
+          "slug": "storage",
+          "name": "Storage",
+          "attributes": [
+            {
+              "key": "capacity_gb",
+              "name": "Capacity",
+              "data_type": "numeric",
+              "unit": "GB",
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "interface",
+              "name": "Interface",
+              "data_type": "text",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            }
+          ],
+          "children": [
+            {
+              "slug": "ssds",
+              "name": "SSDs",
+              "attributes": [
+                {
+                  "key": "read_speed_mbs",
+                  "name": "Read speed",
+                  "data_type": "numeric",
+                  "unit": "MB/s",
+                  "filterable": true,
+                  "comparable": true
+                },
+                {
+                  "key": "form_factor",
+                  "name": "Form factor",
+                  "data_type": "text",
+                  "unit": null,
+                  "filterable": true,
+                  "comparable": true
+                }
+              ],
+              "children": []
+            },
+            {
+              "slug": "external-drives",
+              "name": "External Drives",
+              "attributes": [
+                {
+                  "key": "drive_type",
+                  "name": "Drive type",
+                  "data_type": "text",
+                  "unit": null,
+                  "filterable": true,
+                  "comparable": true
+                }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "slug": "networking",
+          "name": "Networking",
+          "attributes": [
+            {
+              "key": "wifi_standard",
+              "name": "Wi-Fi standard",
+              "data_type": "text",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "max_speed_mbps",
+              "name": "Maximum speed",
+              "data_type": "numeric",
+              "unit": "Mbps",
+              "filterable": true,
+              "comparable": true
+            }
+          ],
+          "children": [
+            {
+              "slug": "routers",
+              "name": "Routers",
+              "attributes": [
+                {
+                  "key": "lan_ports",
+                  "name": "LAN ports",
+                  "data_type": "numeric",
+                  "unit": null,
+                  "filterable": false,
+                  "comparable": true
+                }
+              ],
+              "children": []
+            },
+            {
+              "slug": "mesh-systems",
+              "name": "Mesh Systems",
+              "attributes": [
+                {
+                  "key": "nodes",
+                  "name": "Nodes",
+                  "data_type": "numeric",
+                  "unit": null,
+                  "filterable": true,
+                  "comparable": true
+                }
+              ],
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "audio",
+      "name": "Audio",
+      "attributes": [
+        {
+          "key": "wireless",
+          "name": "Wireless",
+          "data_type": "boolean",
+          "unit": null,
+          "filterable": true,
+          "comparable": true
+        },
+        {
+          "key": "battery_hours",
+          "name": "Battery life",
+          "data_type": "numeric",
+          "unit": "h",
+          "filterable": false,
+          "comparable": true
+        }
+      ],
+      "children": [
+        {
+          "slug": "headphones",
+          "name": "Headphones",
+          "attributes": [
+            {
+              "key": "noise_cancelling",
+              "name": "Noise cancelling",
+              "data_type": "boolean",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "fit",
+              "name": "Fit",
+              "data_type": "text",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            }
+          ],
+          "children": [
+            {
+              "slug": "over-ear-headphones",
+              "name": "Over-Ear Headphones",
+              "attributes": [],
+              "children": []
+            },
+            {
+              "slug": "earbuds",
+              "name": "Earbuds",
+              "attributes": [
+                {
+                  "key": "water_resistance",
+                  "name": "Water resistance",
+                  "data_type": "text",
+                  "unit": null,
+                  "filterable": true,
+                  "comparable": true
+                }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "slug": "speakers",
+          "name": "Speakers",
+          "attributes": [
+            {
+              "key": "power_w",
+              "name": "Output power",
+              "data_type": "numeric",
+              "unit": "W",
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "water_resistance",
+              "name": "Water resistance",
+              "data_type": "text",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            }
+          ],
+          "children": []
+        }
+      ]
+    },
+    {
+      "slug": "electronics-accessories",
+      "name": "Electronics Accessories",
+      "attributes": [],
+      "children": [
+        {
+          "slug": "charging",
+          "name": "Charging",
+          "attributes": [
+            {
+              "key": "power_w",
+              "name": "Output power",
+              "data_type": "numeric",
+              "unit": "W",
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "connector",
+              "name": "Connector",
+              "data_type": "text",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            }
+          ],
+          "children": [
+            {
+              "slug": "chargers",
+              "name": "Chargers",
+              "attributes": [
+                {
+                  "key": "ports",
+                  "name": "Ports",
+                  "data_type": "numeric",
+                  "unit": null,
+                  "filterable": true,
+                  "comparable": true
+                }
+              ],
+              "children": []
+            },
+            {
+              "slug": "power-banks",
+              "name": "Power Banks",
+              "attributes": [
+                {
+                  "key": "capacity_mah",
+                  "name": "Capacity",
+                  "data_type": "numeric",
+                  "unit": "mAh",
+                  "filterable": true,
+                  "comparable": true
+                }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "slug": "peripherals",
+          "name": "Peripherals",
+          "attributes": [
+            {
+              "key": "connection",
+              "name": "Connection",
+              "data_type": "text",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            },
+            {
+              "key": "wireless",
+              "name": "Wireless",
+              "data_type": "boolean",
+              "unit": null,
+              "filterable": true,
+              "comparable": true
+            }
+          ],
+          "children": [
+            {
+              "slug": "keyboards",
+              "name": "Keyboards",
+              "attributes": [
+                {
+                  "key": "switch_type",
+                  "name": "Switch type",
+                  "data_type": "text",
+                  "unit": null,
+                  "filterable": true,
+                  "comparable": true
+                }
+              ],
+              "children": []
+            },
+            {
+              "slug": "mice",
+              "name": "Mice",
+              "attributes": [
+                {
+                  "key": "dpi",
+                  "name": "Sensitivity",
+                  "data_type": "numeric",
+                  "unit": "DPI",
+                  "filterable": true,
+                  "comparable": true
+                }
+              ],
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
