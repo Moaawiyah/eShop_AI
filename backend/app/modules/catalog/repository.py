@@ -108,6 +108,16 @@ class CatalogRepository:
         query = summary_select().where(*conditions).order_by(*order_by).limit(limit).offset(offset)
         return [ProductRow(*row) for row in await self._session.execute(query)]
 
+    async def matching_ids(self, conditions: Sequence[ColumnElement[bool]]) -> set[int]:
+        query = select(Product.id).where(Product.status == ProductStatus.ACTIVE.value, *conditions)
+        return set((await self._session.scalars(query)).all())
+
+    async def by_ids(self, ids: Sequence[int]) -> list[ProductRow]:
+        """Active products in the given order."""
+        rows = await self._session.execute(summary_select().where(Product.id.in_(ids)))
+        by_id = {row[0].id: ProductRow(*row) for row in rows}
+        return [by_id[i] for i in ids if i in by_id]
+
     async def active_by_slug(self, slug: str) -> ProductRow | None:
         query = summary_select().where(Product.slug == slug)
         row = (await self._session.execute(query)).first()

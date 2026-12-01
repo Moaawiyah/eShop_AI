@@ -13,6 +13,9 @@ from dataclasses import dataclass
 MAX_QUERY_LENGTH = 100
 MAX_TERMS = 8
 MAX_TERM_LENGTH = 40
+# A single letter matches most of the catalog by prefix and carries no trigram signal;
+# single digits are kept because they distinguish model numbers (`Series 7`).
+MIN_LETTER_TERM_LENGTH = 2
 _NON_WORD = re.compile(r"[^0-9a-z]+")
 
 
@@ -37,7 +40,12 @@ class KeywordQuery:
 
 
 def parse_keywords(raw: str) -> KeywordQuery | None:
-    """Sanitized terms, or `None` when nothing searchable remains."""
-    terms = [t[:MAX_TERM_LENGTH] for t in _NON_WORD.split(raw.lower()) if t]
+    """Sanitized terms (single letters dropped), or `None` when none remain."""
+    words = _NON_WORD.split(raw.lower())
+    terms = [
+        t[:MAX_TERM_LENGTH]
+        for t in words
+        if t and (t.isdigit() or len(t) >= MIN_LETTER_TERM_LENGTH)
+    ]
     unique = tuple(dict.fromkeys(terms))[:MAX_TERMS]
     return KeywordQuery(unique) if unique else None
