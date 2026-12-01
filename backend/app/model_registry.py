@@ -1,0 +1,14 @@
+"""Imports every module's ORM models so `Base.metadata` knows all tables.
+
+Used by Alembic (`migrations/env.py`) and the integration tests. Composition
+level, like `bootstrap.py`; add each new module's models here.
+"""
+
+from __future__ import annotations
+
+from app.database.base import Base
+from app.modules.catalog import models as catalog_models
+from app.modules.inventory import models as inventory_models
+
+MODEL_MODULES = (catalog_models, inventory_models)
+metadata = Base.metadata

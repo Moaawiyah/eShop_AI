@@ -85,6 +85,21 @@ type = "forbidden"
 source_modules = ["app.api"]
 forbidden_modules = ["app.integrations"]
 
+[[tool.importlinter.contracts]]
+# ARCHITECTURE 3.4: modules never import another module's ORM models.
+name = "Catalog uses only the public inventory interface"
+type = "forbidden"
+source_modules = ["app.modules.catalog"]
+forbidden_modules = ["app.modules.inventory.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# ARCHITECTURE 3.3: inventory calls no other module.
+name = "Inventory does not depend on other modules"
+type = "forbidden"
+source_modules = ["app.modules.inventory"]
+forbidden_modules = ["app.modules.catalog"]
+
 [dependency-groups]
 dev = [
     "httpx2>=2.16.2",
