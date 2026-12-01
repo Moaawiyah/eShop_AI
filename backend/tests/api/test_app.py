@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.core.settings import Settings
 from app.main import create_app
+from tests.conftest import TEST_ONLY_PASSWORD
 
 MakeSettings = Callable[..., Settings]
 
@@ -52,6 +53,7 @@ def test_lifespan_logs_start_up_and_shutdown(
 def test_factory_uses_cached_settings_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("ALLOWED_ORIGINS", "https://shop.example")
+    monkeypatch.setenv("POSTGRES_PASSWORD", TEST_ONLY_PASSWORD)
     app = create_app()
     assert app.state.settings.app_env == "production"
     assert app.debug is False

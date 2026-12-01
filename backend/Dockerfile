@@ -10,6 +10,8 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY app ./app
+COPY alembic.ini ./
+COPY migrations ./migrations
 
 FROM python:3.13.18-slim-trixie AS runtime
 ENV BACKEND_HOST=0.0.0.0 \
@@ -21,6 +23,8 @@ RUN groupadd --system --gid 10001 app \
 WORKDIR /app
 COPY --from=builder --chown=root:root /app/.venv /app/.venv
 COPY --from=builder --chown=root:root /app/app /app/app
+COPY --from=builder --chown=root:root /app/alembic.ini /app/alembic.ini
+COPY --from=builder --chown=root:root /app/migrations /app/migrations
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \

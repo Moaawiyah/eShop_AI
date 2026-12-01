@@ -53,7 +53,7 @@ export interface paths {
         };
         /**
          * Readiness probe
-         * @description 200 once start-up has finished; 503 before that and during shutdown.
+         * @description 200 once start-up has finished and dependencies respond; otherwise 503.
          */
         get: operations["health_ready"];
         put?: never;
@@ -159,7 +159,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReadinessResponse"];
                 };
             };
-            /** @description Not started yet or shutting down. */
+            /** @description Not started yet, shutting down or a dependency is unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

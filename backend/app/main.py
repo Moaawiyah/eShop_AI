@@ -13,6 +13,7 @@ from app.api.errors import register_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.router import API_PREFIX, api_router, unversioned_routers
 from app.api.security import OriginCheckMiddleware, SecurityHeadersMiddleware
+from app.bootstrap import close_components, wire_components
 from app.core.logging import configure_logging
 from app.core.readiness import Readiness
 from app.core.settings import SHARED_ENVIRONMENTS, Settings, get_settings
@@ -38,6 +39,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         readiness.mark_not_ready()
         logger.info("Readiness withdrawn")
+        await close_components(app)
         logger.info("Backend shutting down")
 
 
@@ -86,6 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.readiness = Readiness()
     app.state.flags = FeatureFlags(settings)
+    wire_components(app, settings)
     register_error_handlers(app)
     _add_middleware(app, settings)
     app.include_router(api_router)

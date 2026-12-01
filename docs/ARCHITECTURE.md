@@ -495,8 +495,9 @@ flowchart LR
 Status: **Approved** layout (SHOP-003). Implemented in SHOP-010:
 `main.py`, `__main__.py` (Uvicorn entry point with the graceful-shutdown
 timeout), `api/router.py`, `core/settings.py` and the package skeleton.
-`bootstrap.py` is added with the first long-lived component (SHOP-012 or
-SHOP-023); until then the lifespan in `main.py` holds the settings.
+`bootstrap.py` (composition root) was added in SHOP-023 with the database
+engine; `database/` (declarative base with a constraint naming convention,
+engine, sessions, URLs) and `backend/migrations/` (Alembic) are implemented.
 
 ```
 backend/
@@ -842,7 +843,10 @@ with CloudFront, or hybrid) is **Deferred** (UD-02, SHOP-093).
 
 Status: PostgreSQL **Approved**
 ([ADR-0007](adr/0007-postgresql-primary-database.md)); the schema below is
-**Proposed** and finalized in SHOP-023 and SHOP-024.
+**Proposed** and finalized in SHOP-024. Implemented in SHOP-023: async
+engine (psycopg 3) and per-request sessions, Alembic with numbered
+revisions, separate migration and application roles, statement timeout and
+a database readiness check ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)).
 
 ### 7.1 Conceptual Entity Relationship Diagram
 
@@ -1175,7 +1179,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 
 | Group | Base path | Examples | Access |
 |---|---|---|---|
-| Health (implemented, SHOP-013) | `/health` | `GET /health/live` (always `200 {"status":"ok"}`), `GET /health/ready` (`200 {"status":"ready"}` after start-up, `503 {"status":"not_ready"}` before start-up and once shutdown begins; database and Redis checks arrive in M2, Watchdog checks in M8) | Public |
+| Health (implemented, SHOP-013) | `/health` | `GET /health/live` (always `200 {"status":"ok"}`), `GET /health/ready` (`200 {"status":"ready"}` after start-up, `503 {"status":"not_ready"}` before start-up and once shutdown begins; and while PostgreSQL is unreachable, SHOP-023; Redis checks arrive in M3, Watchdog checks in M8) | Public |
 | Config (implemented, SHOP-016) | `/api/v1/config` | `GET /config/public-flags` (`200 {"ai_assistant": false}`; allow-listed flags only, `Cache-Control: no-store`) | Public |
 | Auth | `/api/v1/auth` | `POST /register`, `POST /sign-in`, `POST /sign-out`, `GET /csrf` | Public or session |
 | Profile | `/api/v1/me` | `GET /me`, `PATCH /me`, `GET/POST /me/addresses` | Customer |
@@ -1271,7 +1275,7 @@ write access). Both reach data only through backend services.
 | Capability | Introduced | Matured | Status |
 |---|---|---|---|
 | Docker | Basic Dockerfiles, M1 (SHOP-122, implemented) | Production-optimized images, M7 (SHOP-075) | Approved |
-| Docker Compose | Backend and frontend, M1 (SHOP-122, implemented); PostgreSQL M2; Redis M3; worker M5 | Profiles and full-stack verification, M7 (SHOP-076) | Approved |
+| Docker Compose | Backend and frontend, M1 (SHOP-122, implemented); PostgreSQL and a migration step, M2 (SHOP-022, implemented); Redis M3; worker M5 | Profiles and full-stack verification, M7 (SHOP-076) | Approved |
 | GitHub Actions | Lint, type checks, tests, M1 | E2E, gates, publishing, M7; Terraform checks, M9; promotion, M10 | Approved |
 | Automated testing | Unit M1; integration M2; E2E local M3 | E2E in CI, coverage gate, performance baseline, M7 | Approved |
 | Security scanning | Gitleaks, Dependabot, pip-audit, npm audit, M1 | Trivy images and IaC, blocking thresholds, SBOM, M7 | Approved |

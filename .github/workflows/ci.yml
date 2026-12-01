@@ -1,4 +1,5 @@
-# Basic CI (SHOP-017). Required status check for branch protection: "CI result".
+# Basic CI (SHOP-017) with PostgreSQL integration tests (SHOP-029).
+# Required status check for branch protection: "CI result".
 # No trigger-level path filters: required checks would stay pending. Path
 # filtering happens per job via the `changes` job; skipped jobs count as passing.
 name: CI
@@ -39,6 +40,7 @@ jobs:
           filters: |
             backend:
               - 'backend/**'
+              - 'deployment/docker/postgres/**'
               - '.github/workflows/ci.yml'
             frontend:
               - 'frontend/**'
@@ -53,6 +55,29 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # Throwaway CI-only database; the values below are not secrets. Tests use
+    # the isolated eshop_test database, created with the same SQL as Compose.
+    services:
+      postgres:
+        image: postgres:18.7-trixie
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-superuser-not-secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --host=127.0.0.1 --quiet"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: eshop
+      POSTGRES_USER: eshop_app
+      POSTGRES_PASSWORD: ci-app-not-secret
+      POSTGRES_MIGRATION_USER: eshop_migrator
+      POSTGRES_MIGRATION_PASSWORD: ci-migrator-not-secret
+      # Integration tests fail instead of skipping when the database is missing.
+      REQUIRE_DATABASE_TESTS: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,6 +91,16 @@ jobs:
           cache-dependency-glob: backend/uv.lock
       - name: Install dependencies
         run: uv sync --locked
+      - name: Create database roles and the test database
+        working-directory: deployment/docker/postgres/sql
+        env:
+          CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          psql_in() { docker exec -i "$CONTAINER" psql -v ON_ERROR_STOP=1 --no-psqlrc -U postgres -d postgres "$@"; }
+          psql_in -v migrator_user="$POSTGRES_MIGRATION_USER" -v migrator_password="$POSTGRES_MIGRATION_PASSWORD" \
+            -v app_user="$POSTGRES_USER" -v app_password="$POSTGRES_PASSWORD" -f - < roles.sql
+          psql_in -v db="${POSTGRES_DB}_test" -v migrator_user="$POSTGRES_MIGRATION_USER" \
+            -v app_user="$POSTGRES_USER" -f - < database.sql
       - name: Ruff lint
         run: uv run ruff check --output-format=github .
       - name: Ruff format check
@@ -74,7 +109,7 @@ jobs:
         run: uv run mypy app
       - name: Import contracts
         run: uv run lint-imports
-      - name: Tests with coverage
+      - name: Tests with coverage (unit, API and PostgreSQL integration)
         run: uv run pytest --cov=app --cov-branch --cov-report=term-missing --cov-report=xml
       - name: Coverage summary
         run: |
@@ -169,6 +204,9 @@ jobs:
           python-version: "3.13"
       - name: Validate documentation
         run: python3 scripts/validate_docs.py --strict
+      - name: Validate Compose file
+        # Interpolates the documented placeholders; no containers are started.
+        run: docker compose --env-file .env.example config --quiet
       - name: Script tests
         run: python3 -m unittest discover -s scripts/tests
 

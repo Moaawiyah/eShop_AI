@@ -11,7 +11,8 @@ from typing import Any
 import pytest
 
 from app.core.logging import JsonFormatter
-from app.core.settings import Settings, get_settings
+from app.core.settings import SHARED_ENVIRONMENTS, Settings, get_settings
+from app.database.engine import Database
 
 SETTING_VARIABLES = (
     "APP_ENV",
@@ -25,7 +26,21 @@ SETTING_VARIABLES = (
     "FEATURE_AI_ASSISTANT",
     "FEATURE_EXTERNAL_PRODUCT_SOURCES",
     "FEATURE_NOTIFICATIONS",
+    "POSTGRES_HOST",
+    "POSTGRES_PORT",
+    "POSTGRES_DB",
+    "POSTGRES_USER",
+    "POSTGRES_PASSWORD",
+    "POSTGRES_MIGRATION_USER",
+    "POSTGRES_MIGRATION_PASSWORD",
+    "DATABASE_POOL_SIZE",
+    "DATABASE_MAX_OVERFLOW",
+    "DATABASE_CONNECT_TIMEOUT_SECONDS",
+    "DATABASE_STATEMENT_TIMEOUT_MS",
 )
+
+
+TEST_ONLY_PASSWORD = "test-only-not-a-secret"  # placeholder, never used to connect
 
 
 @pytest.fixture(autouse=True)
@@ -39,11 +54,29 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     get_settings.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def stub_database_ping(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Outside integration tests no PostgreSQL runs: the readiness ping succeeds.
+
+    Tests of the not-ready path override it again; integration tests use the
+    real ping against the test database.
+    """
+    if request.node.get_closest_marker("integration") is None:
+
+        async def ping(_: Database) -> bool:
+            return True
+
+        monkeypatch.setattr(Database, "ping", ping)
+
+
 @pytest.fixture
 def make_settings() -> Callable[..., Settings]:
     """Build settings without reading any `.env` file."""
 
     def build(**values: Any) -> Settings:
+        # Shared environments require a database password; tests of that rule pass "".
+        if values.get("app_env") in SHARED_ENVIRONMENTS:
+            values.setdefault("postgres_password", TEST_ONLY_PASSWORD)
         return Settings(_env_file=None, **values)
 
     return build

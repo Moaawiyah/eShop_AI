@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, ValidationInfo, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 REPOSITORY_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
@@ -59,6 +59,18 @@ class Settings(BaseSettings):
         "http://localhost:3000",
         "http://127.0.0.1:3000",
     ]
+    # PostgreSQL (SHOP-022, SHOP-023, ADR-0011). Passwords have no default: set them in .env.
+    postgres_host: str = "localhost"
+    postgres_port: int = Field(default=5432, ge=1, le=65535)
+    postgres_db: str = Field(default="eshop", pattern=r"^[a-z][a-z0-9_]{0,62}$")
+    postgres_user: str = "eshop_app"
+    postgres_password: SecretStr = SecretStr("")
+    postgres_migration_user: str = "eshop_migrator"
+    postgres_migration_password: SecretStr = SecretStr("")
+    database_pool_size: int = Field(default=5, ge=1, le=50)
+    database_max_overflow: int = Field(default=5, ge=0, le=50)
+    database_connect_timeout_seconds: int = Field(default=5, ge=1, le=60)
+    database_statement_timeout_ms: int = Field(default=5000, ge=100, le=60000)
     # Feature flags (FR-PLAT-013, ADR-0009): read from FEATURE_<NAME>, off by default.
     feature_ai_assistant: bool = False
     feature_external_product_sources: bool = False
@@ -102,6 +114,12 @@ class Settings(BaseSettings):
     def _no_debug_in_shared_environments(self) -> Settings:
         if self.app_debug and self.app_env in SHARED_ENVIRONMENTS:
             raise ValueError("APP_DEBUG must be false in staging and production")
+        return self
+
+    @model_validator(mode="after")
+    def _database_passwords_in_shared_environments(self) -> Settings:
+        if self.app_env in SHARED_ENVIRONMENTS and not self.postgres_password.get_secret_value():
+            raise ValueError("POSTGRES_PASSWORD must be set in staging and production")
         return self
 
     @property
