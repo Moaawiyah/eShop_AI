@@ -6,16 +6,18 @@
 | Version | 0.2 — Draft |
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-002, SHOP-003, SHOP-004, SHOP-006, SHOP-007, SHOP-008, SHOP-009, SHOP-124 |
-| Current milestone | M1 — Frontend and Backend Foundations, Local Development and Basic CI |
-| Last updated | 2026-11-28 |
+| Current milestone | M2 — PostgreSQL, Database Migrations, Product Catalog and Demo Data |
+| Last updated | 2026-12-01 |
 | Related | `docs/PRD.md` v0.3, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/rules/` |
 
 > **Implementation status:** M0 is closed (2026-11-28): SHOP-001 to
 > SHOP-008 and SHOP-124 are complete; SHOP-009 (Jira configuration and
 > import) and SHOP-125 are deferred. The project owner approved the M0
-> documents and the start of M1. All M1 tasks are done and the M1 exit
-> review passed on 2026-12-01 (section 7); closing M1 awaits the project
-> owner's approval. Everything from M2 onwards is **planned**.
+> documents and the start of M1. M1 is closed (2026-12-01): all M1 tasks
+> are done and the project owner approved the final acceptance and the
+> start of M2. M2 is in progress; the Status column of the M2 table
+> (section 7) shows which tasks are done. Everything from M3 onwards is
+> **planned**.
 
 ## 1. How to Read This Roadmap
 
@@ -445,7 +447,8 @@ Each milestone adds its own criteria below.
   security workflows on pull requests #27 and #28; `main` ruleset requires
   `CI result` and `Gitleaks`. Follow-ups found in the review: SHOP-012
   access log marks aborted responses (PR #27), cross-spawn advisory fixed
-  (PR #28). Closing M1 and starting M2 await the project owner's approval.
+  (PR #28). The project owner approved closing M1 and starting M2 on
+  2026-12-01.
 
 ### M2 — PostgreSQL, Database Migrations, Product Catalog and Demo Data
 
