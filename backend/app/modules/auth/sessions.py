@@ -10,9 +10,10 @@ most once per `TOUCH_INTERVAL`; idle expiry is therefore measured from the
 last refresh, matching the TTL exactly (at most one interval earlier than
 the true last use). Each signed-in user has a set
 `eshop:user-sessions:<user id>` for revocation and a generation counter
-`eshop:user-gen:<user id>` (missing = 0): a session stores the generation read
-before the password was verified, `revoke_user` increments it first, and a
-session with an older generation is invalid. This closes the race where a
+`eshop:user-gen:<user id>` (missing = 0, deliberately WITHOUT a TTL so it stays
+monotonic; a Redis restart drops every session anyway): a session stores the
+generation read before the password was verified, `revoke_user` increments it,
+and a session whose generation differs in either direction is invalid. This closes the race where a
 sign-in with the OLD password completes after a concurrent password change.
 """
 
@@ -173,7 +174,7 @@ class SessionStore:
         except (ValueError, KeyError, TypeError):
             await self.delete_hash(id_hash)
             return None
-        if record.user_id is not None and record.generation < await self.current_generation(
+        if record.user_id is not None and record.generation != await self.current_generation(
             record.user_id
         ):
             await self.delete_hash(id_hash)  # issued before a revoke-all
@@ -208,12 +209,12 @@ class SessionStore:
     async def revoke_user(self, user_id: int) -> int:
         """Delete every session of a user (password change, FR-AUTH-008); returns the count.
 
-        The generation is incremented first, so sessions created concurrently with an
+        The generation is incremented first (after the caller committed the new password),
+        so sessions created concurrently with an
         older generation are rejected on load even if they miss the indexed deletion.
         """
         async with self._redis.pipeline(transaction=True) as pipe:
-            pipe.incr(self._generation_key(user_id))
-            pipe.expire(self._generation_key(user_id), int(self._absolute.total_seconds()))
+            pipe.incr(self._generation_key(user_id))  # no TTL: must never reset downwards
             await pipe.execute()
         members = await self._redis.smembers(self._user_key(user_id))
         keys = [self._key(m.decode() if isinstance(m, bytes) else m) for m in members]

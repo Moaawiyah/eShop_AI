@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import pytest
 from sqlalchemy import Engine
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import Settings
-from app.database.redis import RedisStore
+from app.database.redis import RedisStore, redis_key
 from app.modules.auth.passwords import PasswordService
 from app.modules.auth.sessions import SessionStore
+from app.modules.users import UsersService
 from tests.integration.auth_support import API, FakeClock, register, running_app, sign_in
 from tests.integration.test_sessions import new_user_id
 
 pytestmark = pytest.mark.anyio
+OLD_HASH = "$argon2id$v=19$m=8,t=1,p=1$c29tZXNhbHQ$b2xkaGFzaG9sZGhhc2hvbGQ"
+NEW_HASH = "$argon2id$v=19$m=8,t=1,p=1$c29tZXNhbHQ$bmV3aGFzaG5ld2hhc2huZXc"
+REHASHED = "$argon2id$v=19$m=8,t=1,p=1$c29tZXNhbHQ$cmVoYXNoZWRyZWhhc2hlZA"
 
 
 @pytest.fixture
@@ -70,3 +75,75 @@ async def test_sign_in_racing_a_password_change_is_not_authenticated(
         raced = await sign_in(client)
         assert raced.status_code == 200
         assert (await client.get(f"{API}/session")).json()["authenticated"] is False
+
+
+async def test_generation_key_has_no_ttl_and_never_resets(
+    store: SessionStore, database_settings: Settings
+) -> None:
+    user_id = new_user_id()
+    await store.revoke_user(user_id)
+    await store.revoke_user(user_id)
+    redis = RedisStore(database_settings)
+    try:
+        assert await redis.client.ttl(redis_key("user-gen", str(user_id))) == -1
+        assert await store.current_generation(user_id) == 2
+    finally:
+        await redis.close()
+
+
+async def test_a_generation_that_differs_in_either_direction_is_rejected(
+    store: SessionStore,
+) -> None:
+    user_id = new_user_id()
+    await store.revoke_user(user_id)  # current generation 1
+    older = await store.create(user_id=user_id, role="customer", generation=0)
+    newer = await store.create(user_id=user_id, role="customer", generation=5)
+    current = await store.create(user_id=user_id, role="customer")
+    assert await store.load(older.token) is None
+    assert await store.load(newer.token) is None
+    assert await store.load(current.token) is not None
+    await store.revoke_user(user_id)
+
+
+async def test_password_change_between_user_load_and_generation_read_rejects_sign_in(
+    database_settings: Settings,
+    clean_tables: Engine,
+    live_redis: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with running_app(database_settings) as (app, client):
+        await register(client)
+        sessions: SessionStore = app.state.auth.sessions
+        original = SessionStore.current_generation
+        calls = 0
+
+        async def change_then_read(self: SessionStore, user_id: int) -> int:
+            nonlocal calls
+            calls += 1
+            if calls == 1:  # a complete password change lands right before the read
+                async with app.state.database.session() as db:
+                    await UsersService(db).update_password_hash(user_id, NEW_HASH)
+                await sessions.revoke_user(user_id)
+            return await original(self, user_id)
+
+        monkeypatch.setattr(SessionStore, "current_generation", change_then_read)
+        raced = await sign_in(client)
+        assert (raced.status_code, raced.json()["code"]) == (401, "invalid_credentials")
+        assert (await client.get(f"{API}/session")).json()["authenticated"] is False
+
+
+async def test_rehash_never_overwrites_a_concurrently_changed_password(
+    session: AsyncSession,
+) -> None:
+    users = UsersService(session)
+    created = await users.create(
+        email="ada@example.com", display_name="Ada", password_hash=OLD_HASH
+    )
+    assert created is not None
+    await users.update_password_hash(created.id, NEW_HASH)  # the password change commits
+    await users.update_password_hash(
+        created.id, REHASHED, password_changed=False, expected_hash=OLD_HASH
+    )
+    stored = await users.get_by_id(created.id)
+    assert stored is not None
+    assert stored.password_hash == NEW_HASH

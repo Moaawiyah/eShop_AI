@@ -65,17 +65,28 @@ class AuthService:
     async def sign_in(
         self, *, email: str, password: str, previous: SessionRecord | None
     ) -> SignInResult:
+        # Race with a concurrent password change (FR-AUTH-008). change_password does:
+        # (a) commit the new hash, (b) bump the generation, (c) revoke sessions. Here:
+        # load user, read generation, verify, then RE-READ the hash. If (a) preceded our
+        # re-read we see a different hash and fail; otherwise (b) comes after our generation
+        # read, so the session carries a stale generation and is rejected on load.
         user = await self._users.get_by_email(email)
-        # Read before verifying: a password change during verification bumps it.
         generation = await self._sessions.current_generation(user.id) if user else None
         stored = user.password_hash if user else self._passwords.dummy_hash
         verified = await self._passwords.verify(stored, password)
         if user is None or not verified or not user.is_active:
             security_event("sign_in_failed", account=account_ref(email))
             raise InvalidCredentialsError
+        latest = await self._users.get_by_id(user.id)
+        if latest is None or latest.password_hash != user.password_hash:
+            security_event("sign_in_failed", account=account_ref(email))
+            raise InvalidCredentialsError
         if self._passwords.needs_rehash(user.password_hash):
-            await self._users.update_password_hash(
-                user.id, await self._passwords.hash(password), password_changed=False
+            await self._users.update_password_hash(  # only if unchanged since verification
+                user.id,
+                await self._passwords.hash(password),
+                password_changed=False,
+                expected_hash=user.password_hash,
             )
         session = await self._sessions.create(  # rotation
             user_id=user.id, role=CUSTOMER_ROLE, generation=generation

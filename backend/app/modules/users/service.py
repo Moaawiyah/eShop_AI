@@ -65,8 +65,19 @@ class UsersService:
         return _account(user) if user else None
 
     async def update_password_hash(
-        self, user_id: int, password_hash: str, *, password_changed: bool = True
+        self,
+        user_id: int,
+        password_hash: str,
+        *,
+        password_changed: bool = True,
+        expected_hash: str | None = None,
     ) -> None:
-        """Store a new hash; `password_changed=False` for a mere rehash on sign-in."""
-        await self._repository.set_password_hash(user_id, password_hash, changed=password_changed)
+        """Store a new hash; `password_changed=False` for a mere rehash on sign-in.
+
+        With `expected_hash` the update applies only while the stored hash still equals
+        it, so a rehash can never overwrite a password changed in the meantime.
+        """
+        await self._repository.set_password_hash(
+            user_id, password_hash, changed=password_changed, expected_hash=expected_hash
+        )
         await self._session.commit()

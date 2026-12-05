@@ -30,14 +30,26 @@ class UserRepository:
         return (await self._session.execute(statement)).scalar_one_or_none()
 
     async def by_email(self, email: str) -> User | None:
-        statement = select(User).where(func.lower(User.email) == email.lower())
+        statement = (
+            select(User)
+            .where(func.lower(User.email) == email.lower())
+            .execution_options(populate_existing=True)
+        )
         return (await self._session.execute(statement)).scalar_one_or_none()
 
     async def by_id(self, user_id: int) -> User | None:
-        return await self._session.get(User, user_id)
+        # populate_existing: a re-read must see rows committed by other transactions,
+        # not the identity-map copy.
+        statement = select(User).where(User.id == user_id).execution_options(populate_existing=True)
+        return (await self._session.execute(statement)).scalar_one_or_none()
 
-    async def set_password_hash(self, user_id: int, password_hash: str, *, changed: bool) -> None:
+    async def set_password_hash(
+        self, user_id: int, password_hash: str, *, changed: bool, expected_hash: str | None
+    ) -> None:
         values: dict[str, object] = {"password_hash": password_hash, "updated_at": func.now()}
         if changed:
             values["password_changed_at"] = func.now()
-        await self._session.execute(update(User).where(User.id == user_id).values(**values))
+        statement = update(User).where(User.id == user_id)
+        if expected_hash is not None:
+            statement = statement.where(User.password_hash == expected_hash)
+        await self._session.execute(statement.values(**values))
