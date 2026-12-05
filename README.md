@@ -112,7 +112,7 @@ backend/          FastAPI modular monolith, internal SDK, platform components (M
 infrastructure/   Terraform (M9)
 deployment/       Docker, Kubernetes and Helm (M1, M8)
 monitoring/       Dashboards and alert rules as code (M8)
-tests/            End-to-end, performance and AI evaluation suites
+tests/            End-to-end (Playwright, `tests/e2e/`), performance and AI evaluation suites
 scripts/          Development tooling — documentation validator (available now)
 docs/             PRD, architecture, roadmap, security, development guide, ADRs
 .claude/          Claude Code project rules
