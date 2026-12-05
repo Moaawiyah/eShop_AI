@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import type { CategoryNode } from "@/lib/api/models";
 
@@ -12,9 +12,11 @@ import { ThemeToggle } from "./theme-toggle";
 type SiteHeaderProps = {
   /** Top-level category tree; omitted when it could not be loaded. */
   categories?: readonly CategoryNode[];
+  /** Session-dependent area (sign in links or the account menu). */
+  account?: ReactNode;
 };
 
-export function SiteHeader({ categories = [] }: SiteHeaderProps) {
+export function SiteHeader({ categories = [], account }: SiteHeaderProps) {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 gap-y-2 px-4 py-2 sm:px-6 md:h-16 md:flex-nowrap md:py-0">
@@ -36,7 +38,8 @@ export function SiteHeader({ categories = [] }: SiteHeaderProps) {
           </Suspense>
         </nav>
         <SearchForm className="order-last w-full md:order-none md:ml-auto md:max-w-xs md:flex-1" />
-        <div className="ml-auto md:ml-0">
+        <div className="ml-auto flex items-center gap-1 md:ml-0">
+          {account}
           <ThemeToggle />
         </div>
       </div>
