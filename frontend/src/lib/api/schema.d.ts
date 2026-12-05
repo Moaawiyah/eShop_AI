@@ -313,6 +313,12 @@ export interface components {
             total_items: number;
             /** Total Pages */
             total_pages: number;
+            /**
+             * Total Items Capped
+             * @description True when the keywords matched more products than a search keeps: results, counts and facets then cover only the most relevant matches.
+             * @default false
+             */
+            total_items_capped: boolean;
         };
         /** PriceRange */
         PriceRange: {
