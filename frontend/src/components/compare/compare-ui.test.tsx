@@ -41,27 +41,33 @@ describe("comparison selection (AC-009)", () => {
     render(<Harness items={["a", "b", "c", "d", "e"].map((s) => item(s))} />);
     for (const slug of ["a", "b", "c", "d"]) {
       await user.click(
-        screen.getByRole("button", { name: `Compare Product ${slug}` }),
+        screen.getByRole("button", { name: `Add to compare: Product ${slug}` }),
       );
     }
     const tray = screen.getByRole("region", { name: "Product comparison" });
     expect(within(tray).getByText("Compare (4 of 4)")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Compare Product e" }));
+    await user.click(
+      screen.getByRole("button", { name: "Add to compare: Product e" }),
+    );
     const live = screen.getByRole("status");
     expect(live).toHaveAttribute("aria-live", "polite");
     expect(live).toHaveTextContent("up to 4 products");
     expect(within(tray).getByText("Compare (4 of 4)")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Compare Product e" }),
+      screen.getByRole("button", { name: "Add to compare: Product e" }),
     ).toHaveAttribute("aria-pressed", "false");
   });
 
   it("rejects a product from another top-level category", async () => {
     const user = userEvent.setup();
     render(<Harness items={[item("a"), item("x", "audio")]} />);
-    await user.click(screen.getByRole("button", { name: "Compare Product a" }));
-    await user.click(screen.getByRole("button", { name: "Compare Product x" }));
+    await user.click(
+      screen.getByRole("button", { name: "Add to compare: Product a" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Add to compare: Product x" }),
+    );
     expect(screen.getByRole("status")).toHaveTextContent(
       "same top-level category",
     );
@@ -71,10 +77,12 @@ describe("comparison selection (AC-009)", () => {
   it("toggles off, removes from the tray and clears", async () => {
     const user = userEvent.setup();
     render(<Harness items={[item("a"), item("b")]} />);
-    const a = screen.getByRole("button", { name: "Compare Product a" });
+    const a = screen.getByRole("button", { name: "Add to compare: Product a" });
     await user.click(a);
     expect(a).toHaveAttribute("aria-pressed", "true");
-    await user.click(screen.getByRole("button", { name: "Compare Product b" }));
+    await user.click(
+      screen.getByRole("button", { name: "Add to compare: Product b" }),
+    );
     await user.click(
       screen.getByRole("button", { name: "Remove Product a from comparison" }),
     );
@@ -88,8 +96,12 @@ describe("comparison selection (AC-009)", () => {
   it("links the tray to a shareable comparison URL", async () => {
     const user = userEvent.setup();
     render(<Harness items={[item("a"), item("b")]} />);
-    await user.click(screen.getByRole("button", { name: "Compare Product a" }));
-    await user.click(screen.getByRole("button", { name: "Compare Product b" }));
+    await user.click(
+      screen.getByRole("button", { name: "Add to compare: Product a" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Add to compare: Product b" }),
+    );
     expect(screen.getByRole("link", { name: "Compare now" })).toHaveAttribute(
       "href",
       "/compare?products=a,b",
@@ -99,7 +111,9 @@ describe("comparison selection (AC-009)", () => {
   it("persists for the session in sessionStorage", async () => {
     const user = userEvent.setup();
     const { unmount } = render(<Harness items={[item("a")]} />);
-    await user.click(screen.getByRole("button", { name: "Compare Product a" }));
+    await user.click(
+      screen.getByRole("button", { name: "Add to compare: Product a" }),
+    );
     expect(
       JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? "[]"),
     ).toHaveLength(1);
@@ -110,7 +124,7 @@ describe("comparison selection (AC-009)", () => {
       await screen.findByRole("region", { name: "Product comparison" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Compare Product a" }),
+      screen.getByRole("button", { name: "Add to compare: Product a" }),
     ).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -120,6 +134,21 @@ describe("comparison selection (AC-009)", () => {
     expect(
       screen.queryByRole("region", { name: "Product comparison" }),
     ).toBeNull();
+  });
+});
+
+describe("CompareToggle accessible name (WCAG 2.5.3)", () => {
+  it("contains the visible text, uses no aria-label and keeps the name when pressed", async () => {
+    const user = userEvent.setup();
+    render(<Harness items={[item("a")]} />);
+    const button = screen.getByRole("button", {
+      name: "Add to compare: Product a",
+    });
+    expect(button).not.toHaveAttribute("aria-label");
+    expect(button.textContent?.startsWith("Add to compare")).toBe(true);
+    await user.click(button);
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(button).toHaveAccessibleName("Add to compare: Product a");
   });
 });
 
@@ -184,6 +213,14 @@ describe("CompareTable", () => {
       screen.getByRole("checkbox", { name: "Highlight differences" }),
     );
     expect(screen.queryByText("Differs")).toBeNull();
+  });
+
+  it("scrolls inside its own positioned container so the page never overflows", () => {
+    render(<CompareTable products={[a, b]} />);
+    const region = screen.getByRole("region", { name: "Comparison table" });
+    // `relative` contains the absolute sr-only text (regression: 360 px overflow).
+    expect(region).toHaveClass("relative", "overflow-x-auto");
+    expect(region).toHaveAttribute("tabindex", "0");
   });
 
   it("offers a scrollable, keyboard-focusable region and removal links", () => {

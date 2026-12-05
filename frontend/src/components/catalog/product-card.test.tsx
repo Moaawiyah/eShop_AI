@@ -1,10 +1,29 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { CompareProvider } from "@/components/compare/compare-provider";
 import { product } from "@/lib/catalog/test-fixtures";
 
 import { safeImageSrc } from "./product-image";
 import { ProductCard } from "./product-card";
+
+describe("ProductCard compare toggle (WCAG 2.5.3 label in name)", () => {
+  it("has an accessible name that starts with its visible text", () => {
+    render(
+      <CompareProvider>
+        <ProductCard
+          product={product()}
+          topCategory={{ slug: "laptops-computers", name: "Laptops" }}
+        />
+      </CompareProvider>,
+    );
+    const button = screen.getByRole("button", {
+      name: "Add to compare: Vexel Strider 15 Gaming Laptop",
+    });
+    expect(button).not.toHaveAttribute("aria-label");
+    expect(button).toHaveTextContent(/^Add to compare/);
+  });
+});
 
 describe("ProductCard", () => {
   it("shows brand, name link, price, rating and availability text", () => {

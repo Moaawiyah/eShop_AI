@@ -19,8 +19,7 @@ export function CompareToggle({ item, className }: CompareToggleProps) {
       type="button"
       variant={selected ? "secondary" : "outline"}
       size="sm"
-      // The name stays constant; aria-pressed carries the state.
-      aria-label={`Compare ${item.name}`}
+      // Name = visible text + product (WCAG 2.5.3); aria-pressed carries the state.
       aria-pressed={selected}
       onClick={() => toggle(item)}
       className={cn("relative z-10 h-8", className)}
@@ -30,7 +29,8 @@ export function CompareToggle({ item, className }: CompareToggleProps) {
       ) : (
         <PlusIcon aria-hidden="true" />
       )}
-      {selected ? "Added to compare" : "Add to compare"}
+      Add to compare
+      <span className="sr-only">: {item.name}</span>
     </Button>
   );
 }

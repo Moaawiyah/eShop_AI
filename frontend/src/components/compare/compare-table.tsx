@@ -41,12 +41,14 @@ export function CompareTable({
           Highlight differences
         </label>
       </div>
-      {/* Focusable so keyboard users can scroll the table horizontally. */}
+      {/* Focusable so keyboard users can scroll the table horizontally. `relative`
+          contains the absolutely positioned sr-only text: without it that text is
+          positioned against the viewport and widens the page (360 px overflow). */}
       <div
         tabIndex={0}
         role="region"
         aria-label="Comparison table"
-        className="overflow-x-auto rounded-2xl border bg-card"
+        className="relative overflow-x-auto rounded-2xl border bg-card"
       >
         <table className="w-full border-collapse">
           <caption className="sr-only">
