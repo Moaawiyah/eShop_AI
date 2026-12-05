@@ -117,8 +117,8 @@ Likelihood and impact are qualitative and reviewed at each milestone exit.
 
 ## 6. Sessions and CSRF Protection
 
-**Status: Planned** (SHOP-030, SHOP-031, SHOP-032). Session store is
-**Deferred** (UD-08).
+**Status: Planned** (SHOP-031, SHOP-032). Sessions are stored in Redis
+(ADR-0012, SHOP-030) under a SHA-256 hash of the cookie token.
 
 | Control | Design |
 |---|---|

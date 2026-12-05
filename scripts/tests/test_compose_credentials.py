@@ -19,6 +19,7 @@ DUMMY_ENV = {
     "POSTGRES_PASSWORD": "dummy-app",
     "POSTGRES_MIGRATION_PASSWORD": "dummy-migrator",
     "POSTGRES_SUPERUSER_PASSWORD": "dummy-superuser",
+    "REDIS_PASSWORD": "dummy-redis",
 }
 
 
@@ -48,14 +49,24 @@ class ComposeCredentialTests(unittest.TestCase):
         environment = self.services[service].get("environment") or {}
         return {value for value in environment.values() if value in DUMMY_ENV.values()}
 
-    def test_backend_holds_only_the_application_password(self) -> None:
-        self.assertEqual(self.secrets_of("backend"), {"dummy-app"})
+    def test_backend_holds_only_the_application_and_redis_passwords(self) -> None:
+        self.assertEqual(self.secrets_of("backend"), {"dummy-app", "dummy-redis"})
 
     def test_migrate_holds_only_the_migration_password(self) -> None:
         self.assertEqual(self.secrets_of("migrate"), {"dummy-migrator"})
 
     def test_frontend_holds_no_database_password(self) -> None:
         self.assertEqual(self.secrets_of("frontend"), set())
+
+    def test_redis_holds_only_its_own_password(self) -> None:
+        self.assertEqual(self.secrets_of("redis"), {"dummy-redis"})
+
+    def test_redis_is_local_only_and_restricted(self) -> None:
+        redis = self.services["redis"]
+        self.assertEqual({p.get("host_ip") for p in redis["ports"]}, {"127.0.0.1"})
+        self.assertTrue(redis.get("read_only"))
+        self.assertEqual(redis.get("user"), "redis")
+        self.assertIn("ALL", redis.get("cap_drop", []))
 
 
 if __name__ == "__main__":

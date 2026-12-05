@@ -96,3 +96,47 @@ def test_migration_files_use_numbered_revision_ids() -> None:
         number = path.name.split("_", 1)[0]
         assert number.isdigit(), path.name
         assert len(number) == 4, path.name
+
+
+def app_role_can(database_settings: Settings, statement: str) -> bool:
+    """True when the application role may run the statement; False on 42501."""
+    app_engine = create_engine(application_url(database_settings))
+    try:
+        with app_engine.begin() as conn:
+            conn.execute(text(statement))
+        return True
+    except ProgrammingError as error:
+        sqlstate = getattr(error.orig, "sqlstate", None)
+        if sqlstate != "42501":  # only insufficient_privilege counts as "cannot"
+            raise
+        return False
+    finally:
+        app_engine.dispose()
+
+
+def test_application_role_cannot_change_the_schema_revision(
+    migrated: Engine, database_settings: Settings
+) -> None:
+    """M2 security review: only migrations may write `alembic_version` (0004)."""
+    assert app_role_can(database_settings, "SELECT version_num FROM alembic_version")
+    for statement in (
+        "UPDATE alembic_version SET version_num = version_num",
+        "DELETE FROM alembic_version WHERE false",
+        "INSERT INTO alembic_version SELECT 'probe' WHERE false",
+    ):
+        assert not app_role_can(database_settings, statement), statement
+
+
+def test_restriction_is_reverted_by_downgrade(
+    migrated: Engine, database_settings: Settings
+) -> None:
+    run_alembic(migrated, "downgrade", "0003")
+    try:
+        assert app_role_can(
+            database_settings, "UPDATE alembic_version SET version_num = version_num"
+        )
+    finally:
+        run_alembic(migrated, "upgrade", "head")
+    assert not app_role_can(
+        database_settings, "UPDATE alembic_version SET version_num = version_num"
+    )

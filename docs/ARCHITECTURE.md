@@ -109,7 +109,7 @@ flowchart TB
     api["Backend API<br/>FastAPI modular monolith"]:::approved
     worker["Worker process<br/>same backend codebase, M5"]:::proposed
     pg[("PostgreSQL<br/>system of record")]:::approved
-    redis[("Redis<br/>rate limits, cache, queue, sessions per UD-08")]:::approved
+    redis[("Redis<br/>sessions and rate limits (ADR-0012); cache, queue later")]:::approved
     obj[("Object storage<br/>product images, UD-09")]:::deferred
   end
   ext["External providers<br/>LLM, data sources, Jira"]:::deferred
@@ -547,7 +547,7 @@ which runs in CI from SHOP-017.
 
 | Module | Responsibility | Owns data | Calls modules |
 |---|---|---|---|
-| auth | Registration, sign-in/out, sessions, CSRF tokens, password policy and hashing | sessions (per UD-08) | users |
+| auth | Registration, sign-in/out, sessions, CSRF tokens, password policy and hashing | sessions (Redis, ADR-0012) | users |
 | users | Profiles, addresses, roles and role assignment | users, roles, user_roles, addresses | (none) |
 | catalog | Categories, brands, attribute schemas, products, specifications, images, demo reviews, search and facets, price history, product imports | categories, brands, products, specs, images, product_reviews, price_history, import_jobs | inventory |
 | inventory | Stock levels, movements, availability categories, low-stock thresholds | inventory_items, inventory_movements | (none) |
@@ -896,7 +896,7 @@ erDiagram
     smallint role_id FK
   }
   SESSIONS {
-    text id_hash PK "only if PostgreSQL store, UD-08"
+    text id_hash PK "held in Redis, ADR-0012"
     bigint user_id FK
     text csrf_token_hash
     timestamptz expires_at
@@ -1176,7 +1176,7 @@ erDiagram
 | Entity | Purpose |
 |---|---|
 | Users, roles, user roles | Identity and RBAC; a user may hold several roles |
-| Sessions | Server-side session records if PostgreSQL is chosen as the session store (UD-08); otherwise held in Redis with the same fields |
+| Sessions | Server-side session records held in Redis with these fields, not in PostgreSQL (ADR-0012) |
 | Categories, category attributes | Category tree and the per-category specification schema that drives validation, facets and comparison |
 | Brands, products | Sellable items with status, prices in cents and source metadata (source, external ID, last synchronization) |
 | Product specifications | Typed attribute values (numeric, text or boolean) per product, enabling facets |
@@ -1502,8 +1502,8 @@ The complete threat model is maintained in [SECURITY.md](SECURITY.md)
 
 | Failure | Behaviour |
 |---|---|
-| PostgreSQL unavailable | Readiness fails; API returns 503; no partial writes |
-| Redis unavailable | Public catalog reads continue; sign-in and registration rate limiting fails closed (503), catalog rate limiting fails open with an alert; session-dependent requests are affected only if UD-08 selects Redis as the session store |
+| PostgreSQL unavailable | Readiness fails; API returns a 503 problem with `Retry-After`; no partial writes |
+| Redis unavailable | Readiness stays up (Redis is a non-critical check, logged); public catalog reads continue; sign-in and registration rate limiting fails closed (503), catalog rate limiting fails open with an alert; session-dependent requests return 503 with `Retry-After` (sessions are in Redis, ADR-0012) |
 | LLM provider unavailable or budget exhausted | Assistant returns a fallback message; keyword search remains available |
 | External data source failing | Bounded retries, then dead-letter; circuit breaker (ADV); catalog unaffected |
 | Worker down | Jobs remain queued; Watchdog reports queue growth |

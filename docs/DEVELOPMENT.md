@@ -228,7 +228,8 @@ git ls-files .env.example                 # must list the file
 | Full stack | Profiles and one-command verification | M7 (SHOP-076) |
 | Observability | Optional profile, or the kind cluster | M8 |
 
-**Basic and data stages — implemented (SHOP-122, SHOP-022).** `compose.yaml`
+**Basic, data, and sessions and limits stages — implemented (SHOP-122,
+SHOP-022, SHOP-030).** `compose.yaml`
 (repository root) runs:
 
 - `postgres` (`postgres:18.7-trixie`, port 5432): data in the named volume
@@ -239,6 +240,15 @@ git ls-files .env.example                 # must list the file
 - `migrate`: a one-shot container from the backend image that runs
   `alembic upgrade head` as the migration role after PostgreSQL is healthy,
   then exits with code 0. The backend starts only after it succeeded.
+- `redis` (`redis:8.12.1-trixie`, port 6379): sessions and rate-limit
+  counters (ADR-0012). `deployment/docker/redis/start-redis.sh` writes an ACL
+  file to tmpfs at start-up: the default user is disabled and `REDIS_USER`
+  may only use keys under `eshop:`, without administrative or dangerous
+  commands. Nothing is persisted (no volume); restarting Redis signs everyone
+  out. It runs as the `redis` user with a read-only root file system. The
+  backend starts after Redis is healthy; without Redis at run time, catalog
+  reads continue and session-dependent requests return 503 (readiness stays
+  up, ARCHITECTURE 12.5).
 
 - `backend` (`eshop-ai-backend:local`, port 8000) and `frontend`
   (`eshop-ai-frontend:local`, port 3000). The frontend starts after the backend
@@ -252,10 +262,12 @@ git ls-files .env.example                 # must list the file
   frontend waits for a healthy backend, so it may take up to a minute.
 - `.env` is required from M2: Compose refuses to start without
   `POSTGRES_PASSWORD`, `POSTGRES_MIGRATION_PASSWORD` and
-  `POSTGRES_SUPERUSER_PASSWORD`. The backend reads `.env`, the frontend never
-  does and receives no database credentials. The `migrate` container gets
-  only the migration role's password, the backend only the application
-  role's. Compose forces `BACKEND_HOST=0.0.0.0` and `BACKEND_PORT=8000` inside the
+  `POSTGRES_SUPERUSER_PASSWORD`, and from M3 without `REDIS_PASSWORD`
+  (**existing `.env` files need `REDIS_USER` and `REDIS_PASSWORD` added**; see
+  `.env.example`). The backend reads `.env`, the frontend never does and
+  receives no credentials. The `migrate` container gets only the migration
+  role's password, the backend only the application role's and Redis's, and
+  `redis` only its own. Compose forces `BACKEND_HOST=0.0.0.0` and `BACKEND_PORT=8000` inside the
   container; override only the published host ports with `BACKEND_PORT` and
   `FRONTEND_PORT` in `.env`.
 - Application containers run as non-root with a read-only root file system,
@@ -449,12 +461,12 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Start only PostgreSQL | `docker compose up -d postgres` (root; for native backend work and integration tests) | **Available now** |
 | Apply migrations | `uv run alembic upgrade head` (`backend/`; current revision: `uv run alembic current`) | **Available now** |
 | Roll back one migration | `uv run alembic downgrade -1` (`backend/`; local database only) | **Available now** |
-| Integration tests only | `uv run pytest tests/integration` (`backend/`; needs PostgreSQL running) | **Available now** |
+| Integration tests only | `uv run pytest tests/integration` (`backend/`; needs PostgreSQL and Redis running) | **Available now** |
 | Generate performance dataset files | `uv run python -m perf generate --output .perf-data` (`backend/`; see section 8.2) | **Available now** |
 | Load performance dataset | `POSTGRES_DB=eshop_perf uv run python -m perf load` (`backend/`; refuses non-`_perf` databases) | **Available now** |
 | Benchmark catalog queries | `POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json` (`backend/`) | **Available now** |
 | Seed demo data | `uv run python -m app.seed demo` (`backend/`; Compose: `docker compose run --rm backend python -m app.seed demo`) | **Available now** |
-| End-to-end tests | Tool per UD-12 (SHOP-030) | M3 |
+| End-to-end tests | Playwright and axe-core in `tests/e2e/` (ADR-0013); commands added in SHOP-039 | M3 |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
 | Local Kubernetes | `kind create cluster`, Helm and Argo CD steps defined in M8 | M8 |
 
