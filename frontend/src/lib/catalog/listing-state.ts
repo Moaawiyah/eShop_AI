@@ -1,5 +1,7 @@
 import type { Availability } from "@/lib/api/models";
 
+import { isValidSlug } from "./slug";
+
 /**
  * Search, filter, sort and page state of a listing. It is the single source
  * of truth and lives in the URL query string (FR-SRCH-007, AC-008).
@@ -78,6 +80,10 @@ function first(raw: string | string[] | undefined): string | null {
   return all(raw)[0] ?? null;
 }
 
+function validSlug(value: string | null): string | null {
+  return value !== null && isValidSlug(value) ? value : null;
+}
+
 function cents(raw: string | string[] | undefined): number | null {
   const text = first(raw);
   return text !== null && /^\d{1,9}$/.test(text) ? Number(text) : null;
@@ -113,7 +119,7 @@ export function parseListingState(raw: RawParams): ListingState {
   const pageNumber = page !== null && /^\d{1,6}$/.test(page) ? Number(page) : 1;
   return {
     q: (first(raw.q) ?? "").trim(),
-    category: first(raw.category),
+    category: validSlug(first(raw.category)),
     brands: unique(all(raw.brand)),
     availability: unique(all(raw.availability)).filter(
       (item): item is Availability =>

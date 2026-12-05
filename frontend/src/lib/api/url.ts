@@ -14,6 +14,11 @@ export function fillPath(
   return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = params?.[name];
     if (value === undefined) throw new Error(`Missing path parameter: ${name}`);
+    // "." and ".." survive percent-encoding and are normalized away by fetch,
+    // which would change the endpoint that is called.
+    if (value === "" || value === "." || value === "..") {
+      throw new Error(`Invalid path parameter: ${name}`);
+    }
     return encodeURIComponent(value);
   });
 }

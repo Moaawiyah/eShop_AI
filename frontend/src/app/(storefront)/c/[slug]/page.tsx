@@ -11,6 +11,7 @@ import {
   type RawParams,
 } from "@/lib/catalog/listing-state";
 import { load } from "@/lib/catalog/load";
+import { isValidSlug } from "@/lib/catalog/slug";
 import { fetchCategory, fetchListing } from "@/lib/catalog/server";
 
 type PageProps = {
@@ -22,6 +23,7 @@ export async function generateMetadata({
   params,
 }: Pick<PageProps, "params">): Promise<Metadata> {
   const { slug } = await params;
+  if (!isValidSlug(slug)) return { title: "Category" };
   const category = await load(() => fetchCategory(slug)).catch(() => null);
   return {
     title: category?.kind === "ok" ? category.data.name : "Category",
@@ -33,6 +35,7 @@ export default async function CategoryPage({
   searchParams,
 }: PageProps) {
   const { slug } = await params;
+  if (!isValidSlug(slug)) notFound();
   const state = { ...parseListingState(await searchParams), category: slug };
   const [category, list] = await Promise.all([
     load(() => fetchCategory(slug)),

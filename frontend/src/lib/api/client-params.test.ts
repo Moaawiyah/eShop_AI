@@ -11,6 +11,24 @@ describe("fillPath and toQueryString", () => {
     expect(() => fillPath("/a/{slug}", {})).toThrow("Missing path parameter");
   });
 
+  it("rejects empty and dot-only path values (dot-segment normalization)", () => {
+    for (const slug of ["", ".", ".."]) {
+      expect(() => fillPath("/api/v1/products/{slug}", { slug })).toThrow(
+        "Invalid path parameter",
+      );
+    }
+    // Not dot-only: encoded, so it stays a single harmless segment.
+    expect(fillPath("/a/{slug}", { slug: "..x" })).toBe("/a/..x");
+  });
+
+  it("never sends a request for a dot-only slug", async () => {
+    const { client, fetchMock } = setup(() => json({}));
+    await expect(
+      client.get("/api/v1/products/{slug}", { path: { slug: ".." } }),
+    ).rejects.toThrow("Invalid path parameter");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("repeats array keys and drops empty values", () => {
     expect(
       toQueryString({
