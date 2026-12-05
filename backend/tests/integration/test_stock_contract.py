@@ -79,7 +79,17 @@ async def test_order_responses_never_carry_stock_information(
         )
         await session.commit()
         paid = await place(client, order_body(3 * 2500))
+        number = paid.json()["order_number"]
+        later = [
+            await client.get("/api/v1/orders"),
+            await client.get(f"/api/v1/orders/{number}"),
+            await client.get("/api/v1/me/addresses"),
+            await client.post(f"/api/v1/orders/{number}/cancel"),
+            await client.get("/api/v1/orders/ES-0000000000"),  # 404 problem
+        ]
     assert [r.status_code for r in (stale, short, paid)] == [409, 409, 201]
+    for response in later:
+        assert not (all_keys(response.json()) & FORBIDDEN_KEYS)
     for response in (stale, short, paid):
         assert not (all_keys(response.json()) & FORBIDDEN_KEYS)
     assert not any(ch.isdigit() for ch in short.json()["detail"])

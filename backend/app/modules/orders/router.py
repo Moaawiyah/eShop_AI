@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Path, Query, Response
 
 from app.modules.auth.dependencies import RequireCustomer
-from app.modules.orders.dependencies import CheckoutServiceDep, no_store
-from app.modules.orders.schemas import OrderResponse, PlaceOrderRequest
+from app.modules.orders.dependencies import CheckoutServiceDep, OrdersServiceDep, no_store
+from app.modules.orders.schemas import (
+    OrderDetailResponse,
+    OrderListResponse,
+    OrderResponse,
+    PlaceOrderRequest,
+)
 
 IdempotencyKey = Annotated[
     str,
@@ -19,6 +24,13 @@ IdempotencyKey = Annotated[
         description="Client-generated unique key (16 to 64 characters of A-Z a-z 0-9 _ -).",
     ),
 ]
+OrderNumber = Annotated[
+    str, Path(max_length=40, description="The order number, e.g. ES-ABC1234567.")
+]
+NOT_FOUND: dict[int | str, dict[str, Any]] = {
+    401: {"description": "Not signed in (problem details)."},
+    404: {"description": "No such order for this customer (problem details)."},
+}
 PROBLEMS: dict[int | str, dict[str, Any]] = {
     200: {"description": "An identical earlier submission: the original order is returned."},
     401: {"description": "Not signed in (problem details)."},
@@ -59,3 +71,46 @@ async def place_order(
     if not placed.created:
         response.status_code = 200
     return placed.order
+
+
+@router.get(
+    "",
+    operation_id="orders_list",
+    summary="The signed-in customer's orders, newest first",
+    response_model=OrderListResponse,
+    responses={401: NOT_FOUND[401], 422: PROBLEMS[422]},
+)
+async def list_orders(
+    customer: RequireCustomer,
+    service: OrdersServiceDep,
+    page: Annotated[int, Query(ge=1, le=1000)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> OrderListResponse:
+    return await service.list_orders(user_id_of(customer), page, page_size)
+
+
+@router.get(
+    "/{order_number}",
+    operation_id="orders_get",
+    summary="One of the customer's orders with its tracking timeline",
+    response_model=OrderDetailResponse,
+    responses=NOT_FOUND,
+)
+async def get_order(
+    order_number: OrderNumber, customer: RequireCustomer, service: OrdersServiceDep
+) -> OrderDetailResponse:
+    """Another customer's order and an unknown number both answer 404 (never 403)."""
+    return await service.get_order(user_id_of(customer), order_number)
+
+
+@router.post(
+    "/{order_number}/cancel",
+    operation_id="orders_cancel",
+    summary="Cancel an order that has not shipped (restocks paid orders)",
+    response_model=OrderDetailResponse,
+    responses={**NOT_FOUND, 403: PROBLEMS[403], 409: {"description": "`invalid_transition`."}},
+)
+async def cancel_order(
+    order_number: OrderNumber, customer: RequireCustomer, service: OrdersServiceDep
+) -> OrderDetailResponse:
+    return await service.cancel(user_id_of(customer), order_number)

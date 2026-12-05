@@ -45,6 +45,22 @@ class OutOfStockError(AppError):
         super().__init__("Some items are no longer available in the requested quantity.")
 
 
+class ShippingAddressNotFoundError(AppError):
+    """`address_id` is unknown or belongs to another customer (indistinguishable)."""
+
+    status_code = 404
+    code = "address_not_found"
+    title = "Address not found"
+
+
+class OrderNotFoundError(AppError):
+    """Unknown and other customers' orders look the same (AC-018): never 403."""
+
+    status_code = 404
+    code = "order_not_found"
+    title = "Order not found"
+
+
 class IdempotencyKeyReusedError(AppError):
     status_code = 409
     code = "idempotency_key_reused"

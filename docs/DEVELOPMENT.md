@@ -250,6 +250,14 @@ Payments are simulated: `payment_outcome` picks `approved`, `declined` or `proce
 `FREE_SHIPPING_THRESHOLD_CENTS`, 5000) or `SHIPPING_EXPRESS_CENTS` (1499); there is no tax.
 Repeating the same key and body returns the original order (`200`).
 
+After checkout (**available now**, SHOP-038): `GET $API/orders` lists your orders,
+`GET $API/orders/<order_number>` shows one with a tracking timeline (steps after payment are
+simulated estimates and never change the status), `POST $API/orders/<order_number>/cancel`
+cancels an unshipped order and returns its stock. `GET`/`PATCH $API/me` read and rename the
+profile; `GET`/`POST $API/me/addresses` and `PATCH`/`DELETE $API/me/addresses/<id>` manage up to
+10 saved addresses, and `POST $API/orders` accepts `"address_id": <id>` instead of an inline
+`shipping_address`.
+
 Verify the ignore rules (**available now**):
 
 ```bash

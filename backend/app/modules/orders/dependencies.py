@@ -10,6 +10,7 @@ from app.core.settings import Settings
 from app.database.session import SessionDep
 from app.modules.orders.checkout import CheckoutService
 from app.modules.orders.domain import ShippingRates
+from app.modules.orders.service import OrdersService
 from app.modules.payments import PaymentAuthorizer
 
 
@@ -33,4 +34,9 @@ def get_checkout_service(request: Request, session: SessionDep) -> CheckoutServi
     )
 
 
+def get_orders_service(session: SessionDep) -> OrdersService:
+    return OrdersService(session)
+
+
 CheckoutServiceDep = Annotated[CheckoutService, Depends(get_checkout_service)]
+OrdersServiceDep = Annotated[OrdersService, Depends(get_orders_service)]

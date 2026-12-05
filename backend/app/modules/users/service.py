@@ -64,6 +64,12 @@ class UsersService:
         user = await self._repository.by_id(user_id)
         return _account(user) if user else None
 
+    async def update_display_name(self, user_id: int, display_name: str) -> UserAccount | None:
+        """Change the name shown on the account (FR-PROF-001); None when the user is unknown."""
+        await self._repository.set_display_name(user_id, display_name)
+        await self._session.commit()
+        return await self.get_by_id(user_id)
+
     async def update_password_hash(
         self,
         user_id: int,

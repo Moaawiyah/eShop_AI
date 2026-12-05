@@ -120,8 +120,14 @@ source_modules = [
     "app.modules.auth",
     "app.modules.catalog",
     "app.modules.inventory",
+    "app.modules.orders",
+    "app.modules.cart",
 ]
-forbidden_modules = ["app.modules.users.models", "app.modules.users.repository"]
+forbidden_modules = [
+    "app.modules.users.models",
+    "app.modules.users.address_models",
+    "app.modules.users.repository",
+]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
@@ -188,7 +194,8 @@ forbidden_modules = [
     "app.modules.inventory.models",
     "app.modules.inventory.queries",
     "app.modules.payments.models",
-    "app.modules.users",
+    "app.modules.users.models",
+    "app.modules.users.repository",
 ]
 allow_indirect_imports = true
 

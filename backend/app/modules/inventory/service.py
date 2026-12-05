@@ -91,6 +91,33 @@ class InventoryService:
             )
         await self._session.flush()
 
+    async def restock_for_order(self, quantities: Mapping[int, int], order_id: int) -> None:
+        """Return the quantities of a cancelled order to stock and record one `cancellation`
+        movement per product, in the caller's transaction. Rows are updated in ascending
+        product order, like the locks taken at checkout."""
+        for product_id in sorted(quantities):
+            statement = insert(InventoryItem).values(
+                product_id=product_id, on_hand=quantities[product_id]
+            )
+            await self._session.execute(
+                statement.on_conflict_do_update(
+                    index_elements=[InventoryItem.product_id],
+                    set_={
+                        "on_hand": InventoryItem.on_hand + statement.excluded.on_hand,
+                        "updated_at": func.now(),
+                    },
+                )
+            )
+            self._session.add(
+                InventoryMovement(
+                    product_id=product_id,
+                    delta=quantities[product_id],
+                    reason="cancellation",
+                    order_id=order_id,
+                )
+            )
+        await self._session.flush()
+
     async def set_stock(self, product_id: int, on_hand: int, low_stock_threshold: int) -> None:
         """Create or replace a stock level (demo and performance data loading)."""
         availability_of(on_hand, low_stock_threshold)  # validates non-negative values

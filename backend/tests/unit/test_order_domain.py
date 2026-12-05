@@ -7,7 +7,7 @@ from itertools import product
 
 import pytest
 
-from app.modules.orders.countries import COUNTRY_CODES
+from app.core.countries import COUNTRY_CODES
 from app.modules.orders.domain import (
     ORDER_NUMBER_PATTERN,
     TRANSITIONS,
