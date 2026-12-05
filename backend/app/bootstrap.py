@@ -14,6 +14,7 @@ from app.database.engine import Database
 from app.database.redis import RedisStore
 from app.modules.auth.components import build_auth_components
 from app.modules.auth.sessions import Clock, utc_now
+from app.platform.rate_limit import RateLimiter, RateRules
 
 
 def wire_components(
@@ -32,6 +33,8 @@ def wire_components(
     redis = RedisStore(settings)
     app.state.redis = redis
     app.state.auth = build_auth_components(settings, redis, clock=clock, hasher=password_hasher)
+    app.state.rate_limiter = RateLimiter(redis)
+    app.state.rate_rules = RateRules.from_settings(settings)
     readiness: Readiness = app.state.readiness
     readiness.register_check("database", database.ping)
     readiness.register_check("redis", redis.ping, critical=False)

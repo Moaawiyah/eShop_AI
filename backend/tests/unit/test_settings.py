@@ -158,3 +158,41 @@ def test_invalid_session_settings_are_rejected(
 ) -> None:
     with pytest.raises(ValidationError):
         make_settings(**values)
+
+
+def test_rate_limit_defaults_match_the_approved_values(make_settings: MakeSettings) -> None:
+    settings = make_settings()
+    assert settings.rate_limit_signin_per_minute == 5
+    assert settings.rate_limit_registration_per_hour == 10
+    assert settings.rate_limit_search_per_minute == 60
+    assert settings.rate_limit_backoff_max_seconds == 900
+    assert settings.forwarded_allow_ips == "127.0.0.1"
+
+
+def test_trusted_proxies_accept_addresses_and_ranges(make_settings: MakeSettings) -> None:
+    settings = make_settings(forwarded_allow_ips=" 172.29.0.10 , 10.0.0.0/8,::1 ")
+    assert settings.forwarded_allow_ips == "172.29.0.10,10.0.0.0/8,::1"
+
+
+@pytest.mark.parametrize("value", ["*", "", " , ", "not-an-ip", "10.0.0.0/99"])
+def test_trusted_proxies_reject_wildcards_and_garbage(
+    make_settings: MakeSettings, value: str
+) -> None:
+    with pytest.raises(ValidationError):
+        make_settings(forwarded_allow_ips=value)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"rate_limit_signin_per_minute": 0},
+        {"rate_limit_registration_per_hour": 0},
+        {"rate_limit_search_per_minute": -1},
+        {"rate_limit_backoff_max_seconds": 10},
+    ],
+)
+def test_invalid_rate_limits_are_rejected(
+    make_settings: MakeSettings, values: dict[str, object]
+) -> None:
+    with pytest.raises(ValidationError):
+        make_settings(**values)

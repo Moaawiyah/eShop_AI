@@ -1,0 +1,37 @@
+"""Inbound rate limits and trusted proxies (SHOP-033, SECURITY section 9, ADR-0012)."""
+
+from __future__ import annotations
+
+from ipaddress import ip_network
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings
+
+from app.core.settings_auth import AuthSettings
+
+
+class LimitSettings(AuthSettings, BaseSettings):
+    # Approved initial defaults (SHOP-006); counters live in Redis under `eshop:rl:`.
+    rate_limit_signin_per_minute: int = Field(default=5, ge=1, le=10_000)
+    rate_limit_registration_per_hour: int = Field(default=10, ge=1, le=100_000)
+    rate_limit_search_per_minute: int = Field(default=60, ge=1, le=100_000)
+    # Sign-in lockouts double on every repeated limit hit up to this cap.
+    rate_limit_backoff_max_seconds: int = Field(default=900, ge=60, le=86_400)
+    # Peers whose X-Forwarded-For is believed (read by Uvicorn, see app.__main__).
+    # Comma-separated IPs or CIDR ranges; `*` (trust everyone) is refused.
+    forwarded_allow_ips: str = "127.0.0.1"
+
+    @field_validator("forwarded_allow_ips")
+    @classmethod
+    def _valid_trusted_proxies(cls, value: str) -> str:
+        entries = [entry.strip() for entry in value.split(",") if entry.strip()]
+        if not entries:
+            raise ValueError("FORWARDED_ALLOW_IPS must list at least one address")
+        for entry in entries:
+            try:
+                ip_network(entry, strict=False)
+            except ValueError:
+                raise ValueError(
+                    "FORWARDED_ALLOW_IPS entries must be IP addresses or CIDR ranges"
+                ) from None
+        return ",".join(entries)

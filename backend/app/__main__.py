@@ -22,6 +22,10 @@ def server_config(settings: Settings) -> uvicorn.Config:
         log_config=None,  # logging is configured by create_app (app.core.logging)
         server_header=False,  # do not advertise the server software
         access_log=False,  # the request middleware writes the access log
+        # X-Forwarded-For is believed only from these peers (the frontend proxy); the
+        # client address then reaches the app as `request.client` (rate limits, SHOP-033).
+        proxy_headers=True,
+        forwarded_allow_ips=settings.forwarded_allow_ips,
     )
 
 

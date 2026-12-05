@@ -1,0 +1,228 @@
+"""Rate limits on the HTTP API (SHOP-033; AC-003, FR-AUTH-006, NFR-SEC-015)."""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import AsyncIterator
+
+import httpx2 as httpx
+import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy import Engine
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+from app.core.settings import Settings
+from app.database.redis import RedisStore
+from app.main import create_app
+from app.platform.rate_limit import RateDecision, RateLimiter, RateRule, RateRules
+from tests.conftest import LogCapture
+from tests.integration.auth_support import (
+    API,
+    CHEAP_HASHER,
+    CsrfClient,
+    random_ip,
+    register,
+    running_app,
+    sign_in,
+)
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture(autouse=True)
+def _stores(clean_tables: Engine, live_redis: None) -> None:
+    """Every test here needs the emptied PostgreSQL test database and Redis."""
+
+
+def unique_email() -> str:
+    return f"user-{secrets.token_hex(6)}@example.com"
+
+
+def limited(settings: Settings, **limits: int) -> Settings:
+    return settings.model_copy(update=limits)
+
+
+async def test_sixth_sign_in_for_one_account_within_a_minute_is_rejected(
+    database_settings: Settings, log_capture: LogCapture
+) -> None:
+    settings, email = limited(database_settings, rate_limit_signin_per_minute=5), unique_email()
+    async with running_app(settings, client_ip=random_ip()) as (_, client):
+        statuses = [(await sign_in(client, email, "wrong password!")).status_code for _ in range(5)]
+        assert statuses == [401] * 5
+        blocked = await sign_in(client, email, "wrong password!")
+    assert blocked.status_code == 429
+    assert blocked.headers["content-type"] == "application/problem+json"
+    assert 1 <= int(blocked.headers["retry-after"]) <= 60
+    body = blocked.json()
+    assert (body["code"], body["correlation_id"]) == (
+        "rate_limited",
+        blocked.headers["x-request-id"],
+    )
+    assert email not in blocked.text
+    events = [r for r in log_capture.records if r.get("security_event") == "rate_limited"]
+    assert events
+    assert email not in log_capture.text
+
+
+async def test_the_correct_password_is_rejected_while_limited(
+    database_settings: Settings,
+) -> None:
+    settings = limited(database_settings, rate_limit_signin_per_minute=5)
+    email = unique_email()
+    async with running_app(settings) as (_, client):
+        await register(client, email)
+        for _ in range(5):
+            await sign_in(client, email, "wrong password!")
+        assert (await sign_in(client, email)).status_code == 429
+
+
+async def test_account_limit_holds_when_the_attacker_rotates_addresses(
+    database_settings: Settings,
+) -> None:
+    settings, email = limited(database_settings, rate_limit_signin_per_minute=5), unique_email()
+    codes: list[int] = []
+    for _ in range(6):
+        async with running_app(settings, client_ip=random_ip()) as (_, client):
+            codes.append((await sign_in(client, email, "wrong password!")).status_code)
+    assert codes == [401] * 5 + [429]
+
+
+async def test_address_limit_holds_when_the_attacker_rotates_accounts(
+    database_settings: Settings,
+) -> None:
+    settings = limited(database_settings, rate_limit_signin_per_minute=5)
+    async with running_app(settings, client_ip=random_ip()) as (_, client):
+        codes = [
+            (await sign_in(client, unique_email(), "wrong password!")).status_code for _ in range(6)
+        ]
+    assert codes == [401] * 5 + [429]
+
+
+async def test_a_limited_client_does_not_affect_others(database_settings: Settings) -> None:
+    settings = limited(database_settings, rate_limit_signin_per_minute=2)
+    async with running_app(settings) as (_, noisy), running_app(settings) as (_, calm):
+        for _ in range(3):
+            await sign_in(noisy, unique_email(), "wrong password!")
+        assert (await sign_in(noisy, unique_email(), "wrong password!")).status_code == 429
+        assert (await sign_in(calm, unique_email(), "wrong password!")).status_code == 401
+
+
+async def test_two_application_instances_share_the_counters(database_settings: Settings) -> None:
+    settings, email = limited(database_settings, rate_limit_signin_per_minute=5), unique_email()
+    ip = random_ip()
+    async with (
+        running_app(settings, client_ip=ip) as (_, first),
+        running_app(settings, client_ip=ip) as (_, second),
+    ):
+        codes = []
+        for i in range(6):
+            client = first if i % 2 == 0 else second
+            codes.append((await sign_in(client, email, "wrong password!")).status_code)
+    assert codes == [401] * 5 + [429]
+
+
+async def test_registration_is_limited_per_address(database_settings: Settings) -> None:
+    settings = limited(database_settings, rate_limit_registration_per_hour=3)
+    async with running_app(settings, client_ip=random_ip()) as (_, client):
+        codes = [(await register(client, unique_email())).status_code for _ in range(4)]
+        assert codes == [202, 202, 202, 429]
+        blocked = await register(client, unique_email())
+        assert int(blocked.headers["retry-after"]) > 60  # an hourly window
+    async with running_app(settings, client_ip=random_ip()) as (_, other):
+        assert (await register(other, unique_email())).status_code == 202
+
+
+@pytest.fixture
+async def clean_user_one_limits(database_settings: Settings) -> AsyncIterator[None]:
+    """Identity restarts per test, so user ID 1 recurs: clear its counters before and after."""
+    rule = RateRules.from_settings(database_settings).signin_account
+    redis = RedisStore(database_settings)
+    keys = RateLimiter._keys(rule, "user:1")
+    await redis.client.delete(*keys)
+    yield
+    await redis.client.delete(*keys)
+    await redis.close()
+
+
+@pytest.mark.usefixtures("clean_user_one_limits")
+async def test_password_change_attempts_are_limited_like_sign_in(
+    database_settings: Settings,
+) -> None:
+    settings, email = limited(database_settings, rate_limit_signin_per_minute=5), unique_email()
+    async with running_app(settings) as (_, client):
+        await register(client, email)
+        await sign_in(client, email)
+        body = {"current_password": "wrong password!", "new_password": "a brand new passphrase"}
+        codes = [(await client.post(f"{API}/password", json=body)).status_code for _ in range(6)]
+    assert codes == [400] * 5 + [429]  # same limit, counted per user
+
+
+async def test_search_is_limited_per_address_and_only_with_a_query(
+    database_settings: Settings,
+) -> None:
+    settings = limited(database_settings, rate_limit_search_per_minute=3)
+    async with running_app(settings) as (_, client):
+        codes = [
+            (await client.get("/api/v1/search", params={"q": "laptop"})).status_code
+            for _ in range(4)
+        ]
+        assert codes == [200, 200, 200, 429]
+        blocked = await client.get("/api/v1/products", params={"q": "laptop"})  # same counter
+        assert blocked.status_code == 429
+        assert int(blocked.headers["retry-after"]) >= 1
+        assert (await client.get("/api/v1/products")).status_code == 200  # no q: not limited
+        assert (await client.get("/api/v1/categories")).status_code == 200
+
+
+async def test_limiter_outage_fails_closed_for_authentication(
+    database_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(self: RateLimiter, rule: RateRule, identifier: str) -> RateDecision:
+        raise RedisConnectionError("down")
+
+    async with running_app(database_settings) as (_, client):
+        await register(client, "known@example.com")  # sessions still work
+        monkeypatch.setattr(RateLimiter, "hit", broken)
+        registered = await register(client, unique_email())
+        signed_in = await sign_in(client, "known@example.com")
+    for response in (registered, signed_in):
+        assert response.status_code == 503
+        assert response.json()["code"] == "service_unavailable"
+        assert response.headers["retry-after"] == "5"
+    assert "set-cookie" not in signed_in.headers  # nothing was authenticated
+
+
+async def test_redis_outage_fails_open_for_search_with_a_warning(
+    database_settings: Settings, log_capture: LogCapture
+) -> None:
+    settings = database_settings.model_copy(update={"redis_port": 1})
+    async with running_app(settings) as (_, client):
+        response = await client.get("/api/v1/search", params={"q": "laptop"})
+    assert response.status_code == 200
+    warnings = [r for r in log_capture.records if "Search rate limit skipped" in r["event"]]
+    assert len(warnings) == 1
+    assert warnings[0]["level"] == "WARNING"
+
+
+@pytest.mark.parametrize("trusted", [True, False])
+async def test_forwarded_addresses_are_believed_only_from_trusted_proxies(
+    database_settings: Settings, trusted: bool
+) -> None:
+    """Uvicorn's proxy handling (configured in `app.__main__`) feeds `request.client`."""
+    settings = limited(database_settings, rate_limit_signin_per_minute=2)
+    app = create_app(settings, password_hasher=CHEAP_HASHER)
+    proxied = ProxyHeadersMiddleware(app, trusted_hosts="172.29.0.10")
+    peer = "172.29.0.10" if trusted else random_ip()
+    transport = httpx.ASGITransport(app=proxied, client=(peer, 5000))
+    async with CsrfClient(transport=transport, base_url="http://test") as client:
+        codes = []
+        for _ in range(3):  # every request claims a different original client
+            headers = {"X-Forwarded-For": random_ip()}
+            codes.append(
+                (await sign_in(client, unique_email(), "wrong password!", headers)).status_code
+            )
+    await app.state.database.dispose()
+    await app.state.redis.close()
+    # Trusted peer: each claimed address counts separately. Untrusted: the header is
+    # ignored, so all three share the peer's address and the third is limited.
+    assert codes == ([401, 401, 401] if trusted else [401, 401, 429])

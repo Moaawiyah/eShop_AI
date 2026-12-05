@@ -111,7 +111,11 @@ def _validation_error(_: Request, exc: Exception) -> JSONResponse:
 def _app_error(_: Request, exc: Exception) -> JSONResponse:
     error = cast(AppError, exc)
     return problem_response(
-        status=error.status_code, title=error.title, code=error.code, detail=error.detail
+        status=error.status_code,
+        title=error.title,
+        code=error.code,
+        detail=error.detail,
+        headers=error.headers,
     )
 
 

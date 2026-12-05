@@ -78,7 +78,7 @@ STRIDE summary per boundary; the condensed version is in
 
 | ID | Threat | Boundary | Likelihood | Impact | Mitigation | Status |
 |---|---|---|---|---|---|---|
-| T-01 | Credential stuffing or brute force on sign-in | TB-2 | High | Medium | Rate limits with back-off, Argon2id, uniform errors | Argon2id and uniform errors implemented (SHOP-031); rate limits planned, SHOP-033 |
+| T-01 | Credential stuffing or brute force on sign-in | TB-2 | High | Medium | Rate limits with back-off, Argon2id, uniform errors | Argon2id, uniform errors and rate limits with back-off implemented (SHOP-031, SHOP-033) |
 | T-02 | Session hijacking via XSS | TB-1, TB-2 | Medium | High | `HttpOnly` cookies, CSP, output encoding | CSP implemented (SHOP-019); cookies implemented (SHOP-031) |
 | T-03 | Cross-site request forgery | TB-2 | Medium | High | Synchronizer token plus `Origin` check | `Origin` check implemented (SHOP-019); token implemented (SHOP-032) |
 | T-04 | Insecure direct object reference | TB-2 | Medium | High | `/me` endpoints, object-level checks, authorization sweep tests | Planned, SHOP-031, SHOP-040 |
@@ -95,7 +95,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-15 | Vulnerable container base image | TB-6 | Medium | Medium | Minimal pinned bases, Trivy | Planned, SHOP-075, SHOP-079 |
 | T-16 | Over-privileged cloud credentials | TB-6 | Low | High | OIDC, least-privilege roles, no long-lived keys | Deferred, SHOP-094 |
 | T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Planned, SHOP-041 |
-| T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Planned, SHOP-033, SHOP-054 |
+| T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits planned, SHOP-054 |
 
 Likelihood and impact are qualitative and reviewed at each milestone exit.
 
@@ -202,8 +202,8 @@ implemented (SHOP-032).
 
 ## 9. Rate Limiting and Gatekeeper
 
-**Status: Planned** (inbound limits SHOP-033; consolidated Gatekeeper
-SHOP-054). Gatekeeper is described in
+**Status: Inbound limits implemented** (SHOP-033); consolidated Gatekeeper
+planned (SHOP-054). Gatekeeper is described in
 [ARCHITECTURE section 5](ARCHITECTURE.md#5-platform-components).
 
 | Responsibility | Detail |
@@ -215,7 +215,8 @@ SHOP-054). Gatekeeper is described in
 | Observability | Metrics and security events for denials (FR-PLAT-005, ADV). |
 
 **Approved initial defaults (SHOP-006).** Every limit is configurable (see
-`.env.example`); implementation is planned for SHOP-033 and SHOP-054, not M0.
+`.env.example`); sign-in, registration and search limits are implemented
+(SHOP-033); assistant and provider limits follow with SHOP-054.
 Authentication limits apply to both the account identifier and the client IP
 address, so neither rotating accounts nor rotating addresses bypasses them.
 
@@ -227,9 +228,30 @@ address, so neither rotating accounts nor rotating addresses bypasses them.
 | Assistant | 30 requests per session per hour (NFR-AI-014) |
 | Real-provider AI tokens | Daily budget 0 by default: no real-provider token use until the owner explicitly configures a budget (NFR-AI-015, UD-06) |
 
-Authentication limits fail closed if the rate-limit store is unavailable;
-catalog limits fail open with an alert
+Authentication limits fail closed (503) if the rate-limit store is unavailable;
+catalog limits fail open with a logged warning
 ([ARCHITECTURE section 12.5](ARCHITECTURE.md#125-failure-handling)).
+
+Implementation notes (SHOP-033):
+
+- Counters are fixed windows in Redis (`eshop:rl:<scope>:<sha256 of the account or IP>`),
+  one atomic Lua script per attempt, so all instances share them
+  (`backend/app/platform/rate_limit.py`). Over the limit: `429` problem
+  `rate_limited` with `Retry-After` (seconds) and a `rate_limited` security event.
+- Sign-in back-off: the first violation locks the key for one window (60 s); every
+  repeated violation doubles the lockout up to `RATE_LIMIT_BACKOFF_MAX_SECONDS`
+  (default 900 s). Locked attempts are refused, even with the correct password, and are
+  not counted. Password changes use the same limit, counted per user.
+- Search: `GET /api/v1/search` and `GET /api/v1/products` with `q`, per client IP.
+- Client address: Uvicorn applies `X-Forwarded-For` only when the direct peer is in
+  `FORWARDED_ALLOW_IPS` (default loopback; Compose: the frontend container's fixed
+  address). `*` is refused. Limits of this design: Next.js keeps a client-supplied
+  `X-Forwarded-For` instead of replacing it with the socket address, so a client that
+  reaches the frontend directly can choose its own address and evade the per-IP limits
+  (the per-account sign-in limit still holds). In shared environments a trusted CDN or
+  load balancer in front of the frontend must overwrite the header. Clients behind one NAT
+  share a limit.
+- Redis restarts reset all counters (no persistence, ADR-0012).
 
 ## 10. External Integrations and the Internal SDK
 

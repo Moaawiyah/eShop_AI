@@ -1,0 +1,81 @@
+"""HTTP side of the inbound rate limits (SHOP-033): 429 problems and shared dependencies.
+
+Fail-closed for authentication (a Redis error propagates and becomes the central
+503); fail-open with a warning for catalog search (ARCHITECTURE 12.5).
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Annotated
+
+from fastapi import Depends, Request
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
+
+from app.core.errors import AppError
+from app.core.security_events import security_event
+from app.platform.rate_limit import RateDecision, RateLimiter, RateRule, RateRules
+
+logger = logging.getLogger(__name__)
+UNKNOWN_CLIENT = "unknown"
+
+
+class RateLimitedError(AppError):
+    status_code = 429
+    code = "rate_limited"
+    title = "Too many requests"
+
+    def __init__(self, retry_after_seconds: int) -> None:
+        super().__init__("Too many requests. Please wait before trying again.")
+        self.headers = {"Retry-After": str(retry_after_seconds)}
+
+
+def client_ip(request: Request) -> str:
+    """The client address. Uvicorn has already applied X-Forwarded-For, but only
+    when the direct peer is in FORWARDED_ALLOW_IPS (`app.__main__`)."""
+    return request.client.host if request.client else UNKNOWN_CLIENT
+
+
+def get_limiter(request: Request) -> RateLimiter:
+    limiter: RateLimiter = request.app.state.rate_limiter
+    return limiter
+
+
+def get_rules(request: Request) -> RateRules:
+    rules: RateRules = request.app.state.rate_rules
+    return rules
+
+
+async def enforce(limiter: RateLimiter, checks: list[tuple[RateRule, str]], *, route: str) -> None:
+    """Count one attempt against every check; raise 429 if any denies (longest wait wins).
+
+    All counters are updated even when one denies, so each accurately counts attempts.
+    """
+    decisions: list[tuple[RateRule, RateDecision]] = [
+        (rule, await limiter.hit(rule, identifier)) for rule, identifier in checks
+    ]
+    denied = [(rule, d) for rule, d in decisions if not d.allowed]
+    if denied:
+        retry_after = max(d.retry_after_seconds for _, d in denied)
+        security_event(
+            "rate_limited",
+            scope=",".join(rule.scope for rule, _ in denied),
+            retry_after=retry_after,
+            route=route,
+        )
+        raise RateLimitedError(retry_after)
+
+
+async def search_rate_limit(request: Request) -> None:
+    """Dependency for `/search` and `/products?q=`: per client IP, fails open."""
+    if not request.query_params.get("q"):
+        return
+    rule = get_rules(request).search
+    try:
+        await enforce(get_limiter(request), [(rule, client_ip(request))], route=request.url.path)
+    except (RedisConnectionError, RedisTimeoutError):
+        logger.warning("Search rate limit skipped: Redis unavailable")  # fail open
+
+
+SearchRateLimit = Annotated[None, Depends(search_rate_limit)]

@@ -105,6 +105,9 @@
           },
           "422": {
             "description": "Invalid request or password not accepted (problem details)."
+          },
+          "429": {
+            "description": "Rate limit exceeded; see Retry-After (problem details)."
           }
         }
       }
@@ -139,6 +142,9 @@
           },
           "401": {
             "description": "Not signed in, or invalid credentials (problem details)."
+          },
+          "429": {
+            "description": "Rate limit exceeded; see Retry-After (problem details)."
           },
           "503": {
             "description": "Session store unavailable (problem details)."
@@ -199,6 +205,9 @@
           },
           "422": {
             "description": "Invalid request or password not accepted (problem details)."
+          },
+          "429": {
+            "description": "Rate limit exceeded; see Retry-After (problem details)."
           },
           "503": {
             "description": "Session store unavailable (problem details)."

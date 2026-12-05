@@ -14,6 +14,11 @@ from app.modules.auth.dependencies import (
     CurrentSession,
     RequireCustomer,
 )
+from app.modules.auth.rate_limits import (
+    PasswordChangeLimit,
+    RegistrationLimit,
+    enforce_sign_in_limits,
+)
 from app.modules.auth.schemas import (
     CsrfResponse,
     PasswordChangeRequest,
@@ -31,6 +36,7 @@ REGISTER_MESSAGE = (
 PROBLEMS: dict[int | str, dict[str, Any]] = {
     401: {"description": "Not signed in, or invalid credentials (problem details)."},
     422: {"description": "Invalid request or password not accepted (problem details)."},
+    429: {"description": "Rate limit exceeded; see Retry-After (problem details)."},
     503: {"description": "Session store unavailable (problem details)."},
 }
 
@@ -86,9 +92,11 @@ async def get_session(current: CurrentSession, service: AuthServiceDep) -> Sessi
     summary="Register an account (identical response whether or not the email exists)",
     status_code=202,
     response_model=RegisterResponse,
-    responses={422: PROBLEMS[422]},
+    responses={422: PROBLEMS[422], 429: PROBLEMS[429]},
 )
-async def register(body: RegisterRequest, service: AuthServiceDep) -> RegisterResponse:
+async def register(
+    body: RegisterRequest, service: AuthServiceDep, _: RegistrationLimit
+) -> RegisterResponse:
     await service.register(email=body.email, display_name=body.display_name, password=body.password)
     return RegisterResponse(message=REGISTER_MESSAGE)
 
@@ -98,7 +106,7 @@ async def register(body: RegisterRequest, service: AuthServiceDep) -> RegisterRe
     operation_id="auth_sign_in",
     summary="Sign in; issues a new session (the previous one is discarded)",
     response_model=SignInResponse,
-    responses={401: PROBLEMS[401], 503: PROBLEMS[503]},
+    responses={401: PROBLEMS[401], 429: PROBLEMS[429], 503: PROBLEMS[503]},
 )
 async def sign_in(
     body: SignInRequest,
@@ -107,6 +115,7 @@ async def sign_in(
     current: CurrentSession,
     service: AuthServiceDep,
 ) -> SignInResponse:
+    await enforce_sign_in_limits(request, body.email)
     result = await service.sign_in(email=body.email, password=body.password, previous=current)
     set_session_cookie(response, _settings(request), result.session.token)
     user = result.user
@@ -135,7 +144,7 @@ async def sign_out(
     response_class=Response,
     responses={
         400: {"description": "Current password incorrect (problem details)."},
-        **{code: PROBLEMS[code] for code in (401, 422, 503)},
+        **{code: PROBLEMS[code] for code in (401, 422, 429, 503)},
     },
 )
 async def change_password(
@@ -144,6 +153,7 @@ async def change_password(
     response: Response,
     current: RequireCustomer,
     service: AuthServiceDep,
+    _: PasswordChangeLimit,
 ) -> None:
     issued = await service.change_password(
         current, current_password=body.current_password, new_password=body.new_password

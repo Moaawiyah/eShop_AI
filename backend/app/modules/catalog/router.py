@@ -16,6 +16,7 @@ from app.modules.catalog.schemas import (
     ProductListResponse,
 )
 from app.modules.catalog.service import CatalogService
+from app.platform.rate_limit_http import SearchRateLimit
 
 SLUG = r"^[a-z0-9]+(-[a-z0-9]+)*$"
 SlugPath = Annotated[str, Path(max_length=80, pattern=SLUG)]
@@ -64,7 +65,7 @@ async def get_category(slug: SlugPath, session: SessionDep) -> CategoryDetailRes
     responses=NOT_FOUND,
 )
 async def list_products(
-    params: Annotated[ProductListParams, Query()], session: SessionDep
+    params: Annotated[ProductListParams, Query()], session: SessionDep, _: SearchRateLimit
 ) -> ProductListResponse:
     return await ProductListing(session).run(params)
 
@@ -78,7 +79,7 @@ async def list_products(
     responses=NOT_FOUND,
 )
 async def search_products(
-    params: Annotated[SearchParams, Query()], session: SessionDep
+    params: Annotated[SearchParams, Query()], session: SessionDep, _: SearchRateLimit
 ) -> ProductListResponse:
     return await ProductListing(session).run(params)
 

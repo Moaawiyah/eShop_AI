@@ -123,6 +123,9 @@ services:
       REDIS_PORT: "6379"
       REDIS_USER: ${REDIS_USER:-eshop_app}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+      # X-Forwarded-For is believed only from the frontend proxy (fixed address below),
+      # so rate limits see the real client (SHOP-033, SECURITY section 9).
+      FORWARDED_ALLOW_IPS: ${FRONTEND_PROXY_IP:-172.29.0.10}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -146,6 +149,9 @@ services:
     # backend settings and database credentials in .env never reach it.
     environment:
       BACKEND_INTERNAL_URL: http://backend:8000
+    networks:
+      default:
+        ipv4_address: ${FRONTEND_PROXY_IP:-172.29.0.10}
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
     depends_on:
@@ -161,6 +167,14 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+
+# Fixed subnet so the backend can trust the frontend proxy's address (and nothing else)
+# for X-Forwarded-For. Change it if it collides with another local network.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
 
 volumes:
   postgres-data:

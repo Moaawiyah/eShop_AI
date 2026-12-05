@@ -28,3 +28,12 @@ def test_server_does_not_advertise_the_server_software(
     make_settings: Callable[..., Settings],
 ) -> None:
     assert server_config(make_settings()).server_header is False
+
+
+def test_server_trusts_forwarded_headers_only_from_configured_proxies(
+    make_settings: Callable[..., Settings],
+) -> None:
+    default = server_config(make_settings())
+    assert (default.proxy_headers, default.forwarded_allow_ips) == (True, "127.0.0.1")
+    configured = server_config(make_settings(forwarded_allow_ips="172.29.0.10"))
+    assert configured.forwarded_allow_ips == "172.29.0.10"

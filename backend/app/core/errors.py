@@ -13,6 +13,7 @@ class AppError(Exception):
     status_code: int = 500
     code: str = "internal_error"
     title: str = "Internal Server Error"
+    headers: dict[str, str] | None = None  # extra response headers, e.g. Retry-After
 
     def __init__(self, detail: str | None = None) -> None:
         super().__init__(detail or self.title)

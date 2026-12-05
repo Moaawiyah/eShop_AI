@@ -746,6 +746,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Rate limit exceeded; see Retry-After (problem details). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     auth_sign_in: {
@@ -785,6 +792,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Rate limit exceeded; see Retry-After (problem details). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Session store unavailable (problem details). */
             503: {
@@ -849,6 +863,13 @@ export interface operations {
             };
             /** @description Invalid request or password not accepted (problem details). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rate limit exceeded; see Retry-After (problem details). */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

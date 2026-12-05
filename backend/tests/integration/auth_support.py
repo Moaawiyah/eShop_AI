@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -31,6 +32,11 @@ class FakeClock:
         self.now += timedelta(**delta)
 
 
+def random_ip() -> str:
+    """A unique documentation-range-free address so rate-limit counters never collide."""
+    return f"10.{secrets.randbelow(256)}.{secrets.randbelow(256)}.{secrets.randbelow(254) + 1}"
+
+
 class CsrfClient(httpx.AsyncClient):
     """Test client that behaves like the real frontend client: before each unsafe request
     it fetches the session's CSRF token (creating a guest session if needed) and sends it.
@@ -48,11 +54,15 @@ class CsrfClient(httpx.AsyncClient):
 
 @asynccontextmanager
 async def running_app(
-    settings: Settings, clock: FakeClock | None = None, *, base_url: str = "http://test"
+    settings: Settings,
+    clock: FakeClock | None = None,
+    *,
+    base_url: str = "http://test",
+    client_ip: str | None = None,
 ) -> AsyncIterator[tuple[FastAPI, CsrfClient]]:
     """An app and a cookie-keeping client; releases the stores afterwards."""
     app = create_app(settings, clock=clock or FakeClock(), password_hasher=CHEAP_HASHER)
-    transport = httpx.ASGITransport(app=app)
+    transport = httpx.ASGITransport(app=app, client=(client_ip or random_ip(), 4321))
     async with CsrfClient(transport=transport, base_url=base_url) as client:
         yield app, client
     await app.state.database.dispose()
