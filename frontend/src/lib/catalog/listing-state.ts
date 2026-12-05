@@ -5,6 +5,10 @@ import { isValidSlug } from "./slug";
 /**
  * Search, filter, sort and page state of a listing. It is the single source
  * of truth and lives in the URL query string (FR-SRCH-007, AC-008).
+ *
+ * Longer than the ~150-line guideline on purpose: parsing (untrusted URL
+ * input) and serialization must stay side by side so the round trip that
+ * AC-008 depends on is reviewed and tested as one unit.
  */
 export type SortKey =
   "relevance" | "newest" | "price_asc" | "price_desc" | "rating";

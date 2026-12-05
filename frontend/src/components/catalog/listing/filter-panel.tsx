@@ -1,5 +1,8 @@
 "use client";
 
+// Filter panel for listings (FR-SRCH-003 to 005). Slightly over the ~150-line
+// guideline: one panel whose sections share the same URL-state helpers.
+
 import Link from "next/link";
 
 import type { AttributeFacet, Facets } from "@/lib/api/models";
