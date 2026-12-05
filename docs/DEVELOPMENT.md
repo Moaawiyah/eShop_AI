@@ -194,7 +194,7 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
 - Supported variables today: `APP_ENV`, `APP_DEBUG`, `BACKEND_HOST`,
   `BACKEND_PORT`, `ALLOWED_ORIGINS`, `SHUTDOWN_TIMEOUT_SECONDS`, `LOG_LEVEL`,
   `LOG_FORMAT`, `FEATURE_*`, `POSTGRES_*`, `DATABASE_*`, `REDIS_*`,
-  `SESSION_*`, `CART_MAX_QUANTITY_PER_ITEM`, `BACKEND_INTERNAL_URL` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
+  `SESSION_*`, `CART_MAX_QUANTITY_PER_ITEM`, `SHIPPING_STANDARD_CENTS`, `SHIPPING_EXPRESS_CENTS`, `FREE_SHIPPING_THRESHOLD_CENTS`, `BACKEND_INTERNAL_URL` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
 - Replace placeholder secrets with generated values:
   `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
 - Never commit `.env`, paste its contents into issues or prompts, or
@@ -238,6 +238,17 @@ with `{"quantity": 2}` and the `X-CSRF-Token` header sets a quantity (product ID
 `product_id` of `GET /api/v1/products`); `GET $API/cart` shows lines, notices and totals. A guest
 cart merges into the customer's cart when you sign in with the same jar. At most
 `CART_MAX_QUANTITY_PER_ITEM` (default 10) units of a product fit in a cart.
+
+Try checkout (**available now**, SHOP-037) signed in, with a cart: `POST $API/orders` with the
+`X-CSRF-Token` header, an `Idempotency-Key` header (16 to 64 characters, for example
+`$(openssl rand -hex 16)`) and a body such as
+`{"shipping_address": {"full_name": "Ada", "line1": "1 Main St", "city": "Springfield",
+"postal_code": "12345", "country_code": "US"}, "shipping_method": "standard",
+"payment_outcome": "approved", "expected_total_cents": <subtotal + shipping>}`.
+Payments are simulated: `payment_outcome` picks `approved`, `declined` or `processing_error`
+(no card data is ever sent). Shipping is `SHIPPING_STANDARD_CENTS` (599; free from
+`FREE_SHIPPING_THRESHOLD_CENTS`, 5000) or `SHIPPING_EXPRESS_CENTS` (1499); there is no tax.
+Repeating the same key and body returns the original order (`200`).
 
 Verify the ignore rules (**available now**):
 

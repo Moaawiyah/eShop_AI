@@ -14,6 +14,14 @@ class CartOwner:
     guest_hash: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class CheckoutLine:
+    """A cart line as the checkout sees it: quantities only; prices come from the catalog."""
+
+    product_id: int
+    quantity: int
+
+
 class NoticeCode(StrEnum):
     PRICE_CHANGED = "price_changed"
     AVAILABILITY_CHANGED = "availability_changed"

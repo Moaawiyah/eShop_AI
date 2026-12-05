@@ -10,7 +10,16 @@ from app.database.base import Base
 from app.modules.cart import models as cart_models
 from app.modules.catalog import models as catalog_models
 from app.modules.inventory import models as inventory_models
+from app.modules.orders import models as orders_models
+from app.modules.payments import models as payments_models
 from app.modules.users import models as users_models
 
-MODEL_MODULES = (cart_models, catalog_models, inventory_models, users_models)
+MODEL_MODULES = (
+    cart_models,
+    catalog_models,
+    inventory_models,
+    orders_models,
+    payments_models,
+    users_models,
+)
 metadata = Base.metadata

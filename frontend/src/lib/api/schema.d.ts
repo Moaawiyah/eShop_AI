@@ -321,6 +321,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Place an order from the cart with a simulated payment outcome
+         * @description 201 for a new order (also when the simulated payment failed: the order is then
+         *     `payment_failed`); 200 when the same key and body were already processed.
+         */
+        post: operations["orders_place"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -580,6 +601,58 @@ export interface components {
              */
             status: "ok";
         };
+        /** OrderItemResponse */
+        OrderItemResponse: {
+            /** Sku */
+            sku: string;
+            /** Product Name */
+            product_name: string;
+            /** Unit Price Cents */
+            unit_price_cents: number;
+            /** Quantity */
+            quantity: number;
+            /** Line Total Cents */
+            line_total_cents: number;
+        };
+        /** OrderResponse */
+        OrderResponse: {
+            /** Order Number */
+            order_number: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending_payment" | "paid" | "payment_failed" | "processing" | "shipped" | "delivered" | "cancelled" | "refunded";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Items */
+            items: components["schemas"]["OrderItemResponse"][];
+            /** Subtotal Cents */
+            subtotal_cents: number;
+            /** Shipping Cents */
+            shipping_cents: number;
+            /** Total Cents */
+            total_cents: number;
+            /**
+             * Shipping Method
+             * @enum {string}
+             */
+            shipping_method: "standard" | "express";
+            shipping_address: components["schemas"]["ShippingAddress"];
+            /**
+             * Tracking Number
+             * @description Simulated tracking number, once paid.
+             */
+            tracking_number: string | null;
+            /**
+             * Payment Outcome
+             * @description Outcome of the last simulated payment attempt.
+             */
+            payment_outcome: ("approved" | "declined" | "processing_error") | null;
+        };
         /** Pagination */
         Pagination: {
             /** Page */
@@ -603,6 +676,26 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
+        };
+        /** PlaceOrderRequest */
+        PlaceOrderRequest: {
+            shipping_address: components["schemas"]["ShippingAddress"];
+            /**
+             * Shipping Method
+             * @enum {string}
+             */
+            shipping_method: "standard" | "express";
+            /**
+             * Payment Outcome
+             * @description The simulated payment result the customer chooses; no card data exists.
+             * @enum {string}
+             */
+            payment_outcome: "approved" | "declined" | "processing_error";
+            /**
+             * Expected Total Cents
+             * @description Total (subtotal plus shipping) the customer confirmed, in USD cents.
+             */
+            expected_total_cents: number;
         };
         /** PriceRange */
         PriceRange: {
@@ -782,6 +875,26 @@ export interface components {
              * @description New quantity of the line (>= 1).
              */
             quantity: number;
+        };
+        /** ShippingAddress */
+        ShippingAddress: {
+            /** Full Name */
+            full_name: string;
+            /** Line1 */
+            line1: string;
+            /** Line2 */
+            line2?: string | null;
+            /** City */
+            city: string;
+            /** Region */
+            region?: string | null;
+            /** Postal Code */
+            postal_code: string;
+            /**
+             * Country Code
+             * @description ISO 3166-1 alpha-2, e.g. US.
+             */
+            country_code: string;
         };
         /** SignInRequest */
         SignInRequest: {
@@ -1603,6 +1716,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    orders_place: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated unique key (16 to 64 characters of A-Z a-z 0-9 _ -). */
+                "idempotency-key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description An identical earlier submission: the original order is returned. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `cart_empty`, `cart_changed`, `out_of_stock` or `idempotency_key_reused` (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or Idempotency-Key header (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

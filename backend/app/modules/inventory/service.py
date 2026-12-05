@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.inventory.domain import Availability, availability_of
-from app.modules.inventory.models import InventoryItem
+from app.modules.inventory.errors import InsufficientStockError
+from app.modules.inventory.models import InventoryItem, InventoryMovement
 
 
 class InventoryService:
@@ -45,6 +46,50 @@ class InventoryService:
             for product_id, on_hand in rows:
                 result[product_id] = on_hand
         return result
+
+    async def lock_and_check(self, requested: Mapping[int, int]) -> list[int]:
+        """Lock the stock rows `FOR UPDATE` in ascending product ID order (no deadlocks) and
+        return the IDs whose stock is below the requested quantity (ARCHITECTURE 7.5).
+
+        The locks last until the caller's transaction ends; no counts are returned.
+        """
+        ids = sorted(requested)
+        rows = await self._session.execute(
+            select(InventoryItem.product_id, InventoryItem.on_hand)
+            .where(InventoryItem.product_id.in_(ids))
+            .order_by(InventoryItem.product_id)
+            .with_for_update()
+        )
+        on_hand = dict(rows.all())
+        return [pid for pid in ids if on_hand.get(pid, 0) < requested[pid]]
+
+    async def decrement_for_order(self, requested: Mapping[int, int], order_id: int) -> None:
+        """Subtract the quantities and record one `sale` movement per product, in the caller's
+        transaction. The conditional UPDATE is a second guard behind the locks and the
+        `on_hand >= 0` check constraint."""
+        for product_id in sorted(requested):
+            updated = await self._session.execute(
+                update(InventoryItem)
+                .where(
+                    InventoryItem.product_id == product_id,
+                    InventoryItem.on_hand >= requested[product_id],
+                )
+                .values(
+                    on_hand=InventoryItem.on_hand - requested[product_id], updated_at=func.now()
+                )
+                .returning(InventoryItem.product_id)
+            )
+            if updated.scalar_one_or_none() is None:
+                raise InsufficientStockError
+            self._session.add(
+                InventoryMovement(
+                    product_id=product_id,
+                    delta=-requested[product_id],
+                    reason="sale",
+                    order_id=order_id,
+                )
+            )
+        await self._session.flush()
 
     async def set_stock(self, product_id: int, on_hand: int, low_stock_threshold: int) -> None:
         """Create or replace a stock level (demo and performance data loading)."""
