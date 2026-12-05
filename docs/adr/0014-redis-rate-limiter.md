@@ -41,9 +41,11 @@ library.
 - **Sign-in counts failures only:** each attempt is charged up front (atomic) and
   refunded after a successful sign-in, so a legitimate user, or users behind one
   shared address, never escalate a lockout by signing in correctly.
-- **No account-lockout denial of service:** the per-account limit is a plain
-  fixed window of failed attempts (the 6th failed attempt within a minute is
-  refused, AC-003), so an attacker can deny the real user for at most a minute.
+- **Bounded account lockout:** the per-account limits are plain fixed windows
+  of failed attempts, 5 per minute (the 6th failed attempt within a minute is
+  refused, AC-003) and 30 per hour. They never escalate, so an attacker can deny
+  the real user for at most an hour, while guessing spread over many addresses
+  is capped at about 720 attempts a day per account.
   Escalation is keyed on the (address, account) pair and on the address alone,
   so an attacker's own address is slowed down, not the victim's account.
 - **Failure behaviour (ARCHITECTURE 12.5):** a Redis error propagates; sign-in,
@@ -69,8 +71,10 @@ library.
 **Positive**
 
 - Every instance shares the limits; no new dependency or connection.
-- Sign-in cannot be used to lock out a victim for longer than one minute, and
+- Sign-in cannot be used to lock out a victim for longer than one hour, and
   per-address back-off still slows password guessing and account enumeration.
+- Password changes have their own escalating rule per user (only the session
+  holder can trigger it).
 - Small, fully tested component (two Lua scripts, 100% coverage).
 
 **Negative**

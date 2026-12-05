@@ -97,7 +97,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Planned, SHOP-041 |
 | T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits planned, SHOP-054 |
 | T-19 | Rate-limit evasion by spoofing `X-Forwarded-For` | TB-1, TB-2 | Medium | Medium | Trust the header only from configured proxies; rightmost untrusted entry; shared environments put an edge proxy in front of the frontend; per-account limits independent of the address | Backend side implemented (SHOP-033, ADR-0014); edge proxy required before any shared environment (M10) |
-| T-20 | Account lockout denial of service through failed sign-ins | TB-2 | Medium | Medium | Per-account limit is a plain one-minute window of failed attempts; back-off keyed on address and (address, account) only | Implemented (SHOP-033, ADR-0014) |
+| T-20 | Account lockout denial of service through failed sign-ins | TB-2 | Medium | Medium | Per-account limits are plain windows of failed attempts (5 per minute, 30 per hour; never escalate, so a lockout lasts at most an hour); back-off keyed on address and (address, account) only | Implemented (SHOP-033, ADR-0014) |
 
 Likelihood and impact are qualitative and reviewed at each milestone exit.
 
@@ -225,7 +225,7 @@ The design choices are recorded in [ADR-0014](adr/0014-redis-rate-limiter.md).
 
 | Endpoint | Limit |
 |---|---|
-| Sign-in | 5 failed attempts per minute per account identifier (plain window, never escalates); 5 per minute per client IP address and per (client IP, account) pair, both with progressive back-off. Successful sign-ins do not count |
+| Sign-in | 5 failed attempts per minute and 30 per hour per account identifier (plain windows, never escalate); 5 per minute per client IP address and per (client IP, account) pair, both with progressive back-off. Successful sign-ins do not count |
 | Registration | 10 requests per hour per client IP address |
 | Search | 60 requests per minute per client IP address |
 | Assistant | 30 requests per session per hour (NFR-AI-014) |
@@ -244,12 +244,15 @@ Implementation notes (SHOP-033):
 - Sign-in counts failed attempts: each attempt is charged up front and refunded when
   the sign-in succeeds. The per-account counter is a plain one-minute window (the 6th
   failed attempt within a minute is refused with 429, even with the correct password,
-  AC-003); it never escalates, so an attacker cannot lock the real user out for longer
-  than a minute (T-20). Progressive back-off applies to the client IP and to the
+  AC-003); it never escalates. A second plain per-account window of 30 failed
+  attempts per hour (`RATE_LIMIT_SIGNIN_ACCOUNT_PER_HOUR`) bounds guessing spread over
+  many addresses to about 720 a day, so an attacker can lock the real user out for at
+  most an hour (T-20; security review of SHOP-033). Progressive back-off applies to the client IP and to the
   (client IP, account) pair only: the first violation locks the key for one window
   (60 s) and every repeated violation doubles the lockout up to
   `RATE_LIMIT_BACKOFF_MAX_SECONDS` (default 900 s); locked attempts are not counted.
-  Password changes use the plain account limit, counted per user.
+  Password changes have their own rule per user, with progressive back-off: only the
+  session holder can trigger it, so it cannot lock out anybody else.
 - Search: `GET /api/v1/search` and `GET /api/v1/products` with `q`, per client IP.
 - Client address: Uvicorn applies `X-Forwarded-For` only when the direct peer is in
   `FORWARDED_ALLOW_IPS` (default loopback; Compose: the frontend container's fixed

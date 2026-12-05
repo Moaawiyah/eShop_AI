@@ -163,6 +163,7 @@ def test_invalid_session_settings_are_rejected(
 def test_rate_limit_defaults_match_the_approved_values(make_settings: MakeSettings) -> None:
     settings = make_settings()
     assert settings.rate_limit_signin_per_minute == 5
+    assert settings.rate_limit_signin_account_per_hour == 30
     assert settings.rate_limit_registration_per_hour == 10
     assert settings.rate_limit_search_per_minute == 60
     assert settings.rate_limit_backoff_max_seconds == 900
@@ -186,6 +187,7 @@ def test_trusted_proxies_reject_wildcards_and_garbage(
     "values",
     [
         {"rate_limit_signin_per_minute": 0},
+        {"rate_limit_signin_account_per_hour": 0},
         {"rate_limit_registration_per_hour": 0},
         {"rate_limit_search_per_minute": -1},
         {"rate_limit_backoff_max_seconds": 10},

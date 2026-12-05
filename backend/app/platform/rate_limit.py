@@ -70,13 +70,17 @@ return 0
 
 @dataclass(frozen=True, slots=True)
 class RateRules:
-    """Sign-in: the per-account limit is a plain window of failed attempts (it cannot be
-    escalated by an attacker to lock the real user out); progressive back-off applies to
-    the client IP and to the (client IP, account) pair only."""
+    """Sign-in: per-account limits are plain windows of failed attempts (a minute and an
+    hour; an attacker cannot escalate them to lock the real user out for longer);
+    progressive back-off applies to the client IP and the (client IP, account) pair.
+    Password changes have their own escalating rule per user: only the session holder
+    can trigger it, so it cannot lock out anybody else."""
 
     signin_ip: RateRule
     signin_pair: RateRule
     signin_account: RateRule
+    signin_account_hourly: RateRule
+    password_change: RateRule
     registration: RateRule
     search: RateRule
 
@@ -88,6 +92,10 @@ class RateRules:
             signin_ip=RateRule("signin-ip", per_minute, 60, cap),
             signin_pair=RateRule("signin-pair", per_minute, 60, cap),
             signin_account=RateRule("signin-account", per_minute, 60),
+            signin_account_hourly=RateRule(
+                "signin-account-hour", settings.rate_limit_signin_account_per_hour, 3600
+            ),
+            password_change=RateRule("password-change", per_minute, 60, cap),
             registration=RateRule("registration", settings.rate_limit_registration_per_hour, 3600),
             search=RateRule("search", settings.rate_limit_search_per_minute, 60),
         )

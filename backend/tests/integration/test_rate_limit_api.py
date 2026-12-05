@@ -206,7 +206,7 @@ async def test_registration_is_limited_per_address(database_settings: Settings) 
 @pytest.fixture
 async def clean_user_one_limits(database_settings: Settings) -> AsyncIterator[None]:
     """Identity restarts per test, so user ID 1 recurs: clear its counters before and after."""
-    rule = RateRules.from_settings(database_settings).signin_account
+    rule = RateRules.from_settings(database_settings).password_change
     redis = RedisStore(database_settings)
     keys = RateLimiter._keys(rule, "user:1")
     await redis.client.delete(*keys)
@@ -297,3 +297,40 @@ async def test_forwarded_addresses_are_believed_only_from_trusted_proxies(
     # Trusted peer: each claimed address counts separately. Untrusted: the header is
     # ignored, so all three share the peer's address and the third is limited.
     assert codes == ([401, 401, 401] if trusted else [401, 401, 429])
+
+
+async def test_hourly_account_cap_bounds_guessing_spread_over_addresses(
+    database_settings: Settings,
+) -> None:
+    """Security review: the plain one-minute window alone allows about 7,200 guesses a
+    day from many addresses; the hourly per-account cap bounds that without escalating."""
+    settings = limited(
+        database_settings,
+        rate_limit_signin_per_minute=100,
+        rate_limit_signin_account_per_hour=3,
+    )
+    email = unique_email()
+    codes = []
+    for _ in range(4):
+        async with running_app(settings, client_ip=random_ip()) as (_, client):
+            codes.append((await sign_in(client, email, "wrong password!")).status_code)
+    assert codes == [401, 401, 401, 429]
+    async with running_app(settings, client_ip=random_ip()) as (_, client):
+        blocked = await sign_in(client, email, "wrong password!")
+    assert blocked.status_code == 429
+    assert 60 < int(blocked.headers["retry-after"]) <= 3600  # plain hour, never longer
+
+
+async def test_successful_sign_ins_do_not_consume_the_hourly_cap(
+    database_settings: Settings,
+) -> None:
+    settings = limited(
+        database_settings,
+        rate_limit_signin_per_minute=100,
+        rate_limit_signin_account_per_hour=2,
+    )
+    email = unique_email()
+    async with running_app(settings, client_ip=random_ip()) as (_, client):
+        await register(client, email)
+        codes = [(await sign_in(client, email)).status_code for _ in range(4)]
+    assert codes == [200] * 4

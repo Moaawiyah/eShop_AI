@@ -46,6 +46,7 @@ def database_settings() -> Settings:
     # limits; rate-limit tests set their own and use unique identifiers.
     relaxed = {
         "rate_limit_signin_per_minute": 10_000,
+        "rate_limit_signin_account_per_hour": 100_000,
         "rate_limit_registration_per_hour": 100_000,
         "rate_limit_search_per_minute": 100_000,
     }
