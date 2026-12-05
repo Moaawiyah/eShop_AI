@@ -18,14 +18,14 @@ from dataclasses import dataclass
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.addresses import PostalAddress
+from app.core.shipping import ShippingMethod, ShippingRates
 from app.modules.cart import CartService
 from app.modules.catalog import CatalogLookup, ProductInfo
 from app.modules.inventory import InventoryService
 from app.modules.orders import presenters
 from app.modules.orders.domain import (
     OrderStatus,
-    ShippingMethod,
-    ShippingRates,
     new_order_number,
     request_hash,
     simulated_tracking_number,
@@ -36,11 +36,13 @@ from app.modules.orders.errors import (
     CartEmptyError,
     IdempotencyKeyReusedError,
     OutOfStockError,
+    ShippingAddressNotFoundError,
 )
 from app.modules.orders.models import Order, OrderItem
 from app.modules.orders.repository import OrdersRepository
 from app.modules.orders.schemas import OrderResponse, PlaceOrderRequest
 from app.modules.payments import PaymentAuthorizer, PaymentOutcome, PaymentResult, PaymentsService
+from app.modules.users import AddressBook
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +71,7 @@ class CheckoutService:
         self._rates = rates
         self._authorizer = authorizer
         self._repository = OrdersRepository(session)
-        self._cart = CartService(session, max_quantity=max_quantity)
+        self._cart = CartService(session, max_quantity=max_quantity, rates=rates)
         self._catalog = CatalogLookup(session)
         self._inventory = InventoryService(session)
         self._payments = PaymentsService(session)
@@ -93,6 +95,7 @@ class CheckoutService:
         existing = await self._repository.by_key(user_id, key)
         if existing is not None:
             return await self._replay(existing, digest)
+        address = await self._shipping_address(user_id, body)
         lines = await self._cart.checkout_lines(user_id)
         if not lines:
             raise CartEmptyError
@@ -119,7 +122,7 @@ class CheckoutService:
             subtotal_cents=subtotal,
             shipping_cents=shipping,
             total_cents=subtotal + shipping,
-            shipping_address=body.shipping_address.model_dump(mode="json"),
+            shipping_address=address.model_dump(mode="json"),
             shipping_method=method.value,
             idempotency_key=key,
             request_hash=digest,
@@ -152,6 +155,16 @@ class CheckoutService:
         else:
             order.status = transition(current, OrderStatus.PAYMENT_FAILED).value
             self._repository.add_event(order.id, order.status, FAILURE_NOTES[result.outcome])
+
+    async def _shipping_address(self, user_id: int, body: PlaceOrderRequest) -> PostalAddress:
+        """The inline address, or a copy of one of the customer's own saved addresses."""
+        if body.shipping_address is not None:
+            return body.shipping_address
+        assert body.address_id is not None  # noqa: S101 - the request model guarantees one
+        saved = await AddressBook(self._session).get(user_id, body.address_id)
+        if saved is None:
+            raise ShippingAddressNotFoundError
+        return saved.address
 
     async def _replay(self, existing: Order, digest: str) -> PlacedOrder:
         if existing.request_hash != digest:

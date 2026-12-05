@@ -106,6 +106,28 @@ async def add_to_cart(client: httpx.AsyncClient, product_id: int, quantity: int)
     assert response.status_code == 200, response.text
 
 
+async def paid_order(
+    client: httpx.AsyncClient,
+    product_id: int,
+    quantity: int = 2,
+    price: int = 1000,
+    **overrides: Any,
+) -> dict[str, Any]:
+    """Put `quantity` units in the cart and check out (standard shipping unless overridden)."""
+    await add_to_cart(client, product_id, quantity)
+    subtotal = quantity * price
+    method = overrides.get("shipping_method", "standard")
+    shipping = (
+        0
+        if method == "standard" and subtotal >= 5000
+        else (STANDARD_SHIPPING if method == "standard" else 1499)
+    )
+    response = await place(client, order_body(subtotal + shipping, **overrides))
+    assert response.status_code == 201, response.text
+    order: dict[str, Any] = response.json()
+    return order
+
+
 def scalar(engine: Engine, sql: str, **params: Any) -> Any:
     with engine.connect() as conn:
         return conn.execute(text(sql), params).scalar_one()

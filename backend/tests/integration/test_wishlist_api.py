@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
+from sqlalchemy import Engine
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import Settings
 from tests.integration.auth_support import running_app
-from tests.integration.commerce_support import Seed, customer_client, seed_products, set_status
+from tests.integration.commerce_support import (
+    Seed,
+    customer_client,
+    scalar,
+    seed_products,
+    set_status,
+)
 
 pytestmark = pytest.mark.anyio
 WISH = "/api/v1/me/wishlist"
@@ -114,3 +123,28 @@ async def test_guests_get_401_and_unsafe_methods_need_csrf(
         response = await client.put(f"{WISH}/{seed.cheap}")
         assert response.status_code == 403
         assert response.json()["code"] == "csrf_failed"
+
+
+async def test_the_wishlist_is_capped(database_settings: Settings, seed: Seed) -> None:
+    small = database_settings.model_copy(update={"wishlist_max_items": 2})
+    async with customer_client(small) as (_, client):
+        assert (await client.put(f"{WISH}/{seed.cheap}")).status_code == 200
+        assert (await client.put(f"{WISH}/{seed.spare}")).status_code == 200
+        full = await client.put(f"{WISH}/{seed.pricey}")
+        assert full.status_code == 409
+        assert full.json()["code"] == "wishlist_full"
+        assert (await client.put(f"{WISH}/{seed.cheap}")).status_code == 200  # already listed
+        assert len((await client.get(WISH)).json()["items"]) == 2
+        await client.delete(f"{WISH}/{seed.spare}")
+        assert (await client.put(f"{WISH}/{seed.pricey}")).status_code == 200  # room again
+
+
+async def test_the_cap_holds_under_concurrent_additions(
+    database_settings: Settings, seed: Seed, clean_tables: Engine
+) -> None:
+    small = database_settings.model_copy(update={"wishlist_max_items": 2})
+    async with customer_client(small) as (_, client):
+        ids = [seed.cheap, seed.spare, seed.pricey]
+        responses = await asyncio.gather(*(client.put(f"{WISH}/{i}") for i in ids))
+        assert sorted(r.status_code for r in responses) == [200, 200, 409]
+    assert scalar(clean_tables, "SELECT count(*) FROM wishlist_items") == 2

@@ -7,8 +7,11 @@ from typing import Any
 
 import pytest
 
+from app.core.shipping import ShippingRates
 from app.modules.cart.domain import NoticeCode, line_notices, line_total, merge_cap
 from app.modules.cart.hooks import guest_cart_merger
+
+RATES = ShippingRates(standard_cents=599, express_cents=1499, free_threshold_cents=5000)
 
 
 def notices(**overrides: Any) -> list[NoticeCode]:
@@ -70,7 +73,7 @@ class BrokenDatabase:
 async def test_a_failing_merge_never_blocks_sign_in_and_logs_no_details(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    merge = guest_cart_merger(BrokenDatabase(), 10)  # type: ignore[arg-type]
+    merge = guest_cart_merger(BrokenDatabase(), 10, RATES)  # type: ignore[arg-type]
     with caplog.at_level(logging.WARNING):
         await merge(1, "hash")
     assert "ConnectionError" in caplog.text

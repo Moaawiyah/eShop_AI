@@ -6,6 +6,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request, Response
 
+from app.core.shipping import ShippingRates
 from app.database.session import SessionDep
 from app.modules.auth.dependencies import CurrentSession
 from app.modules.auth.errors import NotAuthenticatedError
@@ -24,12 +25,27 @@ def _max_quantity(request: Request) -> int:
     return int(request.app.state.settings.cart_max_quantity_per_item)
 
 
+def _rates(request: Request) -> ShippingRates:
+    settings = request.app.state.settings
+    return ShippingRates(
+        standard_cents=settings.shipping_standard_cents,
+        express_cents=settings.shipping_express_cents,
+        free_threshold_cents=settings.free_shipping_threshold_cents,
+    )
+
+
 def get_cart_service(request: Request, session: SessionDep) -> CartService:
-    return CartService(session, max_quantity=_max_quantity(request))
+    return CartService(session, max_quantity=_max_quantity(request), rates=_rates(request))
 
 
 def get_wishlist_service(request: Request, session: SessionDep) -> WishlistService:
-    return WishlistService(session, max_quantity=_max_quantity(request))
+    settings = request.app.state.settings
+    return WishlistService(
+        session,
+        max_quantity=_max_quantity(request),
+        rates=_rates(request),
+        max_items=settings.wishlist_max_items,
+    )
 
 
 def optional_owner(record: CurrentSession) -> CartOwner | None:

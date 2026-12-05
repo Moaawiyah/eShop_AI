@@ -29,3 +29,12 @@ class QuantityLimitError(AppError):
 
     def __init__(self, maximum: int) -> None:
         super().__init__(f"You can order at most {maximum} units of one product.")
+
+
+class WishlistFullError(AppError):
+    status_code = 409
+    code = "wishlist_full"
+    title = "Wishlist is full"
+
+    def __init__(self, maximum: int) -> None:
+        super().__init__(f"Your wishlist can hold at most {maximum} products. Remove one first.")

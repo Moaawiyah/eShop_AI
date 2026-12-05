@@ -7,13 +7,12 @@ from itertools import product
 
 import pytest
 
-from app.modules.orders.countries import COUNTRY_CODES
+from app.core.countries import COUNTRY_CODES
+from app.core.shipping import ShippingMethod, ShippingRates
 from app.modules.orders.domain import (
     ORDER_NUMBER_PATTERN,
     TRANSITIONS,
     OrderStatus,
-    ShippingMethod,
-    ShippingRates,
     new_order_number,
     request_hash,
     simulated_tracking_number,

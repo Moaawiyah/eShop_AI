@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Iterable, Sequence
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.orders.models import Order, OrderItem, OrderStatusEvent
@@ -31,6 +31,39 @@ class OrdersRepository:
     async def by_key(self, user_id: int, key: str) -> Order | None:
         query = select(Order).where(Order.user_id == user_id, Order.idempotency_key == key)
         return (await self._session.scalars(query)).one_or_none()
+
+    async def by_number(
+        self, user_id: int, order_number: str, *, lock: bool = False
+    ) -> Order | None:
+        """The customer's own order; unknown and foreign numbers both give None (AC-018)."""
+        query = select(Order).where(Order.user_id == user_id, Order.order_number == order_number)
+        if lock:
+            query = query.with_for_update()
+        return (await self._session.scalars(query)).one_or_none()
+
+    async def page(self, user_id: int, limit: int, offset: int) -> tuple[list[Order], int]:
+        """One page of the customer's orders, newest first, and their total count."""
+        total = (
+            await self._session.execute(
+                select(func.count()).select_from(Order).where(Order.user_id == user_id)
+            )
+        ).scalar_one()
+        query = (
+            select(Order)
+            .where(Order.user_id == user_id)
+            .order_by(Order.created_at.desc(), Order.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list((await self._session.scalars(query)).all()), total
+
+    async def events(self, order_id: int) -> list[OrderStatusEvent]:
+        query = (
+            select(OrderStatusEvent)
+            .where(OrderStatusEvent.order_id == order_id)
+            .order_by(OrderStatusEvent.id)
+        )
+        return list((await self._session.scalars(query)).all())
 
     async def add(self, order: Order, items: Sequence[OrderItem]) -> None:
         self._session.add(order)

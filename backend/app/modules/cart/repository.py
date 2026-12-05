@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 
-from sqlalchemy import ColumnElement, delete, func, select, update
+from sqlalchemy import ColumnElement, delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -112,6 +113,14 @@ class CartRepository:
             .order_by(WishlistItem.added_at.desc(), WishlistItem.product_id)
         )
         return list((await self._session.scalars(query)).all())
+
+    async def lock_wishlist(self, user_id: int) -> None:
+        """Serialize wishlist additions of one customer until the transaction ends."""
+        digest = hashlib.sha256(f"wishlist|{user_id}".encode()).digest()
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(:id)"),
+            {"id": int.from_bytes(digest[:8], "big", signed=True)},
+        )
 
     async def add_wish(self, user_id: int, product_id: int) -> None:
         await self._session.execute(

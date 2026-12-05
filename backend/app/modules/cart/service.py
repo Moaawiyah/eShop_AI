@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.shipping import ShippingRates
 from app.modules.cart import presenters
 from app.modules.cart.domain import CartOwner, CheckoutLine, merge_cap
 from app.modules.cart.errors import (
@@ -22,12 +23,13 @@ from app.modules.inventory import InventoryService
 
 
 class CartService:
-    def __init__(self, session: AsyncSession, *, max_quantity: int) -> None:
+    def __init__(self, session: AsyncSession, *, max_quantity: int, rates: ShippingRates) -> None:
         self._session = session
         self._repository = CartRepository(session)
         self._catalog = CatalogLookup(session)
         self._inventory = InventoryService(session)
         self._max_quantity = max_quantity
+        self._rates = rates
 
     async def view(self, owner: CartOwner | None) -> CartResponse:
         """The owner's cart; an empty cart when none exists (nothing is created)."""
@@ -118,5 +120,8 @@ class CartService:
         items = await self._repository.items(cart_id) if cart_id is not None else []
         ids = [item.product_id for item in items]
         return presenters.cart_response(
-            items, await self._catalog.by_ids(ids), await self._inventory.on_hand_for(ids)
+            items,
+            await self._catalog.by_ids(ids),
+            await self._inventory.on_hand_for(ids),
+            self._rates,
         )

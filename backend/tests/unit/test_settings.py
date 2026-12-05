@@ -170,6 +170,17 @@ def test_rate_limit_defaults_match_the_approved_values(make_settings: MakeSettin
     assert settings.forwarded_allow_ips == "127.0.0.1"
 
 
+def test_commerce_defaults(make_settings: MakeSettings) -> None:
+    settings = make_settings()
+    assert settings.wishlist_max_items == 100
+    assert settings.cart_max_quantity_per_item == 10
+    assert (
+        settings.shipping_standard_cents,
+        settings.shipping_express_cents,
+        settings.free_shipping_threshold_cents,
+    ) == (599, 1499, 5000)
+
+
 def test_trusted_proxies_accept_addresses_and_ranges(make_settings: MakeSettings) -> None:
     settings = make_settings(forwarded_allow_ips=" 172.29.0.10 , 10.0.0.0/8,::1 ")
     assert settings.forwarded_allow_ips == "172.29.0.10,10.0.0.0/8,::1"

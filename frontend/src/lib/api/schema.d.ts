@@ -328,7 +328,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** The signed-in customer's orders, newest first */
+        get: operations["orders_list"];
         put?: never;
         /**
          * Place an order from the cart with a simulated payment outcome
@@ -340,6 +341,97 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{order_number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One of the customer's orders with its tracking timeline
+         * @description Another customer's order and an unknown number both answer 404 (never 403).
+         */
+        get: operations["orders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{order_number}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel an order that has not shipped (restocks paid orders) */
+        post: operations["orders_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The signed-in customer's profile */
+        get: operations["profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change the display name */
+        patch: operations["profile_update"];
+        trace?: never;
+    };
+    "/api/v1/me/addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved addresses (the default first) */
+        get: operations["addresses_list"];
+        put?: never;
+        /** Save an address (at most 10; the first one becomes the default) */
+        post: operations["addresses_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/addresses/{address_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a saved address (orders keep their own copy) */
+        delete: operations["addresses_delete"];
+        options?: never;
+        head?: never;
+        /** Change fields of a saved address or make it the default */
+        patch: operations["addresses_update"];
         trace?: never;
     };
     "/health/live": {
@@ -386,6 +478,87 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AddressCreateRequest */
+        AddressCreateRequest: {
+            /** Full Name */
+            full_name: string;
+            /** Line1 */
+            line1: string;
+            /** Line2 */
+            line2?: string | null;
+            /** City */
+            city: string;
+            /** Region */
+            region?: string | null;
+            /** Postal Code */
+            postal_code: string;
+            /**
+             * Country Code
+             * @description ISO 3166-1 alpha-2, e.g. US.
+             */
+            country_code: string;
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
+        };
+        /** AddressListResponse */
+        AddressListResponse: {
+            /** Items */
+            items: components["schemas"]["AddressResponse"][];
+        };
+        /** AddressResponse */
+        AddressResponse: {
+            /** Full Name */
+            full_name: string;
+            /** Line1 */
+            line1: string;
+            /** Line2 */
+            line2?: string | null;
+            /** City */
+            city: string;
+            /** Region */
+            region?: string | null;
+            /** Postal Code */
+            postal_code: string;
+            /**
+             * Country Code
+             * @description ISO 3166-1 alpha-2, e.g. US.
+             */
+            country_code: string;
+            /** Id */
+            id: number;
+            /** Is Default */
+            is_default: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * AddressUpdateRequest
+         * @description Only the fields sent are changed; `line2` and `region` may be cleared with null.
+         */
+        AddressUpdateRequest: {
+            /** Full Name */
+            full_name?: string | null;
+            /** Line1 */
+            line1?: string | null;
+            /** Line2 */
+            line2?: string | null;
+            /** City */
+            city?: string | null;
+            /** Region */
+            region?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** Country Code */
+            country_code?: string | null;
+            /** Is Default */
+            is_default?: boolean | null;
+        };
         /** AttributeFacet */
         AttributeFacet: {
             /**
@@ -490,6 +663,11 @@ export interface components {
              * @description Sum of current unit price x quantity, in USD cents.
              */
             subtotal_cents: number;
+            /**
+             * Shipping Options
+             * @description Totals per shipping method; empty for an empty cart.
+             */
+            shipping_options: components["schemas"]["ShippingOption"][];
         };
         /** CategoryDetailResponse */
         CategoryDetailResponse: {
@@ -601,6 +779,52 @@ export interface components {
              */
             status: "ok";
         };
+        /** OrderDetailResponse */
+        OrderDetailResponse: {
+            /** Order Number */
+            order_number: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending_payment" | "paid" | "payment_failed" | "processing" | "shipped" | "delivered" | "cancelled" | "refunded";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Items */
+            items: components["schemas"]["OrderItemResponse"][];
+            /** Subtotal Cents */
+            subtotal_cents: number;
+            /** Shipping Cents */
+            shipping_cents: number;
+            /** Total Cents */
+            total_cents: number;
+            /**
+             * Shipping Method
+             * @enum {string}
+             */
+            shipping_method: "standard" | "express";
+            shipping_address: components["schemas"]["PostalAddress"];
+            /**
+             * Tracking Number
+             * @description Simulated tracking number, once paid.
+             */
+            tracking_number: string | null;
+            /**
+             * Payment Outcome
+             * @description Outcome of the last simulated payment attempt.
+             */
+            payment_outcome: ("approved" | "declined" | "processing_error") | null;
+            /** Timeline */
+            timeline: components["schemas"]["TimelineEntry"][];
+            /**
+             * Cancellable
+             * @description Whether `POST /orders/{order_number}/cancel` applies.
+             */
+            cancellable: boolean;
+        };
         /** OrderItemResponse */
         OrderItemResponse: {
             /** Sku */
@@ -613,6 +837,23 @@ export interface components {
             quantity: number;
             /** Line Total Cents */
             line_total_cents: number;
+        };
+        /** OrderListResponse */
+        OrderListResponse: {
+            /** Items */
+            items: components["schemas"]["OrderSummary"][];
+            pagination: components["schemas"]["OrderPagination"];
+        };
+        /** OrderPagination */
+        OrderPagination: {
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total Items */
+            total_items: number;
+            /** Total Pages */
+            total_pages: number;
         };
         /** OrderResponse */
         OrderResponse: {
@@ -641,7 +882,7 @@ export interface components {
              * @enum {string}
              */
             shipping_method: "standard" | "express";
-            shipping_address: components["schemas"]["ShippingAddress"];
+            shipping_address: components["schemas"]["PostalAddress"];
             /**
              * Tracking Number
              * @description Simulated tracking number, once paid.
@@ -652,6 +893,30 @@ export interface components {
              * @description Outcome of the last simulated payment attempt.
              */
             payment_outcome: ("approved" | "declined" | "processing_error") | null;
+        };
+        /** OrderSummary */
+        OrderSummary: {
+            /** Order Number */
+            order_number: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending_payment" | "paid" | "payment_failed" | "processing" | "shipped" | "delivered" | "cancelled" | "refunded";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Total Cents */
+            total_cents: number;
+            /**
+             * Item Count
+             * @description Total units in the order.
+             */
+            item_count: number;
+            /** Tracking Number */
+            tracking_number: string | null;
         };
         /** Pagination */
         Pagination: {
@@ -679,7 +944,13 @@ export interface components {
         };
         /** PlaceOrderRequest */
         PlaceOrderRequest: {
-            shipping_address: components["schemas"]["ShippingAddress"];
+            /** @description Inline address; exclusive with `address_id`. */
+            shipping_address?: components["schemas"]["PostalAddress"] | null;
+            /**
+             * Address Id
+             * @description One of the customer's saved addresses; exclusive with `shipping_address`.
+             */
+            address_id?: number | null;
             /**
              * Shipping Method
              * @enum {string}
@@ -696,6 +967,26 @@ export interface components {
              * @description Total (subtotal plus shipping) the customer confirmed, in USD cents.
              */
             expected_total_cents: number;
+        };
+        /** PostalAddress */
+        PostalAddress: {
+            /** Full Name */
+            full_name: string;
+            /** Line1 */
+            line1: string;
+            /** Line2 */
+            line2?: string | null;
+            /** City */
+            city: string;
+            /** Region */
+            region?: string | null;
+            /** Postal Code */
+            postal_code: string;
+            /**
+             * Country Code
+             * @description ISO 3166-1 alpha-2, e.g. US.
+             */
+            country_code: string;
         };
         /** PriceRange */
         PriceRange: {
@@ -798,6 +1089,18 @@ export interface components {
             rating: components["schemas"]["RatingSummary"];
             image: components["schemas"]["Image"] | null;
         };
+        /** ProfileResponse */
+        ProfileResponse: {
+            /** Email */
+            email: string;
+            /** Display Name */
+            display_name: string;
+        };
+        /** ProfileUpdateRequest */
+        ProfileUpdateRequest: {
+            /** Display Name */
+            display_name: string;
+        };
         /**
          * PublicFlagsResponse
          * @description Must list exactly `PUBLIC_FLAGS` (checked by a test).
@@ -876,25 +1179,23 @@ export interface components {
              */
             quantity: number;
         };
-        /** ShippingAddress */
-        ShippingAddress: {
-            /** Full Name */
-            full_name: string;
-            /** Line1 */
-            line1: string;
-            /** Line2 */
-            line2?: string | null;
-            /** City */
-            city: string;
-            /** Region */
-            region?: string | null;
-            /** Postal Code */
-            postal_code: string;
+        /** ShippingOption */
+        ShippingOption: {
             /**
-             * Country Code
-             * @description ISO 3166-1 alpha-2, e.g. US.
+             * Method
+             * @enum {string}
              */
-            country_code: string;
+            method: "standard" | "express";
+            /**
+             * Price Cents
+             * @description Shipping charge in USD cents (0 when free).
+             */
+            price_cents: number;
+            /**
+             * Total Cents
+             * @description Subtotal plus shipping: send it as `expected_total_cents` at checkout.
+             */
+            total_cents: number;
         };
         /** SignInRequest */
         SignInRequest: {
@@ -922,6 +1223,31 @@ export interface components {
              * @description Formatted value with unit, e.g. `16 GB`.
              */
             display: string;
+        };
+        /** TimelineEntry */
+        TimelineEntry: {
+            /**
+             * Code
+             * @description An order status, or `out_for_delivery` (projected only).
+             */
+            code: string;
+            /** Label */
+            label: string;
+            /**
+             * At
+             * Format: date-time
+             * @description When it happened, or the simulated estimate.
+             */
+            at: string;
+            /** Occurred */
+            occurred: boolean;
+            /**
+             * Simulated
+             * @description True for projected steps: display-only estimates.
+             */
+            simulated: boolean;
+            /** Note */
+            note?: string | null;
         };
         /** UserResponse */
         UserResponse: {
@@ -1719,6 +2045,43 @@ export interface operations {
             };
         };
     };
+    orders_list: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or Idempotency-Key header (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     orders_place: {
         parameters: {
             query?: never;
@@ -1773,6 +2136,367 @@ export interface operations {
                 content?: never;
             };
             /** @description Invalid request or Idempotency-Key header (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    orders_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The order number, e.g. ES-ABC1234567. */
+                order_number: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetailResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such order for this customer (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    orders_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The order number, e.g. ES-ABC1234567. */
+                order_number: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetailResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such order for this customer (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_transition`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    profile_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    addresses_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddressListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    addresses_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddressCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddressResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Address limit reached (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    addresses_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                address_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Address not found (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    addresses_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                address_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddressUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddressResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Address not found (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
             422: {
                 headers: {
                     [name: string]: unknown;

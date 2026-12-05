@@ -41,7 +41,12 @@ async def test_reading_a_cart_without_a_session_creates_nothing(
     async with running_app(database_settings) as (_, client):
         response = await client.get(CART)
         assert response.status_code == 200
-        assert response.json() == {"lines": [], "item_count": 0, "subtotal_cents": 0}
+        assert response.json() == {
+            "lines": [],
+            "item_count": 0,
+            "subtotal_cents": 0,
+            "shipping_options": [],
+        }
         assert "set-cookie" not in response.headers
         assert response.headers["cache-control"] == "no-store"
     with clean_tables.connect() as conn:
@@ -266,3 +271,55 @@ async def test_guest_carts_stay_when_sign_in_fails(database_settings: Settings, 
         await put(guest, seed.spare, 2)
         assert (await sign_in(guest, password="wrong password here")).status_code == 401
         assert (await guest.get(CART)).json()["item_count"] == 2
+
+
+ADDRESS = {
+    "full_name": "Ada",
+    "line1": "1 Main St",
+    "city": "Springfield",
+    "postal_code": "12345",
+    "country_code": "US",
+}
+
+
+@pytest.mark.parametrize(
+    ("quantity", "standard", "express"),
+    [(4, 599, 1499), (5, 0, 1499), (6, 0, 1499)],  # below, at and over the 5000 threshold
+)
+async def test_shipping_options_follow_the_threshold_and_the_checkout_accepts_them(
+    database_settings: Settings, seed: Seed, quantity: int, standard: int, express: int
+) -> None:
+    subtotal = quantity * 1000
+    async with customer_client(database_settings) as (_, client):
+        await put(client, seed.cheap, quantity)
+        options = (await client.get(CART)).json()["shipping_options"]
+        assert options == [
+            {"method": "standard", "price_cents": standard, "total_cents": subtotal + standard},
+            {"method": "express", "price_cents": express, "total_cents": subtotal + express},
+        ]
+        for number, chosen in enumerate(options):  # the advertised totals are accepted as is
+            if number:
+                await put(client, seed.cheap, quantity)  # the first order emptied the cart
+            order = await client.post(
+                "/api/v1/orders",
+                json={
+                    "shipping_address": ADDRESS,
+                    "shipping_method": chosen["method"],
+                    "payment_outcome": "approved",
+                    "expected_total_cents": chosen["total_cents"],
+                },
+                headers={"Idempotency-Key": f"quote-key-{quantity}-{number}-padding"},
+            )
+            assert order.status_code == 201, order.text
+            assert order.json()["total_cents"] == chosen["total_cents"]
+            assert order.json()["shipping_cents"] == chosen["price_cents"]
+
+
+async def test_an_empty_cart_has_no_shipping_options(
+    database_settings: Settings, seed: Seed
+) -> None:
+    async with running_app(database_settings) as (_, client):
+        assert (await client.get(CART)).json()["shipping_options"] == []
+        await put(client, seed.cheap, 1)
+        await client.delete(f"{CART}/items/{seed.cheap}")
+        assert (await client.get(CART)).json()["shipping_options"] == []
