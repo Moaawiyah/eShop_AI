@@ -7,15 +7,24 @@ import { cn } from "@/lib/utils";
 
 import { NAV_ITEMS } from "./nav-items";
 
-type NavListProps = {
+type NavListViewProps = {
   orientation: "horizontal" | "vertical";
+  /** Current path, or null while it is not known (the Suspense fallback). */
+  pathname: string | null;
   /** Called after a link is activated (used to close the mobile menu). */
   onNavigate?: () => void;
 };
 
-export function NavList({ orientation, onNavigate }: NavListProps) {
-  const pathname = usePathname();
+/** Reads the path at request time; render it inside a Suspense boundary. */
+export function NavList(props: Omit<NavListViewProps, "pathname">) {
+  return <NavListView {...props} pathname={usePathname()} />;
+}
 
+export function NavListView({
+  orientation,
+  pathname,
+  onNavigate,
+}: NavListViewProps) {
   return (
     <ul
       className={cn(

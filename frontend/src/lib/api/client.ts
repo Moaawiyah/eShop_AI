@@ -4,10 +4,12 @@ import {
   networkError,
   timeoutError,
 } from "./errors";
+import { fillPath, toQueryString } from "./url";
 import type {
   ApiResult,
   CsrfTokenProvider,
   DocumentedStatus,
+  GetArgs,
   GetResponse,
   PathsWithGet,
   RequestOptions,
@@ -94,9 +96,12 @@ export function createApiClient(options: ApiClientOptions) {
   /** GET a path and return its typed 200 body; any other status throws. */
   async function get<P extends PathsWithGet>(
     path: P,
-    request?: RequestOptions,
+    ...[request]: GetArgs<P>
   ): Promise<GetResponse<P>> {
-    const response = await send("GET", path, request);
+    const target =
+      fillPath(path, request?.path as Record<string, string> | undefined) +
+      toQueryString(request?.query as Record<string, never> | undefined);
+    const response = await send("GET", target, request);
     if (!response.ok) throw await errorFromResponse(response);
     return readJson<GetResponse<P>>(response);
   }

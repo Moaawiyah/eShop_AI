@@ -1,24 +1,42 @@
 import Link from "next/link";
+import { Suspense } from "react";
 
+import type { CategoryNode } from "@/lib/api/models";
+
+import { CategoryMenu } from "./category-menu";
 import { MobileNav } from "./mobile-nav";
-import { NavList } from "./nav-list";
+import { NavList, NavListView } from "./nav-list";
+import { SearchForm } from "./search-form";
 import { ThemeToggle } from "./theme-toggle";
 
-export function SiteHeader() {
+type SiteHeaderProps = {
+  /** Top-level category tree; omitted when it could not be loaded. */
+  categories?: readonly CategoryNode[];
+};
+
+export function SiteHeader({ categories = [] }: SiteHeaderProps) {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:px-6">
-        <MobileNav />
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 gap-y-2 px-4 py-2 sm:px-6 md:h-16 md:flex-nowrap md:py-0">
+        <MobileNav categories={categories} />
         <Link
           href="/"
           className="rounded-lg px-2 py-1 text-lg font-semibold tracking-tight"
         >
           eShop_AI
         </Link>
-        <nav aria-label="Primary" className="ml-4 hidden md:block">
-          <NavList orientation="horizontal" />
+        <nav aria-label="Primary" className="ml-2 hidden items-center lg:flex">
+          {categories.length > 0 ? (
+            <CategoryMenu categories={categories} />
+          ) : null}
+          <Suspense
+            fallback={<NavListView orientation="horizontal" pathname={null} />}
+          >
+            <NavList orientation="horizontal" />
+          </Suspense>
         </nav>
-        <div className="ml-auto">
+        <SearchForm className="order-last w-full md:order-none md:ml-auto md:max-w-xs md:flex-1" />
+        <div className="ml-auto md:ml-0">
           <ThemeToggle />
         </div>
       </div>

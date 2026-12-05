@@ -2,11 +2,10 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { NavList } from "./nav-list";
+import { NavListView } from "./nav-list";
 import { SiteShell } from "./site-shell";
 
-let pathname = "/";
-vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 vi.mock("next-themes", () => ({
   useTheme: () => ({ theme: "system", setTheme: vi.fn() }),
 }));
@@ -52,8 +51,7 @@ describe("SiteShell landmarks", () => {
 
 describe("NavList", () => {
   it("marks the current page and exposes only real routes as links", () => {
-    pathname = "/";
-    render(<NavList orientation="horizontal" />);
+    render(<NavListView orientation="horizontal" pathname="/" />);
 
     const links = screen.getAllByRole("link");
     expect(links.map((link) => link.textContent)).toEqual([
@@ -67,8 +65,7 @@ describe("NavList", () => {
   });
 
   it("does not mark Home as current on other paths", () => {
-    pathname = "/elsewhere";
-    render(<NavList orientation="vertical" />);
+    render(<NavListView orientation="vertical" pathname="/elsewhere" />);
     expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute(
       "aria-current",
     );

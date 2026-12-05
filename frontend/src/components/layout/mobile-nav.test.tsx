@@ -28,6 +28,33 @@ describe("MobileNav", () => {
     );
   });
 
+  it("lists real categories with their children", async () => {
+    const user = userEvent.setup();
+    render(
+      <MobileNav
+        categories={[
+          {
+            slug: "audio",
+            name: "Audio",
+            children: [
+              { slug: "headphones", name: "Headphones", children: [] },
+            ],
+          },
+        ]}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Open menu" }));
+
+    const nav = await screen.findByRole("navigation", { name: "Mobile" });
+    expect(within(nav).getByRole("link", { name: "Audio" })).toHaveAttribute(
+      "href",
+      "/c/audio",
+    );
+    expect(
+      within(nav).getByRole("link", { name: "Headphones" }),
+    ).toHaveAttribute("href", "/c/headphones");
+  });
+
   it("renders planned routes as text, not links", async () => {
     const user = userEvent.setup();
     render(<MobileNav />);
@@ -39,8 +66,8 @@ describe("MobileNav", () => {
         .getAllByRole("link")
         .map((link) => link.textContent),
     ).toEqual(["Home", "System status"]);
-    expect(within(nav).getByText("Catalog")).toBeInTheDocument();
-    expect(within(nav).getAllByText("Coming soon")).toHaveLength(2);
+    expect(within(nav).getByText("AI assistant")).toBeInTheDocument();
+    expect(within(nav).getAllByText("Coming soon")).toHaveLength(1);
   });
 
   it("closes with Escape", async () => {

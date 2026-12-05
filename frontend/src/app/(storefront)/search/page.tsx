@@ -1,0 +1,62 @@
+import type { Metadata } from "next";
+
+import { Breadcrumbs } from "@/components/catalog/breadcrumbs";
+import { ListingInvalid } from "@/components/catalog/listing/listing-invalid";
+import { ListingMessage } from "@/components/catalog/listing/listing-message";
+import { ListingView } from "@/components/catalog/listing/listing-view";
+import {
+  clearFilters,
+  listingHref,
+  parseListingState,
+  type RawParams,
+} from "@/lib/catalog/listing-state";
+import { load } from "@/lib/catalog/load";
+import { fetchListing } from "@/lib/catalog/server";
+
+type PageProps = { searchParams: Promise<RawParams> };
+
+export async function generateMetadata({
+  searchParams,
+}: PageProps): Promise<Metadata> {
+  const { q } = parseListingState(await searchParams);
+  return { title: q === "" ? "Search" : `Search: ${q}` };
+}
+
+export default async function SearchPage({ searchParams }: PageProps) {
+  const state = parseListingState(await searchParams);
+  const route = { type: "search" } as const;
+  if (state.q === "") {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
+        <h1 className="sr-only">Search</h1>
+        <ListingMessage
+          title="Search the catalog"
+          action={{ href: "/", label: "Browse categories" }}
+        >
+          <p>Enter a product, brand or model in the search box above.</p>
+        </ListingMessage>
+      </div>
+    );
+  }
+  // An unknown category in the URL is a bad filter here, not a missing page.
+  const list = await load(() => fetchListing(state));
+  if (list.kind !== "ok") {
+    return (
+      <ListingInvalid
+        searchHint
+        clearAllHref={listingHref(route, clearFilters(state))}
+      />
+    );
+  }
+  return (
+    <ListingView
+      route={route}
+      state={state}
+      data={list.data}
+      breadcrumbs={<Breadcrumbs path={[]} current="Search results" />}
+      heading={
+        <h1 className="text-title font-semibold">Results for “{state.q}”</h1>
+      }
+    />
+  );
+}
