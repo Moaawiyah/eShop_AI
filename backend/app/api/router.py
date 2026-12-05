@@ -6,16 +6,20 @@ endpoints are unversioned (ARCHITECTURE section 8) and exposed separately.
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from app.api.config import router as config_router
 from app.api.health import router as health_router
+from app.modules.auth.csrf import verify_csrf
+from app.modules.auth.router import router as auth_router
 from app.modules.catalog.router import router as catalog_router
 
 API_PREFIX = "/api/v1"
 
-api_router = APIRouter(prefix=API_PREFIX)
+# CSRF synchronizer token on every unsafe method under /api/v1 (SHOP-032).
+api_router = APIRouter(prefix=API_PREFIX, dependencies=[Depends(verify_csrf)])
 api_router.include_router(config_router)
+api_router.include_router(auth_router)
 api_router.include_router(catalog_router)
 
 

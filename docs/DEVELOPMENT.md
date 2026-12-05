@@ -193,8 +193,8 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
   the shell if needed). `.env` and `.env.*` are git-ignored, except examples.
 - Supported variables today: `APP_ENV`, `APP_DEBUG`, `BACKEND_HOST`,
   `BACKEND_PORT`, `ALLOWED_ORIGINS`, `SHUTDOWN_TIMEOUT_SECONDS`, `LOG_LEVEL`,
-  `LOG_FORMAT`, `FEATURE_*`, `BACKEND_INTERNAL_URL` (frontend) and
-  `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
+  `LOG_FORMAT`, `FEATURE_*`, `POSTGRES_*`, `DATABASE_*`, `REDIS_*`,
+  `SESSION_*`, `BACKEND_INTERNAL_URL` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
 - Replace placeholder secrets with generated values:
   `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
 - Never commit `.env`, paste its contents into issues or prompts, or
@@ -208,6 +208,30 @@ to `false` and an invalid value stops start-up. Only `ai_assistant` is
 public; read it with
 `curl -s http://127.0.0.1:8000/api/v1/config/public-flags`
 (`{"ai_assistant":false}`). Restart the backend after changing a flag.
+
+Accounts and sessions (SHOP-031) need PostgreSQL (migration `0005`) and Redis.
+Try them locally; the session cookie is kept in a cookie jar (`-c`/`-b`):
+
+```bash
+J=$(mktemp); B=http://127.0.0.1:8000/api/v1/auth
+T=$(curl -s -c $J -b $J $B/csrf | python3 -c 'import json,sys; print(json.load(sys.stdin)["csrf_token"])')
+# every POST/PUT/PATCH/DELETE under /api/v1 needs the header X-CSRF-Token: $T (403 csrf_failed otherwise)
+curl -s -c $J -b $J -H "X-CSRF-Token: $T" -H 'Content-Type: application/json' \
+  -d '{"email":"you@example.com","display_name":"You","password":"a long unique passphrase"}' \
+  $B/register                                                # 202, same answer for existing emails
+curl -s -c $J -b $J -H "X-CSRF-Token: $T" -H 'Content-Type: application/json' \
+  -d '{"email":"you@example.com","password":"a long unique passphrase"}' $B/sign-in
+# sign-in rotates the session: fetch a new token with `GET $B/csrf` before further POSTs
+curl -s -b $J $B/session                                     # {"authenticated":true,...}
+```
+
+There is no email delivery: registration only creates the account. Passwords
+need 12 to 128 characters and must not be common (bundled list) or equal to
+the email. `SESSION_COOKIE_SECURE` stays `false` for local HTTP development. Sign-in is
+limited to 5 failed attempts per minute per account and per client address
+(back-off for the address up to 15 minutes), registration to 10 per hour and search to 60 per minute per
+address (`RATE_LIMIT_*`); the answer is `429` with `Retry-After`. While you test
+locally, clear the counters by restarting Redis (`docker compose restart redis`).
 
 Verify the ignore rules (**available now**):
 

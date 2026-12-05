@@ -547,8 +547,8 @@ which runs in CI from SHOP-017.
 
 | Module | Responsibility | Owns data | Calls modules |
 |---|---|---|---|
-| auth | Registration, sign-in/out, sessions, CSRF tokens, password policy and hashing | sessions (Redis, ADR-0012) | users |
-| users | Profiles, addresses, roles and role assignment | users, roles, user_roles, addresses | (none) |
+| auth | Implemented (SHOP-031): registration, sign-in/out, sessions, CSRF tokens, password policy and hashing | sessions (Redis, ADR-0012) | users |
+| users | Accounts implemented (SHOP-031); profiles, addresses, roles and role assignment planned | users, roles, user_roles, addresses | (none) |
 | catalog | Categories, brands, attribute schemas, products, specifications, images, demo reviews, search and facets, price history, product imports | categories, brands, products, specs, images, product_reviews, price_history, import_jobs | inventory |
 | inventory | Stock levels, movements, availability categories, low-stock thresholds | inventory_items, inventory_movements | (none) |
 | cart | Guest and customer carts, wishlist, cart merge, server-side totals | carts, cart_items, wishlist_items | catalog, inventory |
@@ -814,10 +814,12 @@ a separate route group.
 - Server components call the backend's internal URL and forward the
   incoming session cookie only for authenticated pages; public catalog
   pages are fetched without credentials so they can be cached. Cookie
-  forwarding for server calls is deferred to authentication (SHOP-032);
-  today's server client calls public endpoints only.
-- The client attaches the CSRF token header to every state-changing
-  request and normalizes problem-details errors.
+  forwarding is implemented (SHOP-032): `createServerApi(cookieStore)` /
+  `serverApiForRequest()`; the plain `serverApi` stays public.
+- The browser client fetches and caches the CSRF token from
+  `GET /api/v1/auth/csrf`, attaches it to every state-changing request,
+  retries once after a `csrf_failed` response and normalizes
+  problem-details errors (implemented, SHOP-032).
 
 ### 6.6 Loading and Error States
 
@@ -1272,7 +1274,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | Errors | RFC 9457 problem details (section 3.8). |
 | Authentication | Server-side session cookie: `HttpOnly`, `Secure` outside local HTTP, `SameSite=Lax`, `__Host-` prefix in TLS environments ([ADR-0004](adr/0004-cookie-sessions-and-csrf.md)). |
 | Authorization | Role and object-level checks on every endpoint; customer endpoints use `/me` paths, not user IDs. |
-| CSRF | Synchronizer token bound to the session, fetched from `GET /api/v1/auth/csrf`, sent in `X-CSRF-Token` on unsafe methods; `Origin` verified. Implemented now (SHOP-019): `Origin` verification of unsafe requests; planned (SHOP-032): the token. |
+| CSRF | Synchronizer token bound to the session, fetched from `GET /api/v1/auth/csrf`, sent in `X-CSRF-Token` on unsafe methods; `Origin` verified. Implemented: `Origin` (else `Referer`) verification of unsafe requests (SHOP-019, SHOP-032) and the token (SHOP-032; `403 csrf_failed`; client retries once after refreshing it). |
 | CORS | Explicit allow-list from `ALLOWED_ORIGINS` (never `*`), credentials allowed; the same-origin proxy is the primary path. Implemented (SHOP-019). |
 | Rate limiting | Gatekeeper middleware; `429` with `Retry-After`. |
 | Idempotency | `Idempotency-Key` header required on `POST /api/v1/orders`; same key and payload returns the original order; same key with a different payload returns 409. |
@@ -1284,7 +1286,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 |---|---|---|---|
 | Health (implemented, SHOP-013) | `/health` | `GET /health/live` (always `200 {"status":"ok"}`), `GET /health/ready` (`200 {"status":"ready"}` after start-up, `503 {"status":"not_ready"}` before start-up and once shutdown begins; and while PostgreSQL is unreachable, SHOP-023; Redis checks arrive in M3, Watchdog checks in M8) | Public |
 | Config (implemented, SHOP-016) | `/api/v1/config` | `GET /config/public-flags` (`200 {"ai_assistant": false}`; allow-listed flags only, `Cache-Control: no-store`) | Public |
-| Auth | `/api/v1/auth` | `POST /register`, `POST /sign-in`, `POST /sign-out`, `GET /csrf` | Public or session |
+| Auth (implemented, SHOP-031) | `/api/v1/auth` | `GET /csrf` (creates a guest session when needed; `{csrf_token}`), `GET /session` (`{authenticated, user}`), `POST /register` (202, identical response whether or not the email exists), `POST /sign-in` (new session; generic 401), `POST /sign-out` (204), `POST /password` (204; revokes all sessions, issues a fresh one). Operation IDs `auth_*`; all responses `Cache-Control: no-store` | Public or session |
 | Profile | `/api/v1/me` | `GET /me`, `PATCH /me`, `GET/POST /me/addresses` | Customer |
 | Catalog (implemented, SHOP-026, SHOP-027) | `/api/v1/categories`, `/api/v1/products` | `GET /categories` (tree), `GET /categories/{slug}` (breadcrumb, subcategories, own and inherited attribute schema), `GET /products` (active products; `q`, `category` including subcategories, `brand`, `price_min_cents`, `price_max_cents`, `availability`, `rating_min`, and for the selected category `attr.<key>` or `attr.<key>.min`/`.max`; `sort=relevance\|newest\|price_asc\|price_desc\|rating`; `page`, `page_size` with `page * page_size` ≤ 10,000; response `items`, `pagination` and `facets`), `GET /products/{slug}` (specifications, images, labeled demo reviews; draft and archived products are 404). Availability categories only, never stock counts. Planned: `GET /products/compare?slugs=…` (M3) | Public |
 | Search (implemented, SHOP-027) | `/api/v1/search` | `GET /search?q=…` (required keywords with typo tolerance, the same filters, facets and sorting as `GET /products`, default sort `relevance`; [ADR-0011](adr/0011-postgresql-search-and-data-access.md)) | Public |

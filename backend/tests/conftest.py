@@ -44,6 +44,16 @@ SETTING_VARIABLES = (
     "REDIS_USER",
     "REDIS_PASSWORD",
     "REDIS_TIMEOUT_SECONDS",
+    "SESSION_COOKIE_SECURE",
+    "SESSION_COOKIE_SAMESITE",
+    "SESSION_IDLE_TIMEOUT_MINUTES",
+    "SESSION_ABSOLUTE_TIMEOUT_HOURS",
+    "RATE_LIMIT_SIGNIN_PER_MINUTE",
+    "RATE_LIMIT_SIGNIN_ACCOUNT_PER_HOUR",
+    "RATE_LIMIT_REGISTRATION_PER_HOUR",
+    "RATE_LIMIT_SEARCH_PER_MINUTE",
+    "RATE_LIMIT_BACKOFF_MAX_SECONDS",
+    "FORWARDED_ALLOW_IPS",
 )
 
 
@@ -86,6 +96,7 @@ def make_settings() -> Callable[..., Settings]:
         if values.get("app_env") in SHARED_ENVIRONMENTS:
             values.setdefault("postgres_password", TEST_ONLY_PASSWORD)
             values.setdefault("redis_password", TEST_ONLY_PASSWORD)
+            values.setdefault("session_cookie_secure", True)
         return Settings(_env_file=None, **values)
 
     return build

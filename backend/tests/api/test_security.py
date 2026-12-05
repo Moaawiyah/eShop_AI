@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -156,3 +157,26 @@ def test_safe_methods_are_not_blocked_by_origin(app: FastAPI) -> None:
         response = client.get("/t/items/1", headers={"Origin": EVIL})
     assert response.status_code == 200
     assert "access-control-allow-origin" not in response.headers
+
+
+@pytest.mark.parametrize(
+    ("headers", "status"),
+    [
+        ({"Referer": f"{ALLOWED}/cart?x=1"}, 200),  # Origin absent: Referer's origin is used
+        ({"Referer": f"{EVIL}/page"}, 403),
+        ({"Referer": "not a url"}, 403),
+        ({"Referer": "ftp://localhost:3000/"}, 403),
+        ({"Referer": "http://localhost:3000:bad/"}, 403),
+        ({"Origin": ALLOWED, "Referer": f"{EVIL}/page"}, 200),  # Origin wins when present
+        ({"Origin": EVIL, "Referer": f"{ALLOWED}/page"}, 403),
+        ({}, 200),  # neither header: the CSRF token decides
+    ],
+)
+def test_referer_is_the_fallback_when_origin_is_absent(
+    app: FastAPI, headers: dict[str, str], status: int
+) -> None:
+    with TestClient(app) as client:
+        response = client.post("/t/items", json={"quantity": 1}, headers=headers)
+    assert response.status_code == status
+    if status == 403:
+        assert response.json()["code"] == "origin_not_allowed"

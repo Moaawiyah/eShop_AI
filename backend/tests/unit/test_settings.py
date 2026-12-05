@@ -128,3 +128,73 @@ def test_allowed_origins_require_https_in_shared_environments(
         make_settings(app_env="production", allowed_origins=["http://shop.example"])
     ok = make_settings(app_env="staging", allowed_origins=["https://shop.example"])
     assert ok.allowed_origins == ["https://shop.example"]
+
+
+def test_session_defaults_and_cookie_name(make_settings: MakeSettings) -> None:
+    settings = make_settings()
+    assert (settings.session_idle_seconds, settings.session_absolute_seconds) == (1800, 604800)
+    assert (settings.session_cookie_secure, settings.session_cookie_samesite) == (False, "lax")
+    assert settings.session_cookie_name == "eshop_session"
+    assert make_settings(session_cookie_secure=True).session_cookie_name == "__Host-eshop_session"
+
+
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_secure_cookies_are_required_in_shared_environments(
+    make_settings: MakeSettings, environment: str
+) -> None:
+    with pytest.raises(ValidationError):
+        make_settings(
+            app_env=environment,
+            allowed_origins=["https://shop.example"],
+            session_cookie_secure=False,
+        )
+
+
+@pytest.mark.parametrize(
+    "values", [{"session_cookie_samesite": "none"}, {"session_idle_timeout_minutes": 0}]
+)
+def test_invalid_session_settings_are_rejected(
+    make_settings: MakeSettings, values: dict[str, object]
+) -> None:
+    with pytest.raises(ValidationError):
+        make_settings(**values)
+
+
+def test_rate_limit_defaults_match_the_approved_values(make_settings: MakeSettings) -> None:
+    settings = make_settings()
+    assert settings.rate_limit_signin_per_minute == 5
+    assert settings.rate_limit_signin_account_per_hour == 30
+    assert settings.rate_limit_registration_per_hour == 10
+    assert settings.rate_limit_search_per_minute == 60
+    assert settings.rate_limit_backoff_max_seconds == 900
+    assert settings.forwarded_allow_ips == "127.0.0.1"
+
+
+def test_trusted_proxies_accept_addresses_and_ranges(make_settings: MakeSettings) -> None:
+    settings = make_settings(forwarded_allow_ips=" 172.29.0.10 , 10.0.0.0/8,::1 ")
+    assert settings.forwarded_allow_ips == "172.29.0.10,10.0.0.0/8,::1"
+
+
+@pytest.mark.parametrize("value", ["*", "", " , ", "not-an-ip", "10.0.0.0/99"])
+def test_trusted_proxies_reject_wildcards_and_garbage(
+    make_settings: MakeSettings, value: str
+) -> None:
+    with pytest.raises(ValidationError):
+        make_settings(forwarded_allow_ips=value)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"rate_limit_signin_per_minute": 0},
+        {"rate_limit_signin_account_per_hour": 0},
+        {"rate_limit_registration_per_hour": 0},
+        {"rate_limit_search_per_minute": -1},
+        {"rate_limit_backoff_max_seconds": 10},
+    ],
+)
+def test_invalid_rate_limits_are_rejected(
+    make_settings: MakeSettings, values: dict[str, object]
+) -> None:
+    with pytest.raises(ValidationError):
+        make_settings(**values)

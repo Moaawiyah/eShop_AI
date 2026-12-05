@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import NoDecode, SettingsConfigDict
 
-from app.core.settings_stores import DataStoreSettings
+from app.core.settings_limits import LimitSettings
 
 REPOSITORY_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 SHARED_ENVIRONMENTS = frozenset({"staging", "production"})
@@ -39,7 +39,7 @@ def _is_bare_origin(origin: str) -> bool:
     )
 
 
-class Settings(DataStoreSettings):
+class Settings(LimitSettings):
     """Backend configuration; invalid values stop start-up with a validation error."""
 
     model_config = SettingsConfigDict(
@@ -103,6 +103,12 @@ class Settings(DataStoreSettings):
     def _no_debug_in_shared_environments(self) -> Settings:
         if self.app_debug and self.app_env in SHARED_ENVIRONMENTS:
             raise ValueError("APP_DEBUG must be false in staging and production")
+        return self
+
+    @model_validator(mode="after")
+    def _secure_cookies_in_shared_environments(self) -> Settings:
+        if self.app_env in SHARED_ENVIRONMENTS and not self.session_cookie_secure:
+            raise ValueError("SESSION_COOKIE_SECURE must be true in staging and production")
         return self
 
     @model_validator(mode="after")

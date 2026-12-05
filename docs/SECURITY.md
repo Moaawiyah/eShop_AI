@@ -78,9 +78,9 @@ STRIDE summary per boundary; the condensed version is in
 
 | ID | Threat | Boundary | Likelihood | Impact | Mitigation | Status |
 |---|---|---|---|---|---|---|
-| T-01 | Credential stuffing or brute force on sign-in | TB-2 | High | Medium | Rate limits with back-off, Argon2id, uniform errors | Planned, SHOP-031, SHOP-033 |
-| T-02 | Session hijacking via XSS | TB-1, TB-2 | Medium | High | `HttpOnly` cookies, CSP, output encoding | CSP implemented (SHOP-019); cookies planned, SHOP-031 |
-| T-03 | Cross-site request forgery | TB-2 | Medium | High | Synchronizer token plus `Origin` check | `Origin` check implemented (SHOP-019); token planned, SHOP-032 |
+| T-01 | Credential stuffing or brute force on sign-in | TB-2 | High | Medium | Rate limits with back-off, Argon2id, uniform errors | Argon2id, uniform errors and rate limits with back-off implemented (SHOP-031, SHOP-033) |
+| T-02 | Session hijacking via XSS | TB-1, TB-2 | Medium | High | `HttpOnly` cookies, CSP, output encoding | CSP implemented (SHOP-019); cookies implemented (SHOP-031) |
+| T-03 | Cross-site request forgery | TB-2 | Medium | High | Synchronizer token plus `Origin` check | `Origin` check implemented (SHOP-019); token implemented (SHOP-032) |
 | T-04 | Insecure direct object reference | TB-2 | Medium | High | `/me` endpoints, object-level checks, authorization sweep tests | Planned, SHOP-031, SHOP-040 |
 | T-05 | Client-side price or total tampering | TB-2 | Medium | Medium | Server-side totals in cents (FR-CART-004) | Planned, SHOP-036, SHOP-037 |
 | T-06 | Overselling through concurrent checkouts | TB-3 | Medium | Medium | Single-transaction stock decrement (FR-CHK-007) | Planned, SHOP-037 |
@@ -95,39 +95,41 @@ STRIDE summary per boundary; the condensed version is in
 | T-15 | Vulnerable container base image | TB-6 | Medium | Medium | Minimal pinned bases, Trivy | Planned, SHOP-075, SHOP-079 |
 | T-16 | Over-privileged cloud credentials | TB-6 | Low | High | OIDC, least-privilege roles, no long-lived keys | Deferred, SHOP-094 |
 | T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Planned, SHOP-041 |
-| T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Planned, SHOP-033, SHOP-054 |
+| T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits planned, SHOP-054 |
+| T-19 | Rate-limit evasion by spoofing `X-Forwarded-For` | TB-1, TB-2 | Medium | Medium | Trust the header only from configured proxies; rightmost untrusted entry; shared environments put an edge proxy in front of the frontend; per-account limits independent of the address | Backend side implemented (SHOP-033, ADR-0014); edge proxy required before any shared environment (M10) |
+| T-20 | Account lockout denial of service through failed sign-ins | TB-2 | Medium | Medium | Per-account limits are plain windows of failed attempts (5 per minute, 30 per hour; never escalate, so a lockout lasts at most an hour); back-off keyed on address and (address, account) only | Implemented (SHOP-033, ADR-0014) |
 
 Likelihood and impact are qualitative and reviewed at each milestone exit.
 
 ## 5. Authentication and Passwords
 
-**Status: Planned** (SHOP-031; [ADR-0004](adr/0004-cookie-sessions-and-csrf.md)).
+**Status: Implemented** (SHOP-031; [ADR-0004](adr/0004-cookie-sessions-and-csrf.md)).
 
 | Control | Design |
 |---|---|
-| Hashing | Argon2id through a maintained library (selected in SHOP-031). Parameters no weaker than the OWASP minimum (memory 19 MiB, 2 iterations, parallelism 1); the RFC 9106 low-memory profile is preferred if sign-in stays under about 500 ms on the reference hardware. |
+| Hashing | Argon2id through `argon2-cffi` (MIT), RFC 9106 low-memory profile: 64 MiB, 3 iterations, parallelism 4, 16-byte salt, 32-byte hash (stronger than the OWASP minimum of 19 MiB, 2 iterations, parallelism 1). Hashing runs in a worker thread. `backend/app/modules/auth/passwords.py`. |
 | Rehashing | Hashes record their parameters; a hash with outdated parameters is upgraded at the next successful sign-in. |
 | Password length | 12 to 128 characters; no composition rules (NFR-SEC-002). |
-| Common passwords | Rejected using a bundled list of common and breached passwords (offline; no external call). |
+| Common passwords | Rejected using a bundled list of about 73,000 common and breached passwords of 12 or more characters, filtered from SecLists (MIT licence, source in the file header; `backend/app/modules/auth/data/common_passwords.txt`). Offline; no external call. Passwords equal to the email address are rejected as well. |
 | Normalization | Passwords are accepted as Unicode and normalized (NFKC) before hashing; no silent truncation. |
-| Account enumeration | Identical responses and timing for unknown accounts and wrong passwords (FR-AUTH-007). |
+| Account enumeration | Sign-in: one generic 401 for unknown email, wrong password and inactive account, with a dummy Argon2 verification for unknown accounts (FR-AUTH-007). Registration: identical 202 response whether or not the email exists, the password is hashed and one insert is executed in both cases; policy errors are evaluated before any lookup and do not depend on the account. No automatic sign-in after registration, and no email is sent. |
 | Password change | Requires the current password and invalidates the user's other sessions (FR-AUTH-008). |
 | Password reset (ADV) | Single-use, time-limited token, stored hashed, delivered only to the local mail catcher (FR-AUTH-009, UD-15, SHOP-057). |
 | MFA (ADV) | TOTP for back-office roles (FR-AUTH-010, SHOP-047). |
 
 ## 6. Sessions and CSRF Protection
 
-**Status: Planned** (SHOP-031, SHOP-032). Sessions are stored in Redis
+**Status: Implemented** (SHOP-031 sessions, SHOP-032 CSRF). Sessions are stored in Redis
 (ADR-0012, SHOP-030) under a SHA-256 hash of the cookie token.
 
 | Control | Design |
 |---|---|
-| Session identifier | At least 128 bits from a cryptographically secure generator; stored server-side only as a hash. |
-| Cookie attributes | `HttpOnly`; `Secure` outside local HTTP development; `SameSite=Lax`; `Path=/`; `__Host-` prefix in TLS environments; no `Domain` attribute. |
-| Rotation | New session ID on sign-in, sign-out and any privilege change (FR-AUTH-004). |
-| Timeouts | Configurable idle and absolute timeouts (FR-AUTH-005). **Approved initial defaults (SHOP-006):** customers 30 minutes idle / 7 days maximum lifetime; back-office roles 15 minutes idle / 8 hours maximum lifetime. |
-| Revocation | Sign-out deletes the server-side session; password change and account disabling revoke all sessions. Session listing and revocation by users is ADV (FR-AUTH-011, SHOP-048). |
-| CSRF | Synchronizer token bound to the session, returned by `GET /api/v1/auth/csrf`, sent in the `X-CSRF-Token` header on every unsafe method, compared in constant time. The `Origin` header (or `Referer` when `Origin` is absent) must match an allowed origin. Failures return 403 and are logged as security events. |
+| Session identifier | 256 bits from `secrets.token_urlsafe(32)`; stored server-side only as a SHA-256 hash (`eshop:session:<hash>`). Guest sessions are created by `GET /api/v1/auth/csrf`. |
+| Cookie attributes | `HttpOnly`; `Secure` outside local HTTP development; `SameSite=Lax`; `Path=/`; `__Host-` prefix in TLS environments; no `Domain` attribute. Implemented: `SESSION_COOKIE_SECURE` (required `true` in staging and production, which enables the `__Host-eshop_session` name) and `SESSION_COOKIE_SAMESITE` (`lax` or `strict`). |
+| Rotation | New session ID on sign-in and password change; the previous record is deleted. Sign-out deletes the record and clears the cookie (FR-AUTH-004). |
+| Timeouts | Configurable idle and absolute timeouts, enforced both by the Redis TTL and in code against an injectable clock; `last_seen_at` is refreshed at most once per minute (`SESSION_IDLE_TIMEOUT_MINUTES`, `SESSION_ABSOLUTE_TIMEOUT_HOURS`) (FR-AUTH-005). **Approved initial defaults (SHOP-006):** customers 30 minutes idle / 7 days maximum lifetime; back-office roles 15 minutes idle / 8 hours maximum lifetime. |
+| Revocation | Sign-out deletes the server-side session; password change revokes all sessions of the user (`eshop:user-sessions:<id>`) and issues a fresh one (implemented); account disabling will revoke all sessions (planned, M4). Session listing and revocation by users is ADV (FR-AUTH-011, SHOP-048). |
+| CSRF | Synchronizer token bound to the session, returned by `GET /api/v1/auth/csrf`, sent in the `X-CSRF-Token` header on every unsafe method, compared in constant time. The `Origin` header (or the `Referer`'s origin when `Origin` is absent) must match an allowed origin; a request with neither header still needs the token. Failures return 403 (`csrf_failed`, `origin_not_allowed`) and `csrf_failed` is logged as a security event (never the token). Enforced by a dependency on the whole `/api/v1` router (`backend/app/modules/auth/csrf.py`); sign-in and registration are protected too (login CSRF), so clients call `GET /auth/csrf` first. The token rotates with the session. Health endpoints are exempt; safe methods never touch the session store. |
 | Same-origin API | The browser calls `/api/v1` on the frontend origin ([ARCHITECTURE section 6.5](ARCHITECTURE.md#65-api-client-and-same-origin-access)). CORS allows only configured origins (NFR-SEC-009). |
 
 ## 7. Authorization (RBAC)
@@ -197,13 +199,13 @@ development calls.
 `Origin` header that is not allow-listed (or is `null`) get a 403 problem
 (`origin_not_allowed`) and a WARNING security log (method and route only, never the
 header value). Requests without `Origin` are allowed (non-browser clients); browser
-protection then rests on the CSRF token (SHOP-032). The `Referer` fallback is part of
-SHOP-032.
+protection then rests on the CSRF token (SHOP-032). The `Referer` fallback is
+implemented (SHOP-032).
 
 ## 9. Rate Limiting and Gatekeeper
 
-**Status: Planned** (inbound limits SHOP-033; consolidated Gatekeeper
-SHOP-054). Gatekeeper is described in
+**Status: Inbound limits implemented** (SHOP-033); consolidated Gatekeeper
+planned (SHOP-054). Gatekeeper is described in
 [ARCHITECTURE section 5](ARCHITECTURE.md#5-platform-components).
 
 | Responsibility | Detail |
@@ -215,21 +217,57 @@ SHOP-054). Gatekeeper is described in
 | Observability | Metrics and security events for denials (FR-PLAT-005, ADV). |
 
 **Approved initial defaults (SHOP-006).** Every limit is configurable (see
-`.env.example`); implementation is planned for SHOP-033 and SHOP-054, not M0.
+`.env.example`); sign-in, registration and search limits are implemented
+(SHOP-033); assistant and provider limits follow with SHOP-054.
 Authentication limits apply to both the account identifier and the client IP
 address, so neither rotating accounts nor rotating addresses bypasses them.
+The design choices are recorded in [ADR-0014](adr/0014-redis-rate-limiter.md).
 
 | Endpoint | Limit |
 |---|---|
-| Sign-in | 5 requests per minute, counted separately per account identifier and per client IP address, with progressive back-off |
+| Sign-in | 5 failed attempts per minute and 30 per hour per account identifier (plain windows, never escalate); 5 per minute per client IP address and per (client IP, account) pair, both with progressive back-off. Successful sign-ins do not count |
 | Registration | 10 requests per hour per client IP address |
 | Search | 60 requests per minute per client IP address |
 | Assistant | 30 requests per session per hour (NFR-AI-014) |
 | Real-provider AI tokens | Daily budget 0 by default: no real-provider token use until the owner explicitly configures a budget (NFR-AI-015, UD-06) |
 
-Authentication limits fail closed if the rate-limit store is unavailable;
-catalog limits fail open with an alert
+Authentication limits fail closed (503) if the rate-limit store is unavailable;
+catalog limits fail open with a logged warning
 ([ARCHITECTURE section 12.5](ARCHITECTURE.md#125-failure-handling)).
+
+Implementation notes (SHOP-033):
+
+- Counters are fixed windows in Redis (`eshop:rl:<scope>:<sha256 of the account or IP>`),
+  one atomic Lua script per attempt, so all instances share them
+  (`backend/app/platform/rate_limit.py`). Over the limit: `429` problem
+  `rate_limited` with `Retry-After` (seconds) and a `rate_limited` security event.
+- Sign-in counts failed attempts: each attempt is charged up front and refunded when
+  the sign-in succeeds. The per-account counter is a plain one-minute window (the 6th
+  failed attempt within a minute is refused with 429, even with the correct password,
+  AC-003); it never escalates. A second plain per-account window of 30 failed
+  attempts per hour (`RATE_LIMIT_SIGNIN_ACCOUNT_PER_HOUR`) bounds guessing spread over
+  many addresses to about 720 a day, so an attacker can lock the real user out for at
+  most an hour (T-20; security review of SHOP-033). Progressive back-off applies to the client IP and to the
+  (client IP, account) pair only: the first violation locks the key for one window
+  (60 s) and every repeated violation doubles the lockout up to
+  `RATE_LIMIT_BACKOFF_MAX_SECONDS` (default 900 s); locked attempts are not counted.
+  Password changes have their own rule per user, with progressive back-off: only the
+  session holder can trigger it, so it cannot lock out anybody else.
+- Search: `GET /api/v1/search` and `GET /api/v1/products` with `q`, per client IP.
+- Client address: Uvicorn applies `X-Forwarded-For` only when the direct peer is in
+  `FORWARDED_ALLOW_IPS` (default loopback; Compose: the frontend container's fixed
+  address) and takes the rightmost entry that is not a trusted proxy. `*` is refused.
+  Clients behind one NAT share the per-address limits.
+- **X-Forwarded-For spoofing (T-19).** Next.js sets `x-forwarded-for` from the socket
+  only when the header is absent, and a route handler cannot see the socket, so a client
+  that reaches the frontend directly can choose the address the backend sees and evade
+  the per-address limits. This is accepted and mitigated by deployment, not code:
+  (a) locally the frontend binds to 127.0.0.1, so only the developer can spoof;
+  (b) shared environments MUST put an edge proxy (CDN or load balancer) in front of the
+  frontend that appends the real client address: the backend then uses the rightmost
+  untrusted entry, which is that real address (tested with the chain `spoofed, real`);
+  (c) per-account limits do not use the address and are unaffected.
+- Redis restarts reset all counters (no persistence, ADR-0012).
 
 ## 10. External Integrations and the Internal SDK
 

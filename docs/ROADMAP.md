@@ -509,14 +509,14 @@ Each milestone adds its own criteria below.
 | ID | Task | Track | Priority | Effort | Depends on | Status |
 |---|---|---|---|---|---|---|
 | SHOP-030 | ADRs: session store (UD-08) and end-to-end test tool (UD-12); add Redis to Compose | MVP | High | 0.5 | SHOP-029 | Done (PR #45) |
-| SHOP-031 | Identity module: registration, Argon2id, password policy, sign-in/out, server-side sessions, rotation, timeouts | MVP | Highest | 3 | SHOP-030 | In progress |
-| SHOP-032 | CSRF protection with `Origin` verification; integrate in API client | MVP | Highest | 1.5 | SHOP-031, SHOP-015 | In progress |
-| SHOP-033 | Rate limiting for sign-in, registration and search | MVP | High | 1 | SHOP-031 | In progress |
-| SHOP-034 | Storefront UI: home, category listings, facets, sorting, URL state, breadcrumbs, responsive layout | MVP | Highest | 4 | SHOP-027, SHOP-015 | To do |
-| SHOP-035 | Product detail page with specifications and attribution; comparison view; demo reviews | MVP | High | 3 | SHOP-034 | To do |
-| SHOP-036 | Cart (guest and customer, merge, server-side totals, price-change notices) and wishlist | MVP | Highest | 3 | SHOP-031, SHOP-034 | To do |
-| SHOP-037 | Checkout: transactional stock check-and-decrement, idempotent order placement, payment simulator, order state machine | MVP | Highest | 4 | SHOP-036 | To do |
-| SHOP-038 | Order history, simulated tracking timeline, cancellation; profile and addresses | MVP | High | 2 | SHOP-037 | To do |
+| SHOP-031 | Identity module: registration, Argon2id, password policy, sign-in/out, server-side sessions, rotation, timeouts | MVP | Highest | 3 | SHOP-030 | Done (PR #52) |
+| SHOP-032 | CSRF protection with `Origin` verification; integrate in API client | MVP | Highest | 1.5 | SHOP-031, SHOP-015 | Done (PR #52) |
+| SHOP-033 | Rate limiting for sign-in, registration and search | MVP | High | 1 | SHOP-031 | Done (PR #52) |
+| SHOP-034 | Storefront UI: home, category listings, facets, sorting, URL state, breadcrumbs, responsive layout | MVP | Highest | 4 | SHOP-027, SHOP-015 | Done (PR #48) |
+| SHOP-035 | Product detail page with specifications and attribution; comparison view; demo reviews | MVP | High | 3 | SHOP-034 | Done (PR #49) |
+| SHOP-036 | Cart (guest and customer, merge, server-side totals, price-change notices) and wishlist | MVP | Highest | 3 | SHOP-031, SHOP-034 | In progress |
+| SHOP-037 | Checkout: transactional stock check-and-decrement, idempotent order placement, payment simulator, order state machine | MVP | Highest | 4 | SHOP-036 | In progress |
+| SHOP-038 | Order history, simulated tracking timeline, cancellation; profile and addresses | MVP | High | 2 | SHOP-037 | In progress |
 | SHOP-039 | End-to-end tests for CW-01 to CW-07 and CW-09; automated accessibility checks | MVP | High | 3 | SHOP-035, SHOP-038 | To do |
 
 - **Deliverables:** identity, cart, checkout, payments and orders modules;

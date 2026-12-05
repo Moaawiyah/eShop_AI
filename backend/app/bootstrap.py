@@ -5,22 +5,36 @@ Components are stored on the application state and released on shutdown.
 
 from __future__ import annotations
 
+from argon2 import PasswordHasher
 from fastapi import FastAPI
 
 from app.core.readiness import Readiness
 from app.core.settings import Settings
 from app.database.engine import Database
 from app.database.redis import RedisStore
+from app.modules.auth.components import build_auth_components
+from app.modules.auth.sessions import Clock, utc_now
+from app.platform.rate_limit import RateLimiter, RateRules
 
 
-def wire_components(app: FastAPI, settings: Settings) -> None:
+def wire_components(
+    app: FastAPI,
+    settings: Settings,
+    *,
+    clock: Clock = utc_now,
+    password_hasher: PasswordHasher | None = None,
+) -> None:
     """Create the database engine and Redis client (no connections yet) and register
     their readiness checks. Redis is non-critical: without it catalog reads continue
-    and session-dependent requests fail with 503 (ARCHITECTURE 12.5, ADR-0012)."""
+    and session-dependent requests fail with 503 (ARCHITECTURE 12.5, ADR-0012).
+    `clock` and `password_hasher` are test injection points."""
     database = Database(settings)
     app.state.database = database
     redis = RedisStore(settings)
     app.state.redis = redis
+    app.state.auth = build_auth_components(settings, redis, clock=clock, hasher=password_hasher)
+    app.state.rate_limiter = RateLimiter(redis)
+    app.state.rate_rules = RateRules.from_settings(settings)
     readiness: Readiness = app.state.readiness
     readiness.register_check("database", database.ping)
     readiness.register_check("redis", redis.ping, critical=False)

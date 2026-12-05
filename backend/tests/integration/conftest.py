@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import REPOSITORY_ENV_FILE, Settings
 from app.database.engine import Database
+from app.database.redis import RedisStore
 from app.database.urls import connect_args, migration_url
 from app.model_registry import metadata
 
@@ -41,7 +42,15 @@ def database_settings() -> Settings:
     name = os.environ.get("TEST_POSTGRES_DB", f"{base.postgres_db}_test")
     if not name.endswith("_test"):
         pytest.exit(f"Refusing to run integration tests against {name!r}: needs a *_test database")
-    return base.model_copy(update={"app_env": "test", "postgres_db": name})
+    # Shared Redis counters persist across tests and runs: ordinary tests get generous
+    # limits; rate-limit tests set their own and use unique identifiers.
+    relaxed = {
+        "rate_limit_signin_per_minute": 10_000,
+        "rate_limit_signin_account_per_hour": 100_000,
+        "rate_limit_registration_per_hour": 100_000,
+        "rate_limit_search_per_minute": 100_000,
+    }
+    return base.model_copy(update={"app_env": "test", "postgres_db": name, **relaxed})
 
 
 @pytest.fixture(scope="session")
@@ -102,3 +111,15 @@ async def session(clean_tables: Engine, database_settings: Settings) -> AsyncIte
             yield db_session
     finally:
         await database.dispose()
+
+
+@pytest.fixture
+async def live_redis(database_settings: Settings) -> None:
+    """Skip (or fail with REQUIRE_DATABASE_TESTS=1) when the test Redis is unreachable."""
+    redis = RedisStore(database_settings)
+    reachable = await redis.ping()
+    await redis.close()
+    if not reachable:
+        if REQUIRED:
+            pytest.fail("Redis unreachable but REQUIRE_DATABASE_TESTS=1")
+        pytest.skip("Redis unreachable (start it with docker compose)")

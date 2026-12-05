@@ -55,6 +55,7 @@ def test_factory_uses_cached_settings_by_default(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("ALLOWED_ORIGINS", "https://shop.example")
     monkeypatch.setenv("POSTGRES_PASSWORD", TEST_ONLY_PASSWORD)
     monkeypatch.setenv("REDIS_PASSWORD", TEST_ONLY_PASSWORD)
+    monkeypatch.setenv("SESSION_COOKIE_SECURE", "true")
     app = create_app()
     assert app.state.settings.app_env == "production"
     assert app.debug is False

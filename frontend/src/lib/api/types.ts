@@ -84,7 +84,12 @@ export type GetArgs<P extends PathsWithGet> =
     ? [request?: GetRequest<P>]
     : [request: GetRequest<P>];
 
-export type CsrfTokenProvider = () => string | null | undefined;
+type MaybeToken = string | null | undefined;
+
+export type CsrfTokenProvider = () => MaybeToken | Promise<MaybeToken>;
+
+/** Discards any cached CSRF token and fetches a new one. */
+export type CsrfTokenRefresher = () => Promise<MaybeToken>;
 
 export type RequestOptions = {
   signal?: AbortSignal;

@@ -1,0 +1,69 @@
+"""Auth API request and response models (strict: unknown fields are rejected)."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+
+from app.modules.users import normalize_email
+
+# Generous cap against oversized hashing input; the policy itself allows 12 to 128.
+MAX_PASSWORD_INPUT = 1024
+
+
+def _printable(value: str) -> str:
+    if not value.isprintable():
+        raise ValueError("control characters are not allowed")
+    return value
+
+
+Email = Annotated[str, AfterValidator(normalize_email)]
+DisplayName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=80),
+    AfterValidator(_printable),
+]
+Password = Annotated[str, Field(min_length=1, max_length=MAX_PASSWORD_INPUT, repr=False)]
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class RegisterRequest(Model):
+    email: Email
+    display_name: DisplayName
+    password: Password
+
+
+class SignInRequest(Model):
+    email: Email
+    password: Password
+
+
+class PasswordChangeRequest(Model):
+    current_password: Password
+    new_password: Password
+
+
+class UserResponse(Model):
+    email: str
+    display_name: str
+
+
+class SignInResponse(Model):
+    user: UserResponse
+
+
+class SessionResponse(Model):
+    authenticated: bool
+    user: UserResponse | None
+
+
+class CsrfResponse(Model):
+    csrf_token: str
+
+
+class RegisterResponse(Model):
+    message: str

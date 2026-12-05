@@ -82,7 +82,9 @@ describe("API proxy route", () => {
           "content-type": "application/json",
           authorization: "Bearer secret",
           host: "evil.example",
+          referer: "http://localhost:3000/cart",
           "x-forwarded-for": "1.2.3.4",
+          "x-forwarded-host": "evil.example",
         },
       }),
       context("x"),
@@ -93,10 +95,13 @@ describe("API proxy route", () => {
       "content-type",
       "cookie",
       "origin",
+      "referer",
       "x-csrf-token",
+      "x-forwarded-for",
       "x-request-id",
     ]);
     expect(sent.get("origin")).toBe("http://localhost:3000");
+    expect(sent.get("x-forwarded-for")).toBe("1.2.3.4");
   });
 
   it("does not copy backend security or CORS headers to the browser", async () => {
