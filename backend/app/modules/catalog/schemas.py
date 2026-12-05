@@ -65,6 +65,7 @@ class RatingSummary(Model):
 
 
 class ProductSummary(Model):
+    product_id: int = Field(description="Identifier used by the cart and wishlist endpoints.")
     slug: str
     name: str
     brand: BrandRef

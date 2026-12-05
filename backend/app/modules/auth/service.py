@@ -9,6 +9,7 @@ for unknown accounts and fails with one generic error.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.core.security_events import account_ref, security_event
@@ -18,6 +19,7 @@ from app.modules.auth.errors import (
     NotAuthenticatedError,
     PasswordPolicyError,
 )
+from app.modules.auth.hooks import SignInHook
 from app.modules.auth.password_policy import check_password
 from app.modules.auth.passwords import PasswordService
 from app.modules.auth.sessions import CUSTOMER_ROLE, IssuedSession, SessionRecord, SessionStore
@@ -28,10 +30,9 @@ from app.modules.users import UserAccount, UsersService
 class SignInResult:
     """The signed-in user and the new session.
 
-    HOOK FOR GUEST-CART MERGE (SHOP-036, FR-AUTH-003): `previous_guest_id_hash` is the
-    `SessionRecord.id_hash` of the guest session that was replaced (None when the caller had
-    no guest session). It has been deleted from Redis; the cart module merges the cart keyed
-    on that hash into the customer's cart right after `AuthService.sign_in` returns.
+    `previous_guest_id_hash` is the `SessionRecord.id_hash` of the guest session that was
+    replaced (None when the caller had no guest session). It has been deleted from Redis;
+    the registered sign-in hooks (guest-cart merge, SHOP-036) have already received it.
     """
 
     user: UserAccount
@@ -41,11 +42,16 @@ class SignInResult:
 
 class AuthService:
     def __init__(
-        self, users: UsersService, passwords: PasswordService, sessions: SessionStore
+        self,
+        users: UsersService,
+        passwords: PasswordService,
+        sessions: SessionStore,
+        sign_in_hooks: Sequence[SignInHook] = (),
     ) -> None:
         self._users = users
         self._passwords = passwords
         self._sessions = sessions
+        self._sign_in_hooks = sign_in_hooks
 
     async def register(self, *, email: str, display_name: str, password: str) -> None:
         """Create the account unless it exists; the caller must not reveal which happened."""
@@ -95,6 +101,9 @@ class AuthService:
         if previous is not None:
             await self._sessions.delete_hash(previous.id_hash)
             guest_hash = None if previous.is_authenticated else previous.id_hash
+        if guest_hash is not None:
+            for hook in self._sign_in_hooks:  # hooks handle their own failures
+                await hook(user.id, guest_hash)
         return SignInResult(user=user, session=session, previous_guest_id_hash=guest_hash)
 
     async def sign_out(self, record: SessionRecord | None) -> None:

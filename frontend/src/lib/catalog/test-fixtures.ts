@@ -11,6 +11,7 @@ export function product(
   overrides: Partial<ProductSummary> = {},
 ): ProductSummary {
   return {
+    product_id: 1,
     slug: "vexel-strider-15-gaming-laptop",
     name: "Vexel Strider 15 Gaming Laptop",
     brand: { slug: "vexel", name: "Vexel" },

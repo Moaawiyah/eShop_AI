@@ -719,6 +719,333 @@
         }
       }
     },
+    "/api/v1/cart": {
+      "get": {
+        "tags": [
+          "cart"
+        ],
+        "summary": "The current cart (empty without a session; never creates one)",
+        "operationId": "cart_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cart/items/{product_id}": {
+      "put": {
+        "tags": [
+          "cart"
+        ],
+        "summary": "Set the quantity of a product in the cart (creates the cart when needed)",
+        "operationId": "cart_set_item_quantity",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Product Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetQuantityRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Product not found or not active (problem details)."
+          },
+          "409": {
+            "description": "Not enough stock (`insufficient_stock`, problem details)."
+          },
+          "422": {
+            "description": "Invalid request or quantity (problem details)."
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "cart"
+        ],
+        "summary": "Remove a product from the cart (also succeeds when it is not there)",
+        "operationId": "cart_remove_item",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed (problem details)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cart/acknowledge-changes": {
+      "post": {
+        "tags": [
+          "cart"
+        ],
+        "summary": "Accept the current prices of all lines",
+        "operationId": "cart_acknowledge_changes",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/me/wishlist": {
+      "get": {
+        "tags": [
+          "wishlist"
+        ],
+        "summary": "The signed-in customer's wishlist (active products only)",
+        "operationId": "wishlist_list",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WishlistResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/me/wishlist/{product_id}": {
+      "put": {
+        "tags": [
+          "wishlist"
+        ],
+        "summary": "Add a product to the wishlist (idempotent)",
+        "operationId": "wishlist_add",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WishlistResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Product not found or not active (problem details)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "wishlist"
+        ],
+        "summary": "Remove a product from the wishlist (also succeeds when it is not there)",
+        "operationId": "wishlist_remove",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WishlistResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "CSRF validation failed (problem details)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/wishlist/{product_id}/move-to-cart": {
+      "post": {
+        "tags": [
+          "wishlist"
+        ],
+        "summary": "Move a wishlist product to the cart (one unit unless already in the cart)",
+        "operationId": "wishlist_move_to_cart",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Product not found or not active (problem details)."
+          },
+          "409": {
+            "description": "Not enough stock to move the product to the cart (problem details)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health/live": {
       "get": {
         "tags": [
@@ -895,6 +1222,168 @@
           "name"
         ],
         "title": "BrandRef"
+      },
+      "CartLine": {
+        "properties": {
+          "product": {
+            "$ref": "#/components/schemas/CartProduct"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity"
+          },
+          "line_total_cents": {
+            "type": "integer",
+            "title": "Line Total Cents"
+          },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/CartNotice"
+            },
+            "type": "array",
+            "title": "Notices"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product",
+          "quantity",
+          "line_total_cents",
+          "notices"
+        ],
+        "title": "CartLine"
+      },
+      "CartNotice": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "price_changed",
+              "availability_changed",
+              "unavailable"
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "previous_price_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Price Cents"
+          },
+          "current_price_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Price Cents"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "CartNotice"
+      },
+      "CartProduct": {
+        "properties": {
+          "product_id": {
+            "type": "integer",
+            "title": "Product Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "brand_name": {
+            "type": "string",
+            "title": "Brand Name"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "availability": {
+            "type": "string",
+            "enum": [
+              "in_stock",
+              "low_stock",
+              "out_of_stock"
+            ],
+            "title": "Availability"
+          },
+          "unit_price_cents": {
+            "type": "integer",
+            "title": "Unit Price Cents",
+            "description": "Current price in USD cents."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product_id",
+          "slug",
+          "name",
+          "brand_name",
+          "image",
+          "availability",
+          "unit_price_cents"
+        ],
+        "title": "CartProduct"
+      },
+      "CartResponse": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/CartLine"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "item_count": {
+            "type": "integer",
+            "title": "Item Count",
+            "description": "Total units in the cart."
+          },
+          "subtotal_cents": {
+            "type": "integer",
+            "title": "Subtotal Cents",
+            "description": "Sum of current unit price x quantity, in USD cents."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lines",
+          "item_count",
+          "subtotal_cents"
+        ],
+        "title": "CartResponse"
       },
       "CategoryDetailResponse": {
         "properties": {
@@ -1251,6 +1740,11 @@
       },
       "ProductDetailResponse": {
         "properties": {
+          "product_id": {
+            "type": "integer",
+            "title": "Product Id",
+            "description": "Identifier used by the cart and wishlist endpoints."
+          },
           "slug": {
             "type": "string",
             "title": "Slug"
@@ -1345,6 +1839,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "product_id",
           "slug",
           "name",
           "brand",
@@ -1362,6 +1857,26 @@
           "reviews"
         ],
         "title": "ProductDetailResponse"
+      },
+      "ProductImage": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "Path relative to the storefront origin."
+          },
+          "alt_text": {
+            "type": "string",
+            "title": "Alt Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url",
+          "alt_text"
+        ],
+        "title": "ProductImage"
       },
       "ProductListResponse": {
         "properties": {
@@ -1390,6 +1905,11 @@
       },
       "ProductSummary": {
         "properties": {
+          "product_id": {
+            "type": "integer",
+            "title": "Product Id",
+            "description": "Identifier used by the cart and wishlist endpoints."
+          },
           "slug": {
             "type": "string",
             "title": "Slug"
@@ -1447,6 +1967,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "product_id",
           "slug",
           "name",
           "brand",
@@ -1627,6 +2148,24 @@
         ],
         "title": "SessionResponse"
       },
+      "SetQuantityRequest": {
+        "properties": {
+          "quantity": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "description": "New quantity of the line (>= 1)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "quantity"
+        ],
+        "title": "SetQuantityRequest",
+        "description": "No price field exists: a client-supplied price is rejected as an unknown field."
+      },
       "SignInRequest": {
         "properties": {
           "email": {
@@ -1771,6 +2310,42 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WishlistEntry": {
+        "properties": {
+          "product": {
+            "$ref": "#/components/schemas/CartProduct"
+          },
+          "added_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Added At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product",
+          "added_at"
+        ],
+        "title": "WishlistEntry"
+      },
+      "WishlistResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WishlistEntry"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "WishlistResponse"
       }
     }
   }

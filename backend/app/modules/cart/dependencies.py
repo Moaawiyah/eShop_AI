@@ -1,0 +1,57 @@
+"""Cart dependencies: owner resolution from the session and service construction."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import Depends, Request, Response
+
+from app.database.session import SessionDep
+from app.modules.auth.dependencies import CurrentSession
+from app.modules.auth.errors import NotAuthenticatedError
+from app.modules.auth.sessions import SessionRecord
+from app.modules.cart.domain import CartOwner
+from app.modules.cart.service import CartService
+from app.modules.cart.wishlist import WishlistService
+
+
+def no_store(response: Response) -> None:
+    """Carts are personal data: never cached by browsers or shared caches."""
+    response.headers["Cache-Control"] = "no-store"
+
+
+def _max_quantity(request: Request) -> int:
+    return int(request.app.state.settings.cart_max_quantity_per_item)
+
+
+def get_cart_service(request: Request, session: SessionDep) -> CartService:
+    return CartService(session, max_quantity=_max_quantity(request))
+
+
+def get_wishlist_service(request: Request, session: SessionDep) -> WishlistService:
+    return WishlistService(session, max_quantity=_max_quantity(request))
+
+
+def optional_owner(record: CurrentSession) -> CartOwner | None:
+    """The caller's cart owner; None without any session (reads then see an empty cart)."""
+    if record is None:
+        return None
+    return owner_of(record)
+
+
+def owner_of(record: SessionRecord) -> CartOwner:
+    if record.user_id is not None:
+        return CartOwner(user_id=record.user_id)
+    return CartOwner(guest_hash=record.id_hash)
+
+
+def required_owner(record: CurrentSession) -> CartOwner:
+    if record is None:  # unreachable behind CSRF; defensive
+        raise NotAuthenticatedError
+    return owner_of(record)
+
+
+CartServiceDep = Annotated[CartService, Depends(get_cart_service)]
+WishlistServiceDep = Annotated[WishlistService, Depends(get_wishlist_service)]
+OptionalOwner = Annotated[CartOwner | None, Depends(optional_owner)]
+RequiredOwner = Annotated[CartOwner, Depends(required_owner)]
