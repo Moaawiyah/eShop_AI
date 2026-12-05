@@ -12,6 +12,9 @@ from sqlalchemy import BigInteger, CheckConstraint, DateTime, Identity, Index, T
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
+from app.modules.users.address_models import Address
+
+__all__ = ["Address", "User"]
 
 
 class User(Base):

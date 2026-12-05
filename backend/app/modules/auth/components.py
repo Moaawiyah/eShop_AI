@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from argon2 import PasswordHasher
@@ -9,6 +10,7 @@ from fastapi import Request
 
 from app.core.settings import Settings
 from app.database.redis import RedisStore
+from app.modules.auth.hooks import SignInHook
 from app.modules.auth.passwords import PasswordService
 from app.modules.auth.sessions import Clock, SessionStore, utc_now
 
@@ -17,6 +19,7 @@ from app.modules.auth.sessions import Clock, SessionStore, utc_now
 class AuthComponents:
     passwords: PasswordService
     sessions: SessionStore
+    sign_in_hooks: Sequence[SignInHook] = ()
 
 
 def build_auth_components(
@@ -25,10 +28,14 @@ def build_auth_components(
     *,
     clock: Clock = utc_now,
     hasher: PasswordHasher | None = None,
+    sign_in_hooks: Sequence[SignInHook] = (),
 ) -> AuthComponents:
-    """`clock` and `hasher` are injection points for tests."""
+    """`clock` and `hasher` are injection points for tests; `sign_in_hooks` are registered
+    by the composition root (the auth module itself imports no other feature module)."""
     return AuthComponents(
-        passwords=PasswordService(hasher), sessions=SessionStore(redis, settings, clock)
+        passwords=PasswordService(hasher),
+        sessions=SessionStore(redis, settings, clock),
+        sign_in_hooks=sign_in_hooks,
     )
 
 

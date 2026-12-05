@@ -43,6 +43,13 @@ class UserRepository:
         statement = select(User).where(User.id == user_id).execution_options(populate_existing=True)
         return (await self._session.execute(statement)).scalar_one_or_none()
 
+    async def set_display_name(self, user_id: int, display_name: str) -> None:
+        await self._session.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(display_name=display_name, updated_at=func.now())
+        )
+
     async def set_password_hash(
         self, user_id: int, password_hash: str, *, changed: bool, expected_hash: str | None
     ) -> None:

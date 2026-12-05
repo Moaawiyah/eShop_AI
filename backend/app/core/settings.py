@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import NoDecode, SettingsConfigDict
 
-from app.core.settings_limits import LimitSettings
+from app.core.settings_commerce import CommerceSettings
 
 REPOSITORY_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 SHARED_ENVIRONMENTS = frozenset({"staging", "production"})
@@ -39,7 +39,7 @@ def _is_bare_origin(origin: str) -> bool:
     )
 
 
-class Settings(LimitSettings):
+class Settings(CommerceSettings):
     """Backend configuration; invalid values stop start-up with a validation error."""
 
     model_config = SettingsConfigDict(

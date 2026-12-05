@@ -104,7 +104,12 @@ allow_indirect_imports = true
 name = "Inventory does not depend on other modules"
 type = "forbidden"
 source_modules = ["app.modules.inventory"]
-forbidden_modules = ["app.modules.catalog"]
+forbidden_modules = [
+    "app.modules.catalog",
+    "app.modules.cart",
+    "app.modules.orders",
+    "app.modules.payments",
+]
 
 [[tool.importlinter.contracts]]
 # ARCHITECTURE 3.3/3.4: other modules reach users only through `app.modules.users`
@@ -115,8 +120,14 @@ source_modules = [
     "app.modules.auth",
     "app.modules.catalog",
     "app.modules.inventory",
+    "app.modules.orders",
+    "app.modules.cart",
 ]
-forbidden_modules = ["app.modules.users.models", "app.modules.users.repository"]
+forbidden_modules = [
+    "app.modules.users.models",
+    "app.modules.users.address_models",
+    "app.modules.users.repository",
+]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
@@ -125,6 +136,82 @@ name = "Users does not depend on other modules"
 type = "forbidden"
 source_modules = ["app.modules.users"]
 forbidden_modules = ["app.modules.auth", "app.modules.catalog", "app.modules.inventory"]
+
+[[tool.importlinter.contracts]]
+# ARCHITECTURE 3.3/3.4: cart reaches catalog and inventory only through their public interfaces.
+name = "Cart uses only public catalog and inventory interfaces"
+type = "forbidden"
+source_modules = ["app.modules.cart"]
+forbidden_modules = [
+    "app.modules.catalog.models",
+    "app.modules.catalog.repository",
+    "app.modules.catalog.service",
+    "app.modules.inventory.models",
+    "app.modules.inventory.queries",
+    "app.modules.users",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# ARCHITECTURE 3.3: only cart consumers may depend on it; the sign-in merge is wired by
+# the composition root through `app.modules.auth.hooks`, never by importing cart.
+name = "Foundation modules do not depend on cart"
+type = "forbidden"
+source_modules = [
+    "app.modules.auth",
+    "app.modules.catalog",
+    "app.modules.inventory",
+    "app.modules.users",
+]
+forbidden_modules = ["app.modules.cart"]
+
+[[tool.importlinter.contracts]]
+# ARCHITECTURE 3.3: payments calls no other module (the order ID is only a schema-level reference).
+name = "Payments does not depend on other modules"
+type = "forbidden"
+source_modules = ["app.modules.payments"]
+forbidden_modules = [
+    "app.modules.auth",
+    "app.modules.cart",
+    "app.modules.catalog",
+    "app.modules.inventory",
+    "app.modules.orders",
+    "app.modules.users",
+]
+
+[[tool.importlinter.contracts]]
+# ARCHITECTURE 3.3/3.4: orders reaches cart, catalog, inventory and payments through their
+# public interfaces only (no ORM models, repositories or internal services).
+name = "Orders use only public module interfaces"
+type = "forbidden"
+source_modules = ["app.modules.orders"]
+forbidden_modules = [
+    "app.modules.cart.models",
+    "app.modules.cart.repository",
+    "app.modules.catalog.models",
+    "app.modules.catalog.repository",
+    "app.modules.catalog.service",
+    "app.modules.inventory.models",
+    "app.modules.inventory.queries",
+    "app.modules.payments.models",
+    "app.modules.users.models",
+    "app.modules.users.repository",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# Nothing below the orders module may call it; it is mounted by the API layer only.
+name = "Other modules do not depend on orders"
+type = "forbidden"
+source_modules = [
+    "app.modules.auth",
+    "app.modules.cart",
+    "app.modules.catalog",
+    "app.modules.inventory",
+    "app.modules.payments",
+    "app.modules.users",
+]
+forbidden_modules = ["app.modules.orders"]
 
 [dependency-groups]
 dev = [
