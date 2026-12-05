@@ -7,6 +7,7 @@ type ApiErrorInit = {
   detail: string;
   correlationId?: string | null;
   fieldErrors?: readonly FieldError[];
+  retryAfterSeconds?: number | null;
 };
 
 /** The single error type thrown by the API client (problem+json normalized). */
@@ -17,6 +18,8 @@ export class ApiError extends Error {
   readonly detail: string;
   readonly correlationId: string | null;
   readonly fieldErrors: readonly FieldError[];
+  /** Whole seconds from a `Retry-After` header (429 and 503), when present. */
+  readonly retryAfterSeconds: number | null;
 
   constructor(init: ApiErrorInit) {
     // Only normalized, safe strings: never a raw response body.
@@ -28,6 +31,7 @@ export class ApiError extends Error {
     this.detail = init.detail;
     this.correlationId = init.correlationId ?? null;
     this.fieldErrors = init.fieldErrors ?? [];
+    this.retryAfterSeconds = init.retryAfterSeconds ?? null;
   }
 }
 
@@ -59,6 +63,14 @@ function parseFieldErrors(value: unknown): FieldError[] {
   );
 }
 
+const MAX_RETRY_AFTER_SECONDS = 86_400;
+
+/** Only the delta-seconds form of `Retry-After`; dates and junk give null. */
+function parseRetryAfter(value: string | null): number | null {
+  if (value === null || !/^\d{1,6}$/.test(value.trim())) return null;
+  return Math.min(Number(value), MAX_RETRY_AFTER_SECONDS);
+}
+
 /** Builds an ApiError from a failed response; the body is untrusted input. */
 export async function errorFromResponse(response: Response): Promise<ApiError> {
   const headerId = response.headers.get("x-request-id");
@@ -68,6 +80,7 @@ export async function errorFromResponse(response: Response): Promise<ApiError> {
     title: "Request failed",
     detail: "The request could not be completed.",
     correlationId: headerId,
+    retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after")),
   };
   const contentType = response.headers.get("content-type") ?? "";
   if (!/\bjson\b/i.test(contentType)) return new ApiError(generic);
@@ -89,6 +102,7 @@ export async function errorFromResponse(response: Response): Promise<ApiError> {
     detail: text(body.detail, generic.detail),
     correlationId: correlation,
     fieldErrors: parseFieldErrors(body.errors),
+    retryAfterSeconds: generic.retryAfterSeconds,
   });
 }
 

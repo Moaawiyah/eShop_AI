@@ -114,4 +114,24 @@ describe("api client errors", () => {
       client.get("/health/live", { signal: controller.signal }),
     ).rejects.not.toBeInstanceOf(ApiError);
   });
+
+  it("reads Retry-After as whole seconds and ignores other forms", async () => {
+    const read = async (retryAfter: string | null) => {
+      const { client } = setup(() =>
+        json(
+          { code: "rate_limited", title: "Too many requests" },
+          {
+            status: 429,
+            headers: retryAfter === null ? {} : { "Retry-After": retryAfter },
+          },
+        ),
+      );
+      return (await failure(client.get("/health/live"))).retryAfterSeconds;
+    };
+
+    expect(await read("42")).toBe(42);
+    expect(await read("99999999")).toBeNull();
+    expect(await read("Wed, 21 Oct 2026 07:28:00 GMT")).toBeNull();
+    expect(await read(null)).toBeNull();
+  });
 });
