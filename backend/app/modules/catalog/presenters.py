@@ -36,6 +36,7 @@ def summary(row: ProductRow, primary: ProductImage | None) -> ProductSummary:
     product = row.product
     average = product.rating_average
     return ProductSummary(
+        product_id=product.id,
         slug=product.slug,
         name=product.name,
         brand=BrandRef(slug=row.brand_slug, name=row.brand_name),

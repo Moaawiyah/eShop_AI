@@ -82,7 +82,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-02 | Session hijacking via XSS | TB-1, TB-2 | Medium | High | `HttpOnly` cookies, CSP, output encoding | CSP implemented (SHOP-019); cookies implemented (SHOP-031) |
 | T-03 | Cross-site request forgery | TB-2 | Medium | High | Synchronizer token plus `Origin` check | `Origin` check implemented (SHOP-019); token implemented (SHOP-032) |
 | T-04 | Insecure direct object reference | TB-2 | Medium | High | `/me` endpoints, object-level checks, authorization sweep tests | Planned, SHOP-031, SHOP-040 |
-| T-05 | Client-side price or total tampering | TB-2 | Medium | Medium | Server-side totals in cents (FR-CART-004) | Planned, SHOP-036, SHOP-037 |
+| T-05 | Client-side price or total tampering | TB-2 | Medium | Medium | Server-side totals in cents (FR-CART-004) | Cart implemented (SHOP-036: prices never accepted from clients, totals recomputed from catalog prices); checkout planned, SHOP-037 |
 | T-06 | Overselling through concurrent checkouts | TB-3 | Medium | Medium | Single-transaction stock decrement (FR-CHK-007) | Planned, SHOP-037 |
 | T-07 | SQL injection | TB-3 | Low | High | SQLAlchemy parameterized queries only | Planned, SHOP-023 |
 | T-08 | Stored XSS through imported product data or reviews | TB-1, TB-4 | Medium | High | Validation, output encoding, no raw HTML | Planned, SHOP-026, SHOP-055 |

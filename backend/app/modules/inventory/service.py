@@ -31,6 +31,21 @@ class InventoryService:
             result[product_id] = availability_of(on_hand, threshold)
         return result
 
+    async def on_hand_for(self, product_ids: Iterable[int]) -> dict[int, int]:
+        """Units on hand per product (0 without a stock row). INTERNAL: other modules compare
+        it with quantities; it must never be copied into a customer-facing response."""
+        ids = sorted(set(product_ids))
+        result: dict[int, int] = dict.fromkeys(ids, 0)
+        if ids:
+            rows = await self._session.execute(
+                select(InventoryItem.product_id, InventoryItem.on_hand).where(
+                    InventoryItem.product_id.in_(ids)
+                )
+            )
+            for product_id, on_hand in rows:
+                result[product_id] = on_hand
+        return result
+
     async def set_stock(self, product_id: int, on_hand: int, low_stock_threshold: int) -> None:
         """Create or replace a stock level (demo and performance data loading)."""
         availability_of(on_hand, low_stock_threshold)  # validates non-negative values

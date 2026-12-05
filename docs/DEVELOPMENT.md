@@ -194,7 +194,7 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
 - Supported variables today: `APP_ENV`, `APP_DEBUG`, `BACKEND_HOST`,
   `BACKEND_PORT`, `ALLOWED_ORIGINS`, `SHUTDOWN_TIMEOUT_SECONDS`, `LOG_LEVEL`,
   `LOG_FORMAT`, `FEATURE_*`, `POSTGRES_*`, `DATABASE_*`, `REDIS_*`,
-  `SESSION_*`, `BACKEND_INTERNAL_URL` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
+  `SESSION_*`, `CART_MAX_QUANTITY_PER_ITEM`, `BACKEND_INTERNAL_URL` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
 - Replace placeholder secrets with generated values:
   `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
 - Never commit `.env`, paste its contents into issues or prompts, or
@@ -232,6 +232,12 @@ limited to 5 failed attempts per minute per account and per client address
 (back-off for the address up to 15 minutes), registration to 10 per hour and search to 60 per minute per
 address (`RATE_LIMIT_*`); the answer is `429` with `Retry-After`. While you test
 locally, clear the counters by restarting Redis (`docker compose restart redis`).
+
+Try the cart (**available now**, SHOP-036) with the same cookie jar: `PUT $API/cart/items/<product_id>`
+with `{"quantity": 2}` and the `X-CSRF-Token` header sets a quantity (product IDs are the
+`product_id` of `GET /api/v1/products`); `GET $API/cart` shows lines, notices and totals. A guest
+cart merges into the customer's cart when you sign in with the same jar. At most
+`CART_MAX_QUANTITY_PER_ITEM` (default 10) units of a product fit in a cart.
 
 Verify the ignore rules (**available now**):
 

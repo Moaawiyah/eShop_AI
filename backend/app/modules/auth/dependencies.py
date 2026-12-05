@@ -46,7 +46,9 @@ RequireCustomer = Annotated[SessionRecord, Depends(require_customer)]
 
 
 def get_auth_service(session: SessionDep, components: Components) -> AuthService:
-    return AuthService(UsersService(session), components.passwords, components.sessions)
+    return AuthService(
+        UsersService(session), components.passwords, components.sessions, components.sign_in_hooks
+    )
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]

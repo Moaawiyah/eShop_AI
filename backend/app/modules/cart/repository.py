@@ -1,0 +1,128 @@
+"""Cart and wishlist queries (ADR-0011): bound parameters only, no commits."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from sqlalchemy import ColumnElement, delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.cart.domain import CartOwner
+from app.modules.cart.models import Cart, CartItem, WishlistItem
+
+
+def _owned_by(owner: CartOwner) -> ColumnElement[bool]:
+    if owner.user_id is not None:
+        return Cart.user_id == owner.user_id
+    return Cart.guest_token_hash == owner.guest_hash
+
+
+class CartRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def cart_id(self, owner: CartOwner, *, lock: bool = False) -> int | None:
+        query = select(Cart.id).where(_owned_by(owner))
+        if lock:
+            query = query.with_for_update()
+        return (await self._session.execute(query)).scalar_one_or_none()
+
+    async def ensure_cart(self, owner: CartOwner) -> int:
+        """The owner's cart, created if missing; safe under concurrent creation."""
+        await self._session.execute(
+            insert(Cart)
+            .values(user_id=owner.user_id, guest_token_hash=owner.guest_hash)
+            .on_conflict_do_nothing()
+        )
+        cart_id = await self.cart_id(owner)
+        assert cart_id is not None  # created above or by a concurrent request  # noqa: S101
+        return cart_id
+
+    async def items(self, cart_id: int) -> list[CartItem]:
+        query = (
+            select(CartItem)
+            .where(CartItem.cart_id == cart_id)
+            .order_by(CartItem.added_at, CartItem.product_id)
+        )
+        return list((await self._session.scalars(query)).all())
+
+    async def set_item(self, cart_id: int, product_id: int, quantity: int, price: int) -> None:
+        """Set the quantity; an existing line keeps the price it was added at."""
+        statement = insert(CartItem).values(
+            cart_id=cart_id, product_id=product_id, quantity=quantity, price_cents_when_added=price
+        )
+        await self._session.execute(
+            statement.on_conflict_do_update(
+                index_elements=[CartItem.cart_id, CartItem.product_id],
+                set_={"quantity": statement.excluded.quantity},
+            )
+        )
+        await self.touch(cart_id)
+
+    async def delete_item(self, cart_id: int, product_id: int) -> None:
+        await self._session.execute(
+            delete(CartItem).where(CartItem.cart_id == cart_id, CartItem.product_id == product_id)
+        )
+        await self.touch(cart_id)
+
+    async def accept_prices(self, cart_id: int, prices: Mapping[int, int]) -> None:
+        for product_id, price in prices.items():
+            await self._session.execute(
+                update(CartItem)
+                .where(CartItem.cart_id == cart_id, CartItem.product_id == product_id)
+                .values(price_cents_when_added=price)
+            )
+        await self.touch(cart_id)
+
+    async def merge_item(
+        self, cart_id: int, product_id: int, quantity: int, price: int, cap: int
+    ) -> None:
+        """Add a guest line; same product: quantities are summed in the database (no lost
+        update between concurrent merges) and limited to `cap`."""
+        statement = insert(CartItem).values(
+            cart_id=cart_id,
+            product_id=product_id,
+            quantity=min(quantity, cap),
+            price_cents_when_added=price,
+        )
+        await self._session.execute(
+            statement.on_conflict_do_update(
+                index_elements=[CartItem.cart_id, CartItem.product_id],
+                set_={"quantity": func.least(CartItem.quantity + statement.excluded.quantity, cap)},
+            )
+        )
+
+    async def delete_cart(self, cart_id: int) -> None:
+        await self._session.execute(delete(Cart).where(Cart.id == cart_id))
+
+    async def clear(self, cart_id: int) -> None:
+        await self._session.execute(delete(CartItem).where(CartItem.cart_id == cart_id))
+        await self.touch(cart_id)
+
+    async def touch(self, cart_id: int) -> None:
+        await self._session.execute(
+            update(Cart).where(Cart.id == cart_id).values(updated_at=func.now())
+        )
+
+    async def wishlist(self, user_id: int) -> list[WishlistItem]:
+        query = (
+            select(WishlistItem)
+            .where(WishlistItem.user_id == user_id)
+            .order_by(WishlistItem.added_at.desc(), WishlistItem.product_id)
+        )
+        return list((await self._session.scalars(query)).all())
+
+    async def add_wish(self, user_id: int, product_id: int) -> None:
+        await self._session.execute(
+            insert(WishlistItem)
+            .values(user_id=user_id, product_id=product_id)
+            .on_conflict_do_nothing()
+        )
+
+    async def remove_wish(self, user_id: int, product_id: int) -> None:
+        await self._session.execute(
+            delete(WishlistItem).where(
+                WishlistItem.user_id == user_id, WishlistItem.product_id == product_id
+            )
+        )

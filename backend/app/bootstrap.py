@@ -14,6 +14,7 @@ from app.database.engine import Database
 from app.database.redis import RedisStore
 from app.modules.auth.components import build_auth_components
 from app.modules.auth.sessions import Clock, utc_now
+from app.modules.cart.hooks import guest_cart_merger
 from app.platform.rate_limit import RateLimiter, RateRules
 
 
@@ -32,7 +33,13 @@ def wire_components(
     app.state.database = database
     redis = RedisStore(settings)
     app.state.redis = redis
-    app.state.auth = build_auth_components(settings, redis, clock=clock, hasher=password_hasher)
+    app.state.auth = build_auth_components(
+        settings,
+        redis,
+        clock=clock,
+        hasher=password_hasher,
+        sign_in_hooks=[guest_cart_merger(database, settings.cart_max_quantity_per_item)],
+    )
     app.state.rate_limiter = RateLimiter(redis)
     app.state.rate_rules = RateRules.from_settings(settings)
     readiness: Readiness = app.state.readiness
