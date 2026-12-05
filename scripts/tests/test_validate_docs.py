@@ -113,8 +113,8 @@ class MutationTests(MutationCase):
         self.assert_reported("unknown PRD IDs: ['FR-PLAT-099']")
 
     def test_unknown_task(self) -> None:
-        self.mutate("docs/DECISIONS.md", "| UD-08 | Session store | SHOP-030 |",
-                    "| UD-08 | Session store | SHOP-321 |")
+        self.mutate("docs/DECISIONS.md", "| UD-04 | Background job runner | SHOP-051 |",
+                    "| UD-04 | Background job runner | SHOP-321 |")
         self.assert_reported("unknown tasks: ['SHOP-321']")
 
     def test_dependency_cycle(self) -> None:
