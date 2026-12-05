@@ -1046,6 +1046,69 @@
         }
       }
     },
+    "/api/v1/orders": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Place an order from the cart with a simulated payment outcome",
+        "description": "201 for a new order (also when the simulated payment failed: the order is then\n`payment_failed`); 200 when the same key and body were already processed.",
+        "operationId": "orders_place",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "description": "Client-generated unique key (16 to 64 characters of A-Z a-z 0-9 _ -).",
+              "title": "Idempotency-Key"
+            },
+            "description": "Client-generated unique key (16 to 64 characters of A-Z a-z 0-9 _ -)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceOrderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "An identical earlier submission: the original order is returned."
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "CSRF validation failed (problem details)."
+          },
+          "409": {
+            "description": "`cart_empty`, `cart_changed`, `out_of_stock` or `idempotency_key_reused` (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or Idempotency-Key header (problem details)."
+          }
+        }
+      }
+    },
     "/health/live": {
       "get": {
         "tags": [
@@ -1647,6 +1710,142 @@
         ],
         "title": "LivenessResponse"
       },
+      "OrderItemResponse": {
+        "properties": {
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "product_name": {
+            "type": "string",
+            "title": "Product Name"
+          },
+          "unit_price_cents": {
+            "type": "integer",
+            "title": "Unit Price Cents"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity"
+          },
+          "line_total_cents": {
+            "type": "integer",
+            "title": "Line Total Cents"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sku",
+          "product_name",
+          "unit_price_cents",
+          "quantity",
+          "line_total_cents"
+        ],
+        "title": "OrderItemResponse"
+      },
+      "OrderResponse": {
+        "properties": {
+          "order_number": {
+            "type": "string",
+            "title": "Order Number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_payment",
+              "paid",
+              "payment_failed",
+              "processing",
+              "shipped",
+              "delivered",
+              "cancelled",
+              "refunded"
+            ],
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrderItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "subtotal_cents": {
+            "type": "integer",
+            "title": "Subtotal Cents"
+          },
+          "shipping_cents": {
+            "type": "integer",
+            "title": "Shipping Cents"
+          },
+          "total_cents": {
+            "type": "integer",
+            "title": "Total Cents"
+          },
+          "shipping_method": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "express"
+            ],
+            "title": "Shipping Method"
+          },
+          "shipping_address": {
+            "$ref": "#/components/schemas/ShippingAddress"
+          },
+          "tracking_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracking Number",
+            "description": "Simulated tracking number, once paid."
+          },
+          "payment_outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "approved",
+                  "declined",
+                  "processing_error"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Outcome",
+            "description": "Outcome of the last simulated payment attempt."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "order_number",
+          "status",
+          "created_at",
+          "items",
+          "subtotal_cents",
+          "shipping_cents",
+          "total_cents",
+          "shipping_method",
+          "shipping_address",
+          "tracking_number",
+          "payment_outcome"
+        ],
+        "title": "OrderResponse"
+      },
       "Pagination": {
         "properties": {
           "page": {
@@ -1704,6 +1903,47 @@
           "new_password"
         ],
         "title": "PasswordChangeRequest"
+      },
+      "PlaceOrderRequest": {
+        "properties": {
+          "shipping_address": {
+            "$ref": "#/components/schemas/ShippingAddress"
+          },
+          "shipping_method": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "express"
+            ],
+            "title": "Shipping Method"
+          },
+          "payment_outcome": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "declined",
+              "processing_error"
+            ],
+            "title": "Payment Outcome",
+            "description": "The simulated payment result the customer chooses; no card data exists."
+          },
+          "expected_total_cents": {
+            "type": "integer",
+            "maximum": 2000000000.0,
+            "minimum": 0.0,
+            "title": "Expected Total Cents",
+            "description": "Total (subtotal plus shipping) the customer confirmed, in USD cents."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "shipping_address",
+          "shipping_method",
+          "payment_outcome",
+          "expected_total_cents"
+        ],
+        "title": "PlaceOrderRequest"
       },
       "PriceRange": {
         "properties": {
@@ -2165,6 +2405,74 @@
         ],
         "title": "SetQuantityRequest",
         "description": "No price field exists: a client-supplied price is rejected as an unknown field."
+      },
+      "ShippingAddress": {
+        "properties": {
+          "full_name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Full Name"
+          },
+          "line1": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Line1"
+          },
+          "line2": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line2"
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "City"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "postal_code": {
+            "type": "string",
+            "maxLength": 12,
+            "minLength": 2,
+            "pattern": "^[A-Za-z0-9 -]+$",
+            "title": "Postal Code"
+          },
+          "country_code": {
+            "type": "string",
+            "title": "Country Code",
+            "description": "ISO 3166-1 alpha-2, e.g. US."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "full_name",
+          "line1",
+          "city",
+          "postal_code",
+          "country_code"
+        ],
+        "title": "ShippingAddress"
       },
       "SignInRequest": {
         "properties": {

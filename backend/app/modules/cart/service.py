@@ -9,7 +9,7 @@ from __future__ import annotations
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.cart import presenters
-from app.modules.cart.domain import CartOwner, merge_cap
+from app.modules.cart.domain import CartOwner, CheckoutLine, merge_cap
 from app.modules.cart.errors import (
     InsufficientStockError,
     ProductUnavailableError,
@@ -101,6 +101,18 @@ class CartService:
             await self._repository.touch(target)
         await self._repository.delete_cart(guest_id)
         await self._session.commit()
+
+    async def checkout_lines(self, user_id: int) -> list[CheckoutLine]:
+        """The customer's cart lines for checkout (orders module); empty without a cart."""
+        cart_id = await self._repository.cart_id(CartOwner(user_id=user_id))
+        items = await self._repository.items(cart_id) if cart_id is not None else []
+        return [CheckoutLine(item.product_id, item.quantity) for item in items]
+
+    async def clear_cart(self, user_id: int) -> None:
+        """Empty the customer's cart after an order was paid; the caller commits."""
+        cart_id = await self._repository.cart_id(CartOwner(user_id=user_id))
+        if cart_id is not None:
+            await self._repository.clear(cart_id)
 
     async def _build(self, cart_id: int | None) -> CartResponse:
         items = await self._repository.items(cart_id) if cart_id is not None else []

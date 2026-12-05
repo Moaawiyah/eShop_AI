@@ -15,6 +15,7 @@ from app.database.redis import RedisStore
 from app.modules.auth.components import build_auth_components
 from app.modules.auth.sessions import Clock, utc_now
 from app.modules.cart.hooks import guest_cart_merger
+from app.modules.payments import PaymentSimulator
 from app.platform.rate_limit import RateLimiter, RateRules
 
 
@@ -40,6 +41,7 @@ def wire_components(
         hasher=password_hasher,
         sign_in_hooks=[guest_cart_merger(database, settings.cart_max_quantity_per_item)],
     )
+    app.state.payment_authorizer = PaymentSimulator()  # the payment port (tests may replace)
     app.state.rate_limiter = RateLimiter(redis)
     app.state.rate_rules = RateRules.from_settings(settings)
     readiness: Readiness = app.state.readiness

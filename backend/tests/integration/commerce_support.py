@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
+import httpx2 as httpx
 from fastapi import FastAPI
-from sqlalchemy import update
+from sqlalchemy import Engine, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import Settings
@@ -66,6 +68,47 @@ async def set_price(session: AsyncSession, product_id: int, price_cents: int) ->
 async def set_status(session: AsyncSession, product_id: int, status: str) -> None:
     await session.execute(update(Product).where(Product.id == product_id).values(status=status))
     await session.commit()
+
+
+ORDERS = "/api/v1/orders"
+STANDARD_SHIPPING = 599
+ADDRESS = {
+    "full_name": "Ada Lovelace",
+    "line1": "1 Example Street",
+    "city": "Springfield",
+    "postal_code": "12345",
+    "country_code": "US",
+}
+
+
+def unique_key() -> str:
+    return "key-" + secrets.token_hex(12)
+
+
+def order_body(total: int, **overrides: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "shipping_address": ADDRESS,
+        "shipping_method": "standard",
+        "payment_outcome": "approved",
+        "expected_total_cents": total,
+    }
+    return {**body, **overrides}
+
+
+async def place(
+    client: httpx.AsyncClient, body: dict[str, Any], key: str | None = None
+) -> httpx.Response:
+    return await client.post(ORDERS, json=body, headers={"Idempotency-Key": key or unique_key()})
+
+
+async def add_to_cart(client: httpx.AsyncClient, product_id: int, quantity: int) -> None:
+    response = await client.put(f"/api/v1/cart/items/{product_id}", json={"quantity": quantity})
+    assert response.status_code == 200, response.text
+
+
+def scalar(engine: Engine, sql: str, **params: Any) -> Any:
+    with engine.connect() as conn:
+        return conn.execute(text(sql), params).scalar_one()
 
 
 @asynccontextmanager
