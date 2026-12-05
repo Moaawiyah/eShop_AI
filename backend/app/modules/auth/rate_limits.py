@@ -1,29 +1,55 @@
 """Auth rate limits (FR-AUTH-006, NFR-SEC-015, SECURITY section 9). All fail closed.
 
-Sign-in is counted per normalized account AND per client IP, so neither rotating
-accounts nor rotating addresses bypasses it; both counters are always updated.
+Sign-in counts FAILED attempts: every attempt is charged up front (atomically) and
+refunded when the sign-in succeeds. Three counters apply:
+- per account: 5 per minute, a plain window that never escalates, so an attacker
+  cannot lock the real user out for longer than a minute;
+- per (client IP, account) pair and per client IP: the same limit with progressive
+  back-off (lockout doubles up to the cap), so rotating accounts or hammering one
+  account from one address is slowed down for that address only.
 Registration is counted per IP. A Redis outage propagates as the central 503.
-Password changes use the same limit, counted per user ID (online guessing of the
-current password). Identifiers are hashed before they reach Redis.
+Password changes use the plain account limit, counted per user ID. Identifiers are
+hashed before they reach Redis.
 """
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated
 
 from fastapi import Depends, Request
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.modules.auth.dependencies import RequireCustomer
+from app.platform.rate_limit import RateRule
 from app.platform.rate_limit_http import client_ip, enforce, get_limiter, get_rules
 
+logger = logging.getLogger(__name__)
+SignInCharges = list[tuple[RateRule, str]]
 
-async def enforce_sign_in_limits(request: Request, email: str) -> None:
-    rules = get_rules(request)
-    await enforce(
-        get_limiter(request),
-        [(rules.signin_ip, client_ip(request)), (rules.signin_account, email)],
-        route="/auth/sign-in",
-    )
+
+async def enforce_sign_in_limits(request: Request, email: str) -> SignInCharges:
+    """Charge one attempt; raises 429 when limited. Pass the result to `refund_sign_in`."""
+    rules, ip = get_rules(request), client_ip(request)
+    charges: SignInCharges = [
+        (rules.signin_ip, ip),
+        (rules.signin_pair, f"{ip}|{email}"),
+        (rules.signin_account, email),
+    ]
+    await enforce(get_limiter(request), charges, route="/auth/sign-in")
+    return charges
+
+
+async def refund_sign_in(request: Request, charges: SignInCharges) -> None:
+    """A successful sign-in does not count. Best effort: a Redis failure here only means
+    the success is counted like a failure."""
+    limiter = get_limiter(request)
+    try:
+        for rule, identifier in charges:
+            await limiter.refund(rule, identifier)
+    except (RedisConnectionError, RedisTimeoutError):
+        logger.warning("Sign-in rate limit refund skipped: Redis unavailable")
 
 
 async def limit_registration(request: Request) -> None:

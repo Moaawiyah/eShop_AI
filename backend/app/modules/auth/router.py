@@ -18,6 +18,7 @@ from app.modules.auth.rate_limits import (
     PasswordChangeLimit,
     RegistrationLimit,
     enforce_sign_in_limits,
+    refund_sign_in,
 )
 from app.modules.auth.schemas import (
     CsrfResponse,
@@ -115,8 +116,9 @@ async def sign_in(
     current: CurrentSession,
     service: AuthServiceDep,
 ) -> SignInResponse:
-    await enforce_sign_in_limits(request, body.email)
+    charges = await enforce_sign_in_limits(request, body.email)
     result = await service.sign_in(email=body.email, password=body.password, previous=current)
+    await refund_sign_in(request, charges)  # only failures count
     set_session_cookie(response, _settings(request), result.session.token)
     user = result.user
     return SignInResponse(user=UserResponse(email=user.email, display_name=user.display_name))

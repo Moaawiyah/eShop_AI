@@ -108,3 +108,19 @@ async def test_redis_errors_propagate_to_the_caller(database_settings: Settings)
             await RateLimiter(down).hit(RateRule("test-down", 1, 60), "x")
     finally:
         await down.close()
+
+
+async def test_refund_gives_a_hit_back_but_never_below_zero(redis: RedisStore, who: str) -> None:
+    limiter, rule = RateLimiter(redis), RateRule("test-refund", 2, 60)
+    for _ in range(3):
+        await limiter.hit(rule, who)
+        await limiter.refund(rule, who)
+    await limiter.refund(rule, who)  # nothing to give back
+    assert [(await limiter.hit(rule, who)).allowed for _ in range(3)] == [True, True, False]
+
+
+async def test_plain_windows_never_escalate(redis: RedisStore, who: str) -> None:
+    limiter, rule = RateLimiter(redis), RateRule("test-plain-window", 1, 60)
+    await limiter.hit(rule, who)
+    waits = [(await limiter.hit(rule, who)).retry_after_seconds for _ in range(5)]
+    assert max(waits) <= 60

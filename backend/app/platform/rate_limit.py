@@ -12,7 +12,11 @@ Progressive back-off (rules with `backoff_max_seconds`): the hit that exceeds
 the limit starts a lockout of one window; every repeated violation doubles it
 (window, 2x, 4x, ...) up to the cap. While locked, attempts are refused without
 being counted. The strike counter decays after twice the cap. Rules without
-back-off simply refuse until their window ends.
+back-off simply refuse until their window ends and never escalate.
+
+`refund` gives back one hit, so that rules can count FAILED attempts only: the
+caller charges every attempt up front (atomic, no check-then-act race) and refunds
+it when the attempt succeeds.
 """
 
 from __future__ import annotations
@@ -57,9 +61,21 @@ class RateDecision:
     retry_after_seconds: int = 0
 
 
+REFUND_SCRIPT = """
+local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+if count > 0 then return redis.call('DECR', KEYS[1]) end
+return 0
+"""
+
+
 @dataclass(frozen=True, slots=True)
 class RateRules:
+    """Sign-in: the per-account limit is a plain window of failed attempts (it cannot be
+    escalated by an attacker to lock the real user out); progressive back-off applies to
+    the client IP and to the (client IP, account) pair only."""
+
     signin_ip: RateRule
+    signin_pair: RateRule
     signin_account: RateRule
     registration: RateRule
     search: RateRule
@@ -70,7 +86,8 @@ class RateRules:
         cap = settings.rate_limit_backoff_max_seconds
         return cls(
             signin_ip=RateRule("signin-ip", per_minute, 60, cap),
-            signin_account=RateRule("signin-account", per_minute, 60, cap),
+            signin_pair=RateRule("signin-pair", per_minute, 60, cap),
+            signin_account=RateRule("signin-account", per_minute, 60),
             registration=RateRule("registration", settings.rate_limit_registration_per_hour, 3600),
             search=RateRule("search", settings.rate_limit_search_per_minute, 60),
         )
@@ -79,6 +96,7 @@ class RateRules:
 class RateLimiter:
     def __init__(self, redis: RedisStore) -> None:
         self._script = redis.client.register_script(SCRIPT)
+        self._refund = redis.client.register_script(REFUND_SCRIPT)
 
     @staticmethod
     def _keys(rule: RateRule, identifier: str) -> list[str]:
@@ -94,3 +112,7 @@ class RateLimiter:
         if allowed:
             return RateDecision(True)
         return RateDecision(False, max(1, math.ceil(int(wait_ms) / 1000)))
+
+    async def refund(self, rule: RateRule, identifier: str) -> None:
+        """Give back one counted hit (never below zero); a lockout already set stays."""
+        await self._refund(keys=self._keys(rule, identifier)[:1])

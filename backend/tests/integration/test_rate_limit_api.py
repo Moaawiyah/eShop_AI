@@ -98,6 +98,77 @@ async def test_address_limit_holds_when_the_attacker_rotates_accounts(
     assert codes == [401] * 5 + [429]
 
 
+async def delete_counters(settings: Settings, rule: RateRule, identifier: str, *parts: int) -> None:
+    """Simulate the end of a window (0) or lockout (1) by deleting its Redis key."""
+    redis = RedisStore(settings)
+    try:
+        keys = RateLimiter._keys(rule, identifier)
+        await redis.client.delete(*(keys[i] for i in parts))
+    finally:
+        await redis.close()
+
+
+async def test_successful_sign_ins_do_not_count(database_settings: Settings) -> None:
+    settings = limited(database_settings, rate_limit_signin_per_minute=2)
+    email = unique_email()
+    async with running_app(settings) as (_, client):
+        await register(client, email)
+        codes = [(await sign_in(client, email)).status_code for _ in range(8)]
+        assert codes == [200] * 8
+        assert (await sign_in(client, email, "wrong password!")).status_code == 401
+        assert (await sign_in(client, email)).status_code == 200  # still within two failures
+
+
+async def test_an_attacker_cannot_escalate_the_victims_account_lockout(
+    database_settings: Settings,
+) -> None:
+    """Back-off is per (address, account) and per address; the account itself only has
+    the plain one-minute window, so other addresses are never locked out for longer."""
+    settings = limited(database_settings, rate_limit_signin_per_minute=5)
+    rules = RateRules.from_settings(settings)
+    victim = unique_email()
+    attacker_ip, owner_ip = random_ip(), random_ip()
+    async with running_app(settings, client_ip=owner_ip) as (_, owner):
+        await register(owner, victim)
+    async with running_app(settings, client_ip=attacker_ip) as (_, attacker):
+        for _ in range(5):
+            await sign_in(attacker, victim, "wrong password!")
+        first = await sign_in(attacker, victim, "wrong password!")
+        assert first.status_code == 429
+        assert int(first.headers["retry-after"]) <= 60
+        # The attacker keeps going: their own address and pair lockouts escalate...
+        for lock_index in (1,):
+            await delete_counters(settings, rules.signin_ip, attacker_ip, lock_index)
+            await delete_counters(
+                settings, rules.signin_pair, f"{attacker_ip}|{victim}", lock_index
+            )
+        for _ in range(5):
+            await sign_in(attacker, victim, "wrong password!")
+        second = await sign_in(attacker, victim, "wrong password!")
+        assert int(second.headers["retry-after"]) > 60
+    # ...but the owner, from another address, is held back by the plain window only.
+    async with running_app(settings, client_ip=owner_ip) as (_, owner):
+        blocked = await sign_in(owner, victim)
+        assert blocked.status_code == 429
+        assert int(blocked.headers["retry-after"]) <= 60
+        await delete_counters(settings, rules.signin_account, victim, 0)  # the minute passes
+        assert (await sign_in(owner, victim)).status_code == 200
+
+
+async def test_the_per_address_back_off_still_escalates(database_settings: Settings) -> None:
+    settings = limited(database_settings, rate_limit_signin_per_minute=5)
+    rules, ip = RateRules.from_settings(settings), random_ip()
+    waits = []
+    async with running_app(settings, client_ip=ip) as (_, client):
+        for _ in range(3):
+            for _ in range(5):
+                await sign_in(client, unique_email(), "wrong password!")
+            blocked = await sign_in(client, unique_email(), "wrong password!")
+            waits.append(int(blocked.headers["retry-after"]))
+            await delete_counters(settings, rules.signin_ip, ip, 1)
+    assert waits == [60, 120, 240]
+
+
 async def test_a_limited_client_does_not_affect_others(database_settings: Settings) -> None:
     settings = limited(database_settings, rate_limit_signin_per_minute=2)
     async with running_app(settings) as (_, noisy), running_app(settings) as (_, calm):

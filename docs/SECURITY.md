@@ -96,6 +96,8 @@ STRIDE summary per boundary; the condensed version is in
 | T-16 | Over-privileged cloud credentials | TB-6 | Low | High | OIDC, least-privilege roles, no long-lived keys | Deferred, SHOP-094 |
 | T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Planned, SHOP-041 |
 | T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits planned, SHOP-054 |
+| T-19 | Rate-limit evasion by spoofing `X-Forwarded-For` | TB-1, TB-2 | Medium | Medium | Trust the header only from configured proxies; rightmost untrusted entry; shared environments put an edge proxy in front of the frontend; per-account limits independent of the address | Backend side implemented (SHOP-033, ADR-0014); edge proxy required before any shared environment (M10) |
+| T-20 | Account lockout denial of service through failed sign-ins | TB-2 | Medium | Medium | Per-account limit is a plain one-minute window of failed attempts; back-off keyed on address and (address, account) only | Implemented (SHOP-033, ADR-0014) |
 
 Likelihood and impact are qualitative and reviewed at each milestone exit.
 
@@ -219,10 +221,11 @@ planned (SHOP-054). Gatekeeper is described in
 (SHOP-033); assistant and provider limits follow with SHOP-054.
 Authentication limits apply to both the account identifier and the client IP
 address, so neither rotating accounts nor rotating addresses bypasses them.
+The design choices are recorded in [ADR-0014](adr/0014-redis-rate-limiter.md).
 
 | Endpoint | Limit |
 |---|---|
-| Sign-in | 5 requests per minute, counted separately per account identifier and per client IP address, with progressive back-off |
+| Sign-in | 5 failed attempts per minute per account identifier (plain window, never escalates); 5 per minute per client IP address and per (client IP, account) pair, both with progressive back-off. Successful sign-ins do not count |
 | Registration | 10 requests per hour per client IP address |
 | Search | 60 requests per minute per client IP address |
 | Assistant | 30 requests per session per hour (NFR-AI-014) |
@@ -238,19 +241,29 @@ Implementation notes (SHOP-033):
   one atomic Lua script per attempt, so all instances share them
   (`backend/app/platform/rate_limit.py`). Over the limit: `429` problem
   `rate_limited` with `Retry-After` (seconds) and a `rate_limited` security event.
-- Sign-in back-off: the first violation locks the key for one window (60 s); every
-  repeated violation doubles the lockout up to `RATE_LIMIT_BACKOFF_MAX_SECONDS`
-  (default 900 s). Locked attempts are refused, even with the correct password, and are
-  not counted. Password changes use the same limit, counted per user.
+- Sign-in counts failed attempts: each attempt is charged up front and refunded when
+  the sign-in succeeds. The per-account counter is a plain one-minute window (the 6th
+  failed attempt within a minute is refused with 429, even with the correct password,
+  AC-003); it never escalates, so an attacker cannot lock the real user out for longer
+  than a minute (T-20). Progressive back-off applies to the client IP and to the
+  (client IP, account) pair only: the first violation locks the key for one window
+  (60 s) and every repeated violation doubles the lockout up to
+  `RATE_LIMIT_BACKOFF_MAX_SECONDS` (default 900 s); locked attempts are not counted.
+  Password changes use the plain account limit, counted per user.
 - Search: `GET /api/v1/search` and `GET /api/v1/products` with `q`, per client IP.
 - Client address: Uvicorn applies `X-Forwarded-For` only when the direct peer is in
   `FORWARDED_ALLOW_IPS` (default loopback; Compose: the frontend container's fixed
-  address). `*` is refused. Limits of this design: Next.js keeps a client-supplied
-  `X-Forwarded-For` instead of replacing it with the socket address, so a client that
-  reaches the frontend directly can choose its own address and evade the per-IP limits
-  (the per-account sign-in limit still holds). In shared environments a trusted CDN or
-  load balancer in front of the frontend must overwrite the header. Clients behind one NAT
-  share a limit.
+  address) and takes the rightmost entry that is not a trusted proxy. `*` is refused.
+  Clients behind one NAT share the per-address limits.
+- **X-Forwarded-For spoofing (T-19).** Next.js sets `x-forwarded-for` from the socket
+  only when the header is absent, and a route handler cannot see the socket, so a client
+  that reaches the frontend directly can choose the address the backend sees and evade
+  the per-address limits. This is accepted and mitigated by deployment, not code:
+  (a) locally the frontend binds to 127.0.0.1, so only the developer can spoof;
+  (b) shared environments MUST put an edge proxy (CDN or load balancer) in front of the
+  frontend that appends the real client address: the backend then uses the rightmost
+  untrusted entry, which is that real address (tested with the chain `spoofed, real`);
+  (c) per-account limits do not use the address and are unaffected.
 - Redis restarts reset all counters (no persistence, ADR-0012).
 
 ## 10. External Integrations and the Internal SDK
