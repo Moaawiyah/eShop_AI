@@ -11,9 +11,9 @@ from app.modules.orders.schemas import (
     OrderDetailResponse,
     OrderItemResponse,
     OrderListResponse,
+    OrderPagination,
     OrderResponse,
     OrderSummary,
-    Pagination,
     TimelineEntry,
 )
 from app.modules.orders.tracking import TimelineItem
@@ -92,5 +92,7 @@ def order_list(
             )
             for o in orders
         ],
-        pagination=Pagination(page=page, page_size=page_size, total_items=total, total_pages=pages),
+        pagination=OrderPagination(
+            page=page, page_size=page_size, total_items=total, total_pages=pages
+        ),
     )

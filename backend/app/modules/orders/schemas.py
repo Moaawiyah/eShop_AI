@@ -105,7 +105,7 @@ class OrderSummary(Model):
     tracking_number: str | None
 
 
-class Pagination(Model):
+class OrderPagination(Model):
     page: int
     page_size: int
     total_items: int
@@ -114,4 +114,4 @@ class Pagination(Model):
 
 class OrderListResponse(Model):
     items: list[OrderSummary]
-    pagination: Pagination
+    pagination: OrderPagination

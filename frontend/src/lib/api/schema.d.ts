@@ -842,7 +842,18 @@ export interface components {
         OrderListResponse: {
             /** Items */
             items: components["schemas"]["OrderSummary"][];
-            pagination: components["schemas"]["app__modules__orders__schemas__Pagination"];
+            pagination: components["schemas"]["OrderPagination"];
+        };
+        /** OrderPagination */
+        OrderPagination: {
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total Items */
+            total_items: number;
+            /** Total Pages */
+            total_pages: number;
         };
         /** OrderResponse */
         OrderResponse: {
@@ -906,6 +917,23 @@ export interface components {
             item_count: number;
             /** Tracking Number */
             tracking_number: string | null;
+        };
+        /** Pagination */
+        Pagination: {
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total Items */
+            total_items: number;
+            /** Total Pages */
+            total_pages: number;
+            /**
+             * Total Items Capped
+             * @description True when the keywords matched more products than a search keeps: results, counts and facets then cover only the most relevant matches.
+             * @default false
+             */
+            total_items_capped: boolean;
         };
         /** PasswordChangeRequest */
         PasswordChangeRequest: {
@@ -1027,7 +1055,7 @@ export interface components {
         ProductListResponse: {
             /** Items */
             items: components["schemas"]["ProductSummary"][];
-            pagination: components["schemas"]["app__modules__catalog__schemas__Pagination"];
+            pagination: components["schemas"]["Pagination"];
             facets: components["schemas"]["Facets"];
         };
         /** ProductSummary */
@@ -1254,34 +1282,6 @@ export interface components {
         WishlistResponse: {
             /** Items */
             items: components["schemas"]["WishlistEntry"][];
-        };
-        /** Pagination */
-        app__modules__catalog__schemas__Pagination: {
-            /** Page */
-            page: number;
-            /** Page Size */
-            page_size: number;
-            /** Total Items */
-            total_items: number;
-            /** Total Pages */
-            total_pages: number;
-            /**
-             * Total Items Capped
-             * @description True when the keywords matched more products than a search keeps: results, counts and facets then cover only the most relevant matches.
-             * @default false
-             */
-            total_items_capped: boolean;
-        };
-        /** Pagination */
-        app__modules__orders__schemas__Pagination: {
-            /** Page */
-            page: number;
-            /** Page Size */
-            page_size: number;
-            /** Total Items */
-            total_items: number;
-            /** Total Pages */
-            total_pages: number;
         };
     };
     responses: never;

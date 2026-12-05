@@ -2547,7 +2547,7 @@
             "title": "Items"
           },
           "pagination": {
-            "$ref": "#/components/schemas/app__modules__orders__schemas__Pagination"
+            "$ref": "#/components/schemas/OrderPagination"
           }
         },
         "additionalProperties": false,
@@ -2557,6 +2557,35 @@
           "pagination"
         ],
         "title": "OrderListResponse"
+      },
+      "OrderPagination": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total_items": {
+            "type": "integer",
+            "title": "Total Items"
+          },
+          "total_pages": {
+            "type": "integer",
+            "title": "Total Pages"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "page",
+          "page_size",
+          "total_items",
+          "total_pages"
+        ],
+        "title": "OrderPagination"
       },
       "OrderResponse": {
         "properties": {
@@ -2717,6 +2746,41 @@
           "tracking_number"
         ],
         "title": "OrderSummary"
+      },
+      "Pagination": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total_items": {
+            "type": "integer",
+            "title": "Total Items"
+          },
+          "total_pages": {
+            "type": "integer",
+            "title": "Total Pages"
+          },
+          "total_items_capped": {
+            "type": "boolean",
+            "title": "Total Items Capped",
+            "description": "True when the keywords matched more products than a search keeps: results, counts and facets then cover only the most relevant matches.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "page",
+          "page_size",
+          "total_items",
+          "total_pages"
+        ],
+        "title": "Pagination"
       },
       "PasswordChangeRequest": {
         "properties": {
@@ -3054,7 +3118,7 @@
             "title": "Items"
           },
           "pagination": {
-            "$ref": "#/components/schemas/app__modules__catalog__schemas__Pagination"
+            "$ref": "#/components/schemas/Pagination"
           },
           "facets": {
             "$ref": "#/components/schemas/Facets"
@@ -3626,70 +3690,6 @@
           "items"
         ],
         "title": "WishlistResponse"
-      },
-      "app__modules__catalog__schemas__Pagination": {
-        "properties": {
-          "page": {
-            "type": "integer",
-            "title": "Page"
-          },
-          "page_size": {
-            "type": "integer",
-            "title": "Page Size"
-          },
-          "total_items": {
-            "type": "integer",
-            "title": "Total Items"
-          },
-          "total_pages": {
-            "type": "integer",
-            "title": "Total Pages"
-          },
-          "total_items_capped": {
-            "type": "boolean",
-            "title": "Total Items Capped",
-            "description": "True when the keywords matched more products than a search keeps: results, counts and facets then cover only the most relevant matches.",
-            "default": false
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "page",
-          "page_size",
-          "total_items",
-          "total_pages"
-        ],
-        "title": "Pagination"
-      },
-      "app__modules__orders__schemas__Pagination": {
-        "properties": {
-          "page": {
-            "type": "integer",
-            "title": "Page"
-          },
-          "page_size": {
-            "type": "integer",
-            "title": "Page Size"
-          },
-          "total_items": {
-            "type": "integer",
-            "title": "Total Items"
-          },
-          "total_pages": {
-            "type": "integer",
-            "title": "Total Pages"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "page",
-          "page_size",
-          "total_items",
-          "total_pages"
-        ],
-        "title": "Pagination"
       }
     }
   }
