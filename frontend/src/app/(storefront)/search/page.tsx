@@ -11,7 +11,7 @@ import {
   type RawParams,
 } from "@/lib/catalog/listing-state";
 import { load } from "@/lib/catalog/load";
-import { fetchListing } from "@/lib/catalog/server";
+import { fetchListing, loadTopLevelMap } from "@/lib/catalog/server";
 
 type PageProps = { searchParams: Promise<RawParams> };
 
@@ -53,6 +53,7 @@ export default async function SearchPage({ searchParams }: PageProps) {
       route={route}
       state={state}
       data={list.data}
+      topLevel={await loadTopLevelMap()}
       breadcrumbs={<Breadcrumbs path={[]} current="Search results" />}
       heading={
         <h1 className="text-title font-semibold">Results for “{state.q}”</h1>

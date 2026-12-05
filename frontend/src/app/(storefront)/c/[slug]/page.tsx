@@ -12,7 +12,11 @@ import {
 } from "@/lib/catalog/listing-state";
 import { load } from "@/lib/catalog/load";
 import { isValidSlug } from "@/lib/catalog/slug";
-import { fetchCategory, fetchListing } from "@/lib/catalog/server";
+import {
+  fetchCategory,
+  fetchListing,
+  loadTopLevelMap,
+} from "@/lib/catalog/server";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
@@ -53,6 +57,7 @@ export default async function CategoryPage({
       route={route}
       state={state}
       data={list.data}
+      topLevel={await loadTopLevelMap()}
       breadcrumbs={<Breadcrumbs path={category.data.path} />}
       heading={
         <h1 className="text-title font-semibold">{category.data.name}</h1>

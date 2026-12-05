@@ -2,6 +2,7 @@
 import type {
   Facets,
   Pagination,
+  ProductDetail,
   ProductList,
   ProductSummary,
 } from "@/lib/api/models";
@@ -87,6 +88,57 @@ export function productList(overrides: Partial<ProductList> = {}): ProductList {
     items: [product()],
     pagination: pagination(),
     facets: facets(),
+    ...overrides,
+  };
+}
+
+export function detail(overrides: Partial<ProductDetail> = {}): ProductDetail {
+  const base = product();
+  const image = base.image ?? {
+    url: "/demo/placeholders/laptops-computers.svg",
+    alt_text: base.name,
+    license: "CC0-1.0",
+    attribution: "eShop_AI synthetic placeholder image",
+  };
+  return {
+    ...base,
+    sku: "LC-GL-0001",
+    description: "A 15.6 inch gaming laptop.",
+    category_path: [
+      { slug: "laptops-computers", name: "Laptops & Computers" },
+      { slug: "laptops", name: "Laptops" },
+      { slug: "gaming-laptops", name: "Gaming Laptops" },
+    ],
+    specifications: [
+      {
+        key: "ram_gb",
+        name: "Memory",
+        value: 16,
+        unit: "GB",
+        display: "16 GB",
+      },
+      {
+        key: "cpu",
+        name: "Processor",
+        value: "Vexel V9",
+        unit: null,
+        display: "Vexel V9",
+      },
+    ],
+    images: [
+      image,
+      { ...image, url: "/demo/placeholders/audio.svg", alt_text: "Side view" },
+    ],
+    reviews: [
+      {
+        author_display_name: "Demo shopper Rosa",
+        rating: 3,
+        title: "Heavy to carry",
+        body: "Bulkier than expected.",
+        created_at: "2025-09-17T12:00:00Z",
+        is_demo: true,
+      },
+    ],
     ...overrides,
   };
 }

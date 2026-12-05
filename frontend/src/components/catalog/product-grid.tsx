@@ -1,4 +1,4 @@
-import type { ProductSummary } from "@/lib/api/models";
+import type { CategoryRef, ProductSummary } from "@/lib/api/models";
 import { cn } from "@/lib/utils";
 
 import { ProductCard } from "./product-card";
@@ -8,9 +8,16 @@ type ProductGridProps = {
   label: string;
   /** Columns at the widest breakpoint. */
   wide?: boolean;
+  /** Leaf category slug to top-level category, enabling compare toggles. */
+  topLevel?: Readonly<Record<string, CategoryRef>>;
 };
 
-export function ProductGrid({ products, label, wide }: ProductGridProps) {
+export function ProductGrid({
+  products,
+  label,
+  wide,
+  topLevel,
+}: ProductGridProps) {
   return (
     <ul
       aria-label={label}
@@ -21,7 +28,10 @@ export function ProductGrid({ products, label, wide }: ProductGridProps) {
     >
       {products.map((product) => (
         <li key={product.slug} className="flex">
-          <ProductCard product={product} />
+          <ProductCard
+            product={product}
+            topCategory={topLevel?.[product.category.slug]}
+          />
         </li>
       ))}
     </ul>

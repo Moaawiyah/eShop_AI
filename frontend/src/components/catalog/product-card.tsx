@@ -1,6 +1,7 @@
 import Link from "next/link";
 
-import type { ProductSummary } from "@/lib/api/models";
+import { CompareToggle } from "@/components/compare/compare-toggle";
+import type { CategoryRef, ProductSummary } from "@/lib/api/models";
 
 import { AvailabilityBadge } from "./availability-badge";
 import { Price } from "./price";
@@ -10,7 +11,13 @@ import { RatingSummary } from "./rating-summary";
 const IMAGE_SIZES = "(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw";
 
 /** A crisp product tile; the whole card is one link via the stretched name link. */
-export function ProductCard({ product }: { product: ProductSummary }) {
+type ProductCardProps = {
+  product: ProductSummary;
+  /** Top-level category; the compare toggle is shown only when known. */
+  topCategory?: CategoryRef;
+};
+
+export function ProductCard({ product, topCategory }: ProductCardProps) {
   return (
     <article className="group relative flex w-full flex-col overflow-hidden rounded-2xl border bg-card text-card-foreground transition-shadow focus-within:ring-3 focus-within:ring-ring/50 hover:shadow-md">
       <div className="relative aspect-square bg-muted">
@@ -35,6 +42,17 @@ export function ProductCard({ product }: { product: ProductSummary }) {
             listPriceCents={product.list_price_cents}
           />
           <AvailabilityBadge availability={product.availability} />
+          {topCategory ? (
+            <CompareToggle
+              item={{
+                slug: product.slug,
+                name: product.name,
+                topSlug: topCategory.slug,
+                topName: topCategory.name,
+              }}
+              className="self-start"
+            />
+          ) : null}
         </div>
       </div>
     </article>
