@@ -10,6 +10,8 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from pydantic import BaseModel
+from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy.exc import OperationalError
 
 from app.core.errors import AppError
 from app.core.settings import Settings
@@ -55,5 +57,13 @@ def app(make_settings: Callable[..., Settings]) -> FastAPI:
     @application.get("/t/boom")
     async def boom() -> None:
         raise RuntimeError(LEAKY_MESSAGE)
+
+    @application.get("/t/database-down")
+    async def database_down() -> None:
+        raise OperationalError("SELECT 1", {}, Exception(LEAKY_MESSAGE))
+
+    @application.get("/t/redis-down")
+    async def redis_down() -> None:
+        raise RedisConnectionError(LEAKY_MESSAGE)
 
     return application

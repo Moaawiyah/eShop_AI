@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from app.core.settings import Settings
 from app.database.urls import application_url, connect_args, migration_url
@@ -52,3 +52,31 @@ def test_shared_environments_require_a_database_password(
     with pytest.raises(ValidationError, match="POSTGRES_PASSWORD"):
         make_settings(app_env=environment, allowed_origins=origins, postgres_password="")
     assert make_settings(app_env=environment, allowed_origins=origins).app_env == environment
+
+
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_shared_environments_require_a_redis_password(
+    make_settings: Callable[..., Settings], environment: str
+) -> None:
+    origins = ["https://shop.example"]
+    with pytest.raises(ValidationError, match="REDIS_PASSWORD"):
+        make_settings(app_env=environment, allowed_origins=origins, redis_password="")
+
+
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_migration_url_requires_its_password_in_shared_environments(
+    make_settings: Callable[..., Settings], environment: str
+) -> None:
+    """M2 security review: the backend starts without the migration password, but
+    migrations in a shared environment refuse to run without one."""
+    settings = make_settings(app_env=environment, allowed_origins=["https://shop.example"])
+    with pytest.raises(ValueError, match="POSTGRES_MIGRATION_PASSWORD"):
+        migration_url(settings)
+    ready = settings.model_copy(update={"postgres_migration_password": SecretStr("x")})
+    assert migration_url(ready).password == "x"
+
+
+def test_migration_url_allows_an_empty_password_locally(
+    make_settings: Callable[..., Settings],
+) -> None:
+    assert migration_url(make_settings(app_env="development")).password == ""

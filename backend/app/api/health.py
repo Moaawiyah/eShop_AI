@@ -4,8 +4,9 @@ Known limitation: Uvicorn stops accepting new connections when shutdown
 starts and runs the lifespan shutdown after in-flight requests finish, so
 within one process the 503 during shutdown only reaches in-flight or
 keep-alive requests; it matters mainly to orchestrator probes (M8).
-Readiness includes the database check (SHOP-023); Redis arrives in M3 and
-Watchdog checks in M8. Bodies deliberately contain only `status`: no version, host or config.
+Readiness requires the database (SHOP-023); a Redis outage is logged but
+keeps the instance ready (degraded, SHOP-030). Watchdog checks arrive in M8.
+Bodies deliberately contain only `status`: no version, host or config.
 """
 
 from __future__ import annotations

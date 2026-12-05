@@ -18,6 +18,8 @@ Architecture Decision Records (ADRs) live in [`docs/adr/`](adr/). Use the
 | [ADR-0009](adr/0009-typed-settings-feature-flags.md) | Typed settings for feature flags | Accepted | 2026-11-28 |
 | [ADR-0010](adr/0010-openapi-typescript-client.md) | OpenAPI type generation with a thin hand-written client | Accepted | 2026-11-28 |
 | [ADR-0011](adr/0011-postgresql-search-and-data-access.md) | PostgreSQL-native search and data access conventions | Accepted | 2026-12-01 |
+| [ADR-0012](adr/0012-redis-session-store.md) | Redis session store and rate-limit counters | Accepted | 2026-12-05 |
+| [ADR-0013](adr/0013-playwright-end-to-end-tests.md) | Playwright and axe-core for end-to-end and accessibility tests | Accepted | 2026-12-05 |
 
 ## Pending Decisions
 
@@ -32,11 +34,10 @@ they are made.
 | UD-04 | Background job runner | SHOP-051 |
 | UD-05 | Monthly AWS budget ceiling | Before cloud deployment |
 | UD-06 | LLM providers and daily token budget | SHOP-064 |
-| UD-08 | Session store | SHOP-030 |
 | UD-09 | Object storage for images | SHOP-051 (local), SHOP-093 (cloud) |
 | UD-10 | MCP transport and external exposure | SHOP-064 |
 | UD-11 | Repository visibility | Public, verified 2026-11-25 (SHOP-006); recorded in SHOP-008 |
-| UD-12 | Load-testing and end-to-end testing tools | SHOP-030 (end-to-end), M7 (load testing) |
+| UD-12 | Load-testing tool (end-to-end tool decided in ADR-0013) | SHOP-081 |
 | UD-15 | Local mail catcher | Before notification work |
 
 ## Process

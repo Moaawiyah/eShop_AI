@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.api.conftest import LEAKY_MESSAGE
 from tests.conftest import LogCapture
 
 PROBLEM = "application/problem+json"
@@ -85,3 +87,18 @@ def test_unexpected_error_is_generic(app: FastAPI, log_capture: LogCapture) -> N
     assert body["correlation_id"] == response.headers["X-Request-ID"]
     for forbidden in ("hunter2", "secret.py", "Traceback", "RuntimeError", "/srv"):
         assert forbidden not in response.text
+
+
+@pytest.mark.parametrize("path", ["/t/database-down", "/t/redis-down"])
+def test_data_store_outage_is_a_safe_503(app: FastAPI, log_capture: LogCapture, path: str) -> None:
+    """M2 acceptance follow-up: an unreachable PostgreSQL or Redis is retryable, not a 500."""
+    with TestClient(app) as client:
+        response = client.get(path)
+    body = response.json()
+    assert response.status_code == 503
+    assert response.headers["content-type"] == PROBLEM
+    assert response.headers["Retry-After"] == "5"
+    assert body["code"] == "service_unavailable"
+    assert body["correlation_id"] == response.headers["X-Request-ID"]
+    assert LEAKY_MESSAGE not in response.text
+    assert LEAKY_MESSAGE not in log_capture.text

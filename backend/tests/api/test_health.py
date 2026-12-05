@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.core.settings import Settings
 from app.database.engine import Database
+from app.database.redis import RedisStore
 from app.main import create_app
 from tests.conftest import LogCapture
 
@@ -139,5 +140,25 @@ def test_ready_is_503_when_the_database_check_fails(
     assert live.status_code == 200  # liveness never depends on the database
 
 
-def test_database_check_is_registered(health_app: FastAPI) -> None:
-    assert health_app.state.readiness.check_names == ["database"]
+def test_redis_outage_degrades_but_keeps_the_instance_ready(
+    make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ARCHITECTURE 12.5: catalog reads continue without Redis, so the instance
+    stays in rotation; the failed check is still evaluated (and logged)."""
+    calls: list[str] = []
+
+    async def down(_: object) -> bool:
+        calls.append("redis")
+        return False
+
+    monkeypatch.setattr(RedisStore, "ping", down)
+    with TestClient(create_app(make_settings(app_env="test"))) as client:
+        response = client.get("/health/ready")
+    assert (response.status_code, response.json()) == (200, {"status": "ready"})
+    assert calls == ["redis"]
+
+
+def test_database_is_critical_and_redis_is_not(health_app: FastAPI) -> None:
+    readiness = health_app.state.readiness
+    assert readiness.check_names == ["database", "redis"]
+    assert readiness.critical_check_names == ["database"]

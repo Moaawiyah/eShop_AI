@@ -13,6 +13,7 @@ import pytest
 from app.core.logging import JsonFormatter
 from app.core.settings import SHARED_ENVIRONMENTS, Settings, get_settings
 from app.database.engine import Database
+from app.database.redis import RedisStore
 
 SETTING_VARIABLES = (
     "APP_ENV",
@@ -37,6 +38,12 @@ SETTING_VARIABLES = (
     "DATABASE_MAX_OVERFLOW",
     "DATABASE_CONNECT_TIMEOUT_SECONDS",
     "DATABASE_STATEMENT_TIMEOUT_MS",
+    "REDIS_HOST",
+    "REDIS_PORT",
+    "REDIS_DB",
+    "REDIS_USER",
+    "REDIS_PASSWORD",
+    "REDIS_TIMEOUT_SECONDS",
 )
 
 
@@ -56,17 +63,18 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def stub_database_ping(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Outside integration tests no PostgreSQL runs: the readiness ping succeeds.
+    """Outside integration tests no PostgreSQL or Redis runs: readiness pings succeed.
 
     Tests of the not-ready path override it again; integration tests use the
     real ping against the test database.
     """
     if request.node.get_closest_marker("integration") is None:
 
-        async def ping(_: Database) -> bool:
+        async def ping(_: object) -> bool:
             return True
 
         monkeypatch.setattr(Database, "ping", ping)
+        monkeypatch.setattr(RedisStore, "ping", ping)
 
 
 @pytest.fixture
@@ -74,9 +82,10 @@ def make_settings() -> Callable[..., Settings]:
     """Build settings without reading any `.env` file."""
 
     def build(**values: Any) -> Settings:
-        # Shared environments require a database password; tests of that rule pass "".
+        # Shared environments require store passwords; tests of that rule pass "".
         if values.get("app_env") in SHARED_ENVIRONMENTS:
             values.setdefault("postgres_password", TEST_ONLY_PASSWORD)
+            values.setdefault("redis_password", TEST_ONLY_PASSWORD)
         return Settings(_env_file=None, **values)
 
     return build

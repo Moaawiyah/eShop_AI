@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from sqlalchemy.engine import URL
 
-from app.core.settings import Settings
+from app.core.settings import SHARED_ENVIRONMENTS, Settings
 
 DRIVER = "postgresql+psycopg"
 
@@ -25,11 +25,17 @@ def application_url(settings: Settings, database: str | None = None) -> URL:
 
 
 def migration_url(settings: Settings, database: str | None = None) -> URL:
-    """URL of the migration role: owns the schema."""
+    """URL of the migration role: owns the schema.
+
+    Only the migration entry point holds this password, so it is validated
+    here rather than in `Settings` (the backend must start without it)."""
+    password = settings.postgres_migration_password.get_secret_value()
+    if settings.app_env in SHARED_ENVIRONMENTS and not password:
+        raise ValueError("POSTGRES_MIGRATION_PASSWORD must be set in staging and production")
     return URL.create(
         DRIVER,
         username=settings.postgres_migration_user,
-        password=settings.postgres_migration_password.get_secret_value(),
+        password=password,
         host=settings.postgres_host,
         port=settings.postgres_port,
         database=database or settings.postgres_db,

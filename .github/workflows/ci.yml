@@ -76,13 +76,33 @@ jobs:
       POSTGRES_PASSWORD: ci-app-not-secret
       POSTGRES_MIGRATION_USER: eshop_migrator
       POSTGRES_MIGRATION_PASSWORD: ci-migrator-not-secret
-      # Integration tests fail instead of skipping when the database is missing.
+      REDIS_HOST: localhost
+      REDIS_PORT: "6379"
+      REDIS_USER: eshop_app
+      REDIS_PASSWORD: ci-redis-not-secret
+      # Integration tests fail instead of skipping when PostgreSQL or Redis is missing.
       REQUIRE_DATABASE_TESTS: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Not a service container: Redis must start with the same ACL script as Compose.
+      - name: Start Redis with the Compose ACL
+        working-directory: .
+        run: |
+          docker run -d --name redis --user redis --read-only --tmpfs /tmp:mode=1777 \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            -e REDIS_USER -e REDIS_PASSWORD -p 127.0.0.1:6379:6379 \
+            -v "$PWD/deployment/docker/redis:/opt/eshop/redis:ro" \
+            --entrypoint sh redis:8.12.1-trixie /opt/eshop/redis/start-redis.sh
+          for _ in $(seq 1 30); do
+            if docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" redis \
+              redis-cli --user "$REDIS_USER" ping 2>/dev/null | grep -q PONG; then exit 0; fi
+            sleep 1
+          done
+          docker logs redis
+          exit 1
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:

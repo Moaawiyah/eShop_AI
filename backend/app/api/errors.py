@@ -5,20 +5,36 @@ Bodies never contain input values, exception messages or stack traces.
 
 from __future__ import annotations
 
+import logging
 from http import HTTPStatus
 from typing import Any, cast
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.context import get_request_id
 from app.core.errors import AppError
 
+logger = logging.getLogger(__name__)
+
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 PROBLEM_TYPE_BASE = "https://eshop-ai.local/problems/"
 INTERNAL_ERROR_DETAIL = "An unexpected error occurred. Quote the correlation ID when reporting it."
+UNAVAILABLE_DETAIL = "The service is temporarily unavailable. Please try again shortly."
+RETRY_AFTER_SECONDS = "5"
+# Connection failures, timeouts and pool exhaustion of PostgreSQL and Redis.
+DEPENDENCY_ERRORS: tuple[type[Exception], ...] = (
+    OperationalError,
+    PoolTimeoutError,
+    RedisConnectionError,
+    RedisTimeoutError,
+)
 
 
 def problem_type(code: str) -> str:
@@ -99,6 +115,18 @@ def _app_error(_: Request, exc: Exception) -> JSONResponse:
     )
 
 
+def _dependency_unavailable(_: Request, exc: Exception) -> JSONResponse:
+    """A data store is unreachable or too slow: retryable 503 without details."""
+    logger.warning("Dependency unavailable (%s)", type(exc).__name__)
+    return problem_response(
+        status=503,
+        title="Service Unavailable",
+        code="service_unavailable",
+        detail=UNAVAILABLE_DETAIL,
+        headers={"Retry-After": RETRY_AFTER_SECONDS},
+    )
+
+
 def register_error_handlers(app: FastAPI) -> None:
     """Map framework and application errors to problem responses.
 
@@ -109,3 +137,5 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(AppError, _app_error)
+    for error_type in DEPENDENCY_ERRORS:
+        app.add_exception_handler(error_type, _dependency_unavailable)

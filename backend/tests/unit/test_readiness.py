@@ -45,3 +45,39 @@ async def test_evaluate_without_checks_follows_the_lifecycle() -> None:
     readiness = Readiness()
     readiness.mark_ready()
     assert await readiness.evaluate() is True
+
+
+@pytest.mark.anyio
+async def test_non_critical_checks_run_but_do_not_gate_readiness() -> None:
+    calls: list[str] = []
+
+    async def failing() -> bool:
+        calls.append("redis")
+        return False
+
+    async def healthy() -> bool:
+        calls.append("database")
+        return True
+
+    readiness = Readiness()
+    readiness.register_check("database", healthy)
+    readiness.register_check("redis", failing, critical=False)
+    readiness.mark_ready()
+    assert readiness.critical_check_names == ["database"]
+    assert await readiness.evaluate() is True
+    assert calls == ["database", "redis"]
+
+
+@pytest.mark.anyio
+async def test_a_failing_critical_check_fails_even_when_others_pass() -> None:
+    async def failing() -> bool:
+        return False
+
+    async def healthy() -> bool:
+        return True
+
+    readiness = Readiness()
+    readiness.register_check("database", failing)
+    readiness.register_check("redis", healthy, critical=False)
+    readiness.mark_ready()
+    assert await readiness.evaluate() is False
