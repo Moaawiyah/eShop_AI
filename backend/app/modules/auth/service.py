@@ -66,6 +66,8 @@ class AuthService:
         self, *, email: str, password: str, previous: SessionRecord | None
     ) -> SignInResult:
         user = await self._users.get_by_email(email)
+        # Read before verifying: a password change during verification bumps it.
+        generation = await self._sessions.current_generation(user.id) if user else None
         stored = user.password_hash if user else self._passwords.dummy_hash
         verified = await self._passwords.verify(stored, password)
         if user is None or not verified or not user.is_active:
@@ -75,7 +77,9 @@ class AuthService:
             await self._users.update_password_hash(
                 user.id, await self._passwords.hash(password), password_changed=False
             )
-        session = await self._sessions.create(user_id=user.id, role=CUSTOMER_ROLE)  # rotation
+        session = await self._sessions.create(  # rotation
+            user_id=user.id, role=CUSTOMER_ROLE, generation=generation
+        )
         guest_hash: str | None = None
         if previous is not None:
             await self._sessions.delete_hash(previous.id_hash)

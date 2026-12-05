@@ -9,7 +9,11 @@ grants access). To limit writes, `last_seen_at` and the TTL are refreshed at
 most once per `TOUCH_INTERVAL`; idle expiry is therefore measured from the
 last refresh, matching the TTL exactly (at most one interval earlier than
 the true last use). Each signed-in user has a set
-`eshop:user-sessions:<user id>` for revocation.
+`eshop:user-sessions:<user id>` for revocation and a generation counter
+`eshop:user-gen:<user id>` (missing = 0): a session stores the generation read
+before the password was verified, `revoke_user` increments it first, and a
+session with an older generation is invalid. This closes the race where a
+sign-in with the OLD password completes after a concurrent password change.
 """
 
 from __future__ import annotations
@@ -53,6 +57,7 @@ class SessionRecord:
     created_at: datetime
     last_seen_at: datetime
     absolute_expires_at: datetime
+    generation: int = 0
 
     @property
     def is_authenticated(self) -> bool:
@@ -67,6 +72,7 @@ class SessionRecord:
                 "created_at": self.created_at.isoformat(),
                 "last_seen_at": self.last_seen_at.isoformat(),
                 "absolute_expires_at": self.absolute_expires_at.isoformat(),
+                "generation": self.generation,
             }
         )
 
@@ -81,6 +87,7 @@ class SessionRecord:
             created_at=datetime.fromisoformat(data["created_at"]),
             last_seen_at=datetime.fromisoformat(data["last_seen_at"]),
             absolute_expires_at=datetime.fromisoformat(data["absolute_expires_at"]),
+            generation=int(data.get("generation", 0)),
         )
 
 
@@ -111,8 +118,28 @@ class SessionStore:
         remaining = min(self._idle, record.absolute_expires_at - now)
         return max(1, int(remaining.total_seconds()))
 
-    async def create(self, *, user_id: int | None = None, role: str | None = None) -> IssuedSession:
-        """Create a guest (no user) or customer session with a fresh token and CSRF token."""
+    @staticmethod
+    def _generation_key(user_id: int) -> str:
+        return redis_key("user-gen", str(user_id))
+
+    async def current_generation(self, user_id: int) -> int:
+        raw = await self._redis.get(self._generation_key(user_id))
+        return int(raw) if raw is not None else 0
+
+    async def create(
+        self,
+        *,
+        user_id: int | None = None,
+        role: str | None = None,
+        generation: int | None = None,
+    ) -> IssuedSession:
+        """Create a guest (no user) or customer session with a fresh token and CSRF token.
+
+        Sign-in passes the `generation` it read BEFORE verifying the password; when None
+        the current generation is read here (password change, tests).
+        """
+        if user_id is not None and generation is None:
+            generation = await self.current_generation(user_id)
         now = self._clock()
         token = secrets.token_urlsafe(32)
         record = SessionRecord(
@@ -123,6 +150,7 @@ class SessionStore:
             created_at=now,
             last_seen_at=now,
             absolute_expires_at=now + self._absolute,
+            generation=generation or 0,
         )
         async with self._redis.pipeline(transaction=True) as pipe:
             pipe.set(self._key(record.id_hash), record.dumps(), ex=self._ttl_seconds(record, now))
@@ -144,6 +172,11 @@ class SessionStore:
             record = SessionRecord.loads(id_hash, raw)
         except (ValueError, KeyError, TypeError):
             await self.delete_hash(id_hash)
+            return None
+        if record.user_id is not None and record.generation < await self.current_generation(
+            record.user_id
+        ):
+            await self.delete_hash(id_hash)  # issued before a revoke-all
             return None
         now = self._clock()
         if now >= record.absolute_expires_at or now - record.last_seen_at >= self._idle:
@@ -173,7 +206,15 @@ class SessionStore:
             await pipe.execute()
 
     async def revoke_user(self, user_id: int) -> int:
-        """Delete every session of a user (password change, FR-AUTH-008); returns the count."""
+        """Delete every session of a user (password change, FR-AUTH-008); returns the count.
+
+        The generation is incremented first, so sessions created concurrently with an
+        older generation are rejected on load even if they miss the indexed deletion.
+        """
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.incr(self._generation_key(user_id))
+            pipe.expire(self._generation_key(user_id), int(self._absolute.total_seconds()))
+            await pipe.execute()
         members = await self._redis.smembers(self._user_key(user_id))
         keys = [self._key(m.decode() if isinstance(m, bytes) else m) for m in members]
         async with self._redis.pipeline(transaction=True) as pipe:
