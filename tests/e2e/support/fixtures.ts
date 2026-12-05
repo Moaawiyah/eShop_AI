@@ -3,6 +3,7 @@ import { test as base, expect, type Page } from "@playwright/test";
 import { registerViaApi, signInViaApi } from "./api";
 import { discoverCatalog, type CatalogFacts } from "./catalog";
 import { newCustomer, type Customer } from "./env";
+import { hydrateOnNavigation } from "./hydration";
 
 type Fixtures = {
   /** A freshly registered synthetic customer (not signed in). */
@@ -13,6 +14,9 @@ type Fixtures = {
 type WorkerFixtures = { catalog: CatalogFacts };
 
 export const test = base.extend<Fixtures, WorkerFixtures>({
+  page: async ({ page }, use) => {
+    await use(hydrateOnNavigation(page));
+  },
   catalog: [
     async ({ playwright }, use, workerInfo) => {
       const baseURL = workerInfo.project.use.baseURL;

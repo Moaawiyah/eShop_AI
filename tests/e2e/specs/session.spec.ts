@@ -2,6 +2,7 @@
 import { signInViaApi } from "../support/api";
 import { uniquePassword } from "../support/env";
 import { expect, test } from "../support/fixtures";
+import { hydrateOnNavigation } from "../support/hydration";
 
 test("/account redirects to sign-in with next while signed out", async ({ page }) => {
   await page.goto("/account");
@@ -33,7 +34,7 @@ test("changing the password signs out the other session", async ({
 }) => {
   const other = await browser.newContext({ baseURL });
   await signInViaApi(other.request, baseURL ?? "", customer);
-  const otherPage = await other.newPage();
+  const otherPage = hydrateOnNavigation(await other.newPage());
   await otherPage.goto("/account");
   await expect(otherPage).toHaveURL(/\/account$/);
 
