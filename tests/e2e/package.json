@@ -5,7 +5,7 @@
   "description": "Playwright end-to-end and accessibility tests (ADR-0013, SHOP-039)",
   "scripts": {
     "test": "playwright test",
-    "test:ci": "playwright test --project=desktop --project=mobile",
+    "test:ci": "playwright test --project=desktop --project=mobile --project=ratelimit",
     "typecheck": "tsc --noEmit",
     "report": "playwright show-report"
   },
