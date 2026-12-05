@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.settings import Settings
 from app.main import create_app
 from app.modules.catalog import search_queries
+from app.modules.catalog.params import MAX_RESULT_WINDOW
 from tests.integration.catalog_fixture import build_catalog
 from tests.integration.facet_sweep import assert_facet_counts, total
 from tests.integration.test_catalog_api import FORBIDDEN_KEYS, keys
@@ -157,7 +158,13 @@ async def test_injection_shaped_keywords_are_inert(client: httpx.AsyncClient) ->
 
 async def test_search_pagination_and_no_stock_counts(client: httpx.AsyncClient) -> None:
     body = (await client.get(SEARCH, params={"q": "vexel", "page_size": 1, "page": 2})).json()
-    assert body["pagination"] == {"page": 2, "page_size": 1, "total_items": 2, "total_pages": 2}
+    assert body["pagination"] == {
+        "page": 2,
+        "page_size": 1,
+        "total_items": 2,
+        "total_pages": 2,
+        "total_items_capped": False,
+    }
     assert len(body["items"]) == 1
     assert not keys(body) & FORBIDDEN_KEYS
 
@@ -165,7 +172,25 @@ async def test_search_pagination_and_no_stock_counts(client: httpx.AsyncClient) 
 async def test_keyword_matches_are_capped_by_relevance(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(search_queries, "MAX_KEYWORD_MATCHES", 2)
-    body = (await client.get(SEARCH, params={"q": "vexel lumora"})).json()
-    assert body["pagination"]["total_items"] == 2
+    params = {"q": "vexel lumora"}
+    matched = (await client.get(SEARCH, params=params)).json()["pagination"]["total_items"]
+    assert matched >= 2
+    monkeypatch.setattr(search_queries, "MAX_KEYWORD_MATCHES", matched - 1)
+    body = (await client.get(SEARCH, params=params)).json()
+    assert body["pagination"]["total_items"] == matched - 1
+    assert body["pagination"]["total_items_capped"] is True
     assert await assert_facet_counts(client, SEARCH, {"q": "vexel lumora"}) > 0
+
+
+async def test_cap_equals_result_window_and_filters_see_every_match(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert search_queries.MAX_KEYWORD_MATCHES == MAX_RESULT_WINDOW
+    unfiltered = (await client.get(SEARCH, params={"q": "vexel lumora"})).json()
+    assert unfiltered["pagination"]["total_items_capped"] is False
+    # Exactly at the cap: nothing is dropped, so the response is not marked capped.
+    monkeypatch.setattr(
+        search_queries, "MAX_KEYWORD_MATCHES", unfiltered["pagination"]["total_items"]
+    )
+    exact = (await client.get(SEARCH, params={"q": "vexel lumora"})).json()
+    assert exact["pagination"] == unfiltered["pagination"]

@@ -53,7 +53,8 @@ class ProductListing:
             attributes = effective_attributes(tree, row.id, schema)
         if params.attributes and params.category is None:
             raise InvalidFilterError("Attribute filters require a category.")
-        keyword_ids = None if query is None else await keyword_matches(self._session, query)
+        matches = None if query is None else await keyword_matches(self._session, query)
+        keyword_ids = None if matches is None else matches.ids
         filters = build_filters(params, keyword_ids, category_ids, attributes)
         if keyword_ids is not None and params.effective_sort == "relevance":
             total, rows = await self._relevance_page(params, keyword_ids, filters.all())
@@ -72,6 +73,7 @@ class ProductListing:
                 page_size=params.page_size,
                 total_items=total,
                 total_pages=(total + params.page_size - 1) // params.page_size,
+                total_items_capped=matches is not None and matches.capped,
             ),
             facets=facets,
         )

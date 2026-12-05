@@ -128,11 +128,20 @@ match rule are unchanged.
   per-term trigram similarity ≥ 0.3, the `pg_trgm.word_similarity_threshold`
   set for the read transaction). The ranked product IDs are passed as one
   bound `bigint[]` parameter to the count, page and facet queries. At most the
-  1,000 most relevant matches are kept; the cap is applied before every other
-  filter, so facet counts still equal the filtered results. Relevance order
+  10,000 most relevant matches are kept (`MAX_KEYWORD_MATCHES`, equal to the
+  deepest page a client may request), so at the PRD catalog scale of 10,000
+  products every match is kept and filters, counts and facets are exact. If
+  more products match, the cap is applied before every other filter (facet
+  counts still equal the filtered results) and the response sets
+  `pagination.total_items_capped`, so the UI never presents a truncated total
+  as exact. An initial cap of 1,000 was rejected at M2 acceptance (2026-12-02):
+  it silently dropped filtered matches (`q=perf&brand=yarfon` returned 13 of
+  183 matching products on the performance dataset). Relevance order
   is applied in the application over the ranked IDs (linear), not with
   `array_position` in SQL (quadratic; measured at 354 ms for a query matching
-  9,691 products, now 96 ms).
+  9,691 products). With the 10,000 cap that query keeps all 9,691 matches at
+  p95 151 ms, and `q=perf&brand=yarfon` p95 131 ms (single client, in-process,
+  performance dataset perf-v1, 2026-12-05).
 - A per-term-only rule (every term must match on its own) was measured and
   rejected: it failed AC-007 for short words with a transposed character.
 - Measured on the 10,000-product performance dataset (single client,

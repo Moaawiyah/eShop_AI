@@ -81,6 +81,13 @@ class Pagination(Model):
     page_size: int
     total_items: int
     total_pages: int
+    total_items_capped: bool = Field(
+        default=False,
+        description=(
+            "True when the keywords matched more products than a search keeps: results,"
+            " counts and facets then cover only the most relevant matches."
+        ),
+    )
 
 
 class FacetValue(Model):

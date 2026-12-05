@@ -60,7 +60,13 @@ async def test_list_shows_only_active_products_newest_first(client: httpx.AsyncC
         "vexel-buds",
         "lumora-pods",
     ]
-    assert body["pagination"] == {"page": 1, "page_size": 24, "total_items": 4, "total_pages": 1}
+    assert body["pagination"] == {
+        "page": 1,
+        "page_size": 24,
+        "total_items": 4,
+        "total_pages": 1,
+        "total_items_capped": False,
+    }
     by_slug = {p["slug"]: p for p in body["items"]}
     assert by_slug["vexel-strider"]["availability"] == "in_stock"
     assert by_slug["lumora-aero"]["availability"] == "low_stock"

@@ -4,6 +4,7 @@ expressions with bound parameters only."""
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import ColumnElement, func, select
@@ -17,15 +18,24 @@ from app.modules.catalog.filters import (
     keyword_rank,
 )
 from app.modules.catalog.models import Product
+from app.modules.catalog.params import MAX_RESULT_WINDOW
 from app.modules.catalog.query_text import KeywordQuery
 from app.modules.inventory import Availability, availability_rows
 
-# Only the most relevant matches are listed, counted and faceted. The cap is applied
-# before every other filter, so facet counts still equal the filtered results.
-MAX_KEYWORD_MATCHES = 1_000
+# Bounds per-request work. Equal to the deepest page a client may request, so at the
+# PRD catalog scale (10,000 products) every match is kept. When more products match,
+# only the most relevant are listed, counted and faceted (before every other filter)
+# and the response says so (`Pagination.total_items_capped`).
+MAX_KEYWORD_MATCHES = MAX_RESULT_WINDOW
 
 
-async def keyword_matches(session: AsyncSession, query: KeywordQuery) -> list[int]:
+@dataclass(frozen=True, slots=True)
+class KeywordMatches:
+    ids: list[int]
+    capped: bool
+
+
+async def keyword_matches(session: AsyncSession, query: KeywordQuery) -> KeywordMatches:
     """IDs of the most relevant active products matching the keywords, best first.
 
     Evaluated once per request: whole-query trigram similarity cannot use an
@@ -40,9 +50,10 @@ async def keyword_matches(session: AsyncSession, query: KeywordQuery) -> list[in
             keyword_match(query),
         )
         .order_by(keyword_rank(query).desc(), Product.id.asc())
-        .limit(MAX_KEYWORD_MATCHES)
+        .limit(MAX_KEYWORD_MATCHES + 1)
     )
-    return list((await session.scalars(statement)).all())
+    ids = list((await session.scalars(statement)).all())
+    return KeywordMatches(ids[:MAX_KEYWORD_MATCHES], len(ids) > MAX_KEYWORD_MATCHES)
 
 
 def matching_products(conditions: Sequence[ColumnElement[bool]]) -> Any:
