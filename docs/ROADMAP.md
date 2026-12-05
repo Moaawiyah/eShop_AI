@@ -6,8 +6,8 @@
 | Version | 0.2 — Draft |
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-002, SHOP-003, SHOP-004, SHOP-006, SHOP-007, SHOP-008, SHOP-009, SHOP-124 |
-| Current milestone | M2 — PostgreSQL, Database Migrations, Product Catalog and Demo Data |
-| Last updated | 2026-12-01 |
+| Current milestone | M3 — Customer Authentication, Storefront, Search, Cart and Simulated Checkout |
+| Last updated | 2026-12-05 |
 | Related | `docs/PRD.md` v0.3, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/rules/` |
 
 > **Implementation status:** M0 is closed (2026-11-28): SHOP-001 to
@@ -15,9 +15,10 @@
 > import) and SHOP-125 are deferred. The project owner approved the M0
 > documents and the start of M1. M1 is closed (2026-12-01): all M1 tasks
 > are done and the project owner approved the final acceptance and the
-> start of M2. All M2 tasks are done (2026-12-01; Status column of the M2
-> table, section 7); M2 awaits the project owner's final acceptance. Everything from M3 onwards is
-> **planned**.
+> start of M2. M2 is closed (2026-12-01): all M2 tasks are done and the
+> project owner approved the final acceptance and the start of M3. M3 is in
+> progress; the Status column of the M3 table (section 7) shows which tasks
+> are done. Everything from M4 onwards is **planned**.
 
 ## 1. How to Read This Roadmap
 
@@ -505,18 +506,18 @@ Each milestone adds its own criteria below.
   background jobs, stock reservations (overselling is prevented by a
   single-transaction stock check-and-decrement, FR-CHK-007).
 
-| ID | Task | Track | Priority | Effort | Depends on |
-|---|---|---|---|---|---|
-| SHOP-030 | ADRs: session store (UD-08) and end-to-end test tool (UD-12); add Redis to Compose | MVP | High | 0.5 | SHOP-029 |
-| SHOP-031 | Identity module: registration, Argon2id, password policy, sign-in/out, server-side sessions, rotation, timeouts | MVP | Highest | 3 | SHOP-030 |
-| SHOP-032 | CSRF protection with `Origin` verification; integrate in API client | MVP | Highest | 1.5 | SHOP-031, SHOP-015 |
-| SHOP-033 | Rate limiting for sign-in, registration and search | MVP | High | 1 | SHOP-031 |
-| SHOP-034 | Storefront UI: home, category listings, facets, sorting, URL state, breadcrumbs, responsive layout | MVP | Highest | 4 | SHOP-027, SHOP-015 |
-| SHOP-035 | Product detail page with specifications and attribution; comparison view; demo reviews | MVP | High | 3 | SHOP-034 |
-| SHOP-036 | Cart (guest and customer, merge, server-side totals, price-change notices) and wishlist | MVP | Highest | 3 | SHOP-031, SHOP-034 |
-| SHOP-037 | Checkout: transactional stock check-and-decrement, idempotent order placement, payment simulator, order state machine | MVP | Highest | 4 | SHOP-036 |
-| SHOP-038 | Order history, simulated tracking timeline, cancellation; profile and addresses | MVP | High | 2 | SHOP-037 |
-| SHOP-039 | End-to-end tests for CW-01 to CW-07 and CW-09; automated accessibility checks | MVP | High | 3 | SHOP-035, SHOP-038 |
+| ID | Task | Track | Priority | Effort | Depends on | Status |
+|---|---|---|---|---|---|---|
+| SHOP-030 | ADRs: session store (UD-08) and end-to-end test tool (UD-12); add Redis to Compose | MVP | High | 0.5 | SHOP-029 | In progress |
+| SHOP-031 | Identity module: registration, Argon2id, password policy, sign-in/out, server-side sessions, rotation, timeouts | MVP | Highest | 3 | SHOP-030 | To do |
+| SHOP-032 | CSRF protection with `Origin` verification; integrate in API client | MVP | Highest | 1.5 | SHOP-031, SHOP-015 | To do |
+| SHOP-033 | Rate limiting for sign-in, registration and search | MVP | High | 1 | SHOP-031 | To do |
+| SHOP-034 | Storefront UI: home, category listings, facets, sorting, URL state, breadcrumbs, responsive layout | MVP | Highest | 4 | SHOP-027, SHOP-015 | To do |
+| SHOP-035 | Product detail page with specifications and attribution; comparison view; demo reviews | MVP | High | 3 | SHOP-034 | To do |
+| SHOP-036 | Cart (guest and customer, merge, server-side totals, price-change notices) and wishlist | MVP | Highest | 3 | SHOP-031, SHOP-034 | To do |
+| SHOP-037 | Checkout: transactional stock check-and-decrement, idempotent order placement, payment simulator, order state machine | MVP | Highest | 4 | SHOP-036 | To do |
+| SHOP-038 | Order history, simulated tracking timeline, cancellation; profile and addresses | MVP | High | 2 | SHOP-037 | To do |
+| SHOP-039 | End-to-end tests for CW-01 to CW-07 and CW-09; automated accessibility checks | MVP | High | 3 | SHOP-035, SHOP-038 | To do |
 
 - **Deliverables:** identity, cart, checkout, payments and orders modules;
   storefront pages; end-to-end suite.

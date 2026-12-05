@@ -4,8 +4,8 @@
 |---|---|
 | Version | 0.2 |
 | Jira | SHOP-004; setup and verification commands completed in SHOP-020 |
-| Milestone | M2 — PostgreSQL, Database Migrations, Product Catalog and Demo Data |
-| Last updated | 2026-12-01 |
+| Milestone | M3 — Customer Authentication, Storefront, Search, Cart and Simulated Checkout |
+| Last updated | 2026-12-05 |
 | Related | [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](../CONTRIBUTING.md) |
 
 > **Status:** the backend, the frontend and the basic Docker Compose stack
