@@ -234,7 +234,6 @@ jobs:
       # from .env.example with throwaway random passwords; nothing here is a secret
       # and it never leaves the runner.
       COMPOSE_FILE: ${{ github.workspace }}/compose.yaml:${{ github.workspace }}/tests/e2e/compose.e2e.yaml
-      E2E_ENV_FILE: ${{ runner.temp }}/e2e.env
       BASE_URL: http://127.0.0.1:3000
       E2E_FRONTEND_ORIGIN: http://127.0.0.1:3000
       CI: "true"
@@ -245,7 +244,10 @@ jobs:
           persist-credentials: false
       - name: Create the environment file
         working-directory: .
+        # `runner` is not available in job-level env, so the path is exported here.
         run: |
+          E2E_ENV_FILE="$RUNNER_TEMP/e2e.env"
+          echo "E2E_ENV_FILE=$E2E_ENV_FILE" >> "$GITHUB_ENV"
           cp .env.example "$E2E_ENV_FILE"
           for name in POSTGRES_PASSWORD POSTGRES_MIGRATION_PASSWORD POSTGRES_SUPERUSER_PASSWORD REDIS_PASSWORD; do
             sed -i "s|^${name}=.*|${name}=$(openssl rand -hex 16)|" "$E2E_ENV_FILE"
