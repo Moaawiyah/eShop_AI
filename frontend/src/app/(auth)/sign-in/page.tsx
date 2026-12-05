@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { AuthCard } from "@/components/auth/auth-card";
-import { FormSkeleton } from "@/components/auth/form-skeleton";
+import { FormSkeleton } from "@/components/forms/form-skeleton";
 import { SignInForm } from "@/components/auth/sign-in-form";
 import { safeNextPath } from "@/lib/auth/safe-next";
 

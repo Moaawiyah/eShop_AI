@@ -1,6 +1,11 @@
 import { ApiError } from "@/lib/api/errors";
 
-export type FormContext = "sign-in" | "register" | "change-password";
+export type FormContext =
+  | "sign-in"
+  | "register"
+  | "change-password"
+  /** Signed-in commerce forms: checkout, addresses and profile. */
+  | "account";
 
 export type FormFailure = {
   /** `unauthenticated`: the session ended (change password); the UI redirects. */
@@ -26,6 +31,7 @@ const POLICY_FIELD: Readonly<Record<FormContext, string>> = {
   "sign-in": "password",
   register: "password",
   "change-password": "new_password",
+  account: "password",
 };
 
 /** "30 seconds", "2 minutes": the wait shown for a rate-limit response. */
@@ -39,7 +45,9 @@ export function formatWait(seconds: number): string {
 }
 
 function fieldName(field: string): string {
-  return field.replace(/^(body|query)\./, "");
+  return field
+    .replace(/^(body|query)\./, "")
+    .replace(/^shipping_address\./, "");
 }
 
 function validationFields(error: ApiError): Record<string, string> {

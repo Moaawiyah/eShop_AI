@@ -9,6 +9,8 @@ export const REQUEST_HEADERS = [
   // Referer is the Origin fallback of the backend's CSRF checks (SHOP-032).
   "referer",
   "x-csrf-token",
+  // Checkout idempotency (SHOP-037): one key per order attempt.
+  "idempotency-key",
   // Client address for rate limits (SHOP-033). Next.js fills it from the socket
   // when absent; the backend trusts it only from this server's address.
   "x-forwarded-for",

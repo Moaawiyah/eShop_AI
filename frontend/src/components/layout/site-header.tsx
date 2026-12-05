@@ -14,9 +14,15 @@ type SiteHeaderProps = {
   categories?: readonly CategoryNode[];
   /** Session-dependent area (sign in links or the account menu). */
   account?: ReactNode;
+  /** Cart link with the item count. */
+  cart?: ReactNode;
 };
 
-export function SiteHeader({ categories = [], account }: SiteHeaderProps) {
+export function SiteHeader({
+  categories = [],
+  account,
+  cart,
+}: SiteHeaderProps) {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 gap-y-2 px-4 py-2 sm:px-6 md:h-16 md:flex-nowrap md:py-0">
@@ -39,6 +45,7 @@ export function SiteHeader({ categories = [], account }: SiteHeaderProps) {
         </nav>
         <SearchForm className="order-last w-full md:order-none md:ml-auto md:max-w-xs md:flex-1" />
         <div className="ml-auto flex items-center gap-1 md:ml-0">
+          {cart}
           {account}
           <ThemeToggle />
         </div>

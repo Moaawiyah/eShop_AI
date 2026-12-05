@@ -43,14 +43,14 @@ export function FormField({
       </label>
       <div className="relative">
         <Input
+          autoCapitalize="none"
+          spellCheck={false}
           {...props}
           id={id}
           name={name}
           type={isPassword && revealed ? "text" : type}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
-          autoCapitalize="none"
-          spellCheck={false}
           className={isPassword ? "h-10 pr-11" : "h-10"}
         />
         {isPassword ? (

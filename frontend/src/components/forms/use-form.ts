@@ -2,14 +2,11 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import {
-  describeFormError,
-  type FormContext,
-  type FormFailure,
-} from "@/lib/auth/form-errors";
+import { type FormFailure } from "@/lib/auth/form-errors";
 
-type Options<V> = {
-  context: FormContext;
+export type FormOptions<V> = {
+  /** Maps a failed submit to what the form shows (messages are fixed strings). */
+  describe: (error: unknown) => FormFailure;
   read: (data: FormData) => V;
   validate: (values: V) => FormFailure | null;
   /** Resolve with `"keep-pending"` when navigation follows, so no resubmit. */
@@ -18,23 +15,23 @@ type Options<V> = {
   onUnauthenticated?: () => void;
 };
 
-export type AuthFormState = {
+export type FormState = {
   failure: FormFailure | null;
   pending: boolean;
 };
 
-export type AuthFormBindings = {
+export type FormBindings = {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 };
 
 /**
- * Shared submit flow: client validation, one request at a time, error mapping
+ * Shared submit flow (sign-in, checkout, addresses): client validation, one request at a time, error mapping
  * and focus on the first invalid field (or the summary when none). Values are
  * read from the form on submit and never kept in state or storage.
  */
-export function useAuthForm<V>(
-  options: Options<V>,
-): readonly [AuthFormState, AuthFormBindings] {
+export function useForm<V>(
+  options: FormOptions<V>,
+): readonly [FormState, FormBindings] {
   const formRef = useRef<HTMLFormElement | null>(null);
   const [failure, setFailure] = useState<FormFailure | null>(null);
   const [pending, setPending] = useState(false);
@@ -58,7 +55,7 @@ export function useAuthForm<V>(
     event.preventDefault();
     formRef.current = event.currentTarget;
     if (lock.current) return;
-    const { read, validate, submit, context, onUnauthenticated } =
+    const { read, validate, submit, describe, onUnauthenticated } =
       latest.current;
     const values = read(new FormData(event.currentTarget));
     const invalid = validate(values);
@@ -74,7 +71,7 @@ export function useAuthForm<V>(
         if (outcome !== "keep-pending") release();
       })
       .catch((error: unknown) => {
-        const described = describeFormError(error, context);
+        const described = describe(error);
         if (described.kind === "unauthenticated") onUnauthenticated?.();
         setFailure(described);
         release();
