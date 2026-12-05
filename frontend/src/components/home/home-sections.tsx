@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 
 import { ProductGrid } from "@/components/catalog/product-grid";
-import type { CategoryNode, ProductSummary } from "@/lib/api/models";
+import type {
+  CategoryNode,
+  CategoryRef,
+  ProductSummary,
+} from "@/lib/api/models";
 
 import { CategoryGrid } from "./category-grid";
 
@@ -55,8 +59,10 @@ export function CategoriesSection({
 
 export function NewArrivalsSection({
   products,
+  topLevel,
 }: {
   products: readonly ProductSummary[] | null;
+  topLevel?: Readonly<Record<string, CategoryRef>>;
 }) {
   return (
     <Section id="new-arrivals" title="New arrivals">
@@ -65,7 +71,12 @@ export function NewArrivalsSection({
       ) : products.length === 0 ? (
         <p className="text-muted-foreground">No products yet.</p>
       ) : (
-        <ProductGrid products={products} label="New arrivals" wide />
+        <ProductGrid
+          products={products}
+          label="New arrivals"
+          topLevel={topLevel}
+          wide
+        />
       )}
     </Section>
   );

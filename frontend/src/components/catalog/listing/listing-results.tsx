@@ -1,5 +1,5 @@
 import { ProductGrid } from "@/components/catalog/product-grid";
-import type { ProductList } from "@/lib/api/models";
+import type { CategoryRef, ProductList } from "@/lib/api/models";
 import {
   activeFilterCount,
   listingHref,
@@ -16,6 +16,7 @@ type ListingResultsProps = {
   state: ListingState;
   data: ProductList;
   clearAllHref: string;
+  topLevel?: Readonly<Record<string, CategoryRef>>;
 };
 
 /** The product grid with pagination, or the matching empty state. */
@@ -24,12 +25,18 @@ export function ListingResults({
   state,
   data,
   clearAllHref,
+  topLevel,
 }: ListingResultsProps) {
   const { items, pagination } = data;
   if (items.length > 0) {
     return (
       <>
-        <ProductGrid products={items} label="Products" wide />
+        <ProductGrid
+          products={items}
+          label="Products"
+          topLevel={topLevel}
+          wide
+        />
         <Pagination
           page={pagination.page}
           totalPages={pagination.total_pages}

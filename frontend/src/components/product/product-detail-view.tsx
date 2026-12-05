@@ -1,0 +1,63 @@
+import { AvailabilityBadge } from "@/components/catalog/availability-badge";
+import { Breadcrumbs } from "@/components/catalog/breadcrumbs";
+import { Price } from "@/components/catalog/price";
+import { RatingSummary } from "@/components/catalog/rating-summary";
+import { CompareToggle } from "@/components/compare/compare-toggle";
+import type { ProductDetail } from "@/lib/api/models";
+import { toCompareItem } from "@/lib/compare/rules";
+
+import { Attribution } from "./attribution";
+import { ImageGallery } from "./image-gallery";
+import { ReviewsSection } from "./reviews-section";
+import { SpecTable } from "./spec-table";
+
+/** Product detail page body (server component). */
+export function ProductDetailView({ product }: { product: ProductDetail }) {
+  const images = product.images.length > 0 ? product.images : [];
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-8 pb-28 sm:px-6">
+      <Breadcrumbs path={product.category_path} current={product.name} />
+      <div className="mt-6 grid gap-8 lg:grid-cols-2 lg:gap-12">
+        <ImageGallery images={images} />
+        <div className="space-y-4">
+          <p className="text-sm font-medium tracking-wide text-muted-foreground uppercase">
+            {product.brand.name}
+          </p>
+          <h1 className="text-title font-semibold text-balance">
+            {product.name}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            SKU: <span className="font-mono">{product.sku}</span>
+          </p>
+          <RatingSummary rating={product.rating} />
+          <Price
+            priceCents={product.price_cents}
+            listPriceCents={product.list_price_cents}
+            className="[&>span:nth-child(2)]:text-3xl"
+          />
+          <AvailabilityBadge availability={product.availability} />
+          <p className="max-w-prose text-pretty">{product.description}</p>
+          <CompareToggle item={toCompareItem(product)} />
+        </div>
+      </div>
+      <section aria-labelledby="specs-heading" className="mt-12">
+        <h2 id="specs-heading" className="mb-4 text-xl font-semibold">
+          Specifications
+        </h2>
+        <SpecTable specifications={product.specifications} />
+      </section>
+      <section aria-labelledby="reviews-heading" className="mt-12">
+        <h2 id="reviews-heading" className="mb-1 text-xl font-semibold">
+          Customer reviews
+        </h2>
+        <p className="mb-4 text-sm text-muted-foreground">
+          These reviews are synthetic demo content, not from real customers.
+        </p>
+        <ReviewsSection reviews={product.reviews} />
+      </section>
+      <div className="mt-12 border-t pt-6">
+        <Attribution images={product.images} />
+      </div>
+    </div>
+  );
+}

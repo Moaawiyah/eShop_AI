@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import type { ProductList } from "@/lib/api/models";
+import type { CategoryRef, ProductList } from "@/lib/api/models";
 import { buildFilterChips } from "@/lib/catalog/chips";
 import {
   clearFilters,
@@ -22,6 +22,7 @@ type ListingViewProps = {
   data: ProductList;
   heading: ReactNode;
   breadcrumbs: ReactNode;
+  topLevel?: Readonly<Record<string, CategoryRef>>;
 };
 
 /** Page body shared by the category and search routes (server component). */
@@ -31,6 +32,7 @@ export function ListingView({
   data,
   heading,
   breadcrumbs,
+  topLevel,
 }: ListingViewProps) {
   const clearAllHref = listingHref(route, clearFilters(state));
   const chips = buildFilterChips(route, state, data.facets);
@@ -56,6 +58,7 @@ export function ListingView({
             state={state}
             data={data}
             clearAllHref={clearAllHref}
+            topLevel={topLevel}
           />
         </div>
       </div>

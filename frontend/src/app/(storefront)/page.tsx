@@ -6,6 +6,7 @@ import {
   NewArrivalsSection,
 } from "@/components/home/home-sections";
 import { EMPTY_STATE } from "@/lib/catalog/listing-state";
+import { topLevelMap } from "@/lib/catalog/category-tree";
 import { fetchCategoryTree, fetchListing } from "@/lib/catalog/server";
 
 // An absolute title avoids the "%s · eShop_AI" template on the home page.
@@ -35,7 +36,10 @@ export default async function HomePage() {
     <>
       <HeroSection />
       <CategoriesSection categories={tree?.items ?? null} />
-      <NewArrivalsSection products={arrivals?.items ?? null} />
+      <NewArrivalsSection
+        products={arrivals?.items ?? null}
+        topLevel={tree ? topLevelMap(tree.items) : {}}
+      />
     </>
   );
 }

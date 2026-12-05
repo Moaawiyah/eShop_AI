@@ -2,15 +2,26 @@ import "server-only";
 
 import { cache } from "react";
 
+import type { CategoryRef } from "@/lib/api/models";
 import { serverApi } from "@/lib/api/server-client";
 
 import { toApiQuery } from "./api-query";
+import { topLevelMap } from "./category-tree";
 import type { ListingState } from "./listing-state";
 
 /** Server-side catalog reads through the single typed API client. */
 
-export function fetchCategoryTree() {
-  return serverApi.get("/api/v1/categories");
+export const fetchCategoryTree = cache(() =>
+  serverApi.get("/api/v1/categories"),
+);
+
+/** Leaf-to-top-level category map for compare toggles; empty when unavailable. */
+export async function loadTopLevelMap(): Promise<Record<string, CategoryRef>> {
+  try {
+    return topLevelMap((await fetchCategoryTree()).items);
+  } catch {
+    return {};
+  }
 }
 
 // `cache` dedupes the metadata and page reads within one request.
