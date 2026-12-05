@@ -1,0 +1,25 @@
+# Compose override for the end-to-end stack (SHOP-039). Local and CI only.
+# Usage (repository root):
+#   docker compose -f compose.yaml -f tests/e2e/compose.e2e.yaml --env-file .env.example up -d
+#
+# - Registration and search limits are raised so the suite can create many
+#   synthetic accounts and searches from one address. The sign-in limits stay at
+#   their production values: the rate-limit spec tests them.
+# - The back-off cap is one window (60 s), so a lockout caused by that spec ends
+#   before the next run.
+# - ALLOWED_ORIGINS follows the published frontend port (E2E_FRONTEND_ORIGIN).
+# - Running next to another Compose project needs a free subnet: set
+#   FRONTEND_PROXY_SUBNET and FRONTEND_PROXY_IP (for example 172.30.0.0/24, 172.30.0.10).
+services:
+  backend:
+    environment:
+      RATE_LIMIT_REGISTRATION_PER_HOUR: "1000"
+      RATE_LIMIT_SEARCH_PER_MINUTE: "6000"
+      RATE_LIMIT_BACKOFF_MAX_SECONDS: "60"
+      ALLOWED_ORIGINS: ${E2E_FRONTEND_ORIGIN:-http://127.0.0.1:3000}
+
+networks:
+  default:
+    ipam:
+      config: !override
+        - subnet: ${FRONTEND_PROXY_SUBNET:-172.29.0.0/24}

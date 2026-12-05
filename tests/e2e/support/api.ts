@@ -1,0 +1,55 @@
+import { expect, type APIRequestContext } from "@playwright/test";
+
+import type { Customer } from "./env";
+
+/** Origin header the browser would send; a bare API context sends none. */
+export function originOf(baseURL: string): string {
+  return new URL(baseURL).origin;
+}
+
+/** Fetches a CSRF token (creating a guest session in the context's cookie jar). */
+export async function csrfToken(request: APIRequestContext): Promise<string> {
+  const response = await request.get("/api/v1/auth/csrf");
+  expect(response.status()).toBe(200);
+  return ((await response.json()) as { csrf_token: string }).csrf_token;
+}
+
+/** POST with the CSRF token and Origin, like the browser client does. */
+export async function post(
+  request: APIRequestContext,
+  baseURL: string,
+  path: string,
+  data?: unknown,
+) {
+  const token = await csrfToken(request);
+  return request.post(path, {
+    data,
+    headers: { "x-csrf-token": token, origin: originOf(baseURL) },
+  });
+}
+
+export async function registerViaApi(
+  request: APIRequestContext,
+  baseURL: string,
+  customer: Customer,
+): Promise<void> {
+  const response = await post(request, baseURL, "/api/v1/auth/register", {
+    email: customer.email,
+    display_name: customer.name,
+    password: customer.password,
+  });
+  expect(response.status()).toBe(202);
+}
+
+/** Signs in on the given context's cookie jar (use `context.request`). */
+export async function signInViaApi(
+  request: APIRequestContext,
+  baseURL: string,
+  customer: Customer,
+): Promise<void> {
+  const response = await post(request, baseURL, "/api/v1/auth/sign-in", {
+    email: customer.email,
+    password: customer.password,
+  });
+  expect(response.status()).toBe(200);
+}
