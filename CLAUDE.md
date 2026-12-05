@@ -5,11 +5,11 @@ demonstrating software engineering, AWS, DevOps, IaC, observability and agentic 
 Objectives and scope: `docs/PRD.md`. Delivery plan: `docs/ROADMAP.md`.
 
 ## 1. Current Status
-- Milestone: **M2 — PostgreSQL, Database Migrations, Product Catalog and Demo Data**. M1 closed on 2026-12-01 with the
-  owner's approval of the M1 final acceptance and of the start of M2 (M0 closed 2026-11-28;
-  SHOP-009 and SHOP-125 remain deferred). All nine M2 tasks are done (2026-12-01); M2 awaits
-  the owner's final acceptance. Do not start M3 before it.
-- Implement only approved M2 tasks within their roadmap scope (`docs/ROADMAP.md` section 7).
+- Milestone: **M3 — Customer Authentication, Storefront, Search, Cart and Simulated Checkout**. M2 closed on 2026-12-01
+  with the owner's approval of the M2 final acceptance and of the start of M3 (M0 closed
+  2026-11-28, M1 2026-12-01; SHOP-009 and SHOP-125 remain deferred). Do not start M4 before
+  the owner accepts M3.
+- Implement only approved M3 tasks within their roadmap scope (`docs/ROADMAP.md` section 7).
 
 ## 2. Instruction Sources and Precedence
 1. Explicit project owner instructions for the current task.

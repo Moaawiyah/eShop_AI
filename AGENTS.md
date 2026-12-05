@@ -42,6 +42,6 @@ the agent rules below and never overrides `CLAUDE.md`.
 
 ## 3. Current Milestone
 
-M2 — PostgreSQL, Database Migrations, Product Catalog and Demo Data. M1 closed on 2026-12-01 with the
-owner's approval. All M2 tasks are done (2026-12-01) and M2 awaits the owner's final
-acceptance; do not start M3 before it. Implement only approved M2 tasks within their roadmap scope.
+M3 — Customer Authentication, Storefront, Search, Cart and Simulated Checkout. M2 closed on 2026-12-01 with the
+owner's approval. Implement only approved M3 tasks within their roadmap scope; do not start
+M4 before the owner accepts M3.
