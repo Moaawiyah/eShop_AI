@@ -102,3 +102,8 @@ Thumbs.db
 
 # Generated performance dataset (SHOP-028)
 .perf-data/
+
+# Playwright end-to-end suite (SHOP-039)
+tests/e2e/node_modules/
+tests/e2e/test-results/
+tests/e2e/playwright-report/

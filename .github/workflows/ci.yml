@@ -1,4 +1,5 @@
-# Basic CI (SHOP-017) with PostgreSQL integration tests (SHOP-029).
+# Basic CI (SHOP-017) with PostgreSQL integration tests (SHOP-029) and
+# Playwright end-to-end tests (SHOP-039).
 # Required status check for branch protection: "CI result".
 # No trigger-level path filters: required checks would stay pending. Path
 # filtering happens per job via the `changes` job; skipped jobs count as passing.
@@ -29,6 +30,7 @@ jobs:
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
+      e2e: ${{ steps.filter.outputs.e2e }}
     steps:
       - name: Filter paths
         id: filter
@@ -44,6 +46,14 @@ jobs:
               - '.github/workflows/ci.yml'
             frontend:
               - 'frontend/**'
+              - '.github/workflows/ci.yml'
+            e2e:
+              - 'frontend/**'
+              - 'backend/**'
+              - 'compose.yaml'
+              - '.env.example'
+              - 'deployment/docker/**'
+              - 'tests/e2e/**'
               - '.github/workflows/ci.yml'
 
   backend:
@@ -209,6 +219,91 @@ jobs:
         working-directory: frontend
         run: npm run check:api
 
+  e2e:
+    name: End-to-end
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tests/e2e
+    env:
+      # Compose stack with the end-to-end override (higher registration and search
+      # limits only; sign-in limits stay at their defaults). The env file is built
+      # from .env.example with throwaway random passwords; nothing here is a secret
+      # and it never leaves the runner.
+      COMPOSE_FILE: ${{ github.workspace }}/compose.yaml:${{ github.workspace }}/tests/e2e/compose.e2e.yaml
+      BASE_URL: http://127.0.0.1:3000
+      E2E_FRONTEND_ORIGIN: http://127.0.0.1:3000
+      CI: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create the environment file
+        working-directory: .
+        # `runner` is not available in job-level env, so the path is exported here.
+        run: |
+          E2E_ENV_FILE="$RUNNER_TEMP/e2e.env"
+          echo "E2E_ENV_FILE=$E2E_ENV_FILE" >> "$GITHUB_ENV"
+          cp .env.example "$E2E_ENV_FILE"
+          for name in POSTGRES_PASSWORD POSTGRES_MIGRATION_PASSWORD POSTGRES_SUPERUSER_PASSWORD REDIS_PASSWORD; do
+            sed -i "s|^${name}=.*|${name}=$(openssl rand -hex 16)|" "$E2E_ENV_FILE"
+          done
+      - name: Start the stack
+        working-directory: .
+        run: docker compose --env-file "$E2E_ENV_FILE" up -d --build --wait --wait-timeout 300
+      - name: Seed the demo catalog
+        working-directory: .
+        # Migrations already ran: the backend depends on the one-shot `migrate` service.
+        run: docker compose --env-file "$E2E_ENV_FILE" run --rm backend python -m app.seed demo
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Cache Playwright browsers
+        id: browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('tests/e2e/package-lock.json') }}
+      - name: Install Chromium
+        run: |
+          if [ "${{ steps.browsers.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
+      - name: Type check
+        run: npm run typecheck
+      - name: Run the suite (Chromium projects)
+        run: npm run test:ci
+      - name: Upload report and traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            tests/e2e/playwright-report
+            tests/e2e/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stack logs
+        if: failure()
+        working-directory: .
+        run: docker compose --env-file "$E2E_ENV_FILE" logs --no-color --tail=200
+      - name: Stop the stack
+        if: always()
+        working-directory: .
+        # CI volumes are ephemeral; never use `down -v` outside CI.
+        run: docker compose --env-file "$E2E_ENV_FILE" down -v
+
   repository:
     name: Repository
     runs-on: ubuntu-latest
@@ -232,7 +327,7 @@ jobs:
 
   ci-result:
     name: CI result
-    needs: [changes, backend, frontend, api-types, repository]
+    needs: [changes, backend, frontend, api-types, e2e, repository]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2

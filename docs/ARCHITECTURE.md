@@ -1382,7 +1382,7 @@ write access). Both reach data only through backend services.
 | Docker | Basic Dockerfiles, M1 (SHOP-122, implemented) | Production-optimized images, M7 (SHOP-075) | Approved |
 | Docker Compose | Backend and frontend, M1 (SHOP-122, implemented); PostgreSQL and a migration step, M2 (SHOP-022, implemented); Redis M3; worker M5 | Profiles and full-stack verification, M7 (SHOP-076) | Approved |
 | GitHub Actions | Lint, type checks, tests, M1 | E2E, gates, publishing, M7; Terraform checks, M9; promotion, M10 | Approved |
-| Automated testing | Unit M1; integration M2; E2E local M3 | E2E in CI, coverage gate, performance baseline, M7 | Approved |
+| Automated testing | Unit M1; integration M2; E2E (Playwright and axe-core, `tests/e2e/`) locally and in CI from M3 (SHOP-039, ADR-0013) | E2E in CI, coverage gate, performance baseline, M7 | Approved |
 | Security scanning | Gitleaks, Dependabot, pip-audit, npm audit, M1 | Trivy images and IaC, blocking thresholds, SBOM, M7 | Approved |
 | Container registry | Local images | CI-published images, M7 (registry by ADR); ECR or alternative, M9 | Proposed |
 | Terraform | Offline `fmt`/`validate`, M9 | Approved foundation, M9; environments, M10 | Approved tool; resources need approval |

@@ -515,7 +515,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Load performance dataset | `POSTGRES_DB=eshop_perf uv run python -m perf load` (`backend/`; refuses non-`_perf` databases) | **Available now** |
 | Benchmark catalog queries | `POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json` (`backend/`) | **Available now** |
 | Seed demo data | `uv run python -m app.seed demo` (`backend/`; Compose: `docker compose run --rm backend python -m app.seed demo`) | **Available now** |
-| End-to-end tests | Playwright and axe-core in `tests/e2e/` (ADR-0013); commands added in SHOP-039 | M3 |
+| End-to-end tests | `npm test` in `tests/e2e/` against a running stack (section 10.4; ADR-0013) | **Available now** (up to the account area; cart, checkout and orders follow in SHOP-039 part 2) |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
 | Local Kubernetes | `kind create cluster`, Helm and Argo CD steps defined in M8 | M8 |
 
@@ -583,7 +583,7 @@ Actions (`.github/dependabot.yml`); review them like any other change.
 
 | Workflow | Job | Blocks merge | Runs |
 |---|---|---|---|
-| `ci.yml` | `Backend`, `Frontend`, `API types drift`, `Repository` | Through the aggregate `CI result` (required) | Pull requests and pushes to `main` |
+| `ci.yml` | `Backend`, `Frontend`, `API types drift`, `End-to-end`, `Repository` | Through the aggregate `CI result` (required) | Pull requests and pushes to `main` |
 | `security.yml` | `Gitleaks` | Yes (required) | Pull requests, pushes to `main`, weekly (Monday 06:00 UTC) and manual |
 | `security.yml` | `pip-audit (report)`, `npm audit (report)` | No; reporting only until M7 adds gates | Same as Gitleaks |
 
@@ -599,9 +599,41 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   and all three when `ci.yml` itself changes; `Repository` always runs.
   `CI result` always reports and treats skipped jobs as passed, failed or
   cancelled jobs as failed. Every job runs on pushes to `main`.
-- The CI target is under 10 minutes; dependency caches are used for uv and
+- `End-to-end` runs for changes to `frontend/**`, `backend/**`, `compose.yaml`, `deployment/docker/**` or
+  `tests/e2e/**` (and `ci.yml`). It builds the Compose stack with throwaway random passwords, seeds the
+  demo catalog, runs the Chromium projects, uploads the HTML report and traces on failure and always runs
+  `docker compose down -v` (CI only). Timeout 20 minutes; the rate-limit spec alone waits about two minutes.
+- The CI target is under 10 minutes for the other jobs; dependency caches are used for uv and
   npm.
 - Reproduce a failure locally with the matching command in section 10.1.
+
+### 10.4 End-to-End and Accessibility Tests (SHOP-039, ADR-0013)
+
+Playwright Test with axe-core (WCAG 2.2 A and AA) in `tests/e2e/`, an npm project of its own.
+Projects: `desktop` (Chromium, 1280 px), `mobile` (Chromium, 360 px, touch) and `ratelimit` (runs last and
+alone, because exhausting the sign-in limit locks the client address for a minute).
+
+```bash
+# 1. A stack with the demo catalog. The override raises only the registration and search limits
+#    (the suite creates synthetic accounts such as e2e-<random>@example.test) and caps the back-off at 60 s.
+docker compose -f compose.yaml -f tests/e2e/compose.e2e.yaml up -d --build --wait
+docker compose -f compose.yaml -f tests/e2e/compose.e2e.yaml run --rm backend python -m app.seed demo
+# Next to another Compose project: use `-p eshop_e2e`, other *_PORT values, FRONTEND_PROXY_SUBNET and
+# FRONTEND_PROXY_IP, and set E2E_FRONTEND_ORIGIN to the frontend origin (see the override file).
+
+# 2. The suite (from tests/e2e/)
+cd tests/e2e && npm ci && npx playwright install chromium
+BASE_URL=http://127.0.0.1:3000 npm test                       # all projects
+BASE_URL=http://127.0.0.1:3000 npx playwright test --project=desktop specs/a11y.spec.ts
+npm run typecheck && npm run report                           # type check; open the HTML report
+```
+
+- The suite reads everything it needs from the stack (categories, brands, search terms) through the API;
+  it makes no external network calls and uses synthetic data only. Traces, screenshots and videos are kept
+  on failure only (`tests/e2e/test-results`, ignored by Git).
+- Against a stack with the default limits registrations are capped at 10 per hour per address, and the
+  rate-limit spec needs the 60 s back-off cap; use the override.
+- Known application defects are kept as expected failures in `specs/known-defects.spec.ts`.
 
 ## 11. API Documentation and Frontend Types
 

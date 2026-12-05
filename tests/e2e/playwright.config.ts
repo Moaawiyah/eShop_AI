@@ -1,0 +1,50 @@
+import { defineConfig, devices } from "@playwright/test";
+
+/** Frontend origin of the stack under test; pass `BASE_URL` (default: Compose frontend). */
+const baseURL = process.env.BASE_URL ?? "http://127.0.0.1:3000";
+const ci = Boolean(process.env.CI);
+
+// The rate-limit spec locks the client address for a minute, so it runs alone
+// and last (the `ratelimit` project depends on the others).
+const RATE_LIMIT_SPEC = /security-rate-limit\.spec\.ts/;
+// Specs that must also pass on a 360 px touch viewport (NFR-USE-001).
+const MOBILE_SPECS = /(browse|filters|product|responsive)\.spec\.ts/;
+
+const desktopViewport = { width: 1280, height: 800 };
+
+export default defineConfig({
+  testDir: "./specs",
+  timeout: 30_000,
+  expect: { timeout: 7_000 },
+  fullyParallel: true,
+  forbidOnly: ci,
+  retries: ci ? 1 : 0,
+  workers: ci ? 2 : undefined,
+  reporter: [["list"], ["html", { open: "never" }]],
+  use: {
+    baseURL,
+    locale: "en-US",
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+    video: "retain-on-failure",
+  },
+  projects: [
+    {
+      name: "desktop",
+      use: { ...devices["Desktop Chrome"], viewport: desktopViewport },
+      testIgnore: RATE_LIMIT_SPEC,
+    },
+    {
+      name: "mobile",
+      use: { ...devices["Pixel 5"], viewport: { width: 360, height: 740 } },
+      testMatch: MOBILE_SPECS,
+    },
+    {
+      name: "ratelimit",
+      use: { ...devices["Desktop Chrome"], viewport: desktopViewport },
+      testMatch: RATE_LIMIT_SPEC,
+      dependencies: ["desktop", "mobile"],
+      timeout: 150_000,
+    },
+  ],
+});
