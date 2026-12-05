@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { failure, json, setup } from "./test-support";
 
@@ -72,6 +72,53 @@ describe("api client", () => {
     await client.request("POST", "/api/v1/x", { body: {} });
     expect(lastHeaders().get("x-csrf-token")).toBeNull();
     expect(lastInit().credentials).toBe("same-origin");
+  });
+
+  it("awaits an async token provider and sends fixed extra headers", async () => {
+    const { client, lastHeaders } = setup(() => json({}), {
+      csrfToken: async () => "async-tok",
+      headers: { cookie: "eshop_session=abc" },
+    });
+    await client.request("POST", "/api/v1/x");
+    expect(lastHeaders().get("x-csrf-token")).toBe("async-tok");
+    expect(lastHeaders().get("cookie")).toBe("eshop_session=abc");
+  });
+
+  it("refreshes the token and retries an unsafe request once on csrf_failed", async () => {
+    let calls = 0;
+    const refresh = vi.fn(async () => "fresh");
+    const { client, fetchMock, lastHeaders } = setup(
+      () =>
+        ++calls === 1
+          ? json({ code: "csrf_failed" }, { status: 403 })
+          : json({ ok: true }),
+      { csrfToken: () => "stale", refreshCsrfToken: refresh },
+    );
+    await expect(client.request("POST", "/api/v1/x")).resolves.toEqual({
+      ok: true,
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(lastHeaders().get("x-csrf-token")).toBe("fresh");
+  });
+
+  it("does not retry other failures or when no fresh token is available", async () => {
+    const refresh = vi.fn(async () => null);
+    const forbidden = setup(
+      () => json({ code: "forbidden" }, { status: 403 }),
+      { refreshCsrfToken: refresh },
+    );
+    await failure(forbidden.client.request("POST", "/api/v1/x"));
+    expect(refresh).not.toHaveBeenCalled();
+    const noToken = setup(
+      () => json({ code: "csrf_failed" }, { status: 403 }),
+      {
+        refreshCsrfToken: refresh,
+      },
+    );
+    const error = await failure(noToken.client.request("POST", "/api/v1/x"));
+    expect(error.code).toBe("csrf_failed");
+    expect(noToken.fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("handles 204 mutation responses", async () => {

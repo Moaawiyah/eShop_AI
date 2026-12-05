@@ -6,7 +6,12 @@ export const REQUEST_HEADERS = [
   "cookie",
   // Forwarded so the backend can verify the browser origin (SHOP-019).
   "origin",
+  // Referer is the Origin fallback of the backend's CSRF checks (SHOP-032).
+  "referer",
   "x-csrf-token",
+  // Client address for rate limits (SHOP-033). Next.js fills it from the socket
+  // when absent; the backend trusts it only from this server's address.
+  "x-forwarded-for",
   "x-request-id",
 ] as const;
 

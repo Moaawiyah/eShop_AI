@@ -8,6 +8,7 @@ import { fillPath, toQueryString } from "./url";
 import type {
   ApiResult,
   CsrfTokenProvider,
+  CsrfTokenRefresher,
   DocumentedStatus,
   GetArgs,
   GetResponse,
@@ -25,8 +26,15 @@ export type ApiClientOptions = {
   fetch?: typeof fetch;
   /** Browser only: sends the session cookie to the same origin. */
   credentials?: RequestCredentials;
-  /** Supplies the CSRF token for unsafe methods (arrives with SHOP-032). */
+  /** Supplies the CSRF token for unsafe methods (sync or async). */
   csrfToken?: CsrfTokenProvider;
+  /**
+   * Fetches a fresh CSRF token. When an unsafe request fails with the problem
+   * code `csrf_failed`, the client refreshes the token and retries once.
+   */
+  refreshCsrfToken?: CsrfTokenRefresher;
+  /** Fixed extra request headers, e.g. the forwarded `cookie` on the server. */
+  headers?: Readonly<Record<string, string>>;
   timeoutMs?: number;
 };
 
@@ -56,15 +64,19 @@ export function createApiClient(options: ApiClientOptions) {
     method: string,
     path: string,
     { body, signal, timeoutMs: timeout }: MutationRequest = {},
+    tokenOverride?: string,
   ): Promise<Response> {
     const base =
       typeof options.baseUrl === "function"
         ? options.baseUrl()
         : options.baseUrl;
     const headers = new Headers({ Accept: "application/json" });
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+      headers.set(name, value);
+    }
     if (body !== undefined) headers.set("Content-Type", "application/json");
     if (UNSAFE_METHODS.has(method)) {
-      const token = options.csrfToken?.();
+      const token = tokenOverride ?? (await options.csrfToken?.());
       if (token) headers.set("X-CSRF-Token", token);
     }
     const timeoutSignal = AbortSignal.timeout(timeout ?? timeoutMs);
@@ -129,13 +141,32 @@ export function createApiClient(options: ApiClientOptions) {
     >;
   }
 
+  async function isCsrfFailure(response: Response): Promise<boolean> {
+    if (response.status !== 403) return false;
+    try {
+      const body: unknown = await response.clone().json();
+      return (
+        typeof body === "object" &&
+        body !== null &&
+        "code" in body &&
+        body.code === "csrf_failed"
+      );
+    } catch {
+      return false;
+    }
+  }
+
   /** Untyped-path request for mutations; typed per endpoint when they exist. */
   async function request<T = unknown>(
     method: "POST" | "PUT" | "PATCH" | "DELETE",
     path: string,
     init?: MutationRequest,
   ): Promise<T> {
-    const response = await send(method, path, init);
+    let response = await send(method, path, init);
+    if (options.refreshCsrfToken && (await isCsrfFailure(response))) {
+      const token = await options.refreshCsrfToken(); // retry once with a fresh token
+      if (token) response = await send(method, path, init, token);
+    }
     if (!response.ok) throw await errorFromResponse(response);
     if (response.status === 204) return undefined as T;
     return readJson<T>(response);

@@ -5,11 +5,13 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import httpx2 as httpx
 from argon2 import PasswordHasher
 from fastapi import FastAPI
 
+from app.core.http import UNSAFE_METHODS
 from app.core.settings import Settings
 from app.main import create_app
 
@@ -29,14 +31,29 @@ class FakeClock:
         self.now += timedelta(**delta)
 
 
+class CsrfClient(httpx.AsyncClient):
+    """Test client that behaves like the real frontend client: before each unsafe request
+    it fetches the session's CSRF token (creating a guest session if needed) and sends it.
+    Set `auto_csrf = False` or pass an `X-CSRF-Token` header to control it explicitly."""
+
+    auto_csrf = True
+
+    async def request(self, method: str, url: Any, **kwargs: Any) -> httpx.Response:
+        headers = {k.lower(): v for k, v in (kwargs.get("headers") or {}).items()}
+        if self.auto_csrf and method.upper() in UNSAFE_METHODS and "x-csrf-token" not in headers:
+            token = (await super().request("GET", f"{API}/csrf")).json()["csrf_token"]
+            kwargs["headers"] = {**(kwargs.get("headers") or {}), "X-CSRF-Token": token}
+        return await super().request(method, url, **kwargs)
+
+
 @asynccontextmanager
 async def running_app(
     settings: Settings, clock: FakeClock | None = None, *, base_url: str = "http://test"
-) -> AsyncIterator[tuple[FastAPI, httpx.AsyncClient]]:
+) -> AsyncIterator[tuple[FastAPI, CsrfClient]]:
     """An app and a cookie-keeping client; releases the stores afterwards."""
     app = create_app(settings, clock=clock or FakeClock(), password_hasher=CHEAP_HASHER)
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url=base_url) as client:
+    async with CsrfClient(transport=transport, base_url=base_url) as client:
         yield app, client
     await app.state.database.dispose()
     await app.state.redis.close()

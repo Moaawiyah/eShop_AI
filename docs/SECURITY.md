@@ -80,7 +80,7 @@ STRIDE summary per boundary; the condensed version is in
 |---|---|---|---|---|---|---|
 | T-01 | Credential stuffing or brute force on sign-in | TB-2 | High | Medium | Rate limits with back-off, Argon2id, uniform errors | Argon2id and uniform errors implemented (SHOP-031); rate limits planned, SHOP-033 |
 | T-02 | Session hijacking via XSS | TB-1, TB-2 | Medium | High | `HttpOnly` cookies, CSP, output encoding | CSP implemented (SHOP-019); cookies implemented (SHOP-031) |
-| T-03 | Cross-site request forgery | TB-2 | Medium | High | Synchronizer token plus `Origin` check | `Origin` check implemented (SHOP-019); token planned, SHOP-032 |
+| T-03 | Cross-site request forgery | TB-2 | Medium | High | Synchronizer token plus `Origin` check | `Origin` check implemented (SHOP-019); token implemented (SHOP-032) |
 | T-04 | Insecure direct object reference | TB-2 | Medium | High | `/me` endpoints, object-level checks, authorization sweep tests | Planned, SHOP-031, SHOP-040 |
 | T-05 | Client-side price or total tampering | TB-2 | Medium | Medium | Server-side totals in cents (FR-CART-004) | Planned, SHOP-036, SHOP-037 |
 | T-06 | Overselling through concurrent checkouts | TB-3 | Medium | Medium | Single-transaction stock decrement (FR-CHK-007) | Planned, SHOP-037 |
@@ -117,7 +117,7 @@ Likelihood and impact are qualitative and reviewed at each milestone exit.
 
 ## 6. Sessions and CSRF Protection
 
-**Status: Sessions implemented** (SHOP-031); **CSRF token planned** (SHOP-032). Sessions are stored in Redis
+**Status: Implemented** (SHOP-031 sessions, SHOP-032 CSRF). Sessions are stored in Redis
 (ADR-0012, SHOP-030) under a SHA-256 hash of the cookie token.
 
 | Control | Design |
@@ -127,7 +127,7 @@ Likelihood and impact are qualitative and reviewed at each milestone exit.
 | Rotation | New session ID on sign-in and password change; the previous record is deleted. Sign-out deletes the record and clears the cookie (FR-AUTH-004). |
 | Timeouts | Configurable idle and absolute timeouts, enforced both by the Redis TTL and in code against an injectable clock; `last_seen_at` is refreshed at most once per minute (`SESSION_IDLE_TIMEOUT_MINUTES`, `SESSION_ABSOLUTE_TIMEOUT_HOURS`) (FR-AUTH-005). **Approved initial defaults (SHOP-006):** customers 30 minutes idle / 7 days maximum lifetime; back-office roles 15 minutes idle / 8 hours maximum lifetime. |
 | Revocation | Sign-out deletes the server-side session; password change revokes all sessions of the user (`eshop:user-sessions:<id>`) and issues a fresh one (implemented); account disabling will revoke all sessions (planned, M4). Session listing and revocation by users is ADV (FR-AUTH-011, SHOP-048). |
-| CSRF | Synchronizer token bound to the session, returned by `GET /api/v1/auth/csrf`, sent in the `X-CSRF-Token` header on every unsafe method, compared in constant time. The `Origin` header (or `Referer` when `Origin` is absent) must match an allowed origin. Failures return 403 and are logged as security events. |
+| CSRF | Synchronizer token bound to the session, returned by `GET /api/v1/auth/csrf`, sent in the `X-CSRF-Token` header on every unsafe method, compared in constant time. The `Origin` header (or the `Referer`'s origin when `Origin` is absent) must match an allowed origin; a request with neither header still needs the token. Failures return 403 (`csrf_failed`, `origin_not_allowed`) and `csrf_failed` is logged as a security event (never the token). Enforced by a dependency on the whole `/api/v1` router (`backend/app/modules/auth/csrf.py`); sign-in and registration are protected too (login CSRF), so clients call `GET /auth/csrf` first. The token rotates with the session. Health endpoints are exempt; safe methods never touch the session store. |
 | Same-origin API | The browser calls `/api/v1` on the frontend origin ([ARCHITECTURE section 6.5](ARCHITECTURE.md#65-api-client-and-same-origin-access)). CORS allows only configured origins (NFR-SEC-009). |
 
 ## 7. Authorization (RBAC)
@@ -197,8 +197,8 @@ development calls.
 `Origin` header that is not allow-listed (or is `null`) get a 403 problem
 (`origin_not_allowed`) and a WARNING security log (method and route only, never the
 header value). Requests without `Origin` are allowed (non-browser clients); browser
-protection then rests on the CSRF token (SHOP-032). The `Referer` fallback is part of
-SHOP-032.
+protection then rests on the CSRF token (SHOP-032). The `Referer` fallback is
+implemented (SHOP-032).
 
 ## 9. Rate Limiting and Gatekeeper
 

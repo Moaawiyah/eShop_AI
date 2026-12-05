@@ -22,11 +22,15 @@ Components = Annotated[AuthComponents, Depends(get_auth_components)]
 
 
 async def get_current_session(request: Request, components: Components) -> SessionRecord | None:
+    """Load (and refresh) the session once per request; later calls reuse the result."""
+    if hasattr(request.state, "auth_session"):
+        cached: SessionRecord | None = request.state.auth_session
+        return cached
     name = request.app.state.settings.session_cookie_name
     token = request.cookies.get(name)
-    if not token:
-        return None
-    return await components.sessions.load(token)
+    record = await components.sessions.load(token) if token else None
+    request.state.auth_session = record
+    return record
 
 
 CurrentSession = Annotated[SessionRecord | None, Depends(get_current_session)]

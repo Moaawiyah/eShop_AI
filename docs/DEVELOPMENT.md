@@ -214,12 +214,14 @@ Try them locally; the session cookie is kept in a cookie jar (`-c`/`-b`):
 
 ```bash
 J=$(mktemp); B=http://127.0.0.1:8000/api/v1/auth
-curl -s -c $J -b $J $B/csrf                                  # guest session + CSRF token
-curl -s -c $J -b $J -H 'Content-Type: application/json' \
+T=$(curl -s -c $J -b $J $B/csrf | python3 -c 'import json,sys; print(json.load(sys.stdin)["csrf_token"])')
+# every POST/PUT/PATCH/DELETE under /api/v1 needs the header X-CSRF-Token: $T (403 csrf_failed otherwise)
+curl -s -c $J -b $J -H "X-CSRF-Token: $T" -H 'Content-Type: application/json' \
   -d '{"email":"you@example.com","display_name":"You","password":"a long unique passphrase"}' \
   $B/register                                                # 202, same answer for existing emails
-curl -s -c $J -b $J -H 'Content-Type: application/json' \
+curl -s -c $J -b $J -H "X-CSRF-Token: $T" -H 'Content-Type: application/json' \
   -d '{"email":"you@example.com","password":"a long unique passphrase"}' $B/sign-in
+# sign-in rotates the session: fetch a new token with `GET $B/csrf` before further POSTs
 curl -s -b $J $B/session                                     # {"authenticated":true,...}
 ```
 

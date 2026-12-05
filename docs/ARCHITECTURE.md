@@ -814,10 +814,12 @@ a separate route group.
 - Server components call the backend's internal URL and forward the
   incoming session cookie only for authenticated pages; public catalog
   pages are fetched without credentials so they can be cached. Cookie
-  forwarding for server calls is deferred to authentication (SHOP-032);
-  today's server client calls public endpoints only.
-- The client attaches the CSRF token header to every state-changing
-  request and normalizes problem-details errors.
+  forwarding is implemented (SHOP-032): `createServerApi(cookieStore)` /
+  `serverApiForRequest()`; the plain `serverApi` stays public.
+- The browser client fetches and caches the CSRF token from
+  `GET /api/v1/auth/csrf`, attaches it to every state-changing request,
+  retries once after a `csrf_failed` response and normalizes
+  problem-details errors (implemented, SHOP-032).
 
 ### 6.6 Loading and Error States
 
@@ -1272,7 +1274,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | Errors | RFC 9457 problem details (section 3.8). |
 | Authentication | Server-side session cookie: `HttpOnly`, `Secure` outside local HTTP, `SameSite=Lax`, `__Host-` prefix in TLS environments ([ADR-0004](adr/0004-cookie-sessions-and-csrf.md)). |
 | Authorization | Role and object-level checks on every endpoint; customer endpoints use `/me` paths, not user IDs. |
-| CSRF | Synchronizer token bound to the session, fetched from `GET /api/v1/auth/csrf`, sent in `X-CSRF-Token` on unsafe methods; `Origin` verified. Implemented now (SHOP-019): `Origin` verification of unsafe requests; planned (SHOP-032): the token. |
+| CSRF | Synchronizer token bound to the session, fetched from `GET /api/v1/auth/csrf`, sent in `X-CSRF-Token` on unsafe methods; `Origin` verified. Implemented: `Origin` (else `Referer`) verification of unsafe requests (SHOP-019, SHOP-032) and the token (SHOP-032; `403 csrf_failed`; client retries once after refreshing it). |
 | CORS | Explicit allow-list from `ALLOWED_ORIGINS` (never `*`), credentials allowed; the same-origin proxy is the primary path. Implemented (SHOP-019). |
 | Rate limiting | Gatekeeper middleware; `429` with `Retry-After`. |
 | Idempotency | `Idempotency-Key` header required on `POST /api/v1/orders`; same key and payload returns the original order; same key with a different payload returns 409. |

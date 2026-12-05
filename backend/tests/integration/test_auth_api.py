@@ -17,6 +17,7 @@ from tests.integration.auth_support import (
     API,
     CHEAP_HASHER,
     GOOD_PASSWORD,
+    CsrfClient,
     FakeClock,
     register,
     replace_cookie,
@@ -290,7 +291,7 @@ async def test_sign_in_upgrades_an_outdated_hash(
     assert stronger.check_needs_rehash(CHEAP_HASHER.hash("x"))
     app = create_app(database_settings, password_hasher=stronger)
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+    async with CsrfClient(transport=transport, base_url="http://test") as client:
         assert (await sign_in(client)).status_code == 200
     await app.state.database.dispose()
     await app.state.redis.close()
@@ -304,6 +305,7 @@ async def test_redis_outage_returns_503_while_the_catalog_keeps_working(
 ) -> None:
     unreachable = database_settings.model_copy(update={"redis_port": 1})
     async with running_app(unreachable) as (_, client):
+        client.auto_csrf = False  # the token endpoint is down too
         assert (await client.get(f"{API}/session")).status_code == 200  # no cookie: no lookup
         csrf = await client.get(f"{API}/csrf")
         assert csrf.status_code == 503
