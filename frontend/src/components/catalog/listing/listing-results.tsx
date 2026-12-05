@@ -1,0 +1,84 @@
+import { ProductGrid } from "@/components/catalog/product-grid";
+import type { ProductList } from "@/lib/api/models";
+import {
+  activeFilterCount,
+  listingHref,
+  withPage,
+  type ListingRoute,
+  type ListingState,
+} from "@/lib/catalog/listing-state";
+
+import { ListingMessage } from "./listing-message";
+import { Pagination } from "./pagination";
+
+type ListingResultsProps = {
+  route: ListingRoute;
+  state: ListingState;
+  data: ProductList;
+  clearAllHref: string;
+};
+
+/** The product grid with pagination, or the matching empty state. */
+export function ListingResults({
+  route,
+  state,
+  data,
+  clearAllHref,
+}: ListingResultsProps) {
+  const { items, pagination } = data;
+  if (items.length > 0) {
+    return (
+      <>
+        <ProductGrid products={items} label="Products" wide />
+        <Pagination
+          page={pagination.page}
+          totalPages={pagination.total_pages}
+          hrefFor={(page) => listingHref(route, withPage(state, page))}
+        />
+      </>
+    );
+  }
+  if (pagination.total_items > 0) {
+    return (
+      <ListingMessage
+        title="That page is out of range"
+        action={{
+          href: listingHref(route, withPage(state, 1)),
+          label: "Go to the first page",
+        }}
+      >
+        <p>There are no products on this page.</p>
+      </ListingMessage>
+    );
+  }
+  if (activeFilterCount(state) > 0) {
+    return (
+      <ListingMessage
+        title="No products match your filters"
+        action={{ href: clearAllHref, label: "Clear all filters" }}
+      >
+        <p>Try removing a filter or widening the price range.</p>
+      </ListingMessage>
+    );
+  }
+  return (
+    <ListingMessage
+      title={
+        state.q === ""
+          ? "No products here yet"
+          : `No products match “${state.q}”`
+      }
+      action={
+        route.type === "search"
+          ? { href: "/", label: "Back to home" }
+          : undefined
+      }
+    >
+      <p>
+        {state.q === ""
+          ? "Check back soon or browse another category."
+          : "Check the spelling or try fewer or different words."}
+      </p>
+    </ListingMessage>
+  );
+}

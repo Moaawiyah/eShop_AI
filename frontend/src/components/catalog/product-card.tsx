@@ -1,0 +1,42 @@
+import Link from "next/link";
+
+import type { ProductSummary } from "@/lib/api/models";
+
+import { AvailabilityBadge } from "./availability-badge";
+import { Price } from "./price";
+import { ProductImage } from "./product-image";
+import { RatingSummary } from "./rating-summary";
+
+const IMAGE_SIZES = "(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw";
+
+/** A crisp product tile; the whole card is one link via the stretched name link. */
+export function ProductCard({ product }: { product: ProductSummary }) {
+  return (
+    <article className="group relative flex w-full flex-col overflow-hidden rounded-2xl border bg-card text-card-foreground transition-shadow focus-within:ring-3 focus-within:ring-ring/50 hover:shadow-md">
+      <div className="relative aspect-square bg-muted">
+        <ProductImage image={product.image} sizes={IMAGE_SIZES} />
+      </div>
+      <div className="flex flex-1 flex-col gap-2 p-4">
+        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          {product.brand.name}
+        </p>
+        <h3 className="text-base leading-snug font-medium">
+          <Link
+            href={`/p/${encodeURIComponent(product.slug)}`}
+            className="outline-none after:absolute after:inset-0 after:content-[''] hover:underline"
+          >
+            {product.name}
+          </Link>
+        </h3>
+        <RatingSummary rating={product.rating} />
+        <div className="mt-auto flex flex-col gap-2 pt-2">
+          <Price
+            priceCents={product.price_cents}
+            listPriceCents={product.list_price_cents}
+          />
+          <AvailabilityBadge availability={product.availability} />
+        </div>
+      </div>
+    </article>
+  );
+}

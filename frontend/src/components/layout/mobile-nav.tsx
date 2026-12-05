@@ -13,10 +13,17 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 
+import type { CategoryNode } from "@/lib/api/models";
+
+import { CategoryNavList } from "./category-nav-list";
 import { NavList } from "./nav-list";
 
-/** Navigation drawer shown below the `md` breakpoint. */
-export function MobileNav() {
+/** Navigation drawer shown below the `lg` breakpoint. */
+export function MobileNav({
+  categories = [],
+}: {
+  categories?: readonly CategoryNode[];
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -25,7 +32,7 @@ export function MobileNav() {
         <Button
           variant="ghost"
           size="icon-lg"
-          className="md:hidden"
+          className="lg:hidden"
           aria-label="Open menu"
         >
           <MenuIcon aria-hidden="true" />
@@ -38,8 +45,12 @@ export function MobileNav() {
             Site navigation
           </SheetDescription>
         </SheetHeader>
-        <nav aria-label="Mobile" className="px-4">
+        <nav aria-label="Mobile" className="overflow-y-auto px-4 pb-6">
           <NavList orientation="vertical" onNavigate={() => setOpen(false)} />
+          <CategoryNavList
+            categories={categories}
+            onNavigate={() => setOpen(false)}
+          />
         </nav>
       </SheetContent>
     </Sheet>
