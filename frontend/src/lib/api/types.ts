@@ -84,7 +84,6 @@ export type GetArgs<P extends PathsWithGet> =
     ? [request?: GetRequest<P>]
     : [request: GetRequest<P>];
 
-
 type MaybeToken = string | null | undefined;
 
 export type CsrfTokenProvider = () => MaybeToken | Promise<MaybeToken>;
