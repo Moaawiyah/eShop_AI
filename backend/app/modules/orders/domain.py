@@ -15,7 +15,6 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
-from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
@@ -54,25 +53,6 @@ def transition(current: OrderStatus, target: OrderStatus) -> OrderStatus:
     if target not in TRANSITIONS[current]:
         raise InvalidTransition
     return target
-
-
-class ShippingMethod(StrEnum):
-    STANDARD = "standard"
-    EXPRESS = "express"
-
-
-@dataclass(frozen=True, slots=True)
-class ShippingRates:
-    standard_cents: int
-    express_cents: int
-    free_threshold_cents: int
-
-    def cost_cents(self, method: ShippingMethod, subtotal_cents: int) -> int:
-        """Standard shipping is free from the threshold; express is always charged
-        (FR-CHK-005). No tax is calculated (FR-CHK-006)."""
-        if method is ShippingMethod.EXPRESS:
-            return self.express_cents
-        return 0 if subtotal_cents >= self.free_threshold_cents else self.standard_cents
 
 
 CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"

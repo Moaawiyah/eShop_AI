@@ -7,9 +7,9 @@ from typing import Annotated
 from fastapi import Depends, Request, Response
 
 from app.core.settings import Settings
+from app.core.shipping import ShippingRates
 from app.database.session import SessionDep
 from app.modules.orders.checkout import CheckoutService
-from app.modules.orders.domain import ShippingRates
 from app.modules.orders.service import OrdersService
 from app.modules.payments import PaymentAuthorizer
 

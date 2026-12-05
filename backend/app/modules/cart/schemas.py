@@ -54,10 +54,21 @@ class CartLine(Model):
     notices: list[CartNotice]
 
 
+class ShippingOption(Model):
+    method: Literal["standard", "express"]
+    price_cents: int = Field(description="Shipping charge in USD cents (0 when free).")
+    total_cents: int = Field(
+        description="Subtotal plus shipping: send it as `expected_total_cents` at checkout."
+    )
+
+
 class CartResponse(Model):
     lines: list[CartLine]
     item_count: int = Field(description="Total units in the cart.")
     subtotal_cents: int = Field(description="Sum of current unit price x quantity, in USD cents.")
+    shipping_options: list[ShippingOption] = Field(
+        description="Totals per shipping method; empty for an empty cart."
+    )
 
 
 class WishlistEntry(Model):

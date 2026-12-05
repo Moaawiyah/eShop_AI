@@ -663,6 +663,11 @@ export interface components {
              * @description Sum of current unit price x quantity, in USD cents.
              */
             subtotal_cents: number;
+            /**
+             * Shipping Options
+             * @description Totals per shipping method; empty for an empty cart.
+             */
+            shipping_options: components["schemas"]["ShippingOption"][];
         };
         /** CategoryDetailResponse */
         CategoryDetailResponse: {
@@ -1145,6 +1150,24 @@ export interface components {
              * @description New quantity of the line (>= 1).
              */
             quantity: number;
+        };
+        /** ShippingOption */
+        ShippingOption: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "standard" | "express";
+            /**
+             * Price Cents
+             * @description Shipping charge in USD cents (0 when free).
+             */
+            price_cents: number;
+            /**
+             * Total Cents
+             * @description Subtotal plus shipping: send it as `expected_total_cents` at checkout.
+             */
+            total_cents: number;
         };
         /** SignInRequest */
         SignInRequest: {

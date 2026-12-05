@@ -10,6 +10,7 @@ from fastapi import FastAPI
 
 from app.core.readiness import Readiness
 from app.core.settings import Settings
+from app.core.shipping import ShippingRates
 from app.database.engine import Database
 from app.database.redis import RedisStore
 from app.modules.auth.components import build_auth_components
@@ -39,7 +40,17 @@ def wire_components(
         redis,
         clock=clock,
         hasher=password_hasher,
-        sign_in_hooks=[guest_cart_merger(database, settings.cart_max_quantity_per_item)],
+        sign_in_hooks=[
+            guest_cart_merger(
+                database,
+                settings.cart_max_quantity_per_item,
+                ShippingRates(
+                    standard_cents=settings.shipping_standard_cents,
+                    express_cents=settings.shipping_express_cents,
+                    free_threshold_cents=settings.free_shipping_threshold_cents,
+                ),
+            )
+        ],
     )
     app.state.payment_authorizer = PaymentSimulator()  # the payment port (tests may replace)
     app.state.rate_limiter = RateLimiter(redis)

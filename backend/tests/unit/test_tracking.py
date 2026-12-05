@@ -6,7 +6,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.modules.orders.domain import OrderStatus, ShippingMethod
+from app.core.shipping import ShippingMethod
+from app.modules.orders.domain import OrderStatus
 from app.modules.orders.tracking import RecordedEvent, build_timeline
 
 PLACED = datetime(2026, 12, 5, 9, 0, tzinfo=UTC)

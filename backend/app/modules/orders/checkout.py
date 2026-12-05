@@ -19,14 +19,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.addresses import PostalAddress
+from app.core.shipping import ShippingMethod, ShippingRates
 from app.modules.cart import CartService
 from app.modules.catalog import CatalogLookup, ProductInfo
 from app.modules.inventory import InventoryService
 from app.modules.orders import presenters
 from app.modules.orders.domain import (
     OrderStatus,
-    ShippingMethod,
-    ShippingRates,
     new_order_number,
     request_hash,
     simulated_tracking_number,
@@ -72,7 +71,7 @@ class CheckoutService:
         self._rates = rates
         self._authorizer = authorizer
         self._repository = OrdersRepository(session)
-        self._cart = CartService(session, max_quantity=max_quantity)
+        self._cart = CartService(session, max_quantity=max_quantity, rates=rates)
         self._catalog = CatalogLookup(session)
         self._inventory = InventoryService(session)
         self._payments = PaymentsService(session)

@@ -13,7 +13,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from app.modules.orders.domain import OrderStatus, ShippingMethod
+from app.core.shipping import ShippingMethod
+from app.modules.orders.domain import OrderStatus
 
 LABELS = {
     OrderStatus.PENDING_PAYMENT: "Order placed",

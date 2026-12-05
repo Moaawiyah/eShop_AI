@@ -4,9 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from app.core.shipping import ShippingMethod, ShippingRates
 from app.modules.cart.domain import Notice, NoticeCode, line_notices, line_total
 from app.modules.cart.models import CartItem
-from app.modules.cart.schemas import CartLine, CartNotice, CartProduct, CartResponse, ProductImage
+from app.modules.cart.schemas import (
+    CartLine,
+    CartNotice,
+    CartProduct,
+    CartResponse,
+    ProductImage,
+    ShippingOption,
+)
 from app.modules.catalog import ProductInfo
 
 MESSAGES = {
@@ -41,7 +49,10 @@ def notice(value: Notice) -> CartNotice:
 
 
 def cart_response(
-    items: Sequence[CartItem], infos: dict[int, ProductInfo], on_hand: dict[int, int]
+    items: Sequence[CartItem],
+    infos: dict[int, ProductInfo],
+    on_hand: dict[int, int],
+    rates: ShippingRates,
 ) -> CartResponse:
     lines = [
         CartLine(
@@ -61,8 +72,23 @@ def cart_response(
         )
         for item in items
     ]
+    subtotal = sum(line.line_total_cents for line in lines)
     return CartResponse(
         lines=lines,
         item_count=sum(line.quantity for line in lines),
-        subtotal_cents=sum(line.line_total_cents for line in lines),
+        subtotal_cents=subtotal,
+        shipping_options=shipping_options(subtotal, rates) if lines else [],
     )
+
+
+def shipping_options(subtotal_cents: int, rates: ShippingRates) -> list[ShippingOption]:
+    """The price and the total per shipping method, from the checkout's own rate function."""
+    options = []
+    for method in ShippingMethod:
+        price = rates.cost_cents(method, subtotal_cents)
+        options.append(
+            ShippingOption(
+                method=method.value, price_cents=price, total_cents=subtotal_cents + price
+            )
+        )
+    return options

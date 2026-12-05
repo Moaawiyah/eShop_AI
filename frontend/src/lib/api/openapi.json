@@ -2105,6 +2105,14 @@
             "type": "integer",
             "title": "Subtotal Cents",
             "description": "Sum of current unit price x quantity, in USD cents."
+          },
+          "shipping_options": {
+            "items": {
+              "$ref": "#/components/schemas/ShippingOption"
+            },
+            "type": "array",
+            "title": "Shipping Options",
+            "description": "Totals per shipping method; empty for an empty cart."
           }
         },
         "additionalProperties": false,
@@ -2112,7 +2120,8 @@
         "required": [
           "lines",
           "item_count",
-          "subtotal_cents"
+          "subtotal_cents",
+          "shipping_options"
         ],
         "title": "CartResponse"
       },
@@ -3357,6 +3366,36 @@
         ],
         "title": "SetQuantityRequest",
         "description": "No price field exists: a client-supplied price is rejected as an unknown field."
+      },
+      "ShippingOption": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "express"
+            ],
+            "title": "Method"
+          },
+          "price_cents": {
+            "type": "integer",
+            "title": "Price Cents",
+            "description": "Shipping charge in USD cents (0 when free)."
+          },
+          "total_cents": {
+            "type": "integer",
+            "title": "Total Cents",
+            "description": "Subtotal plus shipping: send it as `expected_total_cents` at checkout."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method",
+          "price_cents",
+          "total_cents"
+        ],
+        "title": "ShippingOption"
       },
       "SignInRequest": {
         "properties": {

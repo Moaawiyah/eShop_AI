@@ -11,9 +11,10 @@ import math
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.shipping import ShippingMethod
 from app.modules.inventory import InventoryService
 from app.modules.orders import presenters
-from app.modules.orders.domain import OrderStatus, ShippingMethod, transition
+from app.modules.orders.domain import OrderStatus, transition
 from app.modules.orders.errors import OrderNotFoundError
 from app.modules.orders.models import Order
 from app.modules.orders.repository import OrdersRepository
