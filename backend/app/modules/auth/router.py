@@ -1,0 +1,151 @@
+"""Auth endpoints under `/api/v1/auth` (FR-AUTH-001 to 008): thin handlers over `AuthService`."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request, Response
+
+from app.core.settings_auth import AuthSettings
+from app.modules.auth.cookies import clear_session_cookie, set_session_cookie
+from app.modules.auth.dependencies import (
+    AuthServiceDep,
+    Components,
+    CurrentSession,
+    RequireCustomer,
+)
+from app.modules.auth.schemas import (
+    CsrfResponse,
+    PasswordChangeRequest,
+    RegisterRequest,
+    RegisterResponse,
+    SessionResponse,
+    SignInRequest,
+    SignInResponse,
+    UserResponse,
+)
+
+REGISTER_MESSAGE = (
+    "If the address can be registered, the account has been created. You can now sign in."
+)
+PROBLEMS: dict[int | str, dict[str, Any]] = {
+    401: {"description": "Not signed in, or invalid credentials (problem details)."},
+    422: {"description": "Invalid request or password not accepted (problem details)."},
+    503: {"description": "Session store unavailable (problem details)."},
+}
+
+
+def _no_store(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
+
+
+def _settings(request: Request) -> AuthSettings:
+    settings: AuthSettings = request.app.state.settings
+    return settings
+
+
+router = APIRouter(prefix="/auth", tags=["auth"], dependencies=[Depends(_no_store)])
+
+
+@router.get(
+    "/csrf",
+    operation_id="auth_get_csrf_token",
+    summary="CSRF token of the current session (creates a guest session when needed)",
+    response_model=CsrfResponse,
+    responses={503: PROBLEMS[503]},
+)
+async def get_csrf_token(
+    request: Request, response: Response, current: CurrentSession, components: Components
+) -> CsrfResponse:
+    if current is not None:
+        return CsrfResponse(csrf_token=current.csrf_token)
+    issued = await components.sessions.create()
+    set_session_cookie(response, _settings(request), issued.token)
+    return CsrfResponse(csrf_token=issued.record.csrf_token)
+
+
+@router.get(
+    "/session",
+    operation_id="auth_get_session",
+    summary="Whether the caller is signed in, and who",
+    response_model=SessionResponse,
+    responses={503: PROBLEMS[503]},
+)
+async def get_session(current: CurrentSession, service: AuthServiceDep) -> SessionResponse:
+    user = await service.current_user(current)
+    if user is None:
+        return SessionResponse(authenticated=False, user=None)
+    return SessionResponse(
+        authenticated=True, user=UserResponse(email=user.email, display_name=user.display_name)
+    )
+
+
+@router.post(
+    "/register",
+    operation_id="auth_register",
+    summary="Register an account (identical response whether or not the email exists)",
+    status_code=202,
+    response_model=RegisterResponse,
+    responses={422: PROBLEMS[422]},
+)
+async def register(body: RegisterRequest, service: AuthServiceDep) -> RegisterResponse:
+    await service.register(email=body.email, display_name=body.display_name, password=body.password)
+    return RegisterResponse(message=REGISTER_MESSAGE)
+
+
+@router.post(
+    "/sign-in",
+    operation_id="auth_sign_in",
+    summary="Sign in; issues a new session (the previous one is discarded)",
+    response_model=SignInResponse,
+    responses={401: PROBLEMS[401], 503: PROBLEMS[503]},
+)
+async def sign_in(
+    body: SignInRequest,
+    request: Request,
+    response: Response,
+    current: CurrentSession,
+    service: AuthServiceDep,
+) -> SignInResponse:
+    result = await service.sign_in(email=body.email, password=body.password, previous=current)
+    set_session_cookie(response, _settings(request), result.session.token)
+    user = result.user
+    return SignInResponse(user=UserResponse(email=user.email, display_name=user.display_name))
+
+
+@router.post(
+    "/sign-out",
+    operation_id="auth_sign_out",
+    summary="Sign out: deletes the session and clears the cookie",
+    status_code=204,
+    response_class=Response,
+)
+async def sign_out(
+    request: Request, response: Response, current: CurrentSession, service: AuthServiceDep
+) -> None:
+    await service.sign_out(current)
+    clear_session_cookie(response, _settings(request))
+
+
+@router.post(
+    "/password",
+    operation_id="auth_change_password",
+    summary="Change the password; revokes all sessions and issues a fresh one",
+    status_code=204,
+    response_class=Response,
+    responses={
+        400: {"description": "Current password incorrect (problem details)."},
+        **{code: PROBLEMS[code] for code in (401, 422, 503)},
+    },
+)
+async def change_password(
+    body: PasswordChangeRequest,
+    request: Request,
+    response: Response,
+    current: RequireCustomer,
+    service: AuthServiceDep,
+) -> None:
+    issued = await service.change_password(
+        current, current_password=body.current_password, new_password=body.new_password
+    )
+    set_session_cookie(response, _settings(request), issued.token)

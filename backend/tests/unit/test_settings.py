@@ -128,3 +128,33 @@ def test_allowed_origins_require_https_in_shared_environments(
         make_settings(app_env="production", allowed_origins=["http://shop.example"])
     ok = make_settings(app_env="staging", allowed_origins=["https://shop.example"])
     assert ok.allowed_origins == ["https://shop.example"]
+
+
+def test_session_defaults_and_cookie_name(make_settings: MakeSettings) -> None:
+    settings = make_settings()
+    assert (settings.session_idle_seconds, settings.session_absolute_seconds) == (1800, 604800)
+    assert (settings.session_cookie_secure, settings.session_cookie_samesite) == (False, "lax")
+    assert settings.session_cookie_name == "eshop_session"
+    assert make_settings(session_cookie_secure=True).session_cookie_name == "__Host-eshop_session"
+
+
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_secure_cookies_are_required_in_shared_environments(
+    make_settings: MakeSettings, environment: str
+) -> None:
+    with pytest.raises(ValidationError):
+        make_settings(
+            app_env=environment,
+            allowed_origins=["https://shop.example"],
+            session_cookie_secure=False,
+        )
+
+
+@pytest.mark.parametrize(
+    "values", [{"session_cookie_samesite": "none"}, {"session_idle_timeout_minutes": 0}]
+)
+def test_invalid_session_settings_are_rejected(
+    make_settings: MakeSettings, values: dict[str, object]
+) -> None:
+    with pytest.raises(ValidationError):
+        make_settings(**values)

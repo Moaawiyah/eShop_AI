@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import REPOSITORY_ENV_FILE, Settings
 from app.database.engine import Database
+from app.database.redis import RedisStore
 from app.database.urls import connect_args, migration_url
 from app.model_registry import metadata
 
@@ -102,3 +103,15 @@ async def session(clean_tables: Engine, database_settings: Settings) -> AsyncIte
             yield db_session
     finally:
         await database.dispose()
+
+
+@pytest.fixture
+async def live_redis(database_settings: Settings) -> None:
+    """Skip (or fail with REQUIRE_DATABASE_TESTS=1) when the test Redis is unreachable."""
+    redis = RedisStore(database_settings)
+    reachable = await redis.ping()
+    await redis.close()
+    if not reachable:
+        if REQUIRED:
+            pytest.fail("Redis unreachable but REQUIRE_DATABASE_TESTS=1")
+        pytest.skip("Redis unreachable (start it with docker compose)")

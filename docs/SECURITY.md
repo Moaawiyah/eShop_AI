@@ -78,8 +78,8 @@ STRIDE summary per boundary; the condensed version is in
 
 | ID | Threat | Boundary | Likelihood | Impact | Mitigation | Status |
 |---|---|---|---|---|---|---|
-| T-01 | Credential stuffing or brute force on sign-in | TB-2 | High | Medium | Rate limits with back-off, Argon2id, uniform errors | Planned, SHOP-031, SHOP-033 |
-| T-02 | Session hijacking via XSS | TB-1, TB-2 | Medium | High | `HttpOnly` cookies, CSP, output encoding | CSP implemented (SHOP-019); cookies planned, SHOP-031 |
+| T-01 | Credential stuffing or brute force on sign-in | TB-2 | High | Medium | Rate limits with back-off, Argon2id, uniform errors | Argon2id and uniform errors implemented (SHOP-031); rate limits planned, SHOP-033 |
+| T-02 | Session hijacking via XSS | TB-1, TB-2 | Medium | High | `HttpOnly` cookies, CSP, output encoding | CSP implemented (SHOP-019); cookies implemented (SHOP-031) |
 | T-03 | Cross-site request forgery | TB-2 | Medium | High | Synchronizer token plus `Origin` check | `Origin` check implemented (SHOP-019); token planned, SHOP-032 |
 | T-04 | Insecure direct object reference | TB-2 | Medium | High | `/me` endpoints, object-level checks, authorization sweep tests | Planned, SHOP-031, SHOP-040 |
 | T-05 | Client-side price or total tampering | TB-2 | Medium | Medium | Server-side totals in cents (FR-CART-004) | Planned, SHOP-036, SHOP-037 |
@@ -101,32 +101,32 @@ Likelihood and impact are qualitative and reviewed at each milestone exit.
 
 ## 5. Authentication and Passwords
 
-**Status: Planned** (SHOP-031; [ADR-0004](adr/0004-cookie-sessions-and-csrf.md)).
+**Status: Implemented** (SHOP-031; [ADR-0004](adr/0004-cookie-sessions-and-csrf.md)).
 
 | Control | Design |
 |---|---|
-| Hashing | Argon2id through a maintained library (selected in SHOP-031). Parameters no weaker than the OWASP minimum (memory 19 MiB, 2 iterations, parallelism 1); the RFC 9106 low-memory profile is preferred if sign-in stays under about 500 ms on the reference hardware. |
+| Hashing | Argon2id through `argon2-cffi` (MIT), RFC 9106 low-memory profile: 64 MiB, 3 iterations, parallelism 4, 16-byte salt, 32-byte hash (stronger than the OWASP minimum of 19 MiB, 2 iterations, parallelism 1). Hashing runs in a worker thread. `backend/app/modules/auth/passwords.py`. |
 | Rehashing | Hashes record their parameters; a hash with outdated parameters is upgraded at the next successful sign-in. |
 | Password length | 12 to 128 characters; no composition rules (NFR-SEC-002). |
-| Common passwords | Rejected using a bundled list of common and breached passwords (offline; no external call). |
+| Common passwords | Rejected using a bundled list of about 73,000 common and breached passwords of 12 or more characters, filtered from SecLists (MIT licence, source in the file header; `backend/app/modules/auth/data/common_passwords.txt`). Offline; no external call. Passwords equal to the email address are rejected as well. |
 | Normalization | Passwords are accepted as Unicode and normalized (NFKC) before hashing; no silent truncation. |
-| Account enumeration | Identical responses and timing for unknown accounts and wrong passwords (FR-AUTH-007). |
+| Account enumeration | Sign-in: one generic 401 for unknown email, wrong password and inactive account, with a dummy Argon2 verification for unknown accounts (FR-AUTH-007). Registration: identical 202 response whether or not the email exists, the password is hashed and one insert is executed in both cases; policy errors are evaluated before any lookup and do not depend on the account. No automatic sign-in after registration, and no email is sent. |
 | Password change | Requires the current password and invalidates the user's other sessions (FR-AUTH-008). |
 | Password reset (ADV) | Single-use, time-limited token, stored hashed, delivered only to the local mail catcher (FR-AUTH-009, UD-15, SHOP-057). |
 | MFA (ADV) | TOTP for back-office roles (FR-AUTH-010, SHOP-047). |
 
 ## 6. Sessions and CSRF Protection
 
-**Status: Planned** (SHOP-031, SHOP-032). Sessions are stored in Redis
+**Status: Sessions implemented** (SHOP-031); **CSRF token planned** (SHOP-032). Sessions are stored in Redis
 (ADR-0012, SHOP-030) under a SHA-256 hash of the cookie token.
 
 | Control | Design |
 |---|---|
-| Session identifier | At least 128 bits from a cryptographically secure generator; stored server-side only as a hash. |
-| Cookie attributes | `HttpOnly`; `Secure` outside local HTTP development; `SameSite=Lax`; `Path=/`; `__Host-` prefix in TLS environments; no `Domain` attribute. |
-| Rotation | New session ID on sign-in, sign-out and any privilege change (FR-AUTH-004). |
-| Timeouts | Configurable idle and absolute timeouts (FR-AUTH-005). **Approved initial defaults (SHOP-006):** customers 30 minutes idle / 7 days maximum lifetime; back-office roles 15 minutes idle / 8 hours maximum lifetime. |
-| Revocation | Sign-out deletes the server-side session; password change and account disabling revoke all sessions. Session listing and revocation by users is ADV (FR-AUTH-011, SHOP-048). |
+| Session identifier | 256 bits from `secrets.token_urlsafe(32)`; stored server-side only as a SHA-256 hash (`eshop:session:<hash>`). Guest sessions are created by `GET /api/v1/auth/csrf`. |
+| Cookie attributes | `HttpOnly`; `Secure` outside local HTTP development; `SameSite=Lax`; `Path=/`; `__Host-` prefix in TLS environments; no `Domain` attribute. Implemented: `SESSION_COOKIE_SECURE` (required `true` in staging and production, which enables the `__Host-eshop_session` name) and `SESSION_COOKIE_SAMESITE` (`lax` or `strict`). |
+| Rotation | New session ID on sign-in and password change; the previous record is deleted. Sign-out deletes the record and clears the cookie (FR-AUTH-004). |
+| Timeouts | Configurable idle and absolute timeouts, enforced both by the Redis TTL and in code against an injectable clock; `last_seen_at` is refreshed at most once per minute (`SESSION_IDLE_TIMEOUT_MINUTES`, `SESSION_ABSOLUTE_TIMEOUT_HOURS`) (FR-AUTH-005). **Approved initial defaults (SHOP-006):** customers 30 minutes idle / 7 days maximum lifetime; back-office roles 15 minutes idle / 8 hours maximum lifetime. |
+| Revocation | Sign-out deletes the server-side session; password change revokes all sessions of the user (`eshop:user-sessions:<id>`) and issues a fresh one (implemented); account disabling will revoke all sessions (planned, M4). Session listing and revocation by users is ADV (FR-AUTH-011, SHOP-048). |
 | CSRF | Synchronizer token bound to the session, returned by `GET /api/v1/auth/csrf`, sent in the `X-CSRF-Token` header on every unsafe method, compared in constant time. The `Origin` header (or `Referer` when `Origin` is absent) must match an allowed origin. Failures return 403 and are logged as security events. |
 | Same-origin API | The browser calls `/api/v1` on the frontend origin ([ARCHITECTURE section 6.5](ARCHITECTURE.md#65-api-client-and-same-origin-access)). CORS allows only configured origins (NFR-SEC-009). |
 

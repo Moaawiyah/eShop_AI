@@ -1,0 +1,113 @@
+"""Auth use cases (ARCHITECTURE 3.3): registration, sign-in, sign-out, password change.
+
+Account-enumeration rules (FR-AUTH-007, AC-004): registration performs the
+same work (policy check, hash, one insert) whether or not the email exists
+and the caller returns one response; sign-in verifies against a dummy hash
+for unknown accounts and fails with one generic error.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+
+from app.core.security_events import account_ref, security_event
+from app.modules.auth.errors import (
+    InvalidCredentialsError,
+    InvalidCurrentPasswordError,
+    NotAuthenticatedError,
+    PasswordPolicyError,
+)
+from app.modules.auth.password_policy import check_password
+from app.modules.auth.passwords import PasswordService
+from app.modules.auth.sessions import CUSTOMER_ROLE, IssuedSession, SessionRecord, SessionStore
+from app.modules.users import UserAccount, UsersService
+
+
+@dataclass(frozen=True, slots=True)
+class SignInResult:
+    """The signed-in user and the new session.
+
+    HOOK FOR GUEST-CART MERGE (SHOP-036, FR-AUTH-003): `previous_guest_id_hash` is the
+    `SessionRecord.id_hash` of the guest session that was replaced (None when the caller had
+    no guest session). It has been deleted from Redis; the cart module merges the cart keyed
+    on that hash into the customer's cart right after `AuthService.sign_in` returns.
+    """
+
+    user: UserAccount
+    session: IssuedSession
+    previous_guest_id_hash: str | None
+
+
+class AuthService:
+    def __init__(
+        self, users: UsersService, passwords: PasswordService, sessions: SessionStore
+    ) -> None:
+        self._users = users
+        self._passwords = passwords
+        self._sessions = sessions
+
+    async def register(self, *, email: str, display_name: str, password: str) -> None:
+        """Create the account unless it exists; the caller must not reveal which happened."""
+        violation = check_password(password, email=email)  # before any existence check
+        if violation is not None:
+            raise PasswordPolicyError(violation)
+        password_hash = await self._passwords.hash(password)  # in both branches
+        created = await self._users.create(
+            email=email, display_name=display_name, password_hash=password_hash
+        )
+        security_event(
+            "registration_accepted" if created else "registration_duplicate_email",
+            level=logging.INFO,
+            account=account_ref(email),
+        )
+
+    async def sign_in(
+        self, *, email: str, password: str, previous: SessionRecord | None
+    ) -> SignInResult:
+        user = await self._users.get_by_email(email)
+        stored = user.password_hash if user else self._passwords.dummy_hash
+        verified = await self._passwords.verify(stored, password)
+        if user is None or not verified or not user.is_active:
+            security_event("sign_in_failed", account=account_ref(email))
+            raise InvalidCredentialsError
+        if self._passwords.needs_rehash(user.password_hash):
+            await self._users.update_password_hash(
+                user.id, await self._passwords.hash(password), password_changed=False
+            )
+        session = await self._sessions.create(user_id=user.id, role=CUSTOMER_ROLE)  # rotation
+        guest_hash: str | None = None
+        if previous is not None:
+            await self._sessions.delete_hash(previous.id_hash)
+            guest_hash = None if previous.is_authenticated else previous.id_hash
+        return SignInResult(user=user, session=session, previous_guest_id_hash=guest_hash)
+
+    async def sign_out(self, record: SessionRecord | None) -> None:
+        if record is not None:
+            await self._sessions.delete_hash(record.id_hash)
+
+    async def change_password(
+        self, record: SessionRecord, *, current_password: str, new_password: str
+    ) -> IssuedSession:
+        """Change the password, revoke all of the user's sessions, issue a fresh one."""
+        user = await self._users.get_by_id(record.user_id) if record.user_id else None
+        if user is None or not user.is_active:
+            raise NotAuthenticatedError
+        if not await self._passwords.verify(user.password_hash, current_password):
+            security_event("password_change_failed", account=account_ref(user.email))
+            raise InvalidCurrentPasswordError
+        violation = check_password(new_password, email=user.email)
+        if violation is not None:
+            raise PasswordPolicyError(violation)
+        await self._users.update_password_hash(user.id, await self._passwords.hash(new_password))
+        revoked = await self._sessions.revoke_user(user.id)
+        security_event("password_changed", account=account_ref(user.email))
+        security_event("sessions_revoked", account=account_ref(user.email), count=revoked)
+        return await self._sessions.create(user_id=user.id, role=CUSTOMER_ROLE)
+
+    async def current_user(self, record: SessionRecord | None) -> UserAccount | None:
+        """The active user of a signed-in session, else None."""
+        if record is None or record.user_id is None:
+            return None
+        user = await self._users.get_by_id(record.user_id)
+        return user if user is not None and user.is_active else None

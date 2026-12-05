@@ -39,6 +39,7 @@ def test_refuses_production(
     monkeypatch.setenv("POSTGRES_DB", "eshop_perf")
     monkeypatch.setenv("POSTGRES_PASSWORD", "x")
     monkeypatch.setenv("REDIS_PASSWORD", "x")  # a valid production configuration
+    monkeypatch.setenv("SESSION_COOKIE_SECURE", "true")
     monkeypatch.setenv("ALLOWED_ORIGINS", "https://shop.example.test")
     with caplog.at_level(logging.ERROR):
         assert cli.main(["load"]) == 1

@@ -6,6 +6,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from argon2 import PasswordHasher
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 
@@ -17,6 +18,7 @@ from app.bootstrap import close_components, wire_components
 from app.core.logging import configure_logging
 from app.core.readiness import Readiness
 from app.core.settings import SHARED_ENVIRONMENTS, Settings, get_settings
+from app.modules.auth.sessions import Clock, utc_now
 from app.platform.flags import FeatureFlags
 
 logger = logging.getLogger(__name__)
@@ -71,8 +73,13 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
     )
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    """Build the application; tests pass their own settings."""
+def create_app(
+    settings: Settings | None = None,
+    *,
+    clock: Clock = utc_now,
+    password_hasher: PasswordHasher | None = None,
+) -> FastAPI:
+    """Build the application; tests pass their own settings, clock and password hasher."""
     settings = settings or get_settings()
     configure_logging(settings.log_level, settings.log_format)
     docs = settings.api_docs_enabled
@@ -88,7 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.readiness = Readiness()
     app.state.flags = FeatureFlags(settings)
-    wire_components(app, settings)
+    wire_components(app, settings, clock=clock, password_hasher=password_hasher)
     register_error_handlers(app)
     _add_middleware(app, settings)
     app.include_router(api_router)

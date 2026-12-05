@@ -1,0 +1,184 @@
+"""Server-side sessions in Redis (ADR-0012, ADR-0004, FR-AUTH-003 to 005, 008).
+
+The cookie carries a 256-bit token; Redis stores the record under
+`eshop:session:<SHA-256 hex of the token>`, so a Redis dump never holds a
+usable token. The Redis TTL is the smaller of the idle timeout and the time
+left until the absolute expiry, but both limits are ALSO checked in code
+against an injectable clock (tests control time; a missed expiry never
+grants access). To limit writes, `last_seen_at` and the TTL are refreshed at
+most once per `TOUCH_INTERVAL`; idle expiry is therefore measured from the
+last refresh, matching the TTL exactly (at most one interval earlier than
+the true last use). Each signed-in user has a set
+`eshop:user-sessions:<user id>` for revocation.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from app.core.settings_auth import AuthSettings
+from app.database.redis import RedisStore, redis_key
+
+Clock = Callable[[], datetime]
+TOUCH_INTERVAL = timedelta(seconds=60)
+CUSTOMER_ROLE = "customer"
+MAX_TOKEN_LENGTH = 128
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class SessionRecord:
+    """A loaded session. `id_hash` identifies it (never the cookie token).
+
+    Guest sessions have `user_id=None`; SHOP-036 keys the guest cart on `id_hash`.
+    """
+
+    id_hash: str
+    user_id: int | None
+    role: str | None
+    csrf_token: str
+    created_at: datetime
+    last_seen_at: datetime
+    absolute_expires_at: datetime
+
+    @property
+    def is_authenticated(self) -> bool:
+        return self.user_id is not None
+
+    def dumps(self) -> str:
+        return json.dumps(
+            {
+                "user_id": self.user_id,
+                "role": self.role,
+                "csrf_token": self.csrf_token,
+                "created_at": self.created_at.isoformat(),
+                "last_seen_at": self.last_seen_at.isoformat(),
+                "absolute_expires_at": self.absolute_expires_at.isoformat(),
+            }
+        )
+
+    @classmethod
+    def loads(cls, id_hash: str, raw: bytes | str) -> SessionRecord:
+        data: dict[str, Any] = json.loads(raw)
+        return cls(
+            id_hash=id_hash,
+            user_id=data["user_id"],
+            role=data["role"],
+            csrf_token=str(data["csrf_token"]),
+            created_at=datetime.fromisoformat(data["created_at"]),
+            last_seen_at=datetime.fromisoformat(data["last_seen_at"]),
+            absolute_expires_at=datetime.fromisoformat(data["absolute_expires_at"]),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedSession:
+    """A new session: the cookie `token` is shown once and never stored."""
+
+    token: str
+    record: SessionRecord
+
+
+class SessionStore:
+    def __init__(self, redis: RedisStore, settings: AuthSettings, clock: Clock = utc_now) -> None:
+        self._redis = redis.client
+        self._idle = timedelta(seconds=settings.session_idle_seconds)
+        self._absolute = timedelta(seconds=settings.session_absolute_seconds)
+        self._clock = clock
+
+    @staticmethod
+    def _key(id_hash: str) -> str:
+        return redis_key("session", id_hash)
+
+    @staticmethod
+    def _user_key(user_id: int) -> str:
+        return redis_key("user-sessions", str(user_id))
+
+    def _ttl_seconds(self, record: SessionRecord, now: datetime) -> int:
+        remaining = min(self._idle, record.absolute_expires_at - now)
+        return max(1, int(remaining.total_seconds()))
+
+    async def create(self, *, user_id: int | None = None, role: str | None = None) -> IssuedSession:
+        """Create a guest (no user) or customer session with a fresh token and CSRF token."""
+        now = self._clock()
+        token = secrets.token_urlsafe(32)
+        record = SessionRecord(
+            id_hash=hash_token(token),
+            user_id=user_id,
+            role=role,
+            csrf_token=secrets.token_urlsafe(32),
+            created_at=now,
+            last_seen_at=now,
+            absolute_expires_at=now + self._absolute,
+        )
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.set(self._key(record.id_hash), record.dumps(), ex=self._ttl_seconds(record, now))
+            if user_id is not None:
+                pipe.sadd(self._user_key(user_id), record.id_hash)
+                pipe.expire(self._user_key(user_id), int(self._absolute.total_seconds()))
+            await pipe.execute()
+        return IssuedSession(token=token, record=record)
+
+    async def load(self, token: str) -> SessionRecord | None:
+        """The live session for a cookie token, refreshed on use; None if unknown or expired."""
+        if not token or len(token) > MAX_TOKEN_LENGTH:
+            return None
+        id_hash = hash_token(token)
+        raw = await self._redis.get(self._key(id_hash))
+        if raw is None:
+            return None
+        try:
+            record = SessionRecord.loads(id_hash, raw)
+        except (ValueError, KeyError, TypeError):
+            await self.delete_hash(id_hash)
+            return None
+        now = self._clock()
+        if now >= record.absolute_expires_at or now - record.last_seen_at >= self._idle:
+            await self.delete_hash(id_hash)
+            return None
+        if now - record.last_seen_at >= TOUCH_INTERVAL:
+            record = replace(record, last_seen_at=now)
+            # XX: never resurrect a record that was revoked in the meantime.
+            await self._redis.set(
+                self._key(id_hash), record.dumps(), ex=self._ttl_seconds(record, now), xx=True
+            )
+        return record
+
+    async def delete_hash(self, id_hash: str) -> None:
+        """Delete one session and drop it from its user's set."""
+        raw = await self._redis.get(self._key(id_hash))
+        user_id: int | None = None
+        if raw is not None:
+            try:
+                user_id = SessionRecord.loads(id_hash, raw).user_id
+            except (ValueError, KeyError, TypeError):
+                user_id = None
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.delete(self._key(id_hash))
+            if user_id is not None:
+                pipe.srem(self._user_key(user_id), id_hash)
+            await pipe.execute()
+
+    async def revoke_user(self, user_id: int) -> int:
+        """Delete every session of a user (password change, FR-AUTH-008); returns the count."""
+        members = await self._redis.smembers(self._user_key(user_id))
+        keys = [self._key(m.decode() if isinstance(m, bytes) else m) for m in members]
+        async with self._redis.pipeline(transaction=True) as pipe:
+            if keys:
+                pipe.delete(*keys)
+            pipe.delete(self._user_key(user_id))
+            await pipe.execute()
+        return len(keys)

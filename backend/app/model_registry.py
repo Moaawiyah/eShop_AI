@@ -9,6 +9,7 @@ from __future__ import annotations
 from app.database.base import Base
 from app.modules.catalog import models as catalog_models
 from app.modules.inventory import models as inventory_models
+from app.modules.users import models as users_models
 
-MODEL_MODULES = (catalog_models, inventory_models)
+MODEL_MODULES = (catalog_models, inventory_models, users_models)
 metadata = Base.metadata

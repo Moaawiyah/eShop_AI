@@ -5,6 +5,7 @@ description = "eShop_AI backend: FastAPI modular monolith (educational, non-comm
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "alembic>=1.20.1",
+    "argon2-cffi>=25.1.0",
     "fastapi>=0.165.0",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",
@@ -104,6 +105,26 @@ name = "Inventory does not depend on other modules"
 type = "forbidden"
 source_modules = ["app.modules.inventory"]
 forbidden_modules = ["app.modules.catalog"]
+
+[[tool.importlinter.contracts]]
+# ARCHITECTURE 3.3/3.4: other modules reach users only through `app.modules.users`
+# (UsersService), never its ORM model or repository.
+name = "Other modules use only the public users interface"
+type = "forbidden"
+source_modules = [
+    "app.modules.auth",
+    "app.modules.catalog",
+    "app.modules.inventory",
+]
+forbidden_modules = ["app.modules.users.models", "app.modules.users.repository"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# ARCHITECTURE 3.3: users calls no other module.
+name = "Users does not depend on other modules"
+type = "forbidden"
+source_modules = ["app.modules.users"]
+forbidden_modules = ["app.modules.auth", "app.modules.catalog", "app.modules.inventory"]
 
 [dependency-groups]
 dev = [
