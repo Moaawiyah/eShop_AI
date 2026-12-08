@@ -1,12 +1,24 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { ProfileForm } from "@/components/account/profile-form";
 import { ChangePasswordForm } from "@/components/auth/change-password-form";
-import { FormSkeleton } from "@/components/auth/form-skeleton";
+import { FormSkeleton } from "@/components/forms/form-skeleton";
 import { getSession } from "@/lib/auth/session";
 
 export const metadata: Metadata = { title: "Your account" };
+
+const LINKS = [
+  { href: "/account/orders", label: "Orders", hint: "Track and cancel orders" },
+  {
+    href: "/account/addresses",
+    label: "Addresses",
+    hint: "Saved shipping addresses",
+  },
+  { href: "/account/wishlist", label: "Wishlist", hint: "Products you saved" },
+] as const;
 
 async function AccountContent() {
   const session = await getSession();
@@ -16,18 +28,36 @@ async function AccountContent() {
   return (
     <>
       <h1 className="text-title font-semibold">Your account</h1>
+      <nav aria-label="Account sections" className="mt-6">
+        <ul className="grid gap-3 sm:grid-cols-3">
+          {LINKS.map(({ href, label, hint }) => (
+            <li key={href}>
+              <Link
+                href={href}
+                className="block rounded-xl border bg-card p-4 hover:bg-muted"
+              >
+                <span className="block font-medium">{label}</span>
+                <span className="block text-sm text-muted-foreground">
+                  {hint}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
       <section aria-labelledby="profile-heading" className="mt-8">
         <h2 id="profile-heading" className="text-lg font-semibold">
           Profile
         </h2>
-        <dl className="mt-3 grid max-w-md gap-3 text-sm sm:grid-cols-[8rem_1fr]">
-          <dt className="text-muted-foreground">Name</dt>
-          <dd className="font-medium break-words">
-            {session.user.display_name}
-          </dd>
-          <dt className="text-muted-foreground">Email</dt>
-          <dd className="font-medium break-all">{session.user.email}</dd>
-        </dl>
+        <p className="mt-3 text-sm text-muted-foreground">
+          Email:{" "}
+          <span className="font-medium break-all text-foreground">
+            {session.user.email}
+          </span>
+        </p>
+        <div className="mt-4">
+          <ProfileForm displayName={session.user.display_name} />
+        </div>
       </section>
       <section
         aria-labelledby="password-heading"

@@ -14,7 +14,7 @@ BASE_URL=http://127.0.0.1:3000 npm test
 
 | Path | Content |
 |---|---|
-| `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `browse`, `filters`, `product`, `compare`, `a11y`, `responsive`, `known-defects` |
+| `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `browse`, `filters`, `product`, `compare`, `a11y`, `responsive` |
 | `support/` | Fixtures (synthetic customer, discovered catalog facts), API helpers, axe scan, overflow, stock and card-field checks (`expectNoCardFields` is reused by the checkout specs) |
 | `compose.e2e.yaml` | Raises only registration and search limits; caps the back-off at 60 s |
 

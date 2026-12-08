@@ -38,7 +38,11 @@ export type ApiClientOptions = {
   timeoutMs?: number;
 };
 
-export type MutationRequest = RequestOptions & { body?: unknown };
+export type MutationRequest = RequestOptions & {
+  body?: unknown;
+  /** Extra headers for this request, e.g. `Idempotency-Key`. */
+  headers?: Readonly<Record<string, string>>;
+};
 
 export type ApiClient = ReturnType<typeof createApiClient>;
 
@@ -63,7 +67,7 @@ export function createApiClient(options: ApiClientOptions) {
   async function send(
     method: string,
     path: string,
-    { body, signal, timeoutMs: timeout }: MutationRequest = {},
+    { body, signal, timeoutMs: timeout, headers: extra }: MutationRequest = {},
     tokenOverride?: string,
   ): Promise<Response> {
     const base =
@@ -72,6 +76,9 @@ export function createApiClient(options: ApiClientOptions) {
         : options.baseUrl;
     const headers = new Headers({ Accept: "application/json" });
     for (const [name, value] of Object.entries(options.headers ?? {})) {
+      headers.set(name, value);
+    }
+    for (const [name, value] of Object.entries(extra ?? {})) {
       headers.set(name, value);
     }
     if (body !== undefined) headers.set("Content-Type", "application/json");

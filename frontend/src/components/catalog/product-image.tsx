@@ -12,7 +12,7 @@ export function safeImageSrc(url: string): string | null {
 }
 
 type ProductImageProps = {
-  image: ApiImage | null;
+  image: Pick<ApiImage, "url" | "alt_text"> | null;
   sizes: string;
   priority?: boolean;
   className?: string;

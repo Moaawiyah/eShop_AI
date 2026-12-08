@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { CompareProvider } from "@/components/compare/compare-provider";
 import { detail } from "@/lib/catalog/test-fixtures";
@@ -10,6 +10,10 @@ import { ImageGallery } from "./image-gallery";
 import { ProductDetailView } from "./product-detail-view";
 import { ReviewsSection } from "./reviews-section";
 import { SpecTable } from "./spec-table";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 
 const IMAGES = [
   {
@@ -133,7 +137,7 @@ describe("Attribution and ProductDetailView", () => {
     expect(screen.getByText(/licence: CC-BY-4.0/)).toBeInTheDocument();
   });
 
-  it("composes the product page without stock counts or cart buttons", () => {
+  it("composes the product page without stock counts, with add to cart", () => {
     const { container } = render(
       <CompareProvider>
         <ProductDetailView
@@ -151,9 +155,11 @@ describe("Attribution and ProductDetailView", () => {
       screen.getByRole("navigation", { name: "Breadcrumb" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Compare Vexel/ }),
+      screen.getByRole("button", { name: /^Add to compare Vexel/ }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /cart|wishlist/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add to cart" })).toBeEnabled();
+    expect(screen.getByLabelText("Quantity")).toHaveValue("1");
+    expect(screen.queryByRole("button", { name: /wishlist/i })).toBeNull();
     expect(container.textContent).not.toContain("4321");
   });
 });

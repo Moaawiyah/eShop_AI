@@ -633,7 +633,6 @@ npm run typecheck && npm run report                           # type check; open
   on failure only (`tests/e2e/test-results`, ignored by Git).
 - Against a stack with the default limits registrations are capped at 10 per hour per address, and the
   rate-limit spec needs the 60 s back-off cap; use the override.
-- Known application defects are kept as expected failures in `specs/known-defects.spec.ts`.
 
 ## 11. API Documentation and Frontend Types
 

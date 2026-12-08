@@ -17,6 +17,7 @@ vi.mock("next/navigation", () => ({
     throw new Error("NEXT_NOT_FOUND");
   },
   usePathname: () => "/",
+  useRouter: () => ({ refresh: () => undefined }),
 }));
 
 const notFoundError = () =>

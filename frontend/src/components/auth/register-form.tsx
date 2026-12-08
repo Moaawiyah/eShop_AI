@@ -12,9 +12,9 @@ import {
   validateRegister,
 } from "@/lib/auth/validation";
 
-import { ErrorSummary } from "./error-summary";
-import { FormField } from "./form-field";
-import { formString } from "./form-data";
+import { ErrorSummary } from "@/components/forms/error-summary";
+import { FormField } from "@/components/forms/form-field";
+import { formString } from "@/components/forms/form-data";
 import { useAuthForm } from "./use-auth-form";
 
 /**

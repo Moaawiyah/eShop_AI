@@ -1,6 +1,12 @@
 "use client";
 
-import { CircleUserIcon, LogOutIcon, UserIcon } from "lucide-react";
+import {
+  CircleUserIcon,
+  HeartIcon,
+  LogOutIcon,
+  PackageIcon,
+  UserIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -58,6 +64,18 @@ export function AccountMenu({ displayName }: { displayName: string }) {
             <Link href="/account">
               <UserIcon aria-hidden="true" />
               Account
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href="/account/orders">
+              <PackageIcon aria-hidden="true" />
+              Orders
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href="/account/wishlist">
+              <HeartIcon aria-hidden="true" />
+              Wishlist
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void signOut()}>

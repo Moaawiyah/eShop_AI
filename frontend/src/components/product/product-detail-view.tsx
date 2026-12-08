@@ -1,3 +1,6 @@
+import type { ReactNode } from "react";
+
+import { AddToCart } from "@/components/cart/add-to-cart";
 import { AvailabilityBadge } from "@/components/catalog/availability-badge";
 import { Breadcrumbs } from "@/components/catalog/breadcrumbs";
 import { Price } from "@/components/catalog/price";
@@ -12,7 +15,14 @@ import { ReviewsSection } from "./reviews-section";
 import { SpecTable } from "./spec-table";
 
 /** Product detail page body (server component). */
-export function ProductDetailView({ product }: { product: ProductDetail }) {
+export function ProductDetailView({
+  product,
+  wishlist,
+}: {
+  product: ProductDetail;
+  /** Session-aware wishlist control (streamed; the page itself stays public). */
+  wishlist?: ReactNode;
+}) {
   const images = product.images.length > 0 ? product.images : [];
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 pb-28 sm:px-6">
@@ -37,7 +47,15 @@ export function ProductDetailView({ product }: { product: ProductDetail }) {
           />
           <AvailabilityBadge availability={product.availability} />
           <p className="max-w-prose text-pretty">{product.description}</p>
-          <CompareToggle item={toCompareItem(product)} />
+          <AddToCart
+            productId={product.product_id}
+            name={product.name}
+            availability={product.availability}
+          />
+          <div className="flex flex-wrap items-start gap-3">
+            {wishlist}
+            <CompareToggle item={toCompareItem(product)} />
+          </div>
         </div>
       </div>
       <section aria-labelledby="specs-heading" className="mt-12">
