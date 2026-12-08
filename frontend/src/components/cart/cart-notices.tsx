@@ -26,7 +26,7 @@ export function CartNotices({ notices }: { notices: readonly CartNotice[] }) {
       {notices.map((notice) => (
         <li
           key={notice.code}
-          className="flex items-start gap-1.5 text-sm font-medium text-[oklch(0.4_0.1_70)] dark:text-[oklch(0.88_0.1_85)]"
+          className="flex items-start gap-1.5 text-sm font-medium text-warning-text"
         >
           <AlertTriangleIcon
             className="mt-0.5 size-4 shrink-0"
