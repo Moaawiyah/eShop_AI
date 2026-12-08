@@ -29,8 +29,7 @@ export function CompareToggle({ item, className }: CompareToggleProps) {
       ) : (
         <PlusIcon aria-hidden="true" />
       )}
-      Add to compare
-      <span className="sr-only">: {item.name}</span>
+      Add to compare <span className="sr-only">{item.name}</span>
     </Button>
   );
 }

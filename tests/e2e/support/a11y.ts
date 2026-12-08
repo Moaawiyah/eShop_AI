@@ -14,20 +14,10 @@ export async function useTheme(page: Page, theme: Theme): Promise<void> {
   }, theme);
 }
 
-/**
- * Rules excluded because of a reported application defect, each covered by an
- * expected-failure test that fails (and so prompts removal here) once fixed:
- * - `label-content-name-mismatch` (WCAG 2.5.3): the "Add to compare" button's
- *   aria-label ("Compare <name>") does not contain its visible text.
- *   See specs/known-defects.spec.ts.
- */
-const KNOWN_APP_VIOLATIONS = ["label-content-name-mismatch"];
-
 /** WCAG 2.2 A and AA scan; fails on serious or critical violations (AC-032). */
 export async function expectNoSeriousViolations(page: Page): Promise<void> {
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .disableRules(KNOWN_APP_VIOLATIONS)
     .analyze();
   const blocking = violations
     .filter((v) => v.impact === "serious" || v.impact === "critical")

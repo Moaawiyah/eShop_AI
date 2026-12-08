@@ -155,7 +155,7 @@ describe("Attribution and ProductDetailView", () => {
       screen.getByRole("navigation", { name: "Breadcrumb" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /^Add to compare: Vexel/ }),
+      screen.getByRole("button", { name: /^Add to compare Vexel/ }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add to cart" })).toBeEnabled();
     expect(screen.getByLabelText("Quantity")).toHaveValue("1");

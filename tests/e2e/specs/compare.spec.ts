@@ -8,7 +8,7 @@ test("three products compare side by side with aligned specification rows", asyn
 }) => {
   await page.goto(`/c/${catalog.category.slug}`);
   for (const product of catalog.compare) {
-    await page.getByRole("button", { name: `Compare ${product.name}` }).click();
+    await page.getByRole("button", { name: `Add to compare ${product.name}` }).click();
   }
   const tray = page.getByRole("region", { name: "Product comparison" });
   await expect(tray).toContainText("Compare (3 of 4)");

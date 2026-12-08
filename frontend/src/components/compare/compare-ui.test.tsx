@@ -41,21 +41,21 @@ describe("comparison selection (AC-009)", () => {
     render(<Harness items={["a", "b", "c", "d", "e"].map((s) => item(s))} />);
     for (const slug of ["a", "b", "c", "d"]) {
       await user.click(
-        screen.getByRole("button", { name: `Add to compare: Product ${slug}` }),
+        screen.getByRole("button", { name: `Add to compare Product ${slug}` }),
       );
     }
     const tray = screen.getByRole("region", { name: "Product comparison" });
     expect(within(tray).getByText("Compare (4 of 4)")).toBeInTheDocument();
 
     await user.click(
-      screen.getByRole("button", { name: "Add to compare: Product e" }),
+      screen.getByRole("button", { name: "Add to compare Product e" }),
     );
     const live = screen.getByRole("status");
     expect(live).toHaveAttribute("aria-live", "polite");
     expect(live).toHaveTextContent("up to 4 products");
     expect(within(tray).getByText("Compare (4 of 4)")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Add to compare: Product e" }),
+      screen.getByRole("button", { name: "Add to compare Product e" }),
     ).toHaveAttribute("aria-pressed", "false");
   });
 
@@ -63,10 +63,10 @@ describe("comparison selection (AC-009)", () => {
     const user = userEvent.setup();
     render(<Harness items={[item("a"), item("x", "audio")]} />);
     await user.click(
-      screen.getByRole("button", { name: "Add to compare: Product a" }),
+      screen.getByRole("button", { name: "Add to compare Product a" }),
     );
     await user.click(
-      screen.getByRole("button", { name: "Add to compare: Product x" }),
+      screen.getByRole("button", { name: "Add to compare Product x" }),
     );
     expect(screen.getByRole("status")).toHaveTextContent(
       "same top-level category",
@@ -77,11 +77,11 @@ describe("comparison selection (AC-009)", () => {
   it("toggles off, removes from the tray and clears", async () => {
     const user = userEvent.setup();
     render(<Harness items={[item("a"), item("b")]} />);
-    const a = screen.getByRole("button", { name: "Add to compare: Product a" });
+    const a = screen.getByRole("button", { name: "Add to compare Product a" });
     await user.click(a);
     expect(a).toHaveAttribute("aria-pressed", "true");
     await user.click(
-      screen.getByRole("button", { name: "Add to compare: Product b" }),
+      screen.getByRole("button", { name: "Add to compare Product b" }),
     );
     await user.click(
       screen.getByRole("button", { name: "Remove Product a from comparison" }),
@@ -97,10 +97,10 @@ describe("comparison selection (AC-009)", () => {
     const user = userEvent.setup();
     render(<Harness items={[item("a"), item("b")]} />);
     await user.click(
-      screen.getByRole("button", { name: "Add to compare: Product a" }),
+      screen.getByRole("button", { name: "Add to compare Product a" }),
     );
     await user.click(
-      screen.getByRole("button", { name: "Add to compare: Product b" }),
+      screen.getByRole("button", { name: "Add to compare Product b" }),
     );
     expect(screen.getByRole("link", { name: "Compare now" })).toHaveAttribute(
       "href",
@@ -112,7 +112,7 @@ describe("comparison selection (AC-009)", () => {
     const user = userEvent.setup();
     const { unmount } = render(<Harness items={[item("a")]} />);
     await user.click(
-      screen.getByRole("button", { name: "Add to compare: Product a" }),
+      screen.getByRole("button", { name: "Add to compare Product a" }),
     );
     expect(
       JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? "[]"),
@@ -124,7 +124,7 @@ describe("comparison selection (AC-009)", () => {
       await screen.findByRole("region", { name: "Product comparison" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Add to compare: Product a" }),
+      screen.getByRole("button", { name: "Add to compare Product a" }),
     ).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -142,13 +142,13 @@ describe("CompareToggle accessible name (WCAG 2.5.3)", () => {
     const user = userEvent.setup();
     render(<Harness items={[item("a")]} />);
     const button = screen.getByRole("button", {
-      name: "Add to compare: Product a",
+      name: "Add to compare Product a",
     });
     expect(button).not.toHaveAttribute("aria-label");
     expect(button.textContent?.startsWith("Add to compare")).toBe(true);
     await user.click(button);
     expect(button).toHaveAttribute("aria-pressed", "true");
-    expect(button).toHaveAccessibleName("Add to compare: Product a");
+    expect(button).toHaveAccessibleName("Add to compare Product a");
   });
 });
 

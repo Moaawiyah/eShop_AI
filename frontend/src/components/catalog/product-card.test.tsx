@@ -18,7 +18,7 @@ describe("ProductCard compare toggle (WCAG 2.5.3 label in name)", () => {
       </CompareProvider>,
     );
     const button = screen.getByRole("button", {
-      name: "Add to compare: Vexel Strider 15 Gaming Laptop",
+      name: "Add to compare Vexel Strider 15 Gaming Laptop",
     });
     expect(button).not.toHaveAttribute("aria-label");
     expect(button).toHaveTextContent(/^Add to compare/);

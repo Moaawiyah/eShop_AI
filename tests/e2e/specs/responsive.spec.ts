@@ -14,10 +14,7 @@ for (const width of WIDTHS) {
         `/c/${catalog.category.slug}`,
         `/search?q=${encodeURIComponent(catalog.search.term)}`,
         `/p/${catalog.product.slug}`,
-        // /compare at 360 px overflows: see specs/known-defects.spec.ts.
-        ...(width > 360
-          ? [`/compare?products=${catalog.compare.map((p) => p.slug).join(",")}`]
-          : []),
+        `/compare?products=${catalog.compare.map((p) => p.slug).join(",")}`,
         "/sign-in",
         "/register",
         "/search?q=zzqxjv-no-such-product",
