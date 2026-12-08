@@ -1,7 +1,8 @@
 import type { APIRequestContext } from "@playwright/test";
 
 type Facet = { value: string; label: string; count: number };
-type Item = {
+export type Item = {
+  product_id: number;
   slug: string;
   name: string;
   brand: { slug: string; name: string };
@@ -26,8 +27,16 @@ export type CatalogFacts = {
   bulk: { term: string; total: number };
   /** Three products of the category (comparable). */
   compare: Item[];
-  /** A product to open. */
+  /** An in-stock product to open. */
   product: Item;
+  /**
+   * Cheapest in-stock products, rotated at random on every read (cheap items are the heavily stocked
+   * ones). Commerce specs buy only these, a few units per test, so repeated runs do
+   * not drain them and a run never needs the products the concurrency spec exhausts.
+   */
+  buyable: Item[];
+  /** Products in the low-stock category, for the overselling spec (AC-015). */
+  lowStock: Item[];
 };
 
 async function listing(api: APIRequestContext, query: string): Promise<Listing> {
@@ -37,6 +46,12 @@ async function listing(api: APIRequestContext, query: string): Promise<Listing> 
 }
 
 const PAGE_SIZE = 12;
+
+/** Starts the list at a random position so purchases spread over the products. */
+function rotated<T>(items: T[]): T[] {
+  const start = Math.floor(Math.random() * items.length);
+  return [...items.slice(start), ...items.slice(0, start)];
+}
 
 /** First product-name word that matches more than one page of results. */
 async function findBulkTerm(api: APIRequestContext, names: string[]) {
@@ -58,12 +73,16 @@ export async function discoverCatalog(api: APIRequestContext): Promise<CatalogFa
   const inTop = await listing(api, `category=${top.value}&page_size=60`);
   const brand = inTop.facets.brands.find((b) => b.count < inTop.pagination.total_items);
   if (!brand) throw new Error("demo catalog has no brand subset in the category");
-  const first = inTop.items[0];
+  const first = inTop.items.find((i) => i.availability === "in_stock") ?? inTop.items[0];
   if (!first || inTop.items.length < 3) throw new Error("not enough products");
 
   const bulk = await findBulkTerm(api, all.items.map((i) => i.name));
   const term = first.brand.name.split(" ")[0] ?? first.brand.name;
   const found = await listing(api, `q=${encodeURIComponent(term)}&page_size=60`);
+  const cheapest = all.items
+    .filter((i) => i.availability === "in_stock")
+    .sort((a, b) => a.price_cents - b.price_cents)
+    .slice(0, 8);
   return {
     category: { slug: top.value, name: top.label, total: inTop.pagination.total_items },
     brand: { slug: brand.value, name: brand.label, inCategory: brand.count },
@@ -71,5 +90,9 @@ export async function discoverCatalog(api: APIRequestContext): Promise<CatalogFa
     bulk,
     compare: inTop.items.slice(0, 3),
     product: first,
+    get buyable(): Item[] {
+      return rotated(cheapest); // a new rotation per read: tests spread over the products
+    },
+    lowStock: all.items.filter((i) => i.availability === "low_stock"),
   };
 }

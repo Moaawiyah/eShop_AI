@@ -515,7 +515,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Load performance dataset | `POSTGRES_DB=eshop_perf uv run python -m perf load` (`backend/`; refuses non-`_perf` databases) | **Available now** |
 | Benchmark catalog queries | `POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json` (`backend/`) | **Available now** |
 | Seed demo data | `uv run python -m app.seed demo` (`backend/`; Compose: `docker compose run --rm backend python -m app.seed demo`) | **Available now** |
-| End-to-end tests | `npm test` in `tests/e2e/` against a running stack (section 10.4; ADR-0013) | **Available now** (up to the account area; cart, checkout and orders follow in SHOP-039 part 2) |
+| End-to-end tests | `npm test` in `tests/e2e/` against a running stack (section 10.4; ADR-0013) | **Available now** (storefront, account, cart, wishlist, simulated checkout and orders) |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
 | Local Kubernetes | `kind create cluster`, Helm and Argo CD steps defined in M8 | M8 |
 
@@ -631,6 +631,12 @@ npm run typecheck && npm run report                           # type check; open
 - The suite reads everything it needs from the stack (categories, brands, search terms) through the API;
   it makes no external network calls and uses synthetic data only. Traces, screenshots and videos are kept
   on failure only (`tests/e2e/test-results`, ignored by Git).
+- Commerce specs (`cart`, `wishlist`, `checkout`, `idempotency`, `orders`, `account`, `commerce-pages`) buy only the
+  eight cheapest in-stock products (picked at random per test), a few units per test; a product that sells out
+  fails a spec on a stack reused for many runs, so re-seed first. `concurrency` drains one low-stock product per run (12
+  customers check out at once; every answer must be 201 `paid` or 409) and skips when none is left; re-run
+  `python -m app.seed demo` to restore the stock levels. Sign-ins from one address are charged up front, so
+  the suite signs in sequentially, never in parallel.
 - Against a stack with the default limits registrations are capped at 10 per hour per address, and the
   rate-limit spec needs the 60 s back-off cap; use the override.
 

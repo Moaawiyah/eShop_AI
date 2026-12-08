@@ -14,8 +14,12 @@ BASE_URL=http://127.0.0.1:3000 npm test
 
 | Path | Content |
 |---|---|
-| `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `browse`, `filters`, `product`, `compare`, `a11y`, `responsive` |
+| `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `browse`, `filters`, `product`, `compare`, `a11y`, `responsive`, `cart`, `wishlist`, `checkout`, `idempotency`, `concurrency`, `orders`, `account`, `commerce-pages` |
 | `support/` | Fixtures (synthetic customer, discovered catalog facts), API helpers, axe scan, overflow, stock and card-field checks (`expectNoCardFields` is reused by the checkout specs) |
 | `compose.e2e.yaml` | Raises only registration and search limits; caps the back-off at 60 s |
 
-Cart, wishlist, checkout and order specs slot into `specs/` and reuse `support/`.
+`support/commerce.ts` (API shoppers, cart and order helpers) and `support/checkout-ui.ts` (checkout form
+helpers) serve the commerce specs. They use only the eight cheapest in-stock products (random per test; re-seed a long-lived stack); `concurrency` drains one
+low-stock product per run and skips when none is left (re-run `python -m app.seed demo` to restore stock).
+Sign in through the API (`signedInPage`) unless sign-in is the subject: sign-ins are charged to a per-address
+limit up front, so never sign in many clients in parallel (`apiShoppers` signs in sequentially).
