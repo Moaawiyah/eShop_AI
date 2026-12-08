@@ -22,7 +22,13 @@ type Order = Pick<
 
 export function OrderItems({ items }: Pick<Order, "items">) {
   return (
-    <div className="relative overflow-x-auto rounded-2xl border bg-card">
+    // Focusable so keyboard users can scroll the table sideways on narrow screens.
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label="Order items"
+      className="relative overflow-x-auto rounded-2xl border bg-card"
+    >
       <table className="w-full min-w-96 border-collapse text-sm">
         <caption className="sr-only">Items in this order</caption>
         <thead>
