@@ -8,11 +8,15 @@ engineering, DevOps, infrastructure as code, observability, AWS and agentic AI.
 > 2026-12-01).** Requirements, architecture, security
 > baseline, delivery plan and development tooling are documented. The backend
 > and frontend foundations run natively and in Docker Compose, with CI and
-> security scanning. PostgreSQL with migrations, a seeded synthetic demo
-> catalog and the **catalog and search APIs** (categories, listings with
-> filters and facets, product details, typo-tolerant keyword search) are
-> implemented; **storefront pages and every other capability below are
-> planned**. Payments are always simulated and all data is synthetic.
+> security scanning. **Implemented:** the customer storefront (catalog
+> browsing, typo-tolerant search with facets, product details, comparison),
+> customer accounts (Argon2id passwords, Redis sessions, CSRF protection,
+> rate limits), cart and wishlist, a simulated checkout with idempotent
+> orders and atomic stock, order history with simulated tracking and
+> cancellation, profile and saved addresses, with a Playwright end-to-end
+> and accessibility suite. **Planned:** the back office (M4), the AI
+> assistant (M5) and the remaining capabilities below. Payments are always
+> simulated and all data is synthetic.
 
 ## Objectives
 
@@ -23,9 +27,9 @@ engineering, DevOps, infrastructure as code, observability, AWS and agentic AI.
   Kubernetes, GitOps, observability and cost-aware AWS deployment.
 - Document decisions, risks and trade-offs the way a professional team would.
 
-## Planned Capabilities
+## Capabilities
 
-| Area | Capabilities (planned) |
+| Area | Capabilities (customer features implemented in M3; the rest planned) |
 |---|---|
 | Customers | Catalog browsing across eight electronics categories, keyword search with facets, product comparison, cart and wishlist, simulated checkout, order history and tracking |
 | Administrators | Product, category and inventory management, order processing, role-based access, audit log, dashboard; CSV/JSON product imports (Advanced) |

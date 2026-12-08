@@ -17,10 +17,9 @@ export function HeroSection() {
           Electronics, chosen with clarity.
         </h1>
         <p className="mt-6 max-w-2xl text-lg text-pretty text-muted-foreground">
-          eShop_AI is an educational, cloud-native storefront with an AI
-          shopping assistant. Browse and search the synthetic demo catalog; the
-          cart and checkout are being built step by step and are not available
-          yet.
+          eShop_AI is an educational, cloud-native electronics storefront with
+          synthetic demo data. Browse, search and compare the catalog, then try
+          the cart and a simulated checkout: no real payment is ever taken.
         </p>
         <div className="mt-8">
           <Button asChild size="lg" className="h-11 px-5 text-base">

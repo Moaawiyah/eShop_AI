@@ -751,11 +751,16 @@ infrastructure capability (FR-PLAT-016).
 ## 6. Frontend Architecture
 
 Status: stack **Approved**; structure **Confirmed** in SHOP-014. Implemented
-now: `app/(storefront)` with the home page, `components/ui` (shadcn/ui),
-`components/layout` (header, footer, skip link, theme toggle, mobile
-navigation) and the root `not-found`, `error` and `loading` states. The
-other route groups, `features/`, `lib/api`, `lib/format` and `middleware.ts`
-are planned and added by later tasks.
+(M3): the `(storefront)` routes (`/`, `/c/…`, `/p/[slug]`, `/search`,
+`/compare`, `/cart`, `/checkout`, `/checkout/confirmation/[orderNumber]`),
+`(auth)` (`/sign-in`, `/register`) and `(account)` (`/account`,
+`/account/orders`, `/account/orders/[orderNumber]`, `/account/addresses`,
+`/account/wishlist`); the same-origin `/api/v1` proxy route; `lib/api`
+(generated types, typed server and browser clients with CSRF), `lib/format`;
+shared form components in `components/forms`. Feature code currently lives in
+`components/<feature>/` and `lib/<feature>/` rather than `features/`; customer
+pages check the session on the server (no `middleware.ts`). Planned: the
+`(admin)` group (M4) and the assistant component (M5).
 
 ### 6.1 Structure
 

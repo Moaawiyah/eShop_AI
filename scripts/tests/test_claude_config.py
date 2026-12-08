@@ -44,8 +44,10 @@ class ClaudeConfigMutationTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         for directory in (".claude", "docs", "scripts"):
+            # `.claude/worktrees` holds agent checkouts (gigabytes with node_modules);
+            # only the Claude configuration is under test.
             shutil.copytree(REPO / directory, self.tmp / directory,
-                            ignore=shutil.ignore_patterns("__pycache__"))
+                            ignore=shutil.ignore_patterns("__pycache__", "worktrees"))
         for name in ("CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", "README.md"):
             shutil.copy(REPO / name, self.tmp / name)
 
