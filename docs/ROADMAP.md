@@ -517,7 +517,7 @@ Each milestone adds its own criteria below.
 | SHOP-036 | Cart (guest and customer, merge, server-side totals, price-change notices) and wishlist | MVP | Highest | 3 | SHOP-031, SHOP-034 | Done (PRs #54, #58) |
 | SHOP-037 | Checkout: transactional stock check-and-decrement, idempotent order placement, payment simulator, order state machine | MVP | Highest | 4 | SHOP-036 | Done (PRs #55, #58) |
 | SHOP-038 | Order history, simulated tracking timeline, cancellation; profile and addresses | MVP | High | 2 | SHOP-037 | Done (PRs #56, #58) |
-| SHOP-039 | End-to-end tests for CW-01 to CW-07 and CW-09; automated accessibility checks | MVP | High | 3 | SHOP-035, SHOP-038 | In progress (part 1: PR #57) |
+| SHOP-039 | End-to-end tests for CW-01 to CW-07 and CW-09; automated accessibility checks | MVP | High | 3 | SHOP-035, SHOP-038 | Done (PRs #57, #61) |
 
 - **Deliverables:** identity, cart, checkout, payments and orders modules;
   storefront pages; end-to-end suite.
