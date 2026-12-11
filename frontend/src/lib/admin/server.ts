@@ -2,6 +2,7 @@ import "server-only";
 
 import { cache } from "react";
 
+import type { DashboardPeriod } from "@/lib/api/models";
 import { serverApiForRequest } from "@/lib/api/server-client";
 
 import { toApiQuery, type AuditQuery } from "./audit-query";
@@ -17,6 +18,12 @@ export const fetchStaff = cache(async (page: number) =>
     query: { page, page_size: STAFF_PAGE_SIZE },
   }),
 );
+
+export async function fetchDashboard(period: DashboardPeriod) {
+  return (await serverApiForRequest()).get("/api/v1/admin/dashboard", {
+    query: { period },
+  });
+}
 
 export async function fetchAudit(query: AuditQuery) {
   return (await serverApiForRequest()).get("/api/v1/admin/audit", {

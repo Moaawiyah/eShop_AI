@@ -1,4 +1,4 @@
-"""Order KPIs for the back-office dashboard (FR-ADM-012); definitions in ARCHITECTURE 14.
+"""Order KPIs for the back-office dashboard (FR-ADM-012); definitions in ARCHITECTURE 8.1.
 
 Revenue orders are `paid`, `processing`, `shipped` and `delivered`. Every other status is
 excluded and only counted, so the treatment is visible. All aggregation runs in the database
