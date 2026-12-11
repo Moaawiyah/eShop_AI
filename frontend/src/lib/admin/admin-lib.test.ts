@@ -26,19 +26,20 @@ describe("visibleNavItems", () => {
     expect(labels(["audit.read"])).toEqual(["Audit"]);
     expect(labels(["roles.manage", "dashboard.read"])).toEqual([
       "Dashboard",
+      "Analytics",
       "Roles",
     ]);
     expect(labels(["catalog.read"])).toEqual(["Products", "Categories"]);
   });
 
-  it("shows all eight items to a full administrator", () => {
+  it("shows all nine items to a full administrator", () => {
     const all = ADMIN_NAV_ITEMS.map((item) => item.permission);
-    expect(visibleNavItems(all)).toHaveLength(8);
+    expect(visibleNavItems(all)).toHaveLength(9);
   });
 });
 
 describe("isNavActive", () => {
-  const [dashboard, , , , , , audit] = ADMIN_NAV_ITEMS;
+  const [dashboard, , , , , , , audit] = ADMIN_NAV_ITEMS;
   it("matches the dashboard exactly and others by prefix", () => {
     expect(isNavActive(dashboard!, "/admin")).toBe(true);
     expect(isNavActive(dashboard!, "/admin/audit")).toBe(false);

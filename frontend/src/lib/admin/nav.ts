@@ -1,4 +1,5 @@
 import {
+  ChartColumnIcon,
   LayoutDashboardIcon,
   type LucideIcon,
   PackageIcon,
@@ -31,6 +32,12 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     href: "/admin",
     permission: "dashboard.read",
     Icon: LayoutDashboardIcon,
+  },
+  {
+    label: "Analytics",
+    href: "/admin/analytics",
+    permission: "dashboard.read",
+    Icon: ChartColumnIcon,
   },
   {
     label: "Products",
