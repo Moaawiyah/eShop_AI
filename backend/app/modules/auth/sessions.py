@@ -35,6 +35,16 @@ TOUCH_INTERVAL = timedelta(seconds=60)
 CUSTOMER_ROLE = "customer"
 STAFF_ROLE = "staff"  # a user holding any back-office role: stricter timeouts, no shopping
 MAX_TOKEN_LENGTH = 128
+UNKNOWN_DEVICE = "Unknown device"
+
+
+def new_public_id() -> str:
+    return secrets.token_urlsafe(16)
+
+
+def legacy_public_id(id_hash: str) -> str:
+    """A stable ID for sessions stored before SHOP-048 (at most one session lifetime)."""
+    return hashlib.sha256(f"public-id:{id_hash}".encode()).hexdigest()[:22]
 
 
 def utc_now() -> datetime:
@@ -60,6 +70,10 @@ class SessionRecord:
     last_seen_at: datetime
     absolute_expires_at: datetime
     generation: int = 0
+    # Opaque ID shown to the owner for session management (SHOP-048). Random and stored in
+    # the record: it is NOT the cookie token and NOT derived from the Redis key.
+    public_id: str = ""
+    device: str = UNKNOWN_DEVICE  # coarse label (browser and OS family), never an IP address
 
     @property
     def is_authenticated(self) -> bool:
@@ -79,6 +93,8 @@ class SessionRecord:
                 "last_seen_at": self.last_seen_at.isoformat(),
                 "absolute_expires_at": self.absolute_expires_at.isoformat(),
                 "generation": self.generation,
+                "public_id": self.public_id,
+                "device": self.device,
             }
         )
 
@@ -94,6 +110,8 @@ class SessionRecord:
             last_seen_at=datetime.fromisoformat(data["last_seen_at"]),
             absolute_expires_at=datetime.fromisoformat(data["absolute_expires_at"]),
             generation=int(data.get("generation", 0)),
+            public_id=str(data.get("public_id") or legacy_public_id(id_hash)),
+            device=str(data.get("device") or UNKNOWN_DEVICE),
         )
 
 
@@ -146,6 +164,7 @@ class SessionStore:
         user_id: int | None = None,
         role: str | None = None,
         generation: int | None = None,
+        device: str = UNKNOWN_DEVICE,
     ) -> IssuedSession:
         """Create a guest (no user), customer or staff (`role=STAFF_ROLE`) session.
 
@@ -167,6 +186,8 @@ class SessionStore:
             last_seen_at=now,
             absolute_expires_at=now + self._absolute_for(role),
             generation=generation or 0,
+            public_id=new_public_id(),
+            device=device,
         )
         async with self._redis.pipeline(transaction=True) as pipe:
             pipe.set(self._key(record.id_hash), record.dumps(), ex=self._ttl_seconds(record, now))
@@ -181,8 +202,29 @@ class SessionStore:
         """The live session for a cookie token, refreshed on use; None if unknown or expired."""
         if not token or len(token) > MAX_TOKEN_LENGTH:
             return None
-        id_hash = hash_token(token)
-        raw = await self._redis.get(self._key(id_hash))
+        record = await self.peek(hash_token(token))
+        if record is None:
+            return None
+        now = self._clock()
+        if now - record.last_seen_at >= TOUCH_INTERVAL:
+            record = replace(record, last_seen_at=now)
+            # XX: never resurrect a record that was revoked in the meantime.
+            await self._redis.set(
+                self._key(record.id_hash),
+                record.dumps(),
+                ex=self._ttl_seconds(record, now),
+                xx=True,
+            )
+        return record
+
+    async def peek(self, id_hash: str) -> SessionRecord | None:
+        """The valid session stored under `id_hash`, WITHOUT refreshing it.
+
+        Corrupt, revoked-generation and expired records are deleted and reported as None.
+        """
+        return await self._validate(id_hash, await self._redis.get(self._key(id_hash)))
+
+    async def _validate(self, id_hash: str, raw: bytes | str | None) -> SessionRecord | None:
         if raw is None:
             return None
         try:
@@ -201,13 +243,15 @@ class SessionStore:
         ):
             await self.delete_hash(id_hash)
             return None
-        if now - record.last_seen_at >= TOUCH_INTERVAL:
-            record = replace(record, last_seen_at=now)
-            # XX: never resurrect a record that was revoked in the meantime.
-            await self._redis.set(
-                self._key(id_hash), record.dumps(), ex=self._ttl_seconds(record, now), xx=True
-            )
         return record
+
+    async def member_hashes(self, user_id: int) -> list[str]:
+        """Key hashes in the user's session set (may include stale ones; see `peek`)."""
+        members = await self._redis.smembers(self._user_key(user_id))
+        return sorted(m.decode() if isinstance(m, bytes) else m for m in members)
+
+    async def forget_member(self, user_id: int, id_hash: str) -> None:
+        await self._redis.srem(self._user_key(user_id), id_hash)
 
     async def delete_hash(self, id_hash: str) -> None:
         """Delete one session and drop it from its user's set."""

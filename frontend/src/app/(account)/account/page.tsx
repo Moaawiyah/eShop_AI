@@ -5,6 +5,7 @@ import { Suspense } from "react";
 
 import { ProfileForm } from "@/components/account/profile-form";
 import { ChangePasswordForm } from "@/components/auth/change-password-form";
+import { SessionManager } from "@/components/auth/session-manager";
 import { FormSkeleton } from "@/components/forms/form-skeleton";
 import { getSession } from "@/lib/auth/session";
 
@@ -70,6 +71,19 @@ async function AccountContent() {
           Changing your password signs you out everywhere else.
         </p>
         <ChangePasswordForm />
+      </section>
+      <section
+        aria-labelledby="sessions-heading"
+        className="mt-10 border-t pt-8"
+      >
+        <h2 id="sessions-heading" className="text-lg font-semibold">
+          Sessions
+        </h2>
+        <p className="mt-1 mb-5 text-sm text-muted-foreground">
+          Browsers and devices signed in to your account. Sign out any you do
+          not recognize.
+        </p>
+        <SessionManager signInPath="/sign-in?next=/account" />
       </section>
     </>
   );

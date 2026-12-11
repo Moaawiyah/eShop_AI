@@ -71,5 +71,14 @@ async def limit_password_change(request: Request, current: RequireSignedIn) -> N
     )
 
 
+async def limit_session_write(request: Request, current: RequireSignedIn) -> None:
+    await enforce(
+        get_limiter(request),
+        [(get_rules(request).session_write, f"user:{current.user_id}")],
+        route="/auth/sessions",
+    )
+
+
+SessionWriteLimit = Annotated[None, Depends(limit_session_write)]
 RegistrationLimit = Annotated[None, Depends(limit_registration)]
 PasswordChangeLimit = Annotated[None, Depends(limit_password_change)]

@@ -26,6 +26,7 @@ from app.modules.auth.passwords import PasswordService
 from app.modules.auth.sessions import (
     CUSTOMER_ROLE,
     STAFF_ROLE,
+    UNKNOWN_DEVICE,
     IssuedSession,
     SessionRecord,
     SessionStore,
@@ -76,7 +77,12 @@ class AuthService:
         )
 
     async def sign_in(
-        self, *, email: str, password: str, previous: SessionRecord | None
+        self,
+        *,
+        email: str,
+        password: str,
+        previous: SessionRecord | None,
+        device: str = UNKNOWN_DEVICE,
     ) -> SignInResult:
         # Race with a concurrent password change (FR-AUTH-008). change_password does:
         # (a) commit the new hash, (b) bump the generation, (c) revoke sessions. Here:
@@ -103,7 +109,7 @@ class AuthService:
             )
         kind = await self._session_kind(user.id)  # after the generation read: a grant bumps it
         session = await self._sessions.create(  # rotation
-            user_id=user.id, role=kind, generation=generation
+            user_id=user.id, role=kind, generation=generation, device=device
         )
         guest_hash: str | None = None
         if previous is not None:
@@ -123,7 +129,12 @@ class AuthService:
             await self._sessions.delete_hash(record.id_hash)
 
     async def change_password(
-        self, record: SessionRecord, *, current_password: str, new_password: str
+        self,
+        record: SessionRecord,
+        *,
+        current_password: str,
+        new_password: str,
+        device: str = UNKNOWN_DEVICE,
     ) -> IssuedSession:
         """Change the password, revoke all of the user's sessions, issue a fresh one."""
         user = await self._users.get_by_id(record.user_id) if record.user_id else None
@@ -139,7 +150,9 @@ class AuthService:
         revoked = await self._sessions.revoke_user(user.id)
         security_event("password_changed", account=account_ref(user.email))
         security_event("sessions_revoked", account=account_ref(user.email), count=revoked)
-        return await self._sessions.create(user_id=user.id, role=await self._session_kind(user.id))
+        return await self._sessions.create(
+            user_id=user.id, role=await self._session_kind(user.id), device=device
+        )
 
     async def roles_of(self, user_id: int) -> frozenset[Role]:
         """The user's back-office roles from the database (never from the session)."""

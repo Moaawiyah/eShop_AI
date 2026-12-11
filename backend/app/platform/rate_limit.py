@@ -83,6 +83,7 @@ class RateRules:
     password_change: RateRule
     registration: RateRule
     search: RateRule
+    session_write: RateRule
 
     @classmethod
     def from_settings(cls, settings: LimitSettings) -> RateRules:
@@ -98,6 +99,9 @@ class RateRules:
             password_change=RateRule("password-change", per_minute, 60, cap),
             registration=RateRule("registration", settings.rate_limit_registration_per_hour, 3600),
             search=RateRule("search", settings.rate_limit_search_per_minute, 60),
+            session_write=RateRule(
+                "session-write", settings.rate_limit_session_write_per_minute, 60
+            ),
         )
 
 
