@@ -13,11 +13,15 @@ from enum import StrEnum
 
 ADMIN_PREFIX = "/api/v1/admin"
 ROLE_PATH = f"{ADMIN_PREFIX}/users/{{user_id}}/roles/{{role}}"
+INVENTORY_ADJUST_PATH = f"{ADMIN_PREFIX}/inventory/{{product_id}}/adjustments"
+INVENTORY_THRESHOLD_PATH = f"{ADMIN_PREFIX}/inventory/{{product_id}}/low-stock-threshold"
 
 
 class AuditAction(StrEnum):
     ROLE_GRANT = "role.grant"
     ROLE_REVOKE = "role.revoke"
+    INVENTORY_ADJUST = "inventory.adjust"
+    INVENTORY_THRESHOLD_UPDATE = "inventory.threshold_update"
     USER_CREATE_ADMIN = "user.create_admin"  # recorded by the `create-admin` command
 
 
@@ -25,4 +29,6 @@ class AuditAction(StrEnum):
 ADMIN_WRITE_AUDIT_ACTIONS: Mapping[tuple[str, str], AuditAction] = {
     ("PUT", ROLE_PATH): AuditAction.ROLE_GRANT,
     ("DELETE", ROLE_PATH): AuditAction.ROLE_REVOKE,
+    ("POST", INVENTORY_ADJUST_PATH): AuditAction.INVENTORY_ADJUST,
+    ("PUT", INVENTORY_THRESHOLD_PATH): AuditAction.INVENTORY_THRESHOLD_UPDATE,
 }
