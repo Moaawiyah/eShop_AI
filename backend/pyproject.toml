@@ -118,6 +118,7 @@ name = "Other modules use only the public users interface"
 type = "forbidden"
 source_modules = [
     "app.modules.auth",
+    "app.modules.admin",
     "app.modules.catalog",
     "app.modules.inventory",
     "app.modules.orders",
@@ -126,7 +127,9 @@ source_modules = [
 forbidden_modules = [
     "app.modules.users.models",
     "app.modules.users.address_models",
+    "app.modules.users.role_models",
     "app.modules.users.repository",
+    "app.modules.users.roles",
 ]
 allow_indirect_imports = true
 
@@ -135,7 +138,12 @@ allow_indirect_imports = true
 name = "Users does not depend on other modules"
 type = "forbidden"
 source_modules = ["app.modules.users"]
-forbidden_modules = ["app.modules.auth", "app.modules.catalog", "app.modules.inventory"]
+forbidden_modules = [
+    "app.modules.admin",
+    "app.modules.auth",
+    "app.modules.catalog",
+    "app.modules.inventory",
+]
 
 [[tool.importlinter.contracts]]
 # ARCHITECTURE 3.3/3.4: cart reaches catalog and inventory only through their public interfaces.
@@ -222,3 +230,47 @@ dev = [
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
 ]
+
+[[tool.importlinter.contracts]]
+# ARCHITECTURE 3.3: the admin module composes the others; nothing may depend on it.
+name = "No module depends on admin"
+type = "forbidden"
+source_modules = [
+    "app.modules.auth",
+    "app.modules.users",
+    "app.modules.catalog",
+    "app.modules.inventory",
+    "app.modules.cart",
+    "app.modules.orders",
+    "app.modules.payments",
+]
+forbidden_modules = ["app.modules.admin"]
+
+[[tool.importlinter.contracts]]
+# ARCHITECTURE 3.3/3.4: admin reaches auth, catalog, inventory and orders only through their
+# public interfaces (dependencies, services); never their ORM models or repositories.
+name = "Admin uses only public module interfaces"
+type = "forbidden"
+source_modules = ["app.modules.admin"]
+forbidden_modules = [
+    "app.modules.auth.components",
+    "app.modules.catalog.models",
+    "app.modules.catalog.repository",
+    "app.modules.inventory.models",
+    "app.modules.inventory.queries",
+    "app.modules.orders.models",
+    "app.modules.orders.repository",
+    "app.modules.payments.models",
+    "app.modules.cart.models",
+    "app.platform.audit.models",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# The audit platform component is a leaf: it knows no module (it cannot, per the layers
+# contract) and other code uses only its public interface, never its ORM model.
+name = "Audit table is private to the audit component"
+type = "forbidden"
+source_modules = ["app.modules"]
+forbidden_modules = ["app.platform.audit.models"]
+allow_indirect_imports = true
