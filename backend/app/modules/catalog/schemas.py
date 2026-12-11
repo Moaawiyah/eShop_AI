@@ -53,7 +53,9 @@ class BrandRef(Model):
 
 
 class Image(Model):
-    url: str = Field(description="Path relative to the storefront origin.")
+    url: str = Field(
+        description="Site-relative path, or an https URL of an allow-listed image host."
+    )
     alt_text: str
     license: str
     attribution: str

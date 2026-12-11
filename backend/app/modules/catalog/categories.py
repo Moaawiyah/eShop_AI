@@ -31,6 +31,7 @@ class AttributeRow:
     filterable: bool
     comparable: bool
     sort_order: int
+    required: bool = False
 
 
 class CategoryTree:
