@@ -676,6 +676,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stock levels with search and status filter (permission `inventory.read`) */
+        get: operations["admin_inventory_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Movement history of all products, newest first (permission `inventory.read`) */
+        get: operations["admin_inventory_movements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/{product_id}/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Movement history of one product, newest first (permission `inventory.read`) */
+        get: operations["admin_inventory_product_movements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/{product_id}/adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adjust stock by a signed delta with a mandatory reason (permission `inventory.write`) */
+        post: operations["admin_inventory_adjust"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/{product_id}/low-stock-threshold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the low-stock threshold (permission `inventory.write`) */
+        put: operations["admin_inventory_set_threshold"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -800,6 +885,32 @@ export interface components {
             country_code?: string | null;
             /** Is Default */
             is_default?: boolean | null;
+        };
+        /**
+         * AdjustmentReason
+         * @description Reason codes of a back-office adjustment (mandatory; FR-ADM-006).
+         * @enum {string}
+         */
+        AdjustmentReason: "received" | "returned" | "damaged" | "lost" | "correction";
+        /** AdjustmentRequest */
+        AdjustmentRequest: {
+            /**
+             * Delta
+             * @description Signed, non-zero change in units (not an absolute level).
+             */
+            delta: number;
+            /** @description Mandatory reason code. */
+            reason: components["schemas"]["AdjustmentReason"];
+            /**
+             * Note
+             * @description Optional plain text.
+             */
+            note?: string | null;
+        };
+        /** AdjustmentResponse */
+        AdjustmentResponse: {
+            item: components["schemas"]["StockItemResponse"];
+            movement: components["schemas"]["MovementResponse"];
         };
         /** AdminAttribute */
         AdminAttribute: {
@@ -1114,6 +1225,11 @@ export interface components {
             items: components["schemas"]["AuditEventResponse"][];
             pagination: components["schemas"]["AdminPagination"];
         };
+        /**
+         * Availability
+         * @enum {string}
+         */
+        Availability: "in_stock" | "low_stock" | "out_of_stock";
         /** BrandRef */
         BrandRef: {
             /** Slug */
@@ -1360,6 +1476,52 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** MovementActor */
+        MovementActor: {
+            /** Id */
+            id: number;
+            /** Email */
+            email: string;
+            /** Display Name */
+            display_name: string;
+        };
+        /** MovementListResponse */
+        MovementListResponse: {
+            /** Items */
+            items: components["schemas"]["MovementResponse"][];
+            pagination: components["schemas"]["AdminPagination"];
+        };
+        /**
+         * MovementReason
+         * @description Movement kind (`sale`, `cancellation`, `adjustment`) or an adjustment reason code.
+         * @enum {string}
+         */
+        MovementReason: "sale" | "cancellation" | "adjustment" | "received" | "returned" | "damaged" | "lost" | "correction";
+        /** MovementResponse */
+        MovementResponse: {
+            /** Id */
+            id: number;
+            product: components["schemas"]["ProductRef"];
+            /** Delta */
+            delta: number;
+            /**
+             * Reason
+             * @description `sale`, `cancellation` or `adjustment`.
+             */
+            reason: string;
+            /** Adjustment Reason */
+            adjustment_reason: string | null;
+            /** Note */
+            note: string | null;
+            actor: components["schemas"]["MovementActor"] | null;
+            /** Order Id */
+            order_id: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** OrderDetailResponse */
         OrderDetailResponse: {
@@ -1674,6 +1836,15 @@ export interface components {
             pagination: components["schemas"]["Pagination"];
             facets: components["schemas"]["Facets"];
         };
+        /** ProductRef */
+        ProductRef: {
+            /** Id */
+            id: number;
+            /** Sku */
+            sku: string | null;
+            /** Name */
+            name: string | null;
+        };
         /** ProductStatusChange */
         ProductStatusChange: {
             /**
@@ -1895,6 +2066,34 @@ export interface components {
              * @description Formatted value with unit, e.g. `16 GB`.
              */
             display: string;
+        };
+        /**
+         * StockFilter
+         * @enum {string}
+         */
+        StockFilter: "in_stock" | "low_stock" | "out_of_stock" | "attention";
+        /** StockItemResponse */
+        StockItemResponse: {
+            product: components["schemas"]["ProductRef"];
+            /** On Hand */
+            on_hand: number;
+            /** Low Stock Threshold */
+            low_stock_threshold: number;
+            /** @description Same rule as the storefront category. */
+            status: components["schemas"]["Availability"];
+            /** Last Movement At */
+            last_movement_at: string | null;
+        };
+        /** StockListResponse */
+        StockListResponse: {
+            /** Items */
+            items: components["schemas"]["StockItemResponse"][];
+            pagination: components["schemas"]["AdminPagination"];
+        };
+        /** ThresholdRequest */
+        ThresholdRequest: {
+            /** Low Stock Threshold */
+            low_stock_threshold: number;
         };
         /** TimelineEntry */
         TimelineEntry: {
@@ -4135,6 +4334,269 @@ export interface operations {
                 content?: never;
             };
             /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_inventory_list: {
+        parameters: {
+            query?: {
+                /** @description Name or SKU. */
+                q?: string | null;
+                status?: components["schemas"]["StockFilter"] | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request, e.g. `invalid_adjustment` (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_inventory_movements: {
+        parameters: {
+            query?: {
+                product_id?: number | null;
+                reason?: components["schemas"]["MovementReason"] | null;
+                /** @description Inclusive, UTC (naive = UTC). */
+                from?: string | null;
+                /** @description Exclusive, UTC (naive = UTC). */
+                to?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovementListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request, e.g. `invalid_adjustment` (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_inventory_product_movements: {
+        parameters: {
+            query?: {
+                reason?: components["schemas"]["MovementReason"] | null;
+                /** @description Inclusive, UTC (naive = UTC). */
+                from?: string | null;
+                /** @description Exclusive, UTC (naive = UTC). */
+                to?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                product_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovementListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request, e.g. `invalid_adjustment` (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_inventory_adjust: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdjustmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdjustmentResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown product (`target_not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `stock_would_be_negative` or `stock_limit_exceeded`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request, e.g. `invalid_adjustment` (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_inventory_set_threshold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThresholdRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockItemResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown product (`target_not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request, e.g. `invalid_adjustment` (problem details). */
             422: {
                 headers: {
                     [name: string]: unknown;

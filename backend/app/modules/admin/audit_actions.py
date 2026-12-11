@@ -13,6 +13,8 @@ from enum import StrEnum
 
 ADMIN_PREFIX = "/api/v1/admin"
 ROLE_PATH = f"{ADMIN_PREFIX}/users/{{user_id}}/roles/{{role}}"
+INVENTORY_ADJUST_PATH = f"{ADMIN_PREFIX}/inventory/{{product_id}}/adjustments"
+INVENTORY_THRESHOLD_PATH = f"{ADMIN_PREFIX}/inventory/{{product_id}}/low-stock-threshold"
 PRODUCTS = f"{ADMIN_PREFIX}/products"
 PRODUCT = f"{PRODUCTS}/{{product_id}}"
 CATEGORIES = f"{ADMIN_PREFIX}/categories"
@@ -22,6 +24,8 @@ CATEGORY = f"{CATEGORIES}/{{category_id}}"
 class AuditAction(StrEnum):
     ROLE_GRANT = "role.grant"
     ROLE_REVOKE = "role.revoke"
+    INVENTORY_ADJUST = "inventory.adjust"
+    INVENTORY_THRESHOLD_UPDATE = "inventory.threshold_update"
     USER_CREATE_ADMIN = "user.create_admin"  # recorded by the `create-admin` command
     PRODUCT_CREATE = "product.create"
     PRODUCT_UPDATE = "product.update"
@@ -47,4 +51,6 @@ ADMIN_WRITE_AUDIT_ACTIONS: Mapping[tuple[str, str], AuditAction] = {
     ("POST", f"{CATEGORY}/archive"): AuditAction.CATEGORY_ARCHIVE,
     ("POST", f"{CATEGORY}/restore"): AuditAction.CATEGORY_RESTORE,
     ("PUT", f"{CATEGORY}/attributes"): AuditAction.CATEGORY_ATTRIBUTES_UPDATE,
+    ("POST", INVENTORY_ADJUST_PATH): AuditAction.INVENTORY_ADJUST,
+    ("PUT", INVENTORY_THRESHOLD_PATH): AuditAction.INVENTORY_THRESHOLD_UPDATE,
 }

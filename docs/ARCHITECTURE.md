@@ -551,11 +551,11 @@ which runs in CI from SHOP-017.
 | auth | Implemented (SHOP-031, SHOP-040): registration, sign-in/out, sessions (customer and staff kinds), CSRF tokens, password policy and hashing, `require_permission` authorization | sessions (Redis, ADR-0012) | users |
 | users | Accounts implemented (SHOP-031); profile and saved addresses implemented (SHOP-038, `AddressBook`; the `/me` routes live in `app.api.profile` because users may not import auth); back-office role assignments implemented (SHOP-040, `UserRoles`) | users, roles, user_roles, addresses | (none) |
 | catalog | Categories, brands, attribute schemas, products, specifications, images, demo reviews, search and facets, price history, product imports | categories, brands, products, specs, images, product_reviews, price_history, import_jobs | inventory |
-| inventory | Stock levels, availability categories and (SHOP-037, SHOP-038) the movement ledger with `lock_and_check` / `decrement_for_order` / `restock_for_order` for checkout and cancellation; low-stock thresholds | inventory_items, inventory_movements | (none) |
+| inventory | Stock levels, availability categories and (SHOP-037, SHOP-038) the movement ledger with `lock_and_check` / `decrement_for_order` / `restock_for_order` for checkout and cancellation; low-stock thresholds; (SHOP-043) `StockAdministration`, the only exit for exact counts, used by the back office | inventory_items, inventory_movements | (none) |
 | cart | Implemented (SHOP-036): guest and customer carts, wishlist, cart merge on sign-in (through the auth sign-in hook, registered in `app.bootstrap`; auth never imports cart), server-side totals | carts, cart_items, wishlist_items | catalog, inventory |
 | orders | Implemented (SHOP-037, SHOP-038): checkout in one transaction with idempotency, order state machine, history, simulated tracking timeline, customer cancellation with restock | orders, order_items, order_status_events | cart, catalog, inventory, payments |
 | payments | Implemented (SHOP-037): deterministic payment simulator behind the `PaymentAuthorizer` port, payment records for every attempt | simulated_payments | (none) |
-| admin | Implemented (SHOP-040, SHOP-041): `/api/v1/admin` router, role management (grant, revoke, last-administrator rule), audit search and, from SHOP-042, product and category administration (`CatalogAdministration` records the audit entry and commits; the catalog module's `ProductAdministration` and `CategoryAdministration` never commit); later inventory, order and dashboard use cases. Every route declares a permission; every write is mapped to an audit action | (none) | auth, catalog, inventory, orders, users |
+| admin | Implemented (SHOP-040, SHOP-041, SHOP-042, SHOP-043): `/api/v1/admin` router, role management (grant, revoke, last-administrator rule), audit search, product and category administration (`CatalogAdministration` records the audit entry and commits; the catalog module's `ProductAdministration` and `CategoryAdministration` never commit) and inventory administration (overview, adjustments, movement history, thresholds); later order and dashboard use cases. Every route declares a permission; every write is mapped to an audit action | (none) | auth, catalog, inventory, orders, users |
 | ai | Shopping assistant, later DevOps assistant, MCP tool definitions, evaluation hooks | assistant session state | catalog, inventory |
 
 The module call graph (section 2.3) is acyclic. Product imports live in
@@ -1230,6 +1230,26 @@ existed; customer queries only read `status = 'active'`. Admin-created products 
   `category_has_active_children`, `attribute_in_use`, `schema_conflict` (all 409),
   `invalid_catalog_data` (422).
 
+### 7.1.4 Inventory Adjustments (SHOP-043)
+
+Migration `0012` (additive) adds to `inventory_movements`: `adjustment_reason text`, `note text`
+and `actor_id FK users ON DELETE RESTRICT`, with indexes on `actor_id` and `created_at`.
+Checks: `adjustment_reason` is NULL or one of `received`, `returned`, `damaged`, `lost`,
+`correction`; a `reason = 'adjustment'` row must have a reason code and an actor; `sale` and
+`cancellation` rows must have none of the three; `note` is at most 500 characters.
+
+- **Delta, not "set to N":** an adjustment is a signed non-zero `delta` (at most 100 000) under
+  the row lock, so two concurrent operators never overwrite each other with stale absolute
+  levels. `received` and `returned` must be positive, `damaged` and `lost` negative,
+  `correction` either (`invalid_adjustment` otherwise). The result must stay within 0 and
+  1 000 000 (`stock_would_be_negative`, `stock_limit_exceeded`, both 409).
+- The low-stock rule is the existing `availability_of` / `availability_rows`; the overview
+  status filter reuses it. The threshold is 0 to 10 000; an unchanged value writes and audits
+  nothing.
+- The overview searches name or SKU through `CatalogLookup.search_ids` (at most 2000 matches,
+  `LIKE` wildcards escaped) and reads stock through `StockAdministration`; admin imports no
+  table of another module. A product without a stock row starts at zero when first adjusted.
+
 ### 7.2 Principal Entities
 
 | Entity | Purpose |
@@ -1299,7 +1319,7 @@ explicit row locks; the choice is confirmed in SHOP-037.
 |---|---|---|
 | Place order | Stock check and decrement, order, items, payment, audit | Row locks or conditional update; idempotency key unique constraint |
 | Cancel order before shipment | Status change, restock movement, audit | Row lock on the order |
-| Admin stock adjustment | Inventory update, movement, audit | Row lock on the inventory item |
+| Admin stock adjustment (implemented, SHOP-043) | Inventory update, movement, audit | `SELECT ... FOR UPDATE` on the inventory row (the lock checkout and cancellation take), so adjustments serialize with them; negative result refused (`stock_would_be_negative`) |
 | Admin product update | Product, specifications, price history, audit | Optimistic concurrency on an update timestamp |
 | Import batch | One batch of upserts with price history | Unique source and external ID; idempotent upserts |
 | Cart merge on sign-in | Cart lines merge | Unique cart and product pair |
@@ -1350,7 +1370,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | Cart and wishlist (implemented, SHOP-036) | `/api/v1/cart`, `/api/v1/me/wishlist` | `GET /cart` (empty without a session or cart; never creates a session), `PUT /cart/items/{product_id}` `{quantity}` (sets the quantity; `409 insufficient_stock` without counts, `422 invalid_quantity` above `CART_MAX_QUANTITY_PER_ITEM`, `404` for inactive products), `DELETE /cart/items/{product_id}`, `POST /cart/acknowledge-changes`; wishlist: `GET /me/wishlist`, `PUT`/`DELETE /me/wishlist/{product_id}`, `POST /me/wishlist/{product_id}/move-to-cart`. Operation IDs `cart_*` and `wishlist_*`; responses carry per-line notices (`price_changed`, `availability_changed`, `unavailable`), `subtotal_cents`, `item_count` and `shipping_options` (`method`, `price_cents`, `total_cents` per shipping method, from the checkout's own rate function; send the chosen `total_cents` as `expected_total_cents`; empty for an empty cart); a wishlist holds at most `WISHLIST_MAX_ITEMS` products (`409 wishlist_full`), and `Cache-Control: no-store`. Clients never send prices (unknown fields are rejected). `product_id` is also part of the catalog product summary | Cart: guest or customer; wishlist: customer |
 | Orders | `/api/v1/orders` | `POST /orders` (implemented, SHOP-037, operation ID `orders_place`: header `Idempotency-Key` 16 to 64 characters of `A-Za-z0-9_-`; body `shipping_address`, `shipping_method` `standard\|express`, `payment_outcome` `approved\|declined\|processing_error`, `expected_total_cents`; `201` new order, also when the simulated payment failed (`status: payment_failed`), `200` for an identical repeated submission, `409` `cart_empty`, `cart_changed`, `out_of_stock` or `idempotency_key_reused`); implemented (SHOP-038): `address_id` (a saved address) instead of `shipping_address`, `GET /orders` (own orders, newest first; `page`, `page_size` up to 50; `orders_list`), `GET /orders/{order_number}` (`orders_get`: items, simulated tracking number and a `timeline` of recorded events plus projected, `simulated: true` steps; another customer's or an unknown number is `404 order_not_found`, never 403), `POST /orders/{order_number}/cancel` (`orders_cancel`: from `pending_payment`, `paid` or `processing`; paid and processing orders are restocked in the same transaction; otherwise `409 invalid_transition`) | Customer |
 | Assistant | `/api/v1/assistant` | `POST /assistant/messages` | Guest or customer, rate limited |
-| Admin | `/api/v1/admin` | `/products` (implemented, SHOP-042: `GET` list with `q`, `status`, `category_id`, `brand`, `page`, `page_size`; `GET /{id}` with exact stock; `POST`; `PATCH /{id}`; `POST /{id}/status`), `/categories` (implemented, SHOP-042: `GET` tree; `POST`; `PATCH /{id}`; `POST /{id}/move`, `/archive`, `/restore`; `PUT /{id}/attributes`), `/brands` (implemented, `GET`), `/inventory/{product_id}/adjustments`, `/orders/{id}/transitions`, `/customers`, `/imports`, `/jobs`, `/dead-letters`, `/audit` (implemented), `/users` and `/users/{id}/roles/{role}` (implemented), `/dashboard` | Back-office roles |
+| Admin | `/api/v1/admin` | `/products` (implemented, SHOP-042: `GET` list with `q`, `status`, `category_id`, `brand`, `page`, `page_size`; `GET /{id}` with exact stock; `POST`; `PATCH /{id}`; `POST /{id}/status`), `/categories` (implemented, SHOP-042: `GET` tree; `POST`; `PATCH /{id}`; `POST /{id}/move`, `/archive`, `/restore`; `PUT /{id}/attributes`), `/brands` (implemented, `GET`), `/inventory` (implemented, SHOP-043: `GET /inventory?q&status&page`, `GET /inventory/movements`, `GET /inventory/{product_id}/movements`, `POST /inventory/{product_id}/adjustments`, `PUT /inventory/{product_id}/low-stock-threshold`), `/orders/{id}/transitions`, `/customers`, `/imports`, `/jobs`, `/dead-letters`, `/audit` (implemented), `/users` and `/users/{id}/roles/{role}` (implemented), `/dashboard` | Back-office roles |
 | Operations (ADV) | `/api/v1/ops` | `POST /ops/assistant/messages`, `GET /ops/incidents/{id}/draft` | DevOps operator |
 
 ## 9. AI and MCP Architecture

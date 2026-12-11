@@ -189,7 +189,8 @@ SHOP-049 (ADV).
 | `audit.read` | - | yes | `GET /admin/audit` |
 | `catalog.read` | - | yes | `GET /admin/products`, `GET /admin/products/{id}` (exact stock), `GET /admin/categories`, `GET /admin/brands` (SHOP-042) |
 | `catalog.write` | - | yes | `POST /admin/products`, `PATCH /admin/products/{id}`, `POST /admin/products/{id}/status`, `POST /admin/categories`, `PATCH /admin/categories/{id}`, `POST /admin/categories/{id}/move`, `/archive`, `/restore`, `PUT /admin/categories/{id}/attributes` (SHOP-042); one audit entry each (`product.*`, `category.*`) |
-| `inventory.read` / `inventory.write` | - | yes | SHOP-043 |
+| `inventory.read` | - | yes | `GET /admin/inventory`, `GET /admin/inventory/movements`, `GET /admin/inventory/{id}/movements` (exact quantities: back office only) |
+| `inventory.write` | - | yes | `POST /admin/inventory/{id}/adjustments`, `PUT /admin/inventory/{id}/low-stock-threshold` (audited: `inventory.adjust`, `inventory.threshold_update`) |
 | `orders.read` / `orders.write` | - | yes | SHOP-044 |
 | `customers.read` / `customers.write` | - | yes | SHOP-044 |
 | `dashboard.read` | - | yes | SHOP-045 |

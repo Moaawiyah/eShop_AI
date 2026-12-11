@@ -61,6 +61,20 @@ class CatalogLookup:
             for product, brand, category in rows
         }
 
+    async def search_ids(self, term: str, *, limit: int = 2000) -> list[int]:
+        """IDs of products of any status whose name or SKU contains `term` (case-insensitive,
+        wildcards escaped), lowest ID first; for back-office lists (SHOP-043)."""
+        pattern = "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        rows = await self._session.execute(
+            select(Product.id)
+            .where(
+                Product.name.ilike(pattern, escape="\\") | Product.sku.ilike(pattern, escape="\\")
+            )
+            .order_by(Product.id)
+            .limit(limit)
+        )
+        return list(rows.scalars())
+
 
 def _info(
     product: Product, brand_name: str, availability: Availability, image: ProductImage | None
