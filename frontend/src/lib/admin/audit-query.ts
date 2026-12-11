@@ -1,3 +1,12 @@
+import {
+  dayStart,
+  first,
+  nextDayStart,
+  positiveInt,
+  validDay,
+  type RawParams,
+} from "./query-params";
+
 /** Audit filters as kept in the page URL (dates are UTC calendar days). */
 export type AuditQuery = {
   actorId?: number;
@@ -10,33 +19,6 @@ export type AuditQuery = {
   to?: string;
   page: number;
 };
-
-type RawParams = Record<string, string | string[] | undefined>;
-
-const MAX_TEXT = 100;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const DAY_MS = 86_400_000;
-
-function first(raw: string | string[] | undefined): string | undefined {
-  const value = typeof raw === "string" ? raw : raw?.[0];
-  const trimmed = value?.trim().slice(0, MAX_TEXT);
-  return trimmed ? trimmed : undefined;
-}
-
-function validDay(value: string | undefined): string | undefined {
-  if (value === undefined || !DAY.test(value)) return undefined;
-  const time = Date.parse(`${value}T00:00:00Z`);
-  return Number.isNaN(time) ||
-    new Date(time).toISOString().slice(0, 10) !== value
-    ? undefined
-    : value;
-}
-
-function positiveInt(value: string | undefined): number | undefined {
-  if (value === undefined || !/^\d{1,9}$/.test(value)) return undefined;
-  const number = Number(value);
-  return number >= 1 ? number : undefined;
-}
 
 /** Untrusted URL parameters in, a safe query out (invalid values are dropped). */
 export function parseAuditQuery(params: RawParams): AuditQuery {
@@ -69,11 +51,6 @@ export function serializeAuditQuery(query: AuditQuery): string {
   return search.toString();
 }
 
-function nextDay(day: string): string {
-  const time = Date.parse(`${day}T00:00:00Z`) + DAY_MS;
-  return `${new Date(time).toISOString().slice(0, 10)}T00:00:00Z`;
-}
-
 /** The API's query: `from` inclusive and `to` exclusive, both UTC. */
 export function toApiQuery(query: AuditQuery) {
   return {
@@ -81,8 +58,8 @@ export function toApiQuery(query: AuditQuery) {
     action: query.action,
     target_type: query.targetType,
     target_id: query.targetId,
-    from: query.from ? `${query.from}T00:00:00Z` : undefined,
-    to: query.to ? nextDay(query.to) : undefined,
+    from: query.from ? dayStart(query.from) : undefined,
+    to: query.to ? nextDayStart(query.to) : undefined,
     page: query.page,
     page_size: 25,
   };

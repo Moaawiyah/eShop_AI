@@ -1,6 +1,8 @@
 import { browserApi } from "@/lib/api/browser-client";
 import type {
+  AdjustmentRequest,
   AdminCategory,
+  AdminOrderDetail,
   AdminProduct,
   AdminUser,
   AttributesReplace,
@@ -8,9 +10,11 @@ import type {
   CategoryMove,
   CategoryUpdate,
   CategoryVersion,
+  CustomerDetail,
   ProductCreate,
   ProductStatusChange,
   ProductUpdate,
+  StockItem,
 } from "@/lib/api/models";
 
 import { ADMIN_ROLE } from "./permissions";
@@ -73,4 +77,36 @@ export const catalogApi = {
     browserApi.request<AdminCategory>("PUT", `${CATEGORIES}/${id}/attributes`, {
       body,
     }),
+};
+
+const ADMIN = "/api/v1/admin";
+
+export const inventoryApi = {
+  adjust: (productId: number, body: AdjustmentRequest) =>
+    browserApi.request("POST", `${ADMIN}/inventory/${productId}/adjustments`, {
+      body,
+    }),
+  setThreshold: (productId: number, lowStockThreshold: number) =>
+    browserApi.request<StockItem>(
+      "PUT",
+      `${ADMIN}/inventory/${productId}/low-stock-threshold`,
+      { body: { low_stock_threshold: lowStockThreshold } },
+    ),
+};
+
+export const ordersApi = {
+  transition: (orderNumber: string, status: string, note?: string) =>
+    browserApi.request<AdminOrderDetail>(
+      "POST",
+      `${ADMIN}/orders/${encodeURIComponent(orderNumber)}/transitions`,
+      { body: { status, note: note || null } },
+    ),
+};
+
+export const customersApi = {
+  setActive: (userId: number, active: boolean) =>
+    browserApi.request<CustomerDetail>(
+      "POST",
+      `${ADMIN}/customers/${userId}/${active ? "enable" : "disable"}`,
+    ),
 };
