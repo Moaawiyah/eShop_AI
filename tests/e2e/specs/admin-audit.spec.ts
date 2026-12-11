@@ -13,6 +13,7 @@ import { ANONYMOUS, registerViaApi } from "../support/api";
 import { expect, test } from "../support/admin-fixtures";
 import { apiShopper, orderViaApi } from "../support/commerce";
 import { newCustomer } from "../support/env";
+import { confirmIdentityIfAsked } from "../support/reauth";
 
 const day = (offset: number): string =>
   new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
@@ -166,7 +167,9 @@ test.describe("audit", () => {
     await page.getByLabel("User email (exact match)").fill(grantee.email);
     await page.getByRole("button", { name: "Look up" }).click();
     await page.getByRole("button", { name: /^Grant Administrator/ }).click();
-    await expect(page.getByText(`${grantee.name} now holds the Administrator role.`)).toBeVisible();
+    const granted = page.getByText(`${grantee.name} now holds the Administrator role.`);
+    await confirmIdentityIfAsked(page, admin.account.password, () => granted.isVisible());
+    await expect(granted).toBeVisible();
     const found = (await (
       await api.request.get(`/api/v1/admin/users/by-email?email=${encodeURIComponent(grantee.email)}`)
     ).json()) as { id: number };
