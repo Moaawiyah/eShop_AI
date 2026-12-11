@@ -2,7 +2,6 @@
 
 import { useState, type FormEvent } from "react";
 
-import { ConfirmAction } from "@/components/account/confirm-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { authApi } from "@/lib/auth/auth-api";
@@ -27,6 +26,29 @@ export function MfaManage({
   const reauth = useReauth();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [regenError, setRegenError] = useState<string | null>(null);
+
+  async function regenerate(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (pending) return;
+    const form = event.currentTarget;
+    const code = cleanCode(String(new FormData(form).get("code") ?? ""));
+    if (code === "") {
+      setRegenError("Enter a current code.");
+      return;
+    }
+    setPending(true);
+    setRegenError(null);
+    try {
+      const issued = await reauth(() => authApi.mfaRegenerate(code));
+      form.reset();
+      onRegenerated(issued.recovery_codes);
+    } catch (failure) {
+      setRegenError(mfaMessage(failure));
+    } finally {
+      setPending(false);
+    }
+  }
 
   async function disable(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -55,17 +77,42 @@ export function MfaManage({
       <p className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium">
         Two-factor authentication is on. Recovery codes left: {remaining}.
       </p>
-      <ConfirmAction
-        label="Regenerate recovery codes"
-        question="Replace your recovery codes? The old codes stop working."
-        confirmLabel="Yes, replace them"
-        keepLabel="Keep the old codes"
-        pendingLabel="Replacing…"
-        onConfirm={async () => {
-          const issued = await reauth(() => authApi.mfaRegenerate());
-          onRegenerated(issued.recovery_codes);
-        }}
-      />
+      <form
+        onSubmit={(event) => void regenerate(event)}
+        noValidate
+        className="max-w-md space-y-3"
+      >
+        <h3 className="font-semibold">Regenerate recovery codes</h3>
+        <p className="text-sm text-muted-foreground">
+          The old codes stop working and your other sessions are signed out.
+          Enter a current code to continue.
+        </p>
+        <label htmlFor="mfa-regen-code" className="block text-sm font-medium">
+          Authentication or recovery code
+        </label>
+        <Input
+          id="mfa-regen-code"
+          name="code"
+          autoComplete="one-time-code"
+          aria-describedby="mfa-regen-error"
+        />
+        <div
+          id="mfa-regen-error"
+          role="alert"
+          className="text-sm font-medium text-destructive"
+        >
+          {regenError}
+        </div>
+        <Button
+          type="submit"
+          variant="outline"
+          size="lg"
+          disabled={pending}
+          aria-busy={pending}
+        >
+          Regenerate recovery codes
+        </Button>
+      </form>
       <form
         onSubmit={(event) => void disable(event)}
         noValidate

@@ -61,7 +61,7 @@ CUSTOMER_ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/api/v1/auth/mfa/enroll", {"password": "a"}),
     ("POST", "/api/v1/auth/mfa/confirm", {"code": "000000"}),
     ("POST", "/api/v1/auth/mfa/disable", {"password": "a", "code": "000000"}),
-    ("POST", "/api/v1/auth/mfa/recovery-codes", None),
+    ("POST", "/api/v1/auth/mfa/recovery-codes", {"code": "000000"}),
     ("POST", "/api/v1/auth/reauthenticate", {"password": "a"}),
 ]
 

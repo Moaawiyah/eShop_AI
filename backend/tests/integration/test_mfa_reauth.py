@@ -151,7 +151,50 @@ async def test_disabling_mfa_needs_recent_check_password_and_a_current_code(
         assert again.status_code in (400, 409)
 
 
-async def test_regenerating_recovery_codes_replaces_the_old_ones(
+async def test_regenerating_recovery_codes_needs_a_second_factor_and_replaces_the_old_ones(
+    database_settings: Settings, clean_tables: Engine
+) -> None:
+    clock = FakeClock()
+    async with staff_with_mfa(database_settings, clean_tables, clock) as (
+        app,
+        admin,
+        _,
+        secret,
+        old_codes,
+    ):
+        clock.advance(minutes=11)
+        stale = await admin.post(f"{MFA}/recovery-codes", json={"code": code_for(secret, clock)})
+        assert (stale.status_code, stale.json()["code"]) == (403, EXPIRED)
+        assert (await admin.post(REAUTH, json={"password": GOOD_PASSWORD})).status_code == 204
+        # Password-only re-authentication is not enough: a code is required.
+        assert (await admin.post(f"{MFA}/recovery-codes")).status_code == 422
+        assert (await admin.post(f"{MFA}/recovery-codes", json={})).status_code == 422
+        bad = await admin.post(f"{MFA}/recovery-codes", json={"code": "000000"})
+        assert (bad.status_code, bad.json()["code"]) == (400, "invalid_mfa_code")
+        assert (await admin.get(MFA)).json()["recovery_codes_remaining"] == 10  # nothing changed
+        code = code_for(secret, clock)
+        fresh = await admin.post(f"{MFA}/recovery-codes", json={"code": code})
+        new_codes = fresh.json()["recovery_codes"]
+        assert fresh.headers["cache-control"] == "no-store"
+        assert len(new_codes) == 10
+        assert not set(new_codes) & set(old_codes)
+        replay = await admin.post(f"{MFA}/recovery-codes", json={"code": code})
+        assert (replay.status_code, replay.json()["code"]) == (400, "invalid_mfa_code")
+        assert (await admin.get(MFA)).json()["recovery_codes_remaining"] == 10
+        async with fresh_client(app) as client:
+            await start_sign_in(client)
+            old = await client.post(f"{MFA}/verify", json={"code": old_codes[0]})
+            assert old.status_code == 401
+            ok = await client.post(f"{MFA}/verify", json={"code": new_codes[0]})
+            assert ok.status_code == 200
+        with clean_tables.connect() as conn:
+            audit = conn.execute(text("SELECT action, changes FROM audit_events")).all()
+        rows = [(r.action, str(r.changes)) for r in audit]
+        assert ("mfa.recovery_regenerate", "{'codes_issued': {'after': 10}}") in rows
+        assert not any(c in text_ for _, text_ in rows for c in new_codes)
+
+
+async def test_regenerating_with_a_recovery_code_consumes_it_and_revokes_other_sessions(
     database_settings: Settings, clean_tables: Engine
 ) -> None:
     clock = FakeClock()
@@ -160,30 +203,32 @@ async def test_regenerating_recovery_codes_replaces_the_old_ones(
         admin,
         _,
         _,
-        old_codes,
+        codes,
     ):
-        clock.advance(minutes=11)
-        stale = await admin.post(f"{MFA}/recovery-codes")
-        assert (stale.status_code, stale.json()["code"]) == (403, EXPIRED)
-        assert (await admin.post(REAUTH, json={"password": GOOD_PASSWORD})).status_code == 204
-        fresh = await admin.post(f"{MFA}/recovery-codes")
-        new_codes = fresh.json()["recovery_codes"]
-        assert fresh.headers["cache-control"] == "no-store"
-        assert len(new_codes) == 10
-        assert not set(new_codes) & set(old_codes)
+        async with fresh_client(app) as other:
+            await start_sign_in(other)
+            assert (await other.post(f"{MFA}/verify", json={"code": codes[1]})).status_code == 200
+            assert (await other.get(f"{ADMIN}/audit")).status_code == 200
+            done = await admin.post(f"{MFA}/recovery-codes", json={"code": codes[0]})
+            assert done.status_code == 200
+            assert (await other.get(f"{ADMIN}/audit")).status_code == 401  # revoked
+        assert (await admin.get(f"{ADMIN}/audit")).status_code == 200  # the caller stays
         assert (await admin.get(MFA)).json()["recovery_codes_remaining"] == 10
-        async with fresh_client(app) as client:
-            await start_sign_in(client)
-            assert (
-                await client.post(f"{MFA}/verify", json={"code": old_codes[0]})
-            ).status_code == 401
-            ok = await client.post(f"{MFA}/verify", json={"code": new_codes[0]})
-            assert ok.status_code == 200
-        with clean_tables.connect() as conn:
-            audit = conn.execute(text("SELECT action, changes FROM audit_events")).all()
-        rows = [(r.action, str(r.changes)) for r in audit]
-        assert ("mfa.recovery_regenerate", "{'codes_issued': {'after': 10}}") in rows
-        assert not any(code in text_ for _, text_ in rows for code in new_codes)
+        again = await admin.post(f"{MFA}/recovery-codes", json={"code": codes[0]})
+        assert again.status_code == 400  # the old codes are gone
+
+
+async def test_regeneration_attempts_share_the_verify_limits(
+    database_settings: Settings, clean_tables: Engine
+) -> None:
+    clock = FakeClock()
+    limited = database_settings.model_copy(update={"rate_limit_signin_per_minute": 3})
+    async with staff_with_mfa(limited, clean_tables, clock) as (_, admin, _, _, _):
+        statuses = [
+            (await admin.post(f"{MFA}/recovery-codes", json={"code": "000000"})).status_code
+            for _ in range(4)
+        ]
+        assert statuses == [400, 400, 400, 429]
 
 
 async def test_admin_mfa_required_limits_staff_without_mfa_to_enrollment(

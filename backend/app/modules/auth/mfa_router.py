@@ -179,13 +179,19 @@ async def disable(
 @router.post(
     "/recovery-codes",
     operation_id="auth_mfa_regenerate_recovery_codes",
-    summary="Replace the recovery codes (recent re-authentication); returns them ONCE",
+    summary=(
+        "Replace the recovery codes: needs recent re-authentication AND a current TOTP or "
+        "recovery code (a password alone must not mint a second factor); returns them ONCE"
+    ),
     response_model=MfaRecoveryCodesResponse,
-    responses={code: PROBLEMS[code] for code in (401, 403, 409, 429, 503)},
+    responses={code: PROBLEMS[code] for code in (400, 401, 403, 409, 429, 503)},
 )
 async def regenerate_recovery_codes(
+    body: MfaCodeRequest,
+    request: Request,
     current: RequireStaff,
     _fresh: RecentReauth,
+    components: Components,
     mfa: MfaServiceDep,
     db: SessionDep,
     response: Response,
@@ -194,7 +200,14 @@ async def regenerate_recovery_codes(
     user_id = _owner(current)
     if not (await mfa.status(user_id)).enabled:
         raise MfaNotEnabledError
+    charges = await enforce_mfa_limits(request, user_id)
+    if not await mfa.check_code(user_id, body.code):  # replay-protected, single use
+        security_event("mfa_regenerate_failed", user_id=user_id)
+        raise InvalidMfaCodeError(400)
+    await refund_sign_in(request, charges)  # only failures count
     codes = await mfa.regenerate_recovery_codes(user_id)
+    # A hijacked session must not outlive the regeneration it may have triggered.
+    await management.revoke_others(components.sessions, user_id, current)
     await _audit(db, user_id, "mfa.recovery_regenerate", {"codes_issued": {"after": len(codes)}})
     return MfaRecoveryCodesResponse(recovery_codes=codes)
 

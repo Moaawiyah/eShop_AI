@@ -49,10 +49,11 @@ export const authApi = {
     browserApi.request<void>("POST", "/api/v1/auth/mfa/disable", {
       body: { password, code },
     }),
-  mfaRegenerate: () =>
+  mfaRegenerate: (code: string) =>
     browserApi.request<MfaRecoveryCodes>(
       "POST",
       "/api/v1/auth/mfa/recovery-codes",
+      { body: { code } },
     ),
   reauthenticate: (proof: { password: string } | { code: string }) =>
     browserApi.request<void>("POST", "/api/v1/auth/reauthenticate", {

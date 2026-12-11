@@ -117,12 +117,16 @@ async def test_confirm_without_enrollment_and_status_for_everyone_else(
     ):
         missing = await admin.post(f"{MFA}/confirm", json={"code": "123456"})
         assert (missing.status_code, missing.json()["code"]) == (409, "mfa_enrollment_not_started")
-        disable = await admin.post(f"{MFA}/recovery-codes")
+        disable = await admin.post(f"{MFA}/recovery-codes", json={"code": "000000"})
         assert disable.status_code == 409  # MFA is not enabled
     settings = with_mfa_key(database_settings)
     async with signed_in(settings, clean_tables, "cust@example.com", role=None) as (_, cust, _):
         for method, url in (("GET", MFA), ("POST", f"{MFA}/recovery-codes")):
-            assert (await cust.request(method, url)).status_code == 403
+            assert (
+                await cust.request(
+                    method, url, json=None if method == "GET" else {"code": "000000"}
+                )
+            ).status_code == 403
         enrol = await cust.post(f"{MFA}/enroll", json={"password": GOOD_PASSWORD})
         assert enrol.status_code == 403
     async with running_app(settings) as (_, anonymous):

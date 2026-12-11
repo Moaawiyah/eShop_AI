@@ -198,7 +198,9 @@ describe("MfaPanel management and re-authentication", () => {
     expect(await screen.findByText(/Recovery codes left: 8/)).toBeVisible();
     await user.type(screen.getByLabelText("Password"), "pw");
     await user.type(
-      screen.getByLabelText("Authentication or recovery code"),
+      screen.getByLabelText("Authentication or recovery code", {
+        selector: "#mfa-off-code",
+      }),
       "123456",
     );
     await user.click(screen.getByRole("button", { name: "Turn off" }));
@@ -216,7 +218,9 @@ describe("MfaPanel management and re-authentication", () => {
     renderManaged();
     await user.type(await screen.findByLabelText("Password"), "pw");
     await user.type(
-      screen.getByLabelText("Authentication or recovery code"),
+      screen.getByLabelText("Authentication or recovery code", {
+        selector: "#mfa-off-code",
+      }),
       "123456",
     );
     await user.click(screen.getByRole("button", { name: "Turn off" }));
@@ -233,17 +237,52 @@ describe("MfaPanel management and re-authentication", () => {
     await waitFor(() => expect(api.mfaDisable).toHaveBeenCalledTimes(2));
   });
 
-  it("can re-authenticate with a code, and cancelling surfaces the original error", async () => {
+  it("asks for a code to regenerate, re-authenticates and retries with the same code", async () => {
+    const user = userEvent.setup();
+    api.mfaRegenerate
+      .mockRejectedValueOnce(problem(403, "reauthentication_required"))
+      .mockResolvedValueOnce({ recovery_codes: CODES });
+    api.reauthenticate.mockResolvedValue(undefined);
+    renderManaged();
+    await user.click(
+      await screen.findByRole("button", { name: "Regenerate recovery codes" }),
+    );
+    expect(api.mfaRegenerate).not.toHaveBeenCalled(); // a code is required first
+    expect(await screen.findByText("Enter a current code.")).toBeVisible();
+    await user.type(
+      document.getElementById("mfa-regen-code") as HTMLElement,
+      "123456",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Regenerate recovery codes" }),
+    );
+    await screen.findByRole("alertdialog");
+    await user.type(
+      screen.getByLabelText("Password", { selector: "#reauth-proof" }),
+      "again",
+    );
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("EEEE-FFFF-GGGG-HHHH")).toBeVisible();
+    expect(api.mfaRegenerate).toHaveBeenNthCalledWith(1, "123456");
+    expect(api.mfaRegenerate).toHaveBeenNthCalledWith(2, "123456");
+  });
+
+  it("can re-authenticate with a code, and cancelling surfaces the error", async () => {
     const user = userEvent.setup();
     api.mfaRegenerate.mockRejectedValue(
       problem(403, "reauthentication_required"),
     );
     api.reauthenticate.mockRejectedValueOnce(problem(400, "invalid_mfa_code"));
     renderManaged();
-    await user.click(
-      await screen.findByRole("button", { name: "Regenerate recovery codes" }),
+    await user.type(
+      await screen.findByLabelText("Authentication or recovery code", {
+        selector: "#mfa-regen-code",
+      }),
+      "123456",
     );
-    await user.click(screen.getByRole("button", { name: "Yes, replace them" }));
+    await user.click(
+      screen.getByRole("button", { name: "Regenerate recovery codes" }),
+    );
     await screen.findByRole("alertdialog");
     await user.click(
       screen.getByRole("button", { name: "Use a code instead" }),
@@ -268,10 +307,15 @@ describe("MfaPanel management and re-authentication", () => {
     const user = userEvent.setup();
     api.mfaRegenerate.mockResolvedValue({ recovery_codes: CODES });
     renderManaged();
-    await user.click(
-      await screen.findByRole("button", { name: "Regenerate recovery codes" }),
+    await user.type(
+      await screen.findByLabelText("Authentication or recovery code", {
+        selector: "#mfa-regen-code",
+      }),
+      "123456",
     );
-    await user.click(screen.getByRole("button", { name: "Yes, replace them" }));
+    await user.click(
+      screen.getByRole("button", { name: "Regenerate recovery codes" }),
+    );
     expect(await screen.findByText("EEEE-FFFF-GGGG-HHHH")).toBeVisible();
   });
 
