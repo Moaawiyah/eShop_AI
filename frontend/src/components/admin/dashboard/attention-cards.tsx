@@ -33,7 +33,7 @@ export function LowStockList({
           {inventory.urgent.map((product) => (
             <li
               key={product.product_id}
-              className="flex items-center justify-between gap-3 py-2.5"
+              className="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
             >
               <div className="min-w-0">
                 <p className="truncate font-medium">{product.name}</p>
@@ -41,7 +41,7 @@ export function LowStockList({
                   {product.sku}
                 </p>
               </div>
-              <p className="shrink-0 text-right text-sm">
+              <p className="text-sm sm:shrink-0 sm:text-right">
                 <span
                   className={
                     product.availability === "out_of_stock"

@@ -36,7 +36,7 @@ function ProductTable({
 /** Top products by revenue and by units, from the order-line snapshots. */
 export function TopProducts({ data }: { data: Analytics }) {
   return (
-    <div className="grid gap-6 xl:grid-cols-2">
+    <div className="grid gap-6 *:min-w-0 2xl:grid-cols-2">
       <ProductTable
         title="Top products by revenue"
         rows={data.top_products.by_revenue}

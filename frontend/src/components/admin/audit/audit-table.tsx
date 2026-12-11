@@ -21,7 +21,7 @@ export function AuditTable({ events }: { events: readonly AuditEvent[] }) {
     );
   }
   return (
-    <div className="overflow-x-auto rounded-2xl border bg-card">
+    <div className="relative overflow-x-auto rounded-2xl border bg-card">
       <table className="w-full text-left text-sm">
         <caption className="sr-only">Audit events, newest first</caption>
         <thead className="border-b text-muted-foreground">
