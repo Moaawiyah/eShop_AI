@@ -11,11 +11,11 @@ export type Permission =
   | "customers.read"
   | "customers.write"
   | "audit.read"
+  | "audit.read_own"
   | "roles.manage"
-  | "dashboard.read";
-
-/** The only back-office role that exists until SHOP-049. */
-export const ADMIN_ROLE = "administrator";
+  | "dashboard.read"
+  | "ops.read"
+  | "ops.ai";
 
 /**
  * Rendering helpers only. The backend authorizes every request; a wrong
@@ -26,6 +26,20 @@ export function hasPermission(
   permission: Permission,
 ): boolean {
   return permissions.includes(permission);
+}
+
+/** True when any of `required` is held (a route that several permissions open). */
+export function hasAnyPermission(
+  permissions: readonly string[],
+  required: Permission | readonly Permission[],
+): boolean {
+  const list = typeof required === "string" ? [required] : required;
+  return list.some((permission) => permissions.includes(permission));
+}
+
+/** Audit holders without `audit.read` see their own entries only. */
+export function auditOwnOnly(permissions: readonly string[]): boolean {
+  return !hasPermission(permissions, "audit.read");
 }
 
 /** A back-office account (it cannot use the cart or checkout). */

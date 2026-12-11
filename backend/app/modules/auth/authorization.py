@@ -38,10 +38,15 @@ class Actor:
 
 
 class PermissionGuard:
-    """Dependency callable for one permission; the route guard test looks for `permission`."""
+    """Dependency callable for one permission; the route guard test looks for `permission`.
 
-    def __init__(self, permission: Permission) -> None:
+    `alternatives` are further permissions that also admit the caller (for example `audit.read`
+    or `audit.read_own`); the handler then narrows what each one may see.
+    """
+
+    def __init__(self, permission: Permission, *alternatives: Permission) -> None:
         self.permission = permission
+        self.accepted = frozenset({permission, *alternatives})
 
     async def __call__(
         self, request: Request, record: CurrentSession, session: SessionDep
@@ -55,7 +60,7 @@ class PermissionGuard:
         reason = None
         if not record.is_staff:
             reason = "not_staff_session"
-        elif self.permission not in granted:
+        elif not self.accepted & granted:
             reason = "missing_permission"
         if reason is not None:
             route = getattr(request.scope.get("route"), "path", "<unmatched>")
@@ -70,7 +75,7 @@ class PermissionGuard:
         return Actor(record.user_id, access.roles, granted, record.id_hash)
 
 
-def require_permission(permission: Permission) -> params.Depends:
+def require_permission(permission: Permission, *alternatives: Permission) -> params.Depends:
     """Use as `actor: Annotated[Actor, require_permission(Permission.X)]` in a handler."""
-    guard: params.Depends = Depends(PermissionGuard(permission))
+    guard: params.Depends = Depends(PermissionGuard(permission, *alternatives))
     return guard

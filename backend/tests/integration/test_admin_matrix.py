@@ -16,7 +16,7 @@ from sqlalchemy import Engine
 from app.core import permissions
 from app.core.permissions import Permission, Role
 from app.core.settings import Settings
-from tests.api.test_admin_guards import admin_routes, required_permission
+from tests.api.test_admin_guards import admin_routes, required_guard
 from tests.integration.admin_support import signed_in
 from tests.integration.auth_support import CsrfClient, running_app
 
@@ -29,14 +29,14 @@ def _stores(live_redis: None) -> None:
     """Sessions need Redis next to PostgreSQL."""
 
 
-def operations(app: FastAPI) -> list[tuple[str, str, Permission]]:
+def operations(app: FastAPI) -> list[tuple[str, str, frozenset[Permission]]]:
     found = []
     for route in admin_routes(app):
-        permission = required_permission(route.dependant)
-        assert permission is not None
+        guard = required_guard(route.dependant)
+        assert guard is not None
         for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
             url = re.sub(r"\{(\w+)\}", lambda m: PARAMS.get(m.group(1), "1"), route.path)
-            found.append((method, url, permission))
+            found.append((method, url, guard.accepted))
     assert len(found) >= 5  # the discovery itself works
     return found
 
@@ -103,8 +103,8 @@ async def test_a_role_lacking_the_routes_permission_gets_403(
     database_settings: Settings, clean_tables: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with signed_in(database_settings, clean_tables) as (app, admin, _):
-        for method, url, permission in operations(app):
-            reduced = frozenset(Permission) - {permission}
+        for method, url, accepted in operations(app):
+            reduced = frozenset(Permission) - accepted
             monkeypatch.setitem(permissions.ROLE_PERMISSIONS, Role.ADMINISTRATOR, reduced)
             response = await admin.request(method, url, params={"email": "nobody@example.com"})
             assert response.status_code == 403, (method, url)
