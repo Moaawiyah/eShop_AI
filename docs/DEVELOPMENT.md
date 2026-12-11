@@ -171,6 +171,7 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
 | Default address | `127.0.0.1:8000` (`BACKEND_HOST`, `BACKEND_PORT`) | `localhost:3000` (`PORT=3001 npm run dev` changes it) |
 | Reload on change | `uv run uvicorn app.main:create_app --factory --reload` | Built in (`next dev`) |
 | Backend URL | n/a | `BACKEND_INTERNAL_URL`, read at runtime by the Next.js server; default `http://127.0.0.1:8000` |
+| Trusted proxies | n/a | `TRUSTED_PROXY_ADDRESSES`, read at runtime by `frontend/server/trusted-proxy.cjs` (default empty: trust nobody); `npm start` and the container preload it, `next dev` does not (a developer reaching it directly can spoof `X-Forwarded-For`, locally harmless) |
 | Logs | `LOG_FORMAT=console` for readable lines (default `json`), `LOG_LEVEL=DEBUG` | Terminal output |
 
 - `ALLOWED_ORIGINS` (comma-separated, bare origins, no path or `*`) controls
@@ -196,7 +197,7 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
   `LOG_FORMAT`, `FEATURE_*`, `POSTGRES_*`, `DATABASE_*`, `REDIS_*`,
   `SESSION_*`, `ADMIN_SESSION_IDLE_TIMEOUT_MINUTES` (default 15, 1 to 240) and
   `ADMIN_SESSION_ABSOLUTE_TIMEOUT_HOURS` (default 8, 1 to 72; both never above the
-  customer limits; SHOP-040), `CART_MAX_QUANTITY_PER_ITEM`, `WISHLIST_MAX_ITEMS`, `SHIPPING_STANDARD_CENTS`, `SHIPPING_EXPRESS_CENTS`, `FREE_SHIPPING_THRESHOLD_CENTS`, `BACKEND_INTERNAL_URL` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
+  customer limits; SHOP-040), `CART_MAX_QUANTITY_PER_ITEM`, `WISHLIST_MAX_ITEMS`, `SHIPPING_STANDARD_CENTS`, `SHIPPING_EXPRESS_CENTS`, `FREE_SHIPPING_THRESHOLD_CENTS`, `BACKEND_INTERNAL_URL` and `TRUSTED_PROXY_ADDRESSES` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
 - Replace placeholder secrets with generated values:
   `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
 - Never commit `.env`, paste its contents into issues or prompts, or

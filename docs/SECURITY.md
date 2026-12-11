@@ -96,7 +96,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-16 | Over-privileged cloud credentials | TB-6 | Low | High | OIDC, least-privilege roles, no long-lived keys | Deferred, SHOP-094 |
 | T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Implemented (SHOP-041): database privileges and trigger, same-transaction writes |
 | T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits planned, SHOP-054 |
-| T-19 | Rate-limit evasion by spoofing `X-Forwarded-For` | TB-1, TB-2 | Medium | Medium | Trust the header only from configured proxies; rightmost untrusted entry; shared environments put an edge proxy in front of the frontend; per-account limits independent of the address | Backend side implemented (SHOP-033, ADR-0014); edge proxy required before any shared environment (M10) |
+| T-19 | Rate-limit evasion by spoofing `X-Forwarded-For` | TB-1, TB-2 | Medium | Medium | Trust the header only from configured proxies; rightmost untrusted entry; shared environments put an edge proxy in front of the frontend; per-account limits independent of the address | Resolved (SHOP-040): frontend trusted-proxy boundary (`TRUSTED_PROXY_ADDRESSES`) plus the backend side (SHOP-033, ADR-0014); list the edge proxy before any shared environment (M10) |
 | T-20 | Account lockout denial of service through failed sign-ins | TB-2 | Medium | Medium | Per-account limits are plain windows of failed attempts (5 per minute, 30 per hour; never escalate, so a lockout lasts at most an hour); back-off keyed on address and (address, account) only | Implemented (SHOP-033, ADR-0014); residual availability risk accepted temporarily by the project owner (2026-12-11, M3 acceptance); brute-force protection must not be weakened |
 
 Likelihood and impact are qualitative and reviewed at each milestone exit.
@@ -343,15 +343,18 @@ Implementation notes (SHOP-033):
   `FORWARDED_ALLOW_IPS` (default loopback; Compose: the frontend container's fixed
   address) and takes the rightmost entry that is not a trusted proxy. `*` is refused.
   Clients behind one NAT share the per-address limits.
-- **X-Forwarded-For spoofing (T-19).** Next.js sets `x-forwarded-for` from the socket
-  only when the header is absent, and a route handler cannot see the socket, so a client
-  that reaches the frontend directly can choose the address the backend sees and evade
-  the per-address limits. This is accepted and mitigated by deployment, not code:
-  (a) locally the frontend binds to 127.0.0.1, so only the developer can spoof;
-  (b) shared environments MUST put an edge proxy (CDN or load balancer) in front of the
-  frontend that appends the real client address: the backend then uses the rightmost
-  untrusted entry, which is that real address (tested with the chain `spoofed, real`);
-  (c) per-account limits do not use the address and are unaffected.
+- **X-Forwarded-For spoofing (T-19), resolved (SHOP-040).** Next.js fills `x-forwarded-for`
+  from the socket only when the header is absent, and a route handler cannot see the socket.
+  The frontend server therefore preloads `frontend/server/trusted-proxy.cjs` (container
+  `CMD` and `npm start`), which hooks every HTTP request before Next.js: the chain is the
+  incoming entries followed by the socket peer, walked from the right past the proxies in
+  `TRUSTED_PROXY_ADDRESSES` (comma-separated IPs and CIDR ranges; default empty = trust
+  nobody; `*` or a malformed entry stops startup). The first untrusted address is the
+  client and replaces the header as the only entry; `forwarded` and `x-real-ip` are
+  deleted. A direct client's header is thus ignored. A CDN or load balancer in front of the
+  frontend MUST be listed in `TRUSTED_PROXY_ADDRESSES` (and append the real client
+  address), otherwise every client shares the proxy's address. `next dev` does not load
+  the preload (local only). Per-account limits do not use the address.
 - Redis restarts reset all counters (no persistence, ADR-0012).
 
 ## 10. External Integrations and the Internal SDK
