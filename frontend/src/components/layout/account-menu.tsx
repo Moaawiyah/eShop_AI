@@ -3,6 +3,7 @@
 import {
   CircleUserIcon,
   HeartIcon,
+  LayoutDashboardIcon,
   LogOutIcon,
   PackageIcon,
   UserIcon,
@@ -22,8 +23,18 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { authApi } from "@/lib/auth/auth-api";
 
-/** Signed-in header menu. `displayName` is rendered as text only. */
-export function AccountMenu({ displayName }: { displayName: string }) {
+/**
+ * Signed-in header menu. `displayName` is rendered as text only. Back-office
+ * accounts (`staff`) are not shoppers, so the customer entries are replaced
+ * by the admin link.
+ */
+export function AccountMenu({
+  displayName,
+  staff = false,
+}: {
+  displayName: string;
+  staff?: boolean;
+}) {
   const router = useRouter();
   const [failed, setFailed] = useState(false);
 
@@ -60,24 +71,35 @@ export function AccountMenu({ displayName }: { displayName: string }) {
             {displayName}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem asChild>
-            <Link href="/account">
-              <UserIcon aria-hidden="true" />
-              Account
-            </Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link href="/account/orders">
-              <PackageIcon aria-hidden="true" />
-              Orders
-            </Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link href="/account/wishlist">
-              <HeartIcon aria-hidden="true" />
-              Wishlist
-            </Link>
-          </DropdownMenuItem>
+          {staff ? (
+            <DropdownMenuItem asChild>
+              <Link href="/admin">
+                <LayoutDashboardIcon aria-hidden="true" />
+                Admin
+              </Link>
+            </DropdownMenuItem>
+          ) : (
+            <>
+              <DropdownMenuItem asChild>
+                <Link href="/account">
+                  <UserIcon aria-hidden="true" />
+                  Account
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href="/account/orders">
+                  <PackageIcon aria-hidden="true" />
+                  Orders
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href="/account/wishlist">
+                  <HeartIcon aria-hidden="true" />
+                  Wishlist
+                </Link>
+              </DropdownMenuItem>
+            </>
+          )}
           <DropdownMenuItem onSelect={() => void signOut()}>
             <LogOutIcon aria-hidden="true" />
             Sign out

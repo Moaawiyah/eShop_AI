@@ -3,6 +3,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { Button } from "@/components/ui/button";
+import { isStaff } from "@/lib/admin/permissions";
+import { getSession } from "@/lib/auth/session";
 import { fetchCart } from "@/lib/commerce/server";
 
 /** Pure view; `count` is null while unknown (loading or unavailable). */
@@ -28,9 +30,11 @@ export function CartLinkView({ count }: { count: number | null }) {
   );
 }
 
-async function CartCount() {
+export async function CartCount() {
   let count: number | null = null;
   try {
+    // Back-office accounts cannot shop (403 back_office_account): no cart.
+    if (isStaff(await getSession())) return null;
     count = (await fetchCart()).item_count;
   } catch {
     count = null; // the header must survive a failed read

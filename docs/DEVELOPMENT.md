@@ -429,7 +429,8 @@ uv run python -m app.manage grant-role --email someone@example.com --role admini
   `--confirm-shared-environment`.
 - Back-office users sign in through the normal sign-in; their sessions use the stricter
   `ADMIN_SESSION_*` limits and they cannot use the cart or checkout. Further roles are
-  managed through `PUT` and `DELETE /api/v1/admin/users/{id}/roles/{role}`.
+  managed through `PUT` and `DELETE /api/v1/admin/users/{id}/roles/{role}` or, in the
+  browser, the admin UI at `/admin/roles` (audit history at `/admin/audit`).
 
 ### 8.1 Demo dataset (SHOP-025)
 

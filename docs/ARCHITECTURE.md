@@ -760,8 +760,13 @@ Status: stack **Approved**; structure **Confirmed** in SHOP-014. Implemented
 (generated types, typed server and browser clients with CSRF), `lib/format`;
 shared form components in `components/forms`. Feature code currently lives in
 `components/<feature>/` and `lib/<feature>/` rather than `features/`; customer
-pages check the session on the server (no `middleware.ts`). Planned: the
-`(admin)` group (M4) and the assistant component (M5).
+pages check the session on the server (no `middleware.ts`). The `(admin)` group
+(SHOP-045, SHOP-040, SHOP-041) is implemented: `components/layout/admin-shell.tsx`,
+the permission-to-item list in `lib/admin/nav.ts`, a layout gate (anonymous to
+sign-in, no permission to a 403 view) and per-page `AdminPage` permission
+checks (UX only; the backend authorizes). Pages so far: dashboard (headings
+only), roles and audit; products, categories, inventory, orders and customers
+are placeholders. Planned: the assistant component (M5).
 
 ### 6.1 Structure
 
