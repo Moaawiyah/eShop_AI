@@ -191,7 +191,7 @@ SHOP-049 (ADV).
 | `inventory.read` / `inventory.write` | - | yes | SHOP-043 |
 | `orders.read` / `orders.write` | - | yes | SHOP-044 |
 | `customers.read` / `customers.write` | - | yes | SHOP-044 |
-| `dashboard.read` | - | yes | SHOP-045 |
+| `dashboard.read` | - | yes | `GET /admin/dashboard` (read-only, not audited) |
 
 All routes are under `/api/v1/admin`. State-changing routes need the CSRF token
 and an allowed `Origin`. Customers receive 403 on every admin route (AC-019,
