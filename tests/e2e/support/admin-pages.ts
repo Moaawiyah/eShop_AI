@@ -5,6 +5,7 @@ export type AdminPageDef = { name: string; path: (sample: Sample) => string };
 /** Every back-office page the accessibility and responsive specs visit. */
 export const ADMIN_PAGES: AdminPageDef[] = [
   { name: "dashboard", path: () => "/admin" },
+  { name: "analytics", path: () => "/admin/analytics?period=90d&compare=1" },
   { name: "products list", path: () => "/admin/products" },
   { name: "product edit", path: (s) => `/admin/products/${s.productId}` },
   { name: "product new", path: () => "/admin/products/new" },

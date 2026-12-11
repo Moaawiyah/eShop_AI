@@ -1383,7 +1383,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | Cart and wishlist (implemented, SHOP-036) | `/api/v1/cart`, `/api/v1/me/wishlist` | `GET /cart` (empty without a session or cart; never creates a session), `PUT /cart/items/{product_id}` `{quantity}` (sets the quantity; `409 insufficient_stock` without counts, `422 invalid_quantity` above `CART_MAX_QUANTITY_PER_ITEM`, `404` for inactive products), `DELETE /cart/items/{product_id}`, `POST /cart/acknowledge-changes`; wishlist: `GET /me/wishlist`, `PUT`/`DELETE /me/wishlist/{product_id}`, `POST /me/wishlist/{product_id}/move-to-cart`. Operation IDs `cart_*` and `wishlist_*`; responses carry per-line notices (`price_changed`, `availability_changed`, `unavailable`), `subtotal_cents`, `item_count` and `shipping_options` (`method`, `price_cents`, `total_cents` per shipping method, from the checkout's own rate function; send the chosen `total_cents` as `expected_total_cents`; empty for an empty cart); a wishlist holds at most `WISHLIST_MAX_ITEMS` products (`409 wishlist_full`), and `Cache-Control: no-store`. Clients never send prices (unknown fields are rejected). `product_id` is also part of the catalog product summary | Cart: guest or customer; wishlist: customer |
 | Orders | `/api/v1/orders` | `POST /orders` (implemented, SHOP-037, operation ID `orders_place`: header `Idempotency-Key` 16 to 64 characters of `A-Za-z0-9_-`; body `shipping_address`, `shipping_method` `standard\|express`, `payment_outcome` `approved\|declined\|processing_error`, `expected_total_cents`; `201` new order, also when the simulated payment failed (`status: payment_failed`), `200` for an identical repeated submission, `409` `cart_empty`, `cart_changed`, `out_of_stock` or `idempotency_key_reused`); implemented (SHOP-038): `address_id` (a saved address) instead of `shipping_address`, `GET /orders` (own orders, newest first; `page`, `page_size` up to 50; `orders_list`), `GET /orders/{order_number}` (`orders_get`: items, simulated tracking number and a `timeline` of recorded events plus projected, `simulated: true` steps; another customer's or an unknown number is `404 order_not_found`, never 403), `POST /orders/{order_number}/cancel` (`orders_cancel`: from `pending_payment`, `paid` or `processing`; paid and processing orders are restocked in the same transaction; otherwise `409 invalid_transition`) | Customer |
 | Assistant | `/api/v1/assistant` | `POST /assistant/messages` | Guest or customer, rate limited |
-| Admin | `/api/v1/admin` | `/products` (implemented, SHOP-042: `GET` list with `q`, `status`, `category_id`, `brand`, `page`, `page_size`; `GET /{id}` with exact stock; `POST`; `PATCH /{id}`; `POST /{id}/status`), `/categories` (implemented, SHOP-042: `GET` tree; `POST`; `PATCH /{id}`; `POST /{id}/move`, `/archive`, `/restore`; `PUT /{id}/attributes`), `/brands` (implemented, `GET`), `/inventory` (implemented, SHOP-043: `GET /inventory?q&status&page`, `GET /inventory/movements`, `GET /inventory/{product_id}/movements`, `POST /inventory/{product_id}/adjustments`, `PUT /inventory/{product_id}/low-stock-threshold`), `/orders` (implemented, SHOP-044), `/orders/{order_number}` (implemented), `/orders/{order_number}/transitions` (implemented, `POST`), `/customers` (implemented, masked list), `/customers/{user_id}` (implemented), `/customers/{user_id}/disable` and `/enable` (implemented, `POST`), `/imports`, `/jobs`, `/dead-letters`, `/audit` (implemented), `/users` and `/users/{id}/roles/{role}` (implemented), `/dashboard` (implemented, SHOP-045; section 8.1) | Back-office roles |
+| Admin | `/api/v1/admin` | `/products` (implemented, SHOP-042: `GET` list with `q`, `status`, `category_id`, `brand`, `page`, `page_size`; `GET /{id}` with exact stock; `POST`; `PATCH /{id}`; `POST /{id}/status`), `/categories` (implemented, SHOP-042: `GET` tree; `POST`; `PATCH /{id}`; `POST /{id}/move`, `/archive`, `/restore`; `PUT /{id}/attributes`), `/brands` (implemented, `GET`), `/inventory` (implemented, SHOP-043: `GET /inventory?q&status&page`, `GET /inventory/movements`, `GET /inventory/{product_id}/movements`, `POST /inventory/{product_id}/adjustments`, `PUT /inventory/{product_id}/low-stock-threshold`), `/orders` (implemented, SHOP-044), `/orders/{order_number}` (implemented), `/orders/{order_number}/transitions` (implemented, `POST`), `/customers` (implemented, masked list), `/customers/{user_id}` (implemented), `/customers/{user_id}/disable` and `/enable` (implemented, `POST`), `/imports`, `/jobs`, `/dead-letters`, `/audit` (implemented), `/users` and `/users/{id}/roles/{role}` (implemented), `/dashboard` (implemented, SHOP-045; section 8.1), `/analytics` (implemented, SHOP-050; section 8.2) | Back-office roles |
 | Operations (ADV) | `/api/v1/ops` | `POST /ops/assistant/messages`, `GET /ops/incidents/{id}/draft` | DevOps operator |
 
 ### 8.1 Dashboard Metrics (SHOP-045, FR-ADM-012)
@@ -1410,6 +1410,40 @@ Implementation: `app/modules/orders/metrics.py` and `app/modules/inventory/low_s
 public interfaces; `app/modules/admin/dashboard.py` composes them. No migration was added. Migration 0013 provides the indexes: the daily series (status in the
 revenue statuses plus a `created_at` range) uses `ix_orders_status_created_at` (index-only scan in
 `EXPLAIN`), and the per-status totals use `ix_orders_created_at` for the range.
+
+### 8.2 Sales Analytics (SHOP-050, FR-ADM-013)
+
+`GET /api/v1/admin/analytics` (permission `dashboard.read`; read-only, so no audit entry;
+`Cache-Control: no-store`). It is a separate endpoint so that the KPI endpoint of section 8.1 stays
+lean: the dashboard loads on every visit, whereas analytics runs four extra aggregations over up to
+366 days and is read on its own page (`/admin/analytics`). Revenue order, revenue and order count
+are exactly as in section 8.1. Every figure is a bounded `GROUP BY` in PostgreSQL; no row is loaded
+to be summed.
+
+Parameters: `period=7d|30d|90d|365d` (default `30d`) **or** a custom `from` and `to` (UTC dates,
+both required, not combined with `period`); `granularity=auto|day|week` (default `auto`);
+`top` 1 to 20 (default 10); `compare` (default `false`). Anything else is `422`.
+
+| Metric | Definition |
+|---|---|
+| Window | Inclusive UTC calendar days, measured on `orders.created_at` as the half-open interval `[start 00:00, end + 1 day 00:00)`, so adjacent ranges never double count. A preset `Nd` ends today and covers `N` days. A custom `to` after today is clamped to today. `422`: only one of `from`/`to`; `from` after `to` (after clamping, so a range wholly in the future); more than 366 days. |
+| Granularity | `auto` is `day` for up to 90 days, otherwise `week`; `day` and `week` force it. Weeks are ISO weeks starting Monday (UTC); the first and last bucket may be partial, and `bucket_start` is the Monday even if before the window. |
+| Trend (`trend`) | Revenue (`orders.total_cents`) and order count of revenue orders per bucket, zero-filled so every bucket of the window exists. `revenue_cents` and `order_count` are the sums over the window. |
+| Comparison (`comparison`, only with `compare=true`) | Totals of the immediately preceding window of equal length (`[start - N days, start)`), plus `revenue_change_pct` and `order_count_change_pct` = `(current - previous) / previous * 100`, rounded to one decimal. When the previous value is `0` the change is undefined and is `null` (also for 0 to 0); the UI shows "n/a", never infinity. |
+| Top products (`top_products`) | Per `product_id` over revenue orders in the window: `units` = sum of `order_items.quantity`, `revenue_cents` = sum of `order_items.line_total_cents` (product revenue; shipping is not allocated, so it is lower than order revenue). `sku` and `name` are the snapshots on the most recent order line in the window, not current catalog data. Two lists (`by_revenue`, `by_units`), at most `top` rows. Ties break deterministically: by revenue (or units) descending, then the other measure descending, then the lower `product_id`. |
+| Category performance (`categories`) | Per **top-level** category (depth 0), over revenue orders: `revenue_cents` and `units` as above, `order_count` = distinct orders with at least one line in that category. Each line belongs to the root ancestor of the product's category **at query time** (joined by `product_id`, resolved with a recursive CTE over at most four levels), so items in subcategories roll up to their root and a product moved since purchase is reported under its current category (history is not re-attributed; order lines carry no category snapshot). Archived categories are included. Ordered by revenue descending, then lower category id; at most 50 rows. |
+
+Implementation: `app/modules/orders/analytics.py` (trend, totals) and `analytics_sales.py`
+(products, categories) are the public query interfaces; `app/modules/admin/analytics.py` holds the
+range rules and composes them. `products` and `categories` are reached through the schema-level
+table references (as in `low_stock.py`), keeping the import-linter contracts intact. No migration
+was added: `ix_order_items_order_id` already exists next to `ix_orders_status_created_at` and
+`ix_orders_created_at`. `EXPLAIN` on 4,000 seeded orders over 400 days (30-day window) shows a
+`Bitmap Index Scan on ix_orders_created_at` for the range with the status filter applied to the
+fetched rows (no sequential scan of `orders`); the planner can instead pick
+`ix_orders_status_created_at` as the status mix and table size change. With few orders it joins
+`order_items` through `ix_order_items_order_id`. `tests/integration/test_admin_analytics_sales.py`
+asserts that an orders index is used.
 
 ## 9. AI and MCP Architecture
 

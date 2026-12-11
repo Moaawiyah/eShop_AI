@@ -32,14 +32,15 @@ describe("visibleNavItems", () => {
     expect(labels(["audit.read"])).toEqual(["Audit"]);
     expect(labels(["roles.manage", "dashboard.read"])).toEqual([
       "Dashboard",
+      "Analytics",
       "Roles",
     ]);
     expect(labels(["catalog.read"])).toEqual(["Products", "Categories"]);
   });
 
-  it("shows all eight items to a full administrator", () => {
+  it("shows all nine items to a full administrator", () => {
     const all = ADMIN_NAV_ITEMS.flatMap((item) => item.permission);
-    expect(visibleNavItems(all)).toHaveLength(8);
+    expect(visibleNavItems(all)).toHaveLength(9);
   });
 });
 
@@ -66,7 +67,7 @@ describe("nav visibility per role", () => {
     expect(auditOwnOnly(held)).toBe(true);
   });
 
-  it("Order Manager: dashboard, catalog, inventory, orders, customers, own audit", () => {
+  it("Order Manager: dashboard, analytics, catalog, inventory, orders, customers, own audit", () => {
     const held = [
       "orders.read",
       "orders.write",
@@ -78,6 +79,7 @@ describe("nav visibility per role", () => {
     ];
     expect(labels(held)).toEqual([
       "Dashboard",
+      "Analytics",
       "Products",
       "Categories",
       "Inventory",
@@ -96,7 +98,7 @@ describe("nav visibility per role", () => {
 
   it("Administrator sees everything and the full audit", () => {
     const held = ADMIN_NAV_ITEMS.flatMap((item) => item.permission);
-    expect(labels(held)).toHaveLength(8);
+    expect(labels(held)).toHaveLength(9);
     expect(auditOwnOnly(["audit.read", "audit.read_own"])).toBe(false);
   });
 });
@@ -116,7 +118,7 @@ describe("role descriptions", () => {
 });
 
 describe("isNavActive", () => {
-  const [dashboard, , , , , , audit] = ADMIN_NAV_ITEMS;
+  const [dashboard, , , , , , , audit] = ADMIN_NAV_ITEMS;
   it("matches the dashboard exactly and others by prefix", () => {
     expect(isNavActive(dashboard!, "/admin")).toBe(true);
     expect(isNavActive(dashboard!, "/admin/audit")).toBe(false);

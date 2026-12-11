@@ -50,3 +50,14 @@ class InvalidTimeRangeError(AppError):
 
     def __init__(self) -> None:
         super().__init__("`from` must not be later than `to`.")
+
+
+class InvalidAnalyticsRangeError(AppError):
+    """A custom analytics range that is incomplete, reversed, in the future or too long."""
+
+    status_code = 422
+    code = "invalid_analytics_range"
+    title = "Invalid analytics range"
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)

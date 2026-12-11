@@ -196,7 +196,7 @@ fine-grained roles Catalog Manager, Order Manager and DevOps Operator (SHOP-049)
 | `orders.write` | Administrator, Order Manager | `POST /admin/orders/{order_number}/transitions` |
 | `customers.read` | Administrator, Order Manager (masked list and detail) | `GET /admin/customers`, `GET /admin/customers/{user_id}` |
 | `customers.write` | Administrator | `POST /admin/customers/{user_id}/disable` and `/enable` (a back-office target also needs `roles.manage`) |
-| `dashboard.read` | Administrator, Order Manager | `GET /admin/dashboard` (read-only, not audited) |
+| `dashboard.read` | Administrator, Order Manager | `GET /admin/dashboard`, `GET /admin/analytics` (read-only, not audited) |
 | `ops.read`, `ops.ai` | DevOps Operator | none yet: reserved for M7 (operational dashboards) and M8 (DevOps AI) |
 
 All routes are under `/api/v1/admin`. State-changing routes need the CSRF token

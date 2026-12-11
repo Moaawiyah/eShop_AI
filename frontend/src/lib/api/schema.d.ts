@@ -536,6 +536,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sales trends, top products and category performance (permission `dashboard.read`) */
+        get: operations["admin_analytics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/customers": {
         parameters: {
             query?: never;
@@ -1364,6 +1381,53 @@ export interface components {
              */
             roles: string[];
         };
+        /** AnalyticsResponse */
+        AnalyticsResponse: {
+            window: components["schemas"]["AnalyticsWindow"];
+            /**
+             * Granularity
+             * @enum {string}
+             */
+            granularity: "day" | "week";
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Revenue Cents */
+            revenue_cents: number;
+            /** Order Count */
+            order_count: number;
+            /**
+             * Trend
+             * @description Zero-filled; one point per bucket.
+             */
+            trend: components["schemas"]["TrendPoint"][];
+            /** @description Only when `compare=true`. */
+            comparison: components["schemas"]["Comparison"] | null;
+            top_products: components["schemas"]["TopProducts"];
+            /** Categories */
+            categories: components["schemas"]["CategoryPerformance"][];
+        };
+        /** AnalyticsWindow */
+        AnalyticsWindow: {
+            /** Preset */
+            preset: ("7d" | "30d" | "90d" | "365d") | "custom";
+            /**
+             * Start
+             * Format: date
+             * @description First UTC day, inclusive.
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             * @description Last UTC day, inclusive (never after today).
+             */
+            end: string;
+            /** Days */
+            days: number;
+        };
         /** AttributeFacet */
         AttributeFacet: {
             /**
@@ -1622,6 +1686,19 @@ export interface components {
             /** Children */
             children: components["schemas"]["CategoryNode"][];
         };
+        /** CategoryPerformance */
+        CategoryPerformance: {
+            /** Category Id */
+            category_id: number;
+            /** Name */
+            name: string;
+            /** Revenue Cents */
+            revenue_cents: number;
+            /** Units */
+            units: number;
+            /** Order Count */
+            order_count: number;
+        };
         /** CategoryRef */
         CategoryRef: {
             /** Slug */
@@ -1655,6 +1732,30 @@ export interface components {
              * @description `updated_at` of the record as last read; a mismatch gives 409.
              */
             updated_at: string;
+        };
+        /** Comparison */
+        Comparison: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Revenue Cents */
+            revenue_cents: number;
+            /** Order Count */
+            order_count: number;
+            /**
+             * Revenue Change Pct
+             * @description (current - previous) / previous in percent, 1 decimal; null if previous is 0.
+             */
+            revenue_change_pct: number | null;
+            /** Order Count Change Pct */
+            order_count_change_pct: number | null;
         };
         /** CsrfResponse */
         CsrfResponse: {
@@ -2612,6 +2713,35 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** TopProduct */
+        TopProduct: {
+            /** Product Id */
+            product_id: number;
+            /**
+             * Sku
+             * @description SKU on the most recent order line in the range.
+             */
+            sku: string;
+            /**
+             * Name
+             * @description Name on the most recent order line in the range.
+             */
+            name: string;
+            /** Units */
+            units: number;
+            /**
+             * Revenue Cents
+             * @description Sum of line totals (shipping excluded).
+             */
+            revenue_cents: number;
+        };
+        /** TopProducts */
+        TopProducts: {
+            /** By Revenue */
+            by_revenue: components["schemas"]["TopProduct"][];
+            /** By Units */
+            by_units: components["schemas"]["TopProduct"][];
+        };
         /** TransitionRequest */
         TransitionRequest: {
             /**
@@ -2625,6 +2755,19 @@ export interface components {
              * @description Plain text, at most 200 characters; shown on the timeline.
              */
             note?: string | null;
+        };
+        /** TrendPoint */
+        TrendPoint: {
+            /**
+             * Bucket Start
+             * Format: date
+             * @description UTC day, or the Monday of the ISO week.
+             */
+            bucket_start: string;
+            /** Revenue Cents */
+            revenue_cents: number;
+            /** Order Count */
+            order_count: number;
         };
         /** UrgentProductResponse */
         UrgentProductResponse: {
@@ -4181,6 +4324,59 @@ export interface operations {
                 content?: never;
             };
             /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_analytics: {
+        parameters: {
+            query?: {
+                /** @description Preset ending today; default `30d`. */
+                period?: ("7d" | "30d" | "90d" | "365d") | null;
+                /** @description Custom first UTC day (with `to`). */
+                from?: string | null;
+                /** @description Custom last UTC day. */
+                to?: string | null;
+                granularity?: "auto" | "day" | "week";
+                /** @description Rows per top-products list. */
+                top?: number;
+                /** @description Add the previous equal-length period. */
+                compare?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid range or parameter (problem details). */
             422: {
                 headers: {
                     [name: string]: unknown;

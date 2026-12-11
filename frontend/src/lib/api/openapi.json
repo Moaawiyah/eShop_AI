@@ -1843,6 +1843,141 @@
         }
       }
     },
+    "/api/v1/admin/analytics": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Sales trends, top products and category performance (permission `dashboard.read`)",
+        "operationId": "admin_analytics",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "7d",
+                    "30d",
+                    "90d",
+                    "365d"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Preset ending today; default `30d`.",
+              "title": "Period"
+            },
+            "description": "Preset ending today; default `30d`."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Custom first UTC day (with `to`).",
+              "title": "From"
+            },
+            "description": "Custom first UTC day (with `to`)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Custom last UTC day.",
+              "title": "To"
+            },
+            "description": "Custom last UTC day."
+          },
+          {
+            "name": "granularity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "auto",
+                "day",
+                "week"
+              ],
+              "type": "string",
+              "default": "auto",
+              "title": "Granularity"
+            }
+          },
+          {
+            "name": "top",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 1,
+              "description": "Rows per top-products list.",
+              "default": 10,
+              "title": "Top"
+            },
+            "description": "Rows per top-products list."
+          },
+          {
+            "name": "compare",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Add the previous equal-length period.",
+              "default": false,
+              "title": "Compare"
+            },
+            "description": "Add the previous equal-length period."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission (problem details)."
+          },
+          "422": {
+            "description": "Invalid range or parameter (problem details)."
+          }
+        }
+      }
+    },
     "/api/v1/admin/customers": {
       "get": {
         "tags": [
@@ -4834,6 +4969,124 @@
         ],
         "title": "AdminUserResponse"
       },
+      "AnalyticsResponse": {
+        "properties": {
+          "window": {
+            "$ref": "#/components/schemas/AnalyticsWindow"
+          },
+          "granularity": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week"
+            ],
+            "title": "Granularity"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "revenue_cents": {
+            "type": "integer",
+            "title": "Revenue Cents"
+          },
+          "order_count": {
+            "type": "integer",
+            "title": "Order Count"
+          },
+          "trend": {
+            "items": {
+              "$ref": "#/components/schemas/TrendPoint"
+            },
+            "type": "array",
+            "title": "Trend",
+            "description": "Zero-filled; one point per bucket."
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Comparison"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when `compare=true`."
+          },
+          "top_products": {
+            "$ref": "#/components/schemas/TopProducts"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryPerformance"
+            },
+            "type": "array",
+            "title": "Categories"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "window",
+          "granularity",
+          "generated_at",
+          "revenue_cents",
+          "order_count",
+          "trend",
+          "comparison",
+          "top_products",
+          "categories"
+        ],
+        "title": "AnalyticsResponse"
+      },
+      "AnalyticsWindow": {
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "7d",
+                  "30d",
+                  "90d",
+                  "365d"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "custom"
+              }
+            ],
+            "title": "Preset"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start",
+            "description": "First UTC day, inclusive."
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End",
+            "description": "Last UTC day, inclusive (never after today)."
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "preset",
+          "start",
+          "end",
+          "days"
+        ],
+        "title": "AnalyticsWindow"
+      },
       "AttributeFacet": {
         "properties": {
           "key": {
@@ -5483,6 +5736,40 @@
         ],
         "title": "CategoryNode"
       },
+      "CategoryPerformance": {
+        "properties": {
+          "category_id": {
+            "type": "integer",
+            "title": "Category Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "revenue_cents": {
+            "type": "integer",
+            "title": "Revenue Cents"
+          },
+          "units": {
+            "type": "integer",
+            "title": "Units"
+          },
+          "order_count": {
+            "type": "integer",
+            "title": "Order Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "category_id",
+          "name",
+          "revenue_cents",
+          "units",
+          "order_count"
+        ],
+        "title": "CategoryPerformance"
+      },
       "CategoryRef": {
         "properties": {
           "slug": {
@@ -5576,6 +5863,62 @@
           "updated_at"
         ],
         "title": "CategoryVersion"
+      },
+      "Comparison": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "revenue_cents": {
+            "type": "integer",
+            "title": "Revenue Cents"
+          },
+          "order_count": {
+            "type": "integer",
+            "title": "Order Count"
+          },
+          "revenue_change_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Change Pct",
+            "description": "(current - previous) / previous in percent, 1 decimal; null if previous is 0."
+          },
+          "order_count_change_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Count Change Pct"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "revenue_cents",
+          "order_count",
+          "revenue_change_pct",
+          "order_count_change_pct"
+        ],
+        "title": "Comparison"
       },
       "CsrfResponse": {
         "properties": {
@@ -7990,6 +8333,68 @@
         ],
         "title": "TimelineEntry"
       },
+      "TopProduct": {
+        "properties": {
+          "product_id": {
+            "type": "integer",
+            "title": "Product Id"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku",
+            "description": "SKU on the most recent order line in the range."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Name on the most recent order line in the range."
+          },
+          "units": {
+            "type": "integer",
+            "title": "Units"
+          },
+          "revenue_cents": {
+            "type": "integer",
+            "title": "Revenue Cents",
+            "description": "Sum of line totals (shipping excluded)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product_id",
+          "sku",
+          "name",
+          "units",
+          "revenue_cents"
+        ],
+        "title": "TopProduct"
+      },
+      "TopProducts": {
+        "properties": {
+          "by_revenue": {
+            "items": {
+              "$ref": "#/components/schemas/TopProduct"
+            },
+            "type": "array",
+            "title": "By Revenue"
+          },
+          "by_units": {
+            "items": {
+              "$ref": "#/components/schemas/TopProduct"
+            },
+            "type": "array",
+            "title": "By Units"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "by_revenue",
+          "by_units"
+        ],
+        "title": "TopProducts"
+      },
       "TransitionRequest": {
         "properties": {
           "status": {
@@ -8028,6 +8433,32 @@
           "status"
         ],
         "title": "TransitionRequest"
+      },
+      "TrendPoint": {
+        "properties": {
+          "bucket_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Bucket Start",
+            "description": "UTC day, or the Monday of the ISO week."
+          },
+          "revenue_cents": {
+            "type": "integer",
+            "title": "Revenue Cents"
+          },
+          "order_count": {
+            "type": "integer",
+            "title": "Order Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "bucket_start",
+          "revenue_cents",
+          "order_count"
+        ],
+        "title": "TrendPoint"
       },
       "UrgentProductResponse": {
         "properties": {
