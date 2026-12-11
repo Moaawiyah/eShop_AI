@@ -3,19 +3,19 @@
 # BACKEND_INTERNAL_URL and TRUSTED_PROXY_ADDRESSES are read at runtime; never set at build time.
 # Production hardening (digest pins, scanning, SBOM) is M7 (SHOP-075).
 
-FROM node:26.13.1-alpine AS deps
+FROM node:26.14.0-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
-FROM node:26.13.1-alpine AS build
+FROM node:26.14.0-alpine AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
 
-FROM node:26.13.1-alpine AS runtime
+FROM node:26.14.0-alpine AS runtime
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     HOSTNAME=0.0.0.0 \
