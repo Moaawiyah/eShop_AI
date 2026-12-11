@@ -54,7 +54,8 @@ library.
 - **Responses and events:** `429` problem `rate_limited` with `Retry-After`; a
   `rate_limited` security event with the scope and wait, never the identifier.
 - **Client address:** Uvicorn applies `X-Forwarded-For` only from peers in
-  `FORWARDED_ALLOW_IPS` and takes the rightmost untrusted entry.
+  `FORWARDED_ALLOW_IPS` and takes the rightmost untrusted entry. The frontend server
+  first reduces the header to one resolved address (`TRUSTED_PROXY_ADDRESSES`, T-19).
 
 ## Alternatives Considered
 

@@ -149,6 +149,8 @@ services:
     # backend settings and database credentials in .env never reach it.
     environment:
       BACKEND_INTERNAL_URL: http://backend:8000
+      # Edge proxies in front of the frontend whose X-Forwarded-For is believed (T-19).
+      TRUSTED_PROXY_ADDRESSES: ${TRUSTED_PROXY_ADDRESSES:-}
     networks:
       default:
         ipv4_address: ${FRONTEND_PROXY_IP:-172.29.0.10}

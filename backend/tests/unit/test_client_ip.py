@@ -49,3 +49,13 @@ async def test_the_header_is_ignored_from_untrusted_peers() -> None:
 
 async def test_without_the_header_the_peer_address_is_used() -> None:
     assert await resolve(FRONTEND, None) == FRONTEND
+
+
+async def test_a_spoofed_chain_naming_the_proxy_from_an_untrusted_peer_is_ignored() -> None:
+    # A direct client cannot launder its address by listing the frontend in the chain.
+    assert await resolve("198.51.100.99", f"203.0.113.50, {FRONTEND}") == "198.51.100.99"
+
+
+async def test_rotating_spoofed_addresses_from_an_untrusted_peer_share_one_address() -> None:
+    addresses = {await resolve("198.51.100.99", f"203.0.113.{n}") for n in range(1, 6)}
+    assert addresses == {"198.51.100.99"}
