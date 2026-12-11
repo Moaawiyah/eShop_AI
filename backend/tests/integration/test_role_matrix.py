@@ -37,6 +37,7 @@ PRD_ROUTE_ACCESS: dict[tuple[str, bool], frozenset[Role]] = {
     ("users", True): frozenset({A}),
     ("audit", False): frozenset({A, C, OM}),  # C and O: own entries only
     ("dashboard", False): frozenset({A, OM}),
+    ("analytics", False): frozenset({A, OM}),  # same reporting permission as the dashboard
 }
 
 

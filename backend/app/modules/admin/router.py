@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Path, Query, Response
 
 from app.core.permissions import Permission, parse_role
 from app.database.session import SessionDep
+from app.modules.admin.analytics_router import router as analytics_router
 from app.modules.admin.audit_search import search_audit
 from app.modules.admin.catalog_router import brand_router, category_router, product_router
 from app.modules.admin.customers_router import router as customers_router
@@ -57,6 +58,7 @@ def _no_store(response: Response) -> None:
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(_no_store)])
 router.include_router(orders_router)
+router.include_router(analytics_router)
 router.include_router(customers_router)
 for _catalog_router in (product_router, category_router, brand_router):
     router.include_router(_catalog_router)

@@ -17,6 +17,7 @@ import {
   type CustomersQuery,
   type OrdersQuery,
 } from "./orders-query";
+import { toAnalyticsApiQuery, type AnalyticsQuery } from "./analytics-query";
 import { toApiQuery, type AuditQuery } from "./audit-query";
 import { toProductApiQuery, type ProductQuery } from "./product-query";
 
@@ -35,6 +36,12 @@ export const fetchStaff = cache(async (page: number) =>
 export async function fetchDashboard(period: DashboardPeriod) {
   return (await serverApiForRequest()).get("/api/v1/admin/dashboard", {
     query: { period },
+  });
+}
+
+export async function fetchAnalytics(query: AnalyticsQuery) {
+  return (await serverApiForRequest()).get("/api/v1/admin/analytics", {
+    query: toAnalyticsApiQuery(query),
   });
 }
 
