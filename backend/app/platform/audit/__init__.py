@@ -13,6 +13,7 @@ Usage from any module's use case, in the same transaction as the change::
     await session.commit()
 """
 
+from app.platform.audit.redaction import ChangeSet
 from app.platform.audit.service import AuditActor, AuditEvent, AuditFilters, record, search
 
-__all__ = ["AuditActor", "AuditEvent", "AuditFilters", "record", "search"]
+__all__ = ["AuditActor", "AuditEvent", "AuditFilters", "ChangeSet", "record", "search"]

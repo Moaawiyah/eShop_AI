@@ -7,6 +7,7 @@ environment variables take precedence over it.
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -18,6 +19,7 @@ from pydantic_settings import NoDecode, SettingsConfigDict
 from app.core.settings_commerce import CommerceSettings
 
 REPOSITORY_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+HOST_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{1,63})+")
 SHARED_ENVIRONMENTS = frozenset({"staging", "production"})
 
 Environment = Literal["development", "test", "staging", "production"]
@@ -60,6 +62,9 @@ class Settings(CommerceSettings):
     allowed_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
     )
+    # Hosts whose https URLs may be referenced as product images (SHOP-042). Default empty:
+    # only `/demo/...` asset paths. The server never fetches these URLs.
+    catalog_image_hosts: Annotated[list[str], NoDecode] = Field(default_factory=list)
     # Feature flags (FR-PLAT-013, ADR-0009): read from FEATURE_<NAME>, off by default.
     feature_ai_assistant: bool = False
     feature_external_product_sources: bool = False
@@ -80,6 +85,22 @@ class Settings(CommerceSettings):
         if not isinstance(items, list):
             return items
         return [item.strip().rstrip("/") for item in items if str(item).strip()]
+
+    @field_validator("catalog_image_hosts", mode="before")
+    @classmethod
+    def _split_hosts(cls, value: object) -> object:
+        items = value.split(",") if isinstance(value, str) else value
+        if not isinstance(items, list):
+            return items
+        return [str(item).strip().lower() for item in items if str(item).strip()]
+
+    @field_validator("catalog_image_hosts")
+    @classmethod
+    def _plain_hosts(cls, value: list[str]) -> list[str]:
+        for host in value:
+            if not HOST_PATTERN.fullmatch(host) or host.replace(".", "").isdigit():
+                raise ValueError("CATALOG_IMAGE_HOSTS entries must be DNS host names")
+        return value
 
     @field_validator("allowed_origins")
     @classmethod

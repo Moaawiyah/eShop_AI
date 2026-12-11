@@ -28,6 +28,7 @@ from app.modules.catalog.models import (
 )
 from app.modules.catalog.seeding_rows import (
     DEMO_SOURCE,
+    DEMO_SYNCED_AT,
     REVIEW_COLUMNS,
     image_values,
     product_values,
@@ -90,6 +91,7 @@ class CatalogSeeder:
                     "parent_id": ids[parent] if parent else None,
                     "depth": category.depth,
                     "sort_order": category.sort_order,
+                    "updated_at": DEMO_SYNCED_AT,  # keeps re-seeding deterministic
                 },
                 [Category.slug],
             )

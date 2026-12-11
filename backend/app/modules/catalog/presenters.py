@@ -23,9 +23,14 @@ def category_ref(row: CategoryRow) -> CategoryRef:
     return CategoryRef(slug=row.slug, name=row.name)
 
 
+def image_url(storage_key: str) -> str:
+    """A site-relative path for demo assets, or the allow-listed https URL as stored."""
+    return storage_key if storage_key.startswith("https://") else f"/{storage_key}"
+
+
 def image(model: ProductImage) -> Image:
     return Image(
-        url=f"/{model.storage_key}",
+        url=image_url(model.storage_key),
         alt_text=model.alt_text,
         license=model.license,
         attribution=model.attribution,

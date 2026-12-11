@@ -21,7 +21,7 @@ Architecture Decision Records (ADRs) live in [`docs/adr/`](adr/). Use the
 | [ADR-0012](adr/0012-redis-session-store.md) | Redis session store and rate-limit counters | Accepted | 2026-12-05 |
 | [ADR-0013](adr/0013-playwright-end-to-end-tests.md) | Playwright and axe-core for end-to-end and accessibility tests | Accepted | 2026-12-05 |
 | [ADR-0014](adr/0014-redis-rate-limiter.md) | Redis rate limiter for inbound limits | Accepted | 2026-12-05 |
-| [ADR-0015](adr/0015-admin-charting-library.md) | Recharts for admin dashboard charts | Proposed | 2026-12-11 |
+| [ADR-0015](adr/0015-admin-charting-library.md) | Recharts for admin dashboard charts | Accepted | 2026-12-11 |
 
 ## Pending Decisions
 

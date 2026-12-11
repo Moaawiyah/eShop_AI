@@ -128,7 +128,7 @@ Likelihood and impact are qualitative and reviewed at each milestone exit.
 | Cookie attributes | `HttpOnly`; `Secure` outside local HTTP development; `SameSite=Lax`; `Path=/`; `__Host-` prefix in TLS environments; no `Domain` attribute. Implemented: `SESSION_COOKIE_SECURE` (required `true` in staging and production, which enables the `__Host-eshop_session` name) and `SESSION_COOKIE_SAMESITE` (`lax` or `strict`). |
 | Rotation | New session ID on sign-in and password change; the previous record is deleted. Sign-out deletes the record and clears the cookie (FR-AUTH-004). |
 | Timeouts | Configurable idle and absolute timeouts, enforced both by the Redis TTL and in code against an injectable clock; `last_seen_at` is refreshed at most once per minute (`SESSION_IDLE_TIMEOUT_MINUTES`, `SESSION_ABSOLUTE_TIMEOUT_HOURS`) (FR-AUTH-005). **Approved initial defaults (SHOP-006):** customers 30 minutes idle / 7 days maximum lifetime; back-office (staff) sessions 15 minutes idle / 8 hours maximum lifetime (`ADMIN_SESSION_IDLE_TIMEOUT_MINUTES`, `ADMIN_SESSION_ABSOLUTE_TIMEOUT_HOURS`, implemented in SHOP-040). |
-| Revocation | Sign-out deletes the server-side session; password change revokes all sessions of the user (`eshop:user-sessions:<id>`) and issues a fresh one (implemented); a role grant or revoke revokes all sessions of the user (implemented, SHOP-040); account disabling will do the same (SHOP-044). Session listing and revocation by users is ADV (FR-AUTH-011, SHOP-048). |
+| Revocation | Sign-out deletes the server-side session; password change revokes all sessions of the user (`eshop:user-sessions:<id>`) and issues a fresh one (implemented); a role grant or revoke revokes all sessions of the user (implemented, SHOP-040); disabling a customer account does the same (implemented, SHOP-044). Session listing and revocation by users is ADV (FR-AUTH-011, SHOP-048). |
 | CSRF | Synchronizer token bound to the session, returned by `GET /api/v1/auth/csrf`, sent in the `X-CSRF-Token` header on every unsafe method, compared in constant time. The `Origin` header (or the `Referer`'s origin when `Origin` is absent) must match an allowed origin; a request with neither header still needs the token. Failures return 403 (`csrf_failed`, `origin_not_allowed`) and `csrf_failed` is logged as a security event (never the token). Enforced by a dependency on the whole `/api/v1` router (`backend/app/modules/auth/csrf.py`); sign-in and registration are protected too (login CSRF), so clients call `GET /auth/csrf` first. The token rotates with the session. Health endpoints are exempt; safe methods never touch the session store. |
 | Same-origin API | The browser calls `/api/v1` on the frontend origin ([ARCHITECTURE section 6.5](ARCHITECTURE.md#65-api-client-and-same-origin-access)). CORS allows only configured origins (NFR-SEC-009). |
 
@@ -187,15 +187,28 @@ SHOP-049 (ADV).
 |---|---|---|---|
 | `roles.manage` | - | yes | `GET /admin/users`, `GET /admin/users/by-email`, `PUT` and `DELETE /admin/users/{id}/roles/{role}` |
 | `audit.read` | - | yes | `GET /admin/audit` |
-| `catalog.read` / `catalog.write` | - | yes | SHOP-042 |
-| `inventory.read` / `inventory.write` | - | yes | SHOP-043 |
-| `orders.read` / `orders.write` | - | yes | SHOP-044 |
-| `customers.read` / `customers.write` | - | yes | SHOP-044 |
+| `catalog.read` | - | yes | `GET /admin/products`, `GET /admin/products/{id}` (exact stock), `GET /admin/categories`, `GET /admin/brands` (SHOP-042) |
+| `catalog.write` | - | yes | `POST /admin/products`, `PATCH /admin/products/{id}`, `POST /admin/products/{id}/status`, `POST /admin/categories`, `PATCH /admin/categories/{id}`, `POST /admin/categories/{id}/move`, `/archive`, `/restore`, `PUT /admin/categories/{id}/attributes` (SHOP-042); one audit entry each (`product.*`, `category.*`) |
+| `inventory.read` | - | yes | `GET /admin/inventory`, `GET /admin/inventory/movements`, `GET /admin/inventory/{id}/movements` (exact quantities: back office only) |
+| `inventory.write` | - | yes | `POST /admin/inventory/{id}/adjustments`, `PUT /admin/inventory/{id}/low-stock-threshold` (audited: `inventory.adjust`, `inventory.threshold_update`) |
+| `orders.read` | - | yes | `GET /admin/orders`, `GET /admin/orders/{order_number}` |
+| `orders.write` | - | yes | `POST /admin/orders/{order_number}/transitions` |
+| `customers.read` | - | yes | `GET /admin/customers`, `GET /admin/customers/{user_id}` |
+| `customers.write` | - | yes | `POST /admin/customers/{user_id}/disable` and `/enable` (a back-office target also needs `roles.manage`) |
 | `dashboard.read` | - | yes | `GET /admin/dashboard` (read-only, not audited) |
 
 All routes are under `/api/v1/admin`. State-changing routes need the CSRF token
 and an allowed `Origin`. Customers receive 403 on every admin route (AC-019,
 discovered automatically from the application's routes).
+
+**Catalog administration (SHOP-042).** Images are references only: a site-relative
+`/demo/...` asset path, or an `https` URL whose exact host is in `CATALOG_IMAGE_HOSTS`
+(default empty). Credentials, ports other than 443, IP literals, fragments, backslashes,
+control characters and dot segments are rejected, and the server never fetches an image
+URL, so there is no SSRF surface; there are no binary uploads in M4. Product audit entries
+truncate the description to 200 characters. Updates need the record's `updated_at`
+(optimistic concurrency, 409 `stale_record`). Products and categories are archived, never
+deleted; no hard-delete endpoint exists.
 
 ### 7.2 Administrator bootstrap
 
@@ -233,6 +246,36 @@ command writes an audit entry with the actor `system:cli`. Both refuse
   both values `[REDACTED]`, nested values are redacted by key.
 - Every admin write route must be listed in `ADMIN_WRITE_AUDIT_ACTIONS`
   (`backend/app/modules/admin/audit_actions.py`); an unmapped route fails the build.
+
+### 7.4 Customer Management and Masking (SHOP-044)
+
+- **List (`GET /admin/customers`):** customer accounts only (users without a back-office
+  role). Personal fields are masked on the server inside the users module, before they reach
+  the admin layer: the email keeps its first character and domain (`j***@example.test`), the
+  display name keeps the first letter of each word (`A*** L***`); the mask length is fixed, so
+  it never reveals the hidden length. The list response has no `email` or `display_name` field;
+  tests assert that the raw values are absent from the JSON. Search is by exact email only.
+- **Detail (`GET /admin/customers/{id}`, `customers.read`):** shows the full email and name
+  (needed for support), `is_active`, creation time, order count (all orders placed), total spent
+  (paid, processing, shipped and delivered orders) and addresses reduced to city, region, postal
+  code and country; street lines and recipient names are never returned. Responses are
+  `Cache-Control: no-store`. Emails are not written to logs or audit entries (the audit target is
+  the user ID).
+- **Disable / enable (`customers.write`):** disabling sets `is_active = false` and revokes every
+  session of the user (generation counter) after the commit; authorization and sign-in also
+  re-read `is_active`, so a disabled account is refused even before revocation completes. A
+  disabled user's sign-in fails with the same generic `invalid_credentials` response as a wrong
+  password or an unknown email. Enabling restores sign-in. You cannot disable yourself
+  (`cannot_disable_self`, 409), and the last active administrator cannot be disabled
+  (`last_administrator`, 409, serialized by the same advisory lock as role revocation). A
+  back-office account can be disabled or enabled only by an actor who also holds `roles.manage`
+  (403 otherwise). Repeating the call is a no-op without a second audit entry. One audit entry
+  (`customer.disable`, `customer.enable`) per effective change; refusals record none.
+- **Order transitions (`orders.write`):** limited to `processing`, `shipped`, `delivered`,
+  `cancelled`; every other target, or one the state machine refuses, is `invalid_transition`
+  (409). The optional note is one line of plain text (max 200 characters, no control
+  characters) and appears on the customer's timeline. Refunds are not available in the back office
+  (ADV, FR-PAY-006).
 
 ## 8. Input Validation, Injection and XSS
 

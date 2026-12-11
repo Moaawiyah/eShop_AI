@@ -2,10 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-12-11 |
-| Deciders | Project owner (approval pending) |
+| Deciders | Project owner (M4 instruction delegated the choice of a lightweight, free charting library) |
 | Jira | SHOP-045 |
+
+Accepted on 2026-12-11 under the project owner's delegated authorization in the M4 instruction
+("use a suitable lightweight, free charting library").
 
 ## Context
 
@@ -44,8 +47,10 @@ Use **Recharts 3** (MIT), following the shadcn/ui chart pattern: a thin wrapper 
 
 **Negative**
 
-- The heaviest option (roughly 90 to 100 kB gzipped, limited tree-shaking) and a new dependency
-  with transitive packages. Mitigated by lazy loading in the admin only.
+- The heaviest option and a new dependency with transitive packages. Measured with
+  `npm run build` (Next.js 16, Turbopack): the dashboard's lazy chart chunks are 423,639 bytes raw and
+  **119,600 bytes (about 117 KiB) gzipped** (`gzip -c`; two chunks from `react-loadable-manifest.json`).
+  Mitigated by loading it only on `/admin`, after the page, so no storefront page pays for it.
 - Swapping later (for example to visx) means rewriting the one thin chart wrapper, not the pages.
 
 ## Related Requirements and Tasks
