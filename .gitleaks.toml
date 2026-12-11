@@ -10,3 +10,9 @@ description = "Synthetic fake key used by the docs validator test to prove that 
 condition = "AND"
 paths = ['''(^|/)scripts/tests/test_validate_docs\.py$''']
 targetRules = ["generic-api-key"]
+
+[[allowlists]]
+description = "Synthetic test password passed through ESHOP_ADMIN_PASSWORD in the admin bootstrap CLI unit tests (SHOP-040); never a real credential."
+condition = "AND"
+paths = ['''(^|/)backend/tests/unit/test_manage_cli\.py$''']
+targetRules = ["generic-api-key"]
