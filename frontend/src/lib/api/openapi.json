@@ -1958,6 +1958,752 @@
         }
       }
     },
+    "/api/v1/admin/products": {
+      "get": {
+        "tags": [
+          "admin",
+          "admin-catalog"
+        ],
+        "summary": "Search and filter products of every status (`catalog.read`)",
+        "operationId": "admin_products_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "active",
+                    "archived"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category Id"
+            }
+          },
+          {
+            "name": "brand",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 80,
+                  "pattern": "^[a-z0-9-]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProductList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or catalog data (problem details)."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin",
+          "admin-catalog"
+        ],
+        "summary": "Create a draft product (`catalog.write`)",
+        "operationId": "admin_products_create",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProduct"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown product or category (problem details)."
+          },
+          "409": {
+            "description": "Stale `updated_at` or a business-rule conflict (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or catalog data (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/products/{product_id}": {
+      "get": {
+        "tags": [
+          "admin",
+          "admin-catalog"
+        ],
+        "summary": "Product detail with exact stock (`catalog.read`)",
+        "operationId": "admin_products_get",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProduct"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown product or category (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or catalog data (problem details)."
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "admin",
+          "admin-catalog"
+        ],
+        "summary": "Edit a product; needs the current `updated_at` (`catalog.write`)",
+        "operationId": "admin_products_update",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Product Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProduct"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown product or category (problem details)."
+          },
+          "409": {
+            "description": "Stale `updated_at` or a business-rule conflict (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or catalog data (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/products/{product_id}/status": {
+      "post": {
+        "tags": [
+          "admin",
+          "admin-catalog"
+        ],
+        "summary": "Publish, archive or restore a product (`catalog.write`)",
+        "operationId": "admin_products_change_status",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Product Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductStatusChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProduct"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown product or category (problem details)."
+          },
+          "409": {
+            "description": "Stale `updated_at` or a business-rule conflict (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or catalog data (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/categories": {
+      "get": {
+        "tags": [
+          "admin",
+          "admin-catalog"
+        ],
+        "summary": "Category tree with archived nodes and attributes (`catalog.read`)",
+        "operationId": "admin_categories_list",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCategoryTree"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin",
+          "admin-catalog"
+        ],
+        "summary": "Create a category, last among its siblings (`catalog.write`)",
+        "operationId": "admin_categories_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCategory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown product or category (problem details)."
+          },
+          "409": {
+            "description": "Stale `updated_at` or a business-rule conflict (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or catalog data (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/categories/{category_id}": {
+      "patch": {
+        "tags": [
+          "admin",
+          "admin-catalog"
+        ],
+        "summary": "Rename a category or change its slug (`catalog.write`)",
+        "operationId": "admin_categories_update",
+        "parameters": [
+          {
+            "name": "category_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Category Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCategory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown product or category (problem details)."
+          },
+          "409": {
+            "description": "Stale `updated_at` or a business-rule conflict (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or catalog data (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/categories/{category_id}/move": {
+      "post": {
+        "tags": [
+          "admin",
+          "admin-catalog"
+        ],
+        "summary": "Reorder among siblings or move under another parent (`catalog.write`)",
+        "operationId": "admin_categories_move",
+        "parameters": [
+          {
+            "name": "category_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Category Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryMove"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCategory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown product or category (problem details)."
+          },
+          "409": {
+            "description": "Stale `updated_at` or a business-rule conflict (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or catalog data (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/categories/{category_id}/archive": {
+      "post": {
+        "tags": [
+          "admin",
+          "admin-catalog"
+        ],
+        "summary": "Archive a category without active products (`catalog.write`)",
+        "operationId": "admin_categories_archive",
+        "parameters": [
+          {
+            "name": "category_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Category Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryVersion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCategory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown product or category (problem details)."
+          },
+          "409": {
+            "description": "Stale `updated_at` or a business-rule conflict (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or catalog data (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/categories/{category_id}/restore": {
+      "post": {
+        "tags": [
+          "admin",
+          "admin-catalog"
+        ],
+        "summary": "Restore an archived category (`catalog.write`)",
+        "operationId": "admin_categories_restore",
+        "parameters": [
+          {
+            "name": "category_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Category Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryVersion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCategory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown product or category (problem details)."
+          },
+          "409": {
+            "description": "Stale `updated_at` or a business-rule conflict (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or catalog data (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/categories/{category_id}/attributes": {
+      "put": {
+        "tags": [
+          "admin",
+          "admin-catalog"
+        ],
+        "summary": "Replace the category's own attribute schema (`catalog.write`)",
+        "operationId": "admin_categories_set_attributes",
+        "parameters": [
+          {
+            "name": "category_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Category Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttributesReplace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCategory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown product or category (problem details)."
+          },
+          "409": {
+            "description": "Stale `updated_at` or a business-rule conflict (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or catalog data (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/brands": {
+      "get": {
+        "tags": [
+          "admin",
+          "admin-catalog"
+        ],
+        "summary": "Brands for filters (permission `catalog.read`)",
+        "operationId": "admin_brands_list",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminBrand"
+                  },
+                  "type": "array",
+                  "title": "Response Admin Brands List"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          }
+        }
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "tags": [
@@ -2342,6 +3088,462 @@
         }
       }
     },
+    "/api/v1/admin/inventory": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Stock levels with search and status filter (permission `inventory.read`)",
+        "operationId": "admin_inventory_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Name or SKU.",
+              "title": "Q"
+            },
+            "description": "Name or SKU."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/StockFilter"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "422": {
+            "description": "Invalid request, e.g. `invalid_adjustment` (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/inventory/movements": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Movement history of all products, newest first (permission `inventory.read`)",
+        "operationId": "admin_inventory_movements",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MovementReason"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive, UTC (naive = UTC).",
+              "title": "From"
+            },
+            "description": "Inclusive, UTC (naive = UTC)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exclusive, UTC (naive = UTC).",
+              "title": "To"
+            },
+            "description": "Exclusive, UTC (naive = UTC)."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovementListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "422": {
+            "description": "Invalid request, e.g. `invalid_adjustment` (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/inventory/{product_id}/movements": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Movement history of one product, newest first (permission `inventory.read`)",
+        "operationId": "admin_inventory_product_movements",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MovementReason"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive, UTC (naive = UTC).",
+              "title": "From"
+            },
+            "description": "Inclusive, UTC (naive = UTC)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exclusive, UTC (naive = UTC).",
+              "title": "To"
+            },
+            "description": "Exclusive, UTC (naive = UTC)."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovementListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "422": {
+            "description": "Invalid request, e.g. `invalid_adjustment` (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/inventory/{product_id}/adjustments": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adjust stock by a signed delta with a mandatory reason (permission `inventory.write`)",
+        "operationId": "admin_inventory_adjust",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Product Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown product (`target_not_found`)."
+          },
+          "409": {
+            "description": "`stock_would_be_negative` or `stock_limit_exceeded`."
+          },
+          "422": {
+            "description": "Invalid request, e.g. `invalid_adjustment` (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/inventory/{product_id}/low-stock-threshold": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set the low-stock threshold (permission `inventory.write`)",
+        "operationId": "admin_inventory_set_threshold",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Product Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThresholdRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown product (`target_not_found`)."
+          },
+          "422": {
+            "description": "Invalid request, e.g. `invalid_adjustment` (problem details)."
+          }
+        }
+      }
+    },
     "/health/live": {
       "get": {
         "tags": [
@@ -2680,6 +3882,236 @@
         "title": "AddressUpdateRequest",
         "description": "Only the fields sent are changed; `line2` and `region` may be cleared with null."
       },
+      "AdjustmentReason": {
+        "type": "string",
+        "enum": [
+          "received",
+          "returned",
+          "damaged",
+          "lost",
+          "correction"
+        ],
+        "title": "AdjustmentReason",
+        "description": "Reason codes of a back-office adjustment (mandatory; FR-ADM-006)."
+      },
+      "AdjustmentRequest": {
+        "properties": {
+          "delta": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": -100000.0,
+            "title": "Delta",
+            "description": "Signed, non-zero change in units (not an absolute level)."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/AdjustmentReason",
+            "description": "Mandatory reason code."
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note",
+            "description": "Optional plain text."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "delta",
+          "reason"
+        ],
+        "title": "AdjustmentRequest"
+      },
+      "AdjustmentResponse": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/StockItemResponse"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/MovementResponse"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "item",
+          "movement"
+        ],
+        "title": "AdjustmentResponse"
+      },
+      "AdminAttribute": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "data_type": {
+            "type": "string",
+            "enum": [
+              "numeric",
+              "text",
+              "boolean"
+            ],
+            "title": "Data Type"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "filterable": {
+            "type": "boolean",
+            "title": "Filterable"
+          },
+          "comparable": {
+            "type": "boolean",
+            "title": "Comparable"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "data_type",
+          "unit",
+          "filterable",
+          "comparable",
+          "required"
+        ],
+        "title": "AdminAttribute"
+      },
+      "AdminBrand": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "slug",
+          "name"
+        ],
+        "title": "AdminBrand"
+      },
+      "AdminCategory": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "depth": {
+            "type": "integer",
+            "title": "Depth"
+          },
+          "sort_order": {
+            "type": "integer",
+            "title": "Sort Order"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "attributes": {
+            "items": {
+              "$ref": "#/components/schemas/AdminAttribute"
+            },
+            "type": "array",
+            "title": "Attributes",
+            "description": "Own attributes (not inherited)."
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/AdminCategory"
+            },
+            "type": "array",
+            "title": "Children"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "parent_id",
+          "slug",
+          "name",
+          "depth",
+          "sort_order",
+          "archived",
+          "updated_at",
+          "attributes",
+          "children"
+        ],
+        "title": "AdminCategory"
+      },
+      "AdminCategoryTree": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminCategory"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "AdminCategoryTree"
+      },
       "AdminOrderCustomer": {
         "properties": {
           "id": {
@@ -2923,6 +4355,35 @@
         ],
         "title": "AdminOrderSummary"
       },
+      "AdminPage": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total_items": {
+            "type": "integer",
+            "title": "Total Items"
+          },
+          "total_pages": {
+            "type": "integer",
+            "title": "Total Pages"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "page",
+          "page_size",
+          "total_items",
+          "total_pages"
+        ],
+        "title": "AdminPage"
+      },
       "AdminPagination": {
         "properties": {
           "page": {
@@ -2951,6 +4412,217 @@
           "total_pages"
         ],
         "title": "AdminPagination"
+      },
+      "AdminProduct": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "brand": {
+            "type": "string",
+            "title": "Brand"
+          },
+          "category_id": {
+            "type": "integer",
+            "title": "Category Id"
+          },
+          "category_name": {
+            "type": "string",
+            "title": "Category Name"
+          },
+          "price_cents": {
+            "type": "integer",
+            "title": "Price Cents"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "archived"
+            ],
+            "title": "Status"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "brand_slug": {
+            "type": "string",
+            "title": "Brand Slug"
+          },
+          "list_price_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "List Price Cents"
+          },
+          "specifications": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Specifications"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/Image"
+            },
+            "type": "array",
+            "title": "Images"
+          },
+          "on_hand": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Hand",
+            "description": "Exact stock (back office only)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "sku",
+          "slug",
+          "name",
+          "brand",
+          "category_id",
+          "category_name",
+          "price_cents",
+          "status",
+          "updated_at",
+          "description",
+          "brand_slug",
+          "list_price_cents",
+          "specifications",
+          "images"
+        ],
+        "title": "AdminProduct"
+      },
+      "AdminProductList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminProductSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/AdminPage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "title": "AdminProductList"
+      },
+      "AdminProductSummary": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "brand": {
+            "type": "string",
+            "title": "Brand"
+          },
+          "category_id": {
+            "type": "integer",
+            "title": "Category Id"
+          },
+          "category_name": {
+            "type": "string",
+            "title": "Category Name"
+          },
+          "price_cents": {
+            "type": "integer",
+            "title": "Price Cents"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "archived"
+            ],
+            "title": "Status"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "sku",
+          "slug",
+          "name",
+          "brand",
+          "category_id",
+          "category_name",
+          "price_cents",
+          "status",
+          "updated_at"
+        ],
+        "title": "AdminProductSummary"
       },
       "AdminUserListResponse": {
         "properties": {
@@ -3061,6 +4733,67 @@
         ],
         "title": "AttributeFacet"
       },
+      "AttributeInput": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "data_type": {
+            "type": "string",
+            "enum": [
+              "numeric",
+              "text",
+              "boolean"
+            ],
+            "title": "Data Type"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "filterable": {
+            "type": "boolean",
+            "title": "Filterable",
+            "default": false
+          },
+          "comparable": {
+            "type": "boolean",
+            "title": "Comparable",
+            "default": false
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "data_type"
+        ],
+        "title": "AttributeInput"
+      },
       "AttributeSchema": {
         "properties": {
           "key": {
@@ -3111,6 +4844,32 @@
           "comparable"
         ],
         "title": "AttributeSchema"
+      },
+      "AttributesReplace": {
+        "properties": {
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At",
+            "description": "`updated_at` of the record as last read; a mismatch gives 409."
+          },
+          "attributes": {
+            "items": {
+              "$ref": "#/components/schemas/AttributeInput"
+            },
+            "type": "array",
+            "maxItems": 40,
+            "title": "Attributes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "updated_at",
+          "attributes"
+        ],
+        "title": "AttributesReplace",
+        "description": "The category's own attributes in display order (position = sort order)."
       },
       "AuditActorResponse": {
         "properties": {
@@ -3228,6 +4987,15 @@
           "pagination"
         ],
         "title": "AuditListResponse"
+      },
+      "Availability": {
+        "type": "string",
+        "enum": [
+          "in_stock",
+          "low_stock",
+          "out_of_stock"
+        ],
+        "title": "Availability"
       },
       "BrandRef": {
         "properties": {
@@ -3419,6 +5187,42 @@
         ],
         "title": "CartResponse"
       },
+      "CategoryCreate": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "slug",
+          "name"
+        ],
+        "title": "CategoryCreate"
+      },
       "CategoryDetailResponse": {
         "properties": {
           "slug": {
@@ -3463,6 +5267,43 @@
           "attributes"
         ],
         "title": "CategoryDetailResponse"
+      },
+      "CategoryMove": {
+        "properties": {
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At",
+            "description": "`updated_at` of the record as last read; a mismatch gives 409."
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "position": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Position",
+            "description": "Index among the new siblings; clamped."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "updated_at",
+          "position"
+        ],
+        "title": "CategoryMove"
       },
       "CategoryNode": {
         "properties": {
@@ -3526,6 +5367,64 @@
           "items"
         ],
         "title": "CategoryTreeResponse"
+      },
+      "CategoryUpdate": {
+        "properties": {
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At",
+            "description": "`updated_at` of the record as last read; a mismatch gives 409."
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "updated_at"
+        ],
+        "title": "CategoryUpdate"
+      },
+      "CategoryVersion": {
+        "properties": {
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At",
+            "description": "`updated_at` of the record as last read; a mismatch gives 409."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "updated_at"
+        ],
+        "title": "CategoryVersion"
       },
       "CsrfResponse": {
         "properties": {
@@ -3807,7 +5706,7 @@
           "url": {
             "type": "string",
             "title": "Url",
-            "description": "Path relative to the storefront origin."
+            "description": "Site-relative path, or an https URL of an allow-listed image host."
           },
           "alt_text": {
             "type": "string",
@@ -3832,6 +5731,43 @@
         ],
         "title": "Image"
       },
+      "ImageInput": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Url",
+            "description": "`/demo/...` asset path or allow-listed https URL."
+          },
+          "alt_text": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Alt Text"
+          },
+          "attribution": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Attribution"
+          },
+          "license": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "License",
+            "default": "Unspecified"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url",
+          "alt_text",
+          "attribution"
+        ],
+        "title": "ImageInput"
+      },
       "LivenessResponse": {
         "properties": {
           "status": {
@@ -3846,6 +5782,148 @@
           "status"
         ],
         "title": "LivenessResponse"
+      },
+      "MovementActor": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "display_name"
+        ],
+        "title": "MovementActor"
+      },
+      "MovementListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MovementResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/AdminPagination"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "title": "MovementListResponse"
+      },
+      "MovementReason": {
+        "type": "string",
+        "enum": [
+          "sale",
+          "cancellation",
+          "adjustment",
+          "received",
+          "returned",
+          "damaged",
+          "lost",
+          "correction"
+        ],
+        "title": "MovementReason",
+        "description": "Movement kind (`sale`, `cancellation`, `adjustment`) or an adjustment reason code."
+      },
+      "MovementResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "product": {
+            "$ref": "#/components/schemas/ProductRef"
+          },
+          "delta": {
+            "type": "integer",
+            "title": "Delta"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "`sale`, `cancellation` or `adjustment`."
+          },
+          "adjustment_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment Reason"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MovementActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "product",
+          "delta",
+          "reason",
+          "adjustment_reason",
+          "note",
+          "actor",
+          "order_id",
+          "created_at"
+        ],
+        "title": "MovementResponse"
       },
       "OrderDetailResponse": {
         "properties": {
@@ -4464,6 +6542,107 @@
         ],
         "title": "PriceRange"
       },
+      "ProductCreate": {
+        "properties": {
+          "sku": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Sku"
+          },
+          "slug": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 5000,
+            "title": "Description",
+            "default": ""
+          },
+          "brand": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Brand",
+            "description": "Brand name; created if new."
+          },
+          "category_id": {
+            "type": "integer",
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Category Id"
+          },
+          "price_cents": {
+            "type": "integer",
+            "maximum": 100000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Price Cents",
+            "description": "Integer USD cents."
+          },
+          "list_price_cents": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "List Price Cents"
+          },
+          "specifications": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "type": "object",
+            "maxProperties": 50,
+            "title": "Specifications"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ImageInput"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Images"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sku",
+          "slug",
+          "name",
+          "brand",
+          "category_id",
+          "price_cents"
+        ],
+        "title": "ProductCreate"
+      },
       "ProductDetailResponse": {
         "properties": {
           "product_id": {
@@ -4629,6 +6808,70 @@
         ],
         "title": "ProductListResponse"
       },
+      "ProductRef": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "sku": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sku"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "sku",
+          "name"
+        ],
+        "title": "ProductRef"
+      },
+      "ProductStatusChange": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "archived"
+            ],
+            "title": "Status"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At",
+            "description": "`updated_at` of the record as last read; a mismatch gives 409."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "updated_at"
+        ],
+        "title": "ProductStatusChange"
+      },
       "ProductSummary": {
         "properties": {
           "product_id": {
@@ -4705,6 +6948,156 @@
           "image"
         ],
         "title": "ProductSummary"
+      },
+      "ProductUpdate": {
+        "properties": {
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At",
+            "description": "`updated_at` of the record as last read; a mismatch gives 409."
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "price_cents": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Cents"
+          },
+          "list_price_cents": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "List Price Cents"
+          },
+          "specifications": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": "object",
+                "maxProperties": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Specifications"
+          },
+          "images": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ImageInput"
+                },
+                "type": "array",
+                "maxItems": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Images"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "updated_at"
+        ],
+        "title": "ProductUpdate",
+        "description": "Only the fields present change; `specifications` and `images` replace the full set."
       },
       "ProfileResponse": {
         "properties": {
@@ -5058,6 +7451,94 @@
           "display"
         ],
         "title": "Specification"
+      },
+      "StockFilter": {
+        "type": "string",
+        "enum": [
+          "in_stock",
+          "low_stock",
+          "out_of_stock",
+          "attention"
+        ],
+        "title": "StockFilter"
+      },
+      "StockItemResponse": {
+        "properties": {
+          "product": {
+            "$ref": "#/components/schemas/ProductRef"
+          },
+          "on_hand": {
+            "type": "integer",
+            "title": "On Hand"
+          },
+          "low_stock_threshold": {
+            "type": "integer",
+            "title": "Low Stock Threshold"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Availability",
+            "description": "Same rule as the storefront category."
+          },
+          "last_movement_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Movement At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product",
+          "on_hand",
+          "low_stock_threshold",
+          "status",
+          "last_movement_at"
+        ],
+        "title": "StockItemResponse"
+      },
+      "StockListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/AdminPagination"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "title": "StockListResponse"
+      },
+      "ThresholdRequest": {
+        "properties": {
+          "low_stock_threshold": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Low Stock Threshold"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "low_stock_threshold"
+        ],
+        "title": "ThresholdRequest"
       },
       "TimelineEntry": {
         "properties": {

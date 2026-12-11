@@ -187,8 +187,10 @@ SHOP-049 (ADV).
 |---|---|---|---|
 | `roles.manage` | - | yes | `GET /admin/users`, `GET /admin/users/by-email`, `PUT` and `DELETE /admin/users/{id}/roles/{role}` |
 | `audit.read` | - | yes | `GET /admin/audit` |
-| `catalog.read` / `catalog.write` | - | yes | SHOP-042 |
-| `inventory.read` / `inventory.write` | - | yes | SHOP-043 |
+| `catalog.read` | - | yes | `GET /admin/products`, `GET /admin/products/{id}` (exact stock), `GET /admin/categories`, `GET /admin/brands` (SHOP-042) |
+| `catalog.write` | - | yes | `POST /admin/products`, `PATCH /admin/products/{id}`, `POST /admin/products/{id}/status`, `POST /admin/categories`, `PATCH /admin/categories/{id}`, `POST /admin/categories/{id}/move`, `/archive`, `/restore`, `PUT /admin/categories/{id}/attributes` (SHOP-042); one audit entry each (`product.*`, `category.*`) |
+| `inventory.read` | - | yes | `GET /admin/inventory`, `GET /admin/inventory/movements`, `GET /admin/inventory/{id}/movements` (exact quantities: back office only) |
+| `inventory.write` | - | yes | `POST /admin/inventory/{id}/adjustments`, `PUT /admin/inventory/{id}/low-stock-threshold` (audited: `inventory.adjust`, `inventory.threshold_update`) |
 | `orders.read` | - | yes | `GET /admin/orders`, `GET /admin/orders/{order_number}` |
 | `orders.write` | - | yes | `POST /admin/orders/{order_number}/transitions` |
 | `customers.read` | - | yes | `GET /admin/customers`, `GET /admin/customers/{user_id}` |
@@ -198,6 +200,15 @@ SHOP-049 (ADV).
 All routes are under `/api/v1/admin`. State-changing routes need the CSRF token
 and an allowed `Origin`. Customers receive 403 on every admin route (AC-019,
 discovered automatically from the application's routes).
+
+**Catalog administration (SHOP-042).** Images are references only: a site-relative
+`/demo/...` asset path, or an `https` URL whose exact host is in `CATALOG_IMAGE_HOSTS`
+(default empty). Credentials, ports other than 443, IP literals, fragments, backslashes,
+control characters and dot segments are rejected, and the server never fetches an image
+URL, so there is no SSRF surface; there are no binary uploads in M4. Product audit entries
+truncate the description to 200 characters. Updates need the record's `updated_at`
+(optimistic concurrency, 409 `stale_record`). Products and categories are archived, never
+deleted; no hard-delete endpoint exists.
 
 ### 7.2 Administrator bootstrap
 

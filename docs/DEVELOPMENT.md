@@ -179,6 +179,10 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
   `http://localhost:3000,http://127.0.0.1:3000`. Outside development
   (`APP_ENV=staging` or `production`) every origin must use `https://`.
   Add an origin only if you serve the frontend on another host or port.
+- `CATALOG_IMAGE_HOSTS` (comma-separated DNS host names, default empty) lists the hosts
+  whose `https` URLs administrators may reference as product images (SHOP-042). Without it
+  only `/demo/...` asset paths are accepted. The backend never downloads images, and the
+  frontend must also allow the host for `next/image` before such images render.
 - Feature flags are described in section 6; restart the backend after a
   change.
 - The frontend proxies `/api/v1/*` to the backend, so the browser only talks
@@ -429,7 +433,16 @@ uv run python -m app.manage grant-role --email someone@example.com --role admini
   `--confirm-shared-environment`.
 - Back-office users sign in through the normal sign-in; their sessions use the stricter
   `ADMIN_SESSION_*` limits and they cannot use the cart or checkout. Further roles are
-  managed through `PUT` and `DELETE /api/v1/admin/users/{id}/roles/{role}`.
+  managed through `PUT` and `DELETE /api/v1/admin/users/{id}/roles/{role}` or, in the
+  browser, the admin UI at `/admin/roles` (audit history at `/admin/audit`).
+
+### 8.0.1 Inventory administration (SHOP-043)
+
+`/api/v1/admin/inventory` needs no new setting or environment variable. Its limits are
+constants of the inventory module (`app/modules/inventory/domain.py`): adjustment 100 000
+units, stock level 1 000 000, low-stock threshold 10 000, note 500 characters. Concurrency
+tests (`tests/integration/test_inventory_admin_concurrency.py`) need the PostgreSQL and Redis
+test services like the other integration tests.
 
 ### 8.1 Demo dataset (SHOP-025)
 

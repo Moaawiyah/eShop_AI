@@ -1,4 +1,4 @@
-"""Migration 0011 (back-office order search indexes): downgrade and upgrade."""
+"""Migration 0013 (back-office order search indexes): downgrade and upgrade."""
 
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ def order_indexes(engine: Engine) -> set[str]:
 def test_downgrade_removes_only_the_search_indexes_and_upgrade_restores_them(
     migrated: Engine,
 ) -> None:
-    run_alembic(migrated, "downgrade", "0010")
+    run_alembic(migrated, "downgrade", "0012")
     try:
-        assert current_revision(migrated) == "0010"
+        assert current_revision(migrated) == "0012"
         remaining = order_indexes(migrated)
         assert not SEARCH_INDEXES & remaining
         assert "ix_orders_user_id_created_at" in remaining  # existing indexes untouched
