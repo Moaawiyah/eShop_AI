@@ -19,7 +19,7 @@ function Kpi({
         {value}
       </dd>
       {hint ? (
-        <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
+        <dd className="mt-1 text-xs text-muted-foreground">{hint}</dd>
       ) : null}
     </div>
   );

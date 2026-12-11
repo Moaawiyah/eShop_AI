@@ -74,6 +74,19 @@ describe("DashboardView", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps the KPI list valid: only dt and dd inside each group (axe definition-list)", () => {
+    const { container } = render(
+      <DashboardView period="30d" result={{ ok: true, data }} />,
+    );
+    const list = container.querySelector("dl")!;
+    for (const group of Array.from(list.children)) {
+      expect(group.tagName).toBe("DIV");
+      for (const child of Array.from(group.children)) {
+        expect(["DT", "DD"]).toContain(child.tagName);
+      }
+    }
+  });
+
   it("lists urgent products as text and links to inventory", () => {
     render(<DashboardView period="30d" result={{ ok: true, data }} />);
     expect(screen.getByText("<b>Phone</b>")).toBeInTheDocument();

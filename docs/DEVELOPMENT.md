@@ -553,7 +553,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Load performance dataset | `POSTGRES_DB=eshop_perf uv run python -m perf load` (`backend/`; refuses non-`_perf` databases) | **Available now** |
 | Benchmark catalog queries | `POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json` (`backend/`) | **Available now** |
 | Seed demo data | `uv run python -m app.seed demo` (`backend/`; Compose: `docker compose run --rm backend python -m app.seed demo`) | **Available now** |
-| End-to-end tests | `npm test` in `tests/e2e/` against a running stack (section 10.4; ADR-0013) | **Available now** (storefront, account, cart, wishlist, simulated checkout and orders) |
+| End-to-end tests | `npm test` in `tests/e2e/` against a running stack (section 10.4; ADR-0013) | **Available now** (storefront, account, cart, wishlist, simulated checkout, orders and the back office) |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
 | Local Kubernetes | `kind create cluster`, Helm and Argo CD steps defined in M8 | M8 |
 
@@ -645,7 +645,7 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   npm.
 - Reproduce a failure locally with the matching command in section 10.1.
 
-### 10.4 End-to-End and Accessibility Tests (SHOP-039, ADR-0013)
+### 10.4 End-to-End and Accessibility Tests (SHOP-039, SHOP-046, ADR-0013)
 
 Playwright Test with axe-core (WCAG 2.2 A and AA) in `tests/e2e/`, an npm project of its own.
 Projects: `desktop` (Chromium, 1280 px), `mobile` (Chromium, 360 px, touch) and `ratelimit` (runs last and
@@ -675,6 +675,12 @@ npm run typecheck && npm run report                           # type check; open
   customers check out at once; every answer must be 201 `paid` or 409) and skips when none is left; re-run
   `python -m app.seed demo` to restore the stock levels. Sign-ins from one address are charged up front, so
   the suite signs in sequentially, never in parallel.
+- Back-office specs (SHOP-046: `admin-products`, `admin-inventory`, `admin-orders`, `admin-audit`, `admin-accounts`,
+  `admin-security`, `admin-a11y`, `admin-responsive`) need administrators. The suite creates one synthetic
+  administrator per worker with `docker compose exec -T -e ESHOP_ADMIN_PASSWORD backend python -m app.manage
+  create-admin` (section 8.0), so the Compose variables `COMPOSE_PROJECT_NAME`, `COMPOSE_FILE` and
+  `COMPOSE_ENV_FILES` must select the stack under test (the CI job sets them). Passwords are random per run and
+  never committed; each spec creates and archives its own category and product. Details: `tests/e2e/README.md`.
 - Against a stack with the default limits registrations are capped at 10 per hour per address, and the
   rate-limit spec needs the 60 s back-off cap; use the override.
 
