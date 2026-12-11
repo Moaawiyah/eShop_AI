@@ -27,7 +27,12 @@ export default function TrendChart({
       height="100%"
       initialDimension={{ width: 600, height: 240 }}
     >
-      <BarChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+      <BarChart
+        data={points}
+        // Hidden from assistive technology (text alternative beside it), so it must not be focusable either (axe aria-hidden-focus).
+        accessibilityLayer={false}
+        margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
+      >
         <CartesianGrid vertical={false} stroke="var(--border)" />
         <XAxis
           dataKey="bucket_start"
