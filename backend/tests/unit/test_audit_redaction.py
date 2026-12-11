@@ -81,5 +81,7 @@ def test_administrator_holds_every_permission_and_customers_none() -> None:
 
 def test_parse_role_accepts_only_known_roles() -> None:
     assert parse_role("administrator") is Role.ADMINISTRATOR
-    for value in ("customer", "Administrator", "", "catalog_manager"):
+    for value in ("catalog_manager", "order_manager", "devops_operator"):
+        assert parse_role(value) is Role(value)
+    for value in ("customer", "Administrator", "", "catalog-manager"):
         assert parse_role(value) is None

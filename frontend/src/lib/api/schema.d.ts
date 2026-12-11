@@ -836,7 +836,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search the audit log, newest first (permission `audit.read`) */
+        /** Search the audit log (`audit.read`; `audit.read_own`: own entries only) */
         get: operations["admin_audit_search"];
         put?: never;
         post?: never;

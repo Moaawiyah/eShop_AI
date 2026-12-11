@@ -190,7 +190,7 @@ async def test_unknown_users_and_roles_reveal_nothing_more(
     async with signed_in(database_settings, clean_tables) as (_, admin, admin_id):
         for method in ("PUT", "DELETE"):
             unknown_user = await admin.request(method, role_url(999_999))
-            unknown_role = await admin.request(method, role_url(admin_id, "catalog_manager"))
+            unknown_role = await admin.request(method, role_url(admin_id, "superuser"))
             assert unknown_user.status_code == unknown_role.status_code == 404
             assert unknown_user.json()["code"] == unknown_role.json()["code"] == "target_not_found"
             assert unknown_user.json()["detail"] == unknown_role.json()["detail"]

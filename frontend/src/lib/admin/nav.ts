@@ -10,13 +10,13 @@ import {
   WarehouseIcon,
 } from "lucide-react";
 
-import { hasPermission, type Permission } from "./permissions";
+import { hasAnyPermission, type Permission } from "./permissions";
 
 export type AdminNavItem = {
   label: string;
   href: string;
-  /** Shown only to users holding this permission. */
-  permission: Permission;
+  /** Shown only to users holding this permission (or any one of several). */
+  permission: Permission | readonly Permission[];
   Icon: LucideIcon;
 };
 
@@ -65,7 +65,7 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   {
     label: "Audit",
     href: "/admin/audit",
-    permission: "audit.read",
+    permission: ["audit.read", "audit.read_own"],
     Icon: ScrollTextIcon,
   },
   {
@@ -80,7 +80,7 @@ export function visibleNavItems(
   permissions: readonly string[],
 ): AdminNavItem[] {
   return ADMIN_NAV_ITEMS.filter((item) =>
-    hasPermission(permissions, item.permission),
+    hasAnyPermission(permissions, item.permission),
   );
 }
 
@@ -92,4 +92,11 @@ export function isNavActive(
   if (pathname === null) return false;
   if (item.href === "/admin") return pathname === "/admin";
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
+}
+
+/** Where a user without the dashboard permission lands (null: nothing visible). */
+export function firstVisibleHref(
+  permissions: readonly string[],
+): string | null {
+  return visibleNavItems(permissions)[0]?.href ?? null;
 }

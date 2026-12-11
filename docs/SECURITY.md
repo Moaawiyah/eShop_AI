@@ -135,13 +135,12 @@ Likelihood and impact are qualitative and reviewed at each milestone exit.
 
 ## 7. Authorization (RBAC)
 
-**Status: Implemented** for the Administrator role (SHOP-040, SHOP-041); the
-fine-grained roles Catalog Manager, Order Manager and DevOps Operator are
-SHOP-049 (ADV).
+**Status: Implemented** for the Administrator role (SHOP-040, SHOP-041) and the
+fine-grained roles Catalog Manager, Order Manager and DevOps Operator (SHOP-049).
 
 - Roles and the permission matrix are defined in PRD section 5. A user may
   hold several roles; permissions are the union. Roles are stored in
-  `user_roles` (a CHECK lists the defined roles); permissions are the code-level
+  `user_roles` (the CHECK `ck_user_roles_known_role` lists the four roles; migration `0014`); permissions are the code-level
   enum in `backend/app/core/permissions.py` with a static role to permissions
   mapping. A registered user without a back-office role is a customer and holds
   no back-office permission.
@@ -184,23 +183,26 @@ SHOP-049 (ADV).
 
 ### 7.1 Permission matrix (implemented)
 
-| Permission | Customer | Administrator | Endpoints |
-|---|---|---|---|
-| `roles.manage` | - | yes | `GET /admin/users`, `GET /admin/users/by-email`, `PUT` and `DELETE /admin/users/{id}/roles/{role}` |
-| `audit.read` | - | yes | `GET /admin/audit` |
-| `catalog.read` | - | yes | `GET /admin/products`, `GET /admin/products/{id}` (exact stock), `GET /admin/categories`, `GET /admin/brands` (SHOP-042) |
-| `catalog.write` | - | yes | `POST /admin/products`, `PATCH /admin/products/{id}`, `POST /admin/products/{id}/status`, `POST /admin/categories`, `PATCH /admin/categories/{id}`, `POST /admin/categories/{id}/move`, `/archive`, `/restore`, `PUT /admin/categories/{id}/attributes` (SHOP-042); one audit entry each (`product.*`, `category.*`) |
-| `inventory.read` | - | yes | `GET /admin/inventory`, `GET /admin/inventory/movements`, `GET /admin/inventory/{id}/movements` (exact quantities: back office only) |
-| `inventory.write` | - | yes | `POST /admin/inventory/{id}/adjustments`, `PUT /admin/inventory/{id}/low-stock-threshold` (audited: `inventory.adjust`, `inventory.threshold_update`) |
-| `orders.read` | - | yes | `GET /admin/orders`, `GET /admin/orders/{order_number}` |
-| `orders.write` | - | yes | `POST /admin/orders/{order_number}/transitions` |
-| `customers.read` | - | yes | `GET /admin/customers`, `GET /admin/customers/{user_id}` |
-| `customers.write` | - | yes | `POST /admin/customers/{user_id}/disable` and `/enable` (a back-office target also needs `roles.manage`) |
-| `dashboard.read` | - | yes | `GET /admin/dashboard` (read-only, not audited) |
+| Permission | Held by (customers hold none) | Endpoints |
+|---|---|---|
+| `roles.manage` | Administrator | `GET /admin/users`, `GET /admin/users/by-email`, `PUT` and `DELETE /admin/users/{id}/roles/{role}` |
+| `audit.read` | Administrator | `GET /admin/audit` (all entries) |
+| `audit.read_own` | Catalog Manager, Order Manager | `GET /admin/audit`, forced to `actor_id` = the caller; any `actor_id` they send is ignored |
+| `catalog.read` | Administrator, Catalog Manager, Order Manager | `GET /admin/products`, `GET /admin/products/{id}` (exact stock), `GET /admin/categories`, `GET /admin/brands` (SHOP-042) |
+| `catalog.write` | Administrator, Catalog Manager | `POST /admin/products`, `PATCH /admin/products/{id}`, `POST /admin/products/{id}/status`, `POST /admin/categories`, `PATCH /admin/categories/{id}`, `POST /admin/categories/{id}/move`, `/archive`, `/restore`, `PUT /admin/categories/{id}/attributes` (SHOP-042); one audit entry each (`product.*`, `category.*`) |
+| `inventory.read` | Administrator, Catalog Manager, Order Manager | `GET /admin/inventory`, `GET /admin/inventory/movements`, `GET /admin/inventory/{id}/movements` (exact quantities: back office only) |
+| `inventory.write` | Administrator, Catalog Manager | `POST /admin/inventory/{id}/adjustments`, `PUT /admin/inventory/{id}/low-stock-threshold` (audited: `inventory.adjust`, `inventory.threshold_update`) |
+| `orders.read` | Administrator, Order Manager | `GET /admin/orders`, `GET /admin/orders/{order_number}` |
+| `orders.write` | Administrator, Order Manager | `POST /admin/orders/{order_number}/transitions` |
+| `customers.read` | Administrator, Order Manager (masked list and detail) | `GET /admin/customers`, `GET /admin/customers/{user_id}` |
+| `customers.write` | Administrator | `POST /admin/customers/{user_id}/disable` and `/enable` (a back-office target also needs `roles.manage`) |
+| `dashboard.read` | Administrator, Order Manager | `GET /admin/dashboard` (read-only, not audited) |
+| `ops.read`, `ops.ai` | DevOps Operator | none yet: reserved for M7 (operational dashboards) and M8 (DevOps AI) |
 
 All routes are under `/api/v1/admin`. State-changing routes need the CSRF token
 and an allowed `Origin`. Customers receive 403 on every admin route (AC-019,
-discovered automatically from the application's routes).
+discovered automatically from the application's routes). A route may accept
+several permissions (`require_permission(A, B)`); the audit search is the only one.
 
 **Catalog administration (SHOP-042).** Images are references only: a site-relative
 `/demo/...` asset path, or an `https` URL whose exact host is in `CATALOG_IMAGE_HOSTS`
@@ -210,6 +212,54 @@ URL, so there is no SSRF surface; there are no binary uploads in M4. Product aud
 truncate the description to 200 characters. Updates need the record's `updated_at`
 (optimistic concurrency, 409 `stale_record`). Products and categories are archived, never
 deleted; no hard-delete endpoint exists.
+
+### 7.5 Back-office roles and least privilege (SHOP-049)
+
+| Role | Permissions | Intent |
+|---|---|---|
+| Administrator | all (`roles.manage`, `audit.read`, `customers.write` and everything below) | Full back office |
+| Catalog Manager | `catalog.read/write`, `inventory.read/write`, `audit.read_own` | Products, categories, stock. Imports and price tools arrive in M5 with their own permission names |
+| Order Manager | `orders.read/write`, `customers.read`, `catalog.read`, `inventory.read`, `dashboard.read`, `audit.read_own` | Order processing and support; no catalog or stock changes, cannot disable accounts |
+| DevOps Operator | `ops.read`, `ops.ai` | Operational dashboards (M7) and the DevOps AI (M8); both reserved, no route uses them yet |
+
+A user may hold several roles and gets the union. The administrator-only rules
+(role grants and revokes, `/admin/users`, disabling any account, the full audit
+log) are not held by any other role. `tests/integration/test_role_matrix.py`
+checks every admin route for anonymous, customer and each role against a
+hand-written copy of this table as well as the permissions derived from
+`ROLE_PERMISSIONS`, and `tests/unit/test_role_permissions.py` pins the table.
+
+**Decision: DevOps Operator gets no audit access until M7.** The PRD lists read
+access to audit logs for DevOps, but audit entries carry customer personal data
+(actor and target labels with customer emails, customer disable and enable
+records, role changes) and the PRD forbids giving a DevOps Operator customer
+information automatically. Redaction in the audit read path would be new
+untested surface; withholding the permission is the safer option. M7 may add a
+redacted operational audit view (for example `audit.read_ops`) through its own
+task and review. Until then DevOps holds no customer, order, catalog-write,
+role, dashboard-revenue or audit permission.
+
+**Decision: `dashboard.read` for the Administrator and the Order Manager only.**
+The dashboard shows revenue, order counts, average order value and stock that
+needs attention. The Order Manager already reads every order with its totals and
+exact inventory, so the dashboard exposes nothing new to that role. The Catalog
+Manager has no order or revenue duty, so it gets no revenue view (its stock
+attention is on the inventory page). The DevOps Operator gets no revenue.
+
+**Decision: own audit entries.** `audit.read_own` lets Catalog and Order
+Managers review their own actions. The server forces `actor_id` to the caller
+for any caller who does not also hold `audit.read`; the client filter is
+ignored, so they cannot read the entries of others (including system entries).
+The audit page shows a notice and hides the actor filter for these users.
+
+**Role changes.** Only `roles.manage` may grant or revoke any role; a
+non-administrator role cannot reach `/admin/users` or disable accounts
+(`customers.write` is administrator-only, and a back-office target also needs
+`roles.manage`). Every change is audited (`role.grant`, `role.revoke`) and
+revokes the target's sessions. The last-active-administrator protection is
+unchanged. Migration `0014` extends the CHECK additively; its downgrade refuses
+(raises) while any user holds a new role, so no grant is silently deleted:
+revoke those roles first.
 
 ### 7.2 Administrator bootstrap
 

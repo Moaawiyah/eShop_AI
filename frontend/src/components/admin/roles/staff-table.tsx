@@ -1,6 +1,8 @@
 import { EmptyTable } from "@/components/admin/load-error";
 import type { AdminUser } from "@/lib/api/models";
 
+import { roleLabel } from "@/lib/admin/roles";
+
 import { RevokeRoleDialog } from "./revoke-role-dialog";
 
 /** Staff with their roles. Names and emails are rendered as text only. */
@@ -45,7 +47,7 @@ export function StaffTable({ users }: { users: readonly AdminUser[] }) {
                   {user.roles.map((role) => (
                     <li key={role} className="flex items-center gap-2">
                       <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground">
-                        {role}
+                        {roleLabel(role)}
                       </span>
                       <RevokeRoleDialog
                         userId={user.id}
