@@ -14,7 +14,7 @@ export function TableRegion({
       tabIndex={0}
       role="region"
       aria-label={label}
-      className="overflow-x-auto rounded-2xl border bg-card"
+      className="relative overflow-x-auto rounded-2xl border bg-card"
     >
       <table className="w-full min-w-xl text-left text-sm">
         <caption className="sr-only">{label}</caption>

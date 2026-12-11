@@ -16,7 +16,7 @@ export function StaffTable({ users }: { users: readonly AdminUser[] }) {
     );
   }
   return (
-    <div className="overflow-x-auto rounded-2xl border bg-card">
+    <div className="relative overflow-x-auto rounded-2xl border bg-card">
       <table className="w-full text-left text-sm">
         <caption className="sr-only">Back-office users and their roles</caption>
         <thead className="border-b text-muted-foreground">

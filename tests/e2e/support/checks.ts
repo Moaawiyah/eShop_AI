@@ -2,12 +2,14 @@ import { expect, type Page } from "@playwright/test";
 
 /** NFR-USE-001: the page never scrolls sideways. */
 export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
-  const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+  // The layout viewport (clientWidth), not window.innerWidth: under mobile emulation the browser
+  // zooms out to fit wide content, so innerWidth grows with the overflow and would always match.
+  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
-    innerWidth: window.innerWidth,
+    clientWidth: document.documentElement.clientWidth,
   }));
-  expect(scrollWidth, "document scrollWidth vs viewport").toBeLessThanOrEqual(
-    innerWidth,
+  expect(scrollWidth, "document scrollWidth vs layout viewport").toBeLessThanOrEqual(
+    clientWidth,
   );
 }
 

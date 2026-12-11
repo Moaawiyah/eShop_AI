@@ -30,7 +30,7 @@ export function DashboardView({
           ) : null}
           <KpiCards data={result.data} />
           <RevenueChartCard data={result.data} />
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid gap-6 *:min-w-0 lg:grid-cols-3">
             <div className="lg:col-span-2">
               <LowStockList inventory={result.data.inventory} />
             </div>
