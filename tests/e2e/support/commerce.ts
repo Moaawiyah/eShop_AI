@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from "@playwright/test";
 
-import { csrfToken, originOf, registerViaApi, signInViaApi } from "./api";
+import { ANONYMOUS, csrfToken, originOf, registerViaApi, signInViaApi } from "./api";
 import { newCustomer, type Customer } from "./env";
 
 /** A shipping address that passes the API validation (synthetic). */
@@ -42,7 +42,7 @@ export async function apiShopper(
   playwright: PlaywrightWorkerArgs["playwright"],
   baseURL: string,
 ): Promise<ApiShopper> {
-  const request = await playwright.request.newContext({ baseURL });
+  const request = await playwright.request.newContext({ baseURL, storageState: ANONYMOUS });
   const customer = newCustomer();
   await registerViaApi(request, baseURL, customer);
   await signInViaApi(request, baseURL, customer);
@@ -61,7 +61,7 @@ export async function apiShoppers(
 ): Promise<ApiShopper[]> {
   const shoppers = await Promise.all(
     Array.from({ length: count }, async () => {
-      const request = await playwright.request.newContext({ baseURL });
+      const request = await playwright.request.newContext({ baseURL, storageState: ANONYMOUS });
       const customer = newCustomer();
       await registerViaApi(request, baseURL, customer);
       return { customer, request, baseURL };

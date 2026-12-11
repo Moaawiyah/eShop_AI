@@ -14,7 +14,7 @@ BASE_URL=http://127.0.0.1:3000 npm test
 
 | Path | Content |
 |---|---|
-| `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `browse`, `filters`, `product`, `compare`, `a11y`, `responsive`, `cart`, `wishlist`, `checkout`, `idempotency`, `concurrency`, `orders`, `account`, `commerce-pages` |
+| `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `browse`, `filters`, `product`, `compare`, `a11y`, `responsive`, `cart`, `wishlist`, `checkout`, `idempotency`, `concurrency`, `orders`, `account`, `commerce-pages`; back office (SHOP-046): `admin-products`, `admin-inventory`, `admin-orders`, `admin-audit`, `admin-accounts`, `admin-security`, `admin-a11y`, `admin-responsive` |
 | `support/` | Fixtures (synthetic customer, discovered catalog facts), API helpers, axe scan, overflow, stock and card-field checks (`expectNoCardFields` is reused by the checkout specs) |
 | `compose.e2e.yaml` | Raises only registration and search limits; caps the back-off at 60 s |
 
@@ -23,3 +23,43 @@ helpers) serve the commerce specs. They use only the eight cheapest in-stock pro
 low-stock product per run and skips when none is left (re-run `python -m app.seed demo` to restore stock).
 Sign in through the API (`signedInPage`) unless sign-in is the subject: sign-ins are charged to a per-address
 limit up front, so never sign in many clients in parallel (`apiShoppers` signs in sequentially).
+
+## Back-office specs (SHOP-046)
+
+| Spec | Covers |
+|---|---|
+| `admin-products` | AW-01: create a draft from the category schema (wrong type and bad SKU refused, required specs checked on activation), add a `/demo/` image, activate, find it on the storefront and on the audit page |
+| `admin-inventory` | AW-05: low-stock filter, adjustment dialog with a reason, history, no negative stock (dialog and API), storefront availability category |
+| `admin-orders` | AW-06: filter `paid`, processing, shipped, delivered, only valid steps offered, the customer sees status and tracking |
+| `admin-audit` | AW-07: filter by actor, action, target and UTC range, before and after values, filters kept in the URL; AC-020: exactly one entry per UI write (product create, stock adjust, order transition, role grant) and no secret values |
+| `admin-accounts` | Role grant and revocation (the grant revokes the old session), account disable and re-enable |
+| `admin-security` | AC-019: 403 for a customer on admin reads and CSRF-valid writes, 401 anonymous, the not-authorized view, redirect to sign-in |
+| `admin-a11y` | axe on 13 admin pages in the light and dark theme |
+| `admin-responsive` | No page overflow at 360 px and 1280 px (tables scroll in their own region), collapsible sidebar (desktop), keyboard drawer (mobile) |
+
+`admin-products`, `admin-orders` and `admin-responsive` also run in the `mobile` project.
+
+**Administrators.** `support/admin-account.ts` creates one synthetic administrator per Playwright worker
+(`support/admin-fixtures.ts`) with `docker compose exec -T -e ESHOP_ADMIN_PASSWORD backend python -m app.manage
+create-admin ...`. The password is random per run and reaches the container only through the environment of the
+`docker` process; the email is unique per account, so a reused stack needs no cleanup. The worker signs in once
+through the normal sign-in (a staff session with the stricter timeouts). Nothing secret is committed. The command
+finds the stack through the standard Compose variables, so set them whenever the stack is not the default one:
+
+```bash
+# Disposable stack next to a developer stack (ports 13002, 18002, 55434, 56380; see docs/DEVELOPMENT.md 10.4)
+export COMPOSE_PROJECT_NAME=eshop_e2e
+export COMPOSE_FILE=$PWD/compose.yaml:$PWD/tests/e2e/compose.e2e.yaml
+export COMPOSE_ENV_FILES=/path/to/e2e.env          # the env file the stack was started with
+export FRONTEND_PROXY_SUBNET=172.30.0.0/24 FRONTEND_PROXY_IP=172.30.0.10 E2E_FRONTEND_ORIGIN=http://127.0.0.1:13002
+cd tests/e2e && BASE_URL=http://127.0.0.1:13002 CI=true npm run test:ci
+```
+
+In CI the job sets `COMPOSE_FILE` and the workflow step exports `COMPOSE_ENV_FILES`.
+
+**Isolation.** Each back-office spec creates its own category (two required specifications), product, shopper or
+customer through the API and archives what it created, so it never changes the demo catalog the storefront specs
+count and never buys the stock they use. `playwright.request.newContext` inherits the project `storageState`:
+customer clients in these specs pass `storageState: ANONYMOUS` (`support/api.ts`), otherwise their sign-in would
+replace the administrator's session. The "last administrator cannot be revoked" refusal is covered by the backend
+tests only: it cannot be reached on a stack shared with other administrators without breaking the suite.

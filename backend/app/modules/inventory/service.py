@@ -118,6 +118,15 @@ class InventoryService:
             )
         await self._session.flush()
 
+    async def ensure_stock_row(self, product_id: int) -> None:
+        """Give a new product a zero-stock row so the back office lists it and can receive stock
+        (an existing row is left unchanged). The caller owns the transaction."""
+        await self._session.execute(
+            insert(InventoryItem)
+            .values(product_id=product_id, on_hand=0)
+            .on_conflict_do_nothing(index_elements=[InventoryItem.product_id])
+        )
+
     async def set_stock(self, product_id: int, on_hand: int, low_stock_threshold: int) -> None:
         """Create or replace a stock level (demo and performance data loading)."""
         availability_of(on_hand, low_stock_threshold)  # validates non-negative values

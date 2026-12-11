@@ -28,7 +28,11 @@ export default function RevenueChart({ days }: { days: DashboardDay[] }) {
       height="100%"
       initialDimension={{ width: 600, height: 240 }}
     >
-      <BarChart data={days} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+      <BarChart
+        data={days}
+        accessibilityLayer={false}
+        margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
+      >
         <CartesianGrid vertical={false} stroke="var(--border)" />
         <XAxis
           dataKey="date"
