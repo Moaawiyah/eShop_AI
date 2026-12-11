@@ -8,7 +8,7 @@ const ci = Boolean(process.env.CI);
 // and last (the `ratelimit` project depends on the others).
 const RATE_LIMIT_SPEC = /security-rate-limit\.spec\.ts/;
 // Specs that must also pass on a 360 px touch viewport (NFR-USE-001).
-const MOBILE_SPECS = /(browse|filters|product|responsive|cart|checkout|orders|account|wishlist|commerce-pages)\.spec\.ts/;
+const MOBILE_SPECS = /(browse|filters|product|responsive|cart|checkout|orders|account|wishlist|commerce-pages|admin-products|admin-orders|admin-responsive)\.spec\.ts/;
 
 const desktopViewport = { width: 1280, height: 800 };
 

@@ -2,6 +2,13 @@ import { expect, type APIRequestContext } from "@playwright/test";
 
 import type { Customer } from "./env";
 
+/**
+ * An empty cookie jar. `playwright.request.newContext` inherits the project's `storageState`, so in
+ * specs where the page is signed in as an administrator, other clients (customers) must opt out
+ * explicitly; otherwise their sign-in would replace (and so revoke) the administrator's session.
+ */
+export const ANONYMOUS = { cookies: [], origins: [] };
+
 /** Origin header the browser would send; a bare API context sends none. */
 export function originOf(baseURL: string): string {
   return new URL(baseURL).origin;
