@@ -4,7 +4,13 @@ import { adminErrorMessage } from "./messages";
 
 export type Loaded<T> =
   | { ok: true; data: T }
-  | { ok: false; message: string; correlationId: string | null };
+  | {
+      ok: false;
+      message: string;
+      correlationId: string | null;
+      /** The problem code (for example `product_not_found`), when known. */
+      code?: string;
+    };
 
 /** Runs a server read and turns a failure into a displayable, safe result. */
 export async function loadResult<T>(
@@ -17,6 +23,7 @@ export async function loadResult<T>(
       ok: false,
       message: adminErrorMessage(error),
       correlationId: error instanceof ApiError ? error.correlationId : null,
+      code: error instanceof ApiError ? error.code : undefined,
     };
   }
 }
