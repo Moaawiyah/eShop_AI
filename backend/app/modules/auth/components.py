@@ -11,6 +11,8 @@ from fastapi import Request
 from app.core.settings import Settings
 from app.database.redis import RedisStore
 from app.modules.auth.hooks import SignInHook
+from app.modules.auth.mfa_crypto import SecretBox
+from app.modules.auth.mfa_pending import PendingSignInStore
 from app.modules.auth.passwords import PasswordService
 from app.modules.auth.sessions import Clock, SessionStore, utc_now
 
@@ -19,6 +21,8 @@ from app.modules.auth.sessions import Clock, SessionStore, utc_now
 class AuthComponents:
     passwords: PasswordService
     sessions: SessionStore
+    pending: PendingSignInStore
+    secret_box: SecretBox
     sign_in_hooks: Sequence[SignInHook] = ()
 
 
@@ -35,6 +39,8 @@ def build_auth_components(
     return AuthComponents(
         passwords=PasswordService(hasher),
         sessions=SessionStore(redis, settings, clock),
+        pending=PendingSignInStore(redis, clock),
+        secret_box=SecretBox(settings.mfa_keys),
         sign_in_hooks=sign_in_hooks,
     )
 

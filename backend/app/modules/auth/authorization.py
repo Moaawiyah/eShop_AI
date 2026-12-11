@@ -16,14 +16,21 @@ before a role was granted is refused until the user signs in again.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 
 from fastapi import Depends, Request, params
 
 from app.core.permissions import Permission, Role, permissions_for
 from app.core.security_events import security_event
 from app.database.session import SessionDep
-from app.modules.auth.dependencies import CurrentSession
-from app.modules.auth.errors import NotAuthenticatedError, PermissionDeniedError
+from app.modules.auth.dependencies import Components, CurrentSession
+from app.modules.auth.errors import (
+    MfaEnrollmentRequiredError,
+    NotAuthenticatedError,
+    PermissionDeniedError,
+)
+from app.modules.auth.mfa_repository import MfaRepository
+from app.modules.auth.reauth import ensure_recent
 from app.modules.users import UsersService
 
 
@@ -41,15 +48,23 @@ class PermissionGuard:
     """Dependency callable for one permission; the route guard test looks for `permission`.
 
     `alternatives` are further permissions that also admit the caller (for example `audit.read`
-    or `audit.read_own`); the handler then narrows what each one may see.
+    or `audit.read_own`); the handler then narrows what each one may see. `recent_reauth`
+    marks a sensitive change that needs a fresh password or MFA-code check.
     """
 
-    def __init__(self, permission: Permission, *alternatives: Permission) -> None:
+    def __init__(
+        self, permission: Permission, *alternatives: Permission, recent_reauth: bool = False
+    ) -> None:
         self.permission = permission
         self.accepted = frozenset({permission, *alternatives})
+        self.recent_reauth = recent_reauth
 
     async def __call__(
-        self, request: Request, record: CurrentSession, session: SessionDep
+        self,
+        request: Request,
+        record: CurrentSession,
+        session: SessionDep,
+        components: Components,
     ) -> Actor:
         if record is None or record.user_id is None:
             raise NotAuthenticatedError
@@ -72,10 +87,29 @@ class PermissionGuard:
                 reason=reason,
             )
             raise PermissionDeniedError
+        settings = request.app.state.settings
+        if settings.admin_mfa_required and not await MfaRepository(session).is_active(
+            record.user_id
+        ):
+            security_event("mfa_enrollment_required", user_id=record.user_id)
+            raise MfaEnrollmentRequiredError
+        if self.recent_reauth:
+            window = timedelta(seconds=settings.reauth_window_seconds)
+            route = str(getattr(request.scope.get("route"), "path", "<unmatched>"))
+            ensure_recent(record, window, components.sessions.now(), route=route)
         return Actor(record.user_id, access.roles, granted, record.id_hash)
 
 
-def require_permission(permission: Permission, *alternatives: Permission) -> params.Depends:
-    """Use as `actor: Annotated[Actor, require_permission(Permission.X)]` in a handler."""
-    guard: params.Depends = Depends(PermissionGuard(permission, *alternatives))
+def require_permission(
+    permission: Permission, *alternatives: Permission, recent_reauth: bool = False
+) -> params.Depends:
+    """Use as `actor: Annotated[Actor, require_permission(Permission.X)]` in a handler.
+
+    `recent_reauth=True` marks a sensitive change: besides the permission the session must
+    hold a password or MFA-code check younger than `REAUTH_WINDOW_MINUTES`
+    (`403 reauthentication_required`).
+    """
+    guard: params.Depends = Depends(
+        PermissionGuard(permission, *alternatives, recent_reauth=recent_reauth)
+    )
     return guard

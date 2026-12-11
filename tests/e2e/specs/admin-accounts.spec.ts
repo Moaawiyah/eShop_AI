@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import { customerPage, expect, test } from "../support/admin-fixtures";
 import { ANONYMOUS, registerViaApi, signInViaApi } from "../support/api";
 import { newCustomer } from "../support/env";
+import { confirmIdentityIfAsked } from "../support/reauth";
 
 const STAFF_PAGE_SIZE = 20;
 
@@ -18,6 +19,7 @@ async function openStaffRow(page: Page, email: string) {
 
 test("an administrator grants and revokes the administrator role (role assignment)", async ({
   page,
+  admin: administrator,
   browser,
   playwright,
   baseURL,
@@ -41,7 +43,9 @@ test("an administrator grants and revokes the administrator role (role assignmen
   await page.getByLabel("User email (exact match)").fill(user.email);
   await page.getByRole("button", { name: "Look up" }).click();
   await page.getByRole("button", { name: /^Grant Administrator/ }).click();
-  await expect(page.getByText(`${user.name} now holds the Administrator role.`)).toBeVisible();
+  const granted = page.getByText(`${user.name} now holds the Administrator role.`);
+  await confirmIdentityIfAsked(page, administrator.account.password, () => granted.isVisible());
+  await expect(granted).toBeVisible();
 
   // The grant revoked the old session; signing in again gives a staff session that reaches /admin.
   const old = await stale.get("/api/v1/auth/session");
@@ -57,7 +61,10 @@ test("an administrator grants and revokes the administrator role (role assignmen
   const row = await openStaffRow(page, user.email);
   await row.getByRole("button", { name: /Revoke Administrator/ }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Revoke role" }).click();
-  await expect(page.getByRole("alertdialog")).toBeHidden();
+  const dialogs = page.getByRole("alertdialog");
+  const closed = async () => (await dialogs.count()) === 0;
+  await confirmIdentityIfAsked(page, administrator.account.password, closed);
+  await expect(dialogs).toBeHidden();
   await expect(await openStaffRow(page, user.email)).toHaveCount(0);
   expect([401, 403]).toContain((await admin.get("/api/v1/admin/products")).status());
   await promoted.goto("/admin");
@@ -73,6 +80,7 @@ test("an administrator grants and revokes the administrator role (role assignmen
 
 test("disabling a customer ends the session and blocks sign-in until re-enabled", async ({
   page,
+  admin,
   browser,
   playwright,
   baseURL,
@@ -96,7 +104,9 @@ test("disabling a customer ends the session and blocks sign-in until re-enabled"
   await expect(page.getByRole("heading", { name: user.name, level: 1 })).toBeVisible();
   await page.getByRole("button", { name: "Disable account" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Disable account" }).click();
-  await expect(page.getByRole("button", { name: "Enable account" })).toBeVisible();
+  const enable = page.getByRole("button", { name: "Enable account" });
+  await confirmIdentityIfAsked(page, admin.account.password, () => enable.isVisible());
+  await expect(enable).toBeVisible();
 
   // The existing session is rejected on the next request.
   expect((await shop.context().request.get("/api/v1/orders")).status()).toBe(401);

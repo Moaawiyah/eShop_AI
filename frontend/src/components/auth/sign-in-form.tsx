@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { authApi } from "@/lib/auth/auth-api";
@@ -10,11 +11,13 @@ import { validateSignIn } from "@/lib/auth/validation";
 import { ErrorSummary } from "@/components/forms/error-summary";
 import { FormField } from "@/components/forms/form-field";
 import { formString } from "@/components/forms/form-data";
+import { MfaSignInStep } from "./mfa-sign-in-step";
 import { useAuthForm } from "./use-auth-form";
 
 /** `next` is already validated by the server page (`safeNextPath`). */
 export function SignInForm({ next }: { next: string }) {
   const router = useRouter();
+  const [needsCode, setNeedsCode] = useState(false);
   const [state, bind] = useAuthForm({
     context: "sign-in",
     read: (data) => ({
@@ -23,13 +26,21 @@ export function SignInForm({ next }: { next: string }) {
     }),
     validate: validateSignIn,
     submit: async (values) => {
-      await authApi.signIn(values);
+      const result = await authApi.signIn(values);
+      if (result.mfa_required) {
+        setNeedsCode(true);
+        return;
+      }
       router.replace(next);
       router.refresh();
       return "keep-pending";
     },
   });
   const { failure, pending } = state;
+
+  if (needsCode) {
+    return <MfaSignInStep next={next} onExpired={() => setNeedsCode(false)} />;
+  }
 
   return (
     <form onSubmit={bind.onSubmit} noValidate className="space-y-5">

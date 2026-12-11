@@ -5,7 +5,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from app.modules.users import normalize_email
 
@@ -54,7 +61,11 @@ class UserResponse(Model):
 
 
 class SignInResponse(Model):
-    user: UserResponse
+    """`mfa_required` true: the password was right but no session exists yet; send the code
+    to `POST /auth/mfa/verify`. `user` is only present once the sign-in is complete."""
+
+    user: UserResponse | None = None
+    mfa_required: bool = False
 
 
 class SessionResponse(Model):
@@ -94,3 +105,55 @@ class SessionListResponse(Model):
 
 class RevokeOthersResponse(Model):
     revoked: int
+
+
+Code = Annotated[str, Field(min_length=1, max_length=64, repr=False)]
+
+
+class MfaStatusResponse(Model):
+    enabled: bool
+    enrollment_pending: bool
+    recovery_codes_remaining: int
+
+
+class MfaEnrollRequest(Model):
+    password: Password
+
+
+class MfaEnrollResponse(Model):
+    """Shown ONCE: the secret is stored encrypted and never returned again."""
+
+    secret: str = Field(repr=False)
+    otpauth_uri: str = Field(repr=False)
+
+
+class MfaCodeRequest(Model):
+    code: Code
+
+
+class MfaRecoveryCodesResponse(Model):
+    """Shown ONCE; only hashes are stored."""
+
+    recovery_codes: list[str] = Field(repr=False)
+
+
+class MfaDisableRequest(Model):
+    password: Password
+    code: Code
+
+
+OptionalPassword = Annotated[
+    str | None, Field(min_length=1, max_length=MAX_PASSWORD_INPUT, repr=False)
+]
+OptionalCode = Annotated[str | None, Field(min_length=1, max_length=64, repr=False)]
+
+
+class ReauthenticateRequest(Model):
+    password: OptionalPassword = None
+    code: OptionalCode = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> ReauthenticateRequest:
+        if (self.password is None) == (self.code is None):
+            raise ValueError("send either a password or a code")
+        return self

@@ -23,6 +23,10 @@ PROBLEMS: dict[int | str, dict[str, Any]] = {
 UserId = Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807)]
 Reader = Annotated[Actor, require_permission(Permission.CUSTOMERS_READ)]
 Writer = Annotated[Actor, require_permission(Permission.CUSTOMERS_WRITE)]
+# Disabling an account is sensitive: a recent password or MFA-code check is required.
+SensitiveWriter = Annotated[
+    Actor, require_permission(Permission.CUSTOMERS_WRITE, recent_reauth=True)
+]
 
 router = APIRouter(prefix="/customers")
 
@@ -70,7 +74,7 @@ async def get_customer(_: Reader, user_id: UserId, service: Service) -> Customer
     responses={code: PROBLEMS[code] for code in (401, 403, 404, 409, 422)},
 )
 async def disable_customer(
-    actor: Writer, user_id: UserId, service: Service
+    actor: SensitiveWriter, user_id: UserId, service: Service
 ) -> CustomerDetailResponse:
     return await service.disable(actor, user_id)
 

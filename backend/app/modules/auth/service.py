@@ -21,6 +21,8 @@ from app.modules.auth.errors import (
     PasswordPolicyError,
 )
 from app.modules.auth.hooks import SignInHook
+from app.modules.auth.mfa_pending import PendingSignIn, PendingSignInStore
+from app.modules.auth.mfa_service import MfaService
 from app.modules.auth.password_policy import check_password
 from app.modules.auth.passwords import PasswordService
 from app.modules.auth.sessions import (
@@ -48,6 +50,16 @@ class SignInResult:
     previous_guest_id_hash: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class MfaChallenge:
+    """The password was correct but a second factor is required (SHOP-047): no session yet.
+
+    `token` is the pre-authentication cookie value for `POST /auth/mfa/verify`.
+    """
+
+    token: str
+
+
 class AuthService:
     def __init__(
         self,
@@ -55,11 +67,16 @@ class AuthService:
         passwords: PasswordService,
         sessions: SessionStore,
         sign_in_hooks: Sequence[SignInHook] = (),
+        *,
+        mfa: MfaService | None = None,
+        pending: PendingSignInStore | None = None,
     ) -> None:
         self._users = users
         self._passwords = passwords
         self._sessions = sessions
         self._sign_in_hooks = sign_in_hooks
+        self._mfa = mfa
+        self._pending = pending
 
     async def register(self, *, email: str, display_name: str, password: str) -> None:
         """Create the account unless it exists; the caller must not reveal which happened."""
@@ -83,7 +100,7 @@ class AuthService:
         password: str,
         previous: SessionRecord | None,
         device: str = UNKNOWN_DEVICE,
-    ) -> SignInResult:
+    ) -> SignInResult | MfaChallenge:
         # Race with a concurrent password change (FR-AUTH-008). change_password does:
         # (a) commit the new hash, (b) bump the generation, (c) revoke sessions. Here:
         # load user, read generation, verify, then RE-READ the hash. If (a) preceded our
@@ -108,6 +125,15 @@ class AuthService:
                 expected_hash=user.password_hash,
             )
         kind = await self._session_kind(user.id)  # after the generation read: a grant bumps it
+        if (
+            kind == STAFF_ROLE
+            and self._mfa is not None
+            and self._pending is not None
+            and await self._mfa.repository.is_active(user.id)
+        ):
+            pending = PendingSignIn(user.id, generation or 0, device)
+            security_event("mfa_challenge_issued", level=logging.INFO, user_id=user.id)
+            return MfaChallenge(await self._pending.create(pending))
         session = await self._sessions.create(  # rotation
             user_id=user.id, role=kind, generation=generation, device=device
         )

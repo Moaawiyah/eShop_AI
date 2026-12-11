@@ -4,6 +4,8 @@ export type FormContext =
   | "sign-in"
   | "register"
   | "change-password"
+  /** The second sign-in step: a TOTP or recovery code. */
+  | "mfa"
   /** Signed-in commerce forms: checkout, addresses and profile. */
   | "account";
 
@@ -31,6 +33,7 @@ const POLICY_FIELD: Readonly<Record<FormContext, string>> = {
   "sign-in": "password",
   register: "password",
   "change-password": "new_password",
+  mfa: "code",
   account: "password",
 };
 
@@ -93,6 +96,16 @@ export function describeFormError(
       summary: FIELD_SUMMARY,
       fields: { current_password: "The current password is incorrect." },
     };
+  }
+  if (error.status === 401 && error.code === "mfa_challenge_expired") {
+    return {
+      kind: "unauthenticated",
+      summary: "Your sign-in expired. Enter your email and password again.",
+      fields: {},
+    };
+  }
+  if (error.status === 401 && context === "mfa") {
+    return general("That code is incorrect or has already been used.");
   }
   if (error.status === 401) {
     if (context === "sign-in")

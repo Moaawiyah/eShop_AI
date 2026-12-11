@@ -139,6 +139,7 @@ def test_downgrade_of_the_role_extension_refuses_while_new_roles_are_held(
             {"u": user},
         )
     try:
+        run_alembic(migrated, "downgrade", "0014")  # later migrations (0015 MFA) step down first
         with pytest.raises(RuntimeError, match="Revoke those roles first"):
             run_alembic(migrated, "downgrade", "0013")
         assert current_revision(migrated) == "0014"

@@ -19,6 +19,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { ReauthProvider } from "@/components/auth/reauth-provider";
 import { cn } from "@/lib/utils";
 
 import { AccountMenu } from "./account-menu";
@@ -134,7 +135,7 @@ export function AdminShell({
           tabIndex={-1}
           className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 outline-none sm:px-6"
         >
-          {children}
+          <ReauthProvider>{children}</ReauthProvider>
         </main>
       </div>
     </div>

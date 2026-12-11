@@ -1,6 +1,7 @@
 "use client";
 
 import { ActionDialog } from "@/components/admin/action-dialog";
+import { useReauth } from "@/components/auth/reauth-provider";
 import { customersApi } from "@/lib/admin/api";
 
 /** Disable (revokes sessions) or enable a customer, after confirmation. */
@@ -13,6 +14,7 @@ export function CustomerStatusAction({
   isActive: boolean;
   displayName: string;
 }) {
+  const reauth = useReauth();
   return isActive ? (
     <ActionDialog
       triggerLabel="Disable account"
@@ -24,7 +26,7 @@ export function CustomerStatusAction({
       pendingLabel="Disabling…"
       cancelLabel="Keep active"
       destructive
-      run={() => customersApi.setActive(userId, false)}
+      run={() => reauth(() => customersApi.setActive(userId, false))}
     />
   ) : (
     <ActionDialog

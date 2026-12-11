@@ -46,6 +46,8 @@ PROBLEMS: dict[int | str, dict[str, Any]] = {
 UserId = Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807)]
 RoleName = Annotated[str, Path(min_length=1, max_length=40, pattern=r"^[a-z_]+$")]
 Manager = Annotated[Actor, require_permission(Permission.ROLES_MANAGE)]
+# Granting or revoking a role is sensitive: a recent password or MFA-code check is required.
+SensitiveManager = Annotated[Actor, require_permission(Permission.ROLES_MANAGE, recent_reauth=True)]
 DashboardReader = Annotated[Actor, require_permission(Permission.DASHBOARD_READ)]
 AuditReader = Annotated[Actor, require_permission(Permission.AUDIT_READ, Permission.AUDIT_READ_OWN)]
 
@@ -142,7 +144,7 @@ async def find_user(
     responses={code: PROBLEMS[code] for code in (401, 403, 404, 422)},
 )
 async def grant_role(
-    actor: Manager, user_id: UserId, role: RoleName, service: RolesService
+    actor: SensitiveManager, user_id: UserId, role: RoleName, service: RolesService
 ) -> AdminUserResponse:
     parsed = parse_role(role)
     if parsed is None:
@@ -158,7 +160,7 @@ async def grant_role(
     responses={code: PROBLEMS[code] for code in (401, 403, 404, 409, 422)},
 )
 async def revoke_role(
-    actor: Manager, user_id: UserId, role: RoleName, service: RolesService
+    actor: SensitiveManager, user_id: UserId, role: RoleName, service: RolesService
 ) -> AdminUserResponse:
     parsed = parse_role(role)
     if parsed is None:

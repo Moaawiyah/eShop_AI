@@ -3,7 +3,8 @@ import { createApiClient } from "./client";
 const CSRF_PATH = "/api/v1/auth/csrf";
 const CSRF_TIMEOUT_MS = 5_000;
 /** Calls that replace the session (and so its CSRF token) on success. */
-const SESSION_ROTATING = /^\/api\/v1\/auth\/(sign-in|sign-out|password)(\?|$)/;
+const SESSION_ROTATING =
+  /^\/api\/v1\/auth\/(sign-in|sign-out|password|mfa\/verify)(\?|$)/;
 
 type Fetch = typeof fetch;
 const globalFetch: Fetch = (...args) => fetch(...args);

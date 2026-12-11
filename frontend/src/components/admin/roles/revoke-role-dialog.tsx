@@ -13,6 +13,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { useReauth } from "@/components/auth/reauth-provider";
 import { rolesApi } from "@/lib/admin/api";
 import { adminErrorMessage } from "@/lib/admin/messages";
 import { roleLabel } from "@/lib/admin/roles";
@@ -30,6 +31,7 @@ export function RevokeRoleDialog({
   role,
 }: RevokeRoleDialogProps) {
   const router = useRouter();
+  const reauth = useReauth();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +43,7 @@ export function RevokeRoleDialog({
     setPending(true);
     setError(null);
     try {
-      await rolesApi.revokeRole(userId, role);
+      await reauth(() => rolesApi.revokeRole(userId, role));
       setOpen(false);
       router.refresh();
     } catch (failure) {

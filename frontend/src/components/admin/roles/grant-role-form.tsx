@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useReauth } from "@/components/auth/reauth-provider";
 import { rolesApi } from "@/lib/admin/api";
 import { adminErrorMessage } from "@/lib/admin/messages";
 import { ROLES, roleLabel } from "@/lib/admin/roles";
@@ -13,6 +14,7 @@ import type { AdminUser } from "@/lib/api/models";
 /** Looks a user up by exact email, then grants the chosen role (roles add up). */
 export function GrantRoleForm() {
   const router = useRouter();
+  const reauth = useReauth();
   const [email, setEmail] = useState("");
   const [found, setFound] = useState<AdminUser | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +43,7 @@ export function GrantRoleForm() {
     setBusy(true);
     setError(null);
     try {
-      await rolesApi.grantRole(user.id, role);
+      await reauth(() => rolesApi.grantRole(user.id, role));
       setNotice(`${user.display_name} now holds the ${roleLabel(role)} role.`);
       setFound(null);
       setEmail("");
