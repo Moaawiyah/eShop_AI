@@ -40,6 +40,12 @@ async def test_create_starts_as_a_draft_with_one_audit_entry(
         assert created["brand"] == "Acme"
         assert created["images"][0]["url"] == "/demo/placeholders/audio.svg"
         assert created["on_hand"] == 0
+        # A new product is listed in the inventory at zero, so stock can be received in the UI.
+        stock = (
+            await admin.get("/api/v1/admin/inventory", params={"status": "out_of_stock"})
+        ).json()
+        assert [row["product"]["id"] for row in stock["items"]] == [created["id"]]
+        assert stock["items"][0]["on_hand"] == 0
         rows = audit_rows(clean_tables, "product.create")
         assert len(rows) == 1
         assert rows[0]["target_id"] == str(created["id"])
@@ -61,7 +67,7 @@ async def test_detail_shows_exact_stock_and_the_list_filters(
         )
         with clean_tables.begin() as conn:
             conn.execute(
-                text("INSERT INTO inventory_items (product_id, on_hand) VALUES (:p, 7)"),
+                text("UPDATE inventory_items SET on_hand = 7 WHERE product_id = :p"),
                 {"p": first["id"]},
             )
         detail = (await admin.get(f"{PRODUCTS}/{first['id']}")).json()

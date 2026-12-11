@@ -59,6 +59,7 @@ from app.modules.catalog.domain import (
 )
 from app.modules.catalog.errors import CategoryNotFoundError, ProductNotFoundError
 from app.modules.catalog.models import Category, Product
+from app.modules.inventory import InventoryService
 
 ADMIN_SOURCE = "admin"
 
@@ -169,6 +170,7 @@ class ProductAdministration:
         except IntegrityError:
             await self._session.rollback()
             raise SlugTakenError("The slug or SKU is already in use.") from None
+        await InventoryService(self._session).ensure_stock_row(product.id)
         checked, spec_rows, schema = await self._spec_rows(
             product.id, category.id, dict(payload.specifications), require=False
         )
