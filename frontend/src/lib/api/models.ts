@@ -82,3 +82,6 @@ export type AdminOrderSummary = Schemas["AdminOrderSummary"];
 export type CustomerDetail = Schemas["CustomerDetailResponse"];
 export type CustomerList = Schemas["CustomerListResponse"];
 export type CustomerSummary = Schemas["CustomerSummaryResponse"];
+export type Dashboard = Schemas["DashboardResponse"];
+export type DashboardPeriod = Dashboard["period"];
+export type DashboardDay = Schemas["DayRevenue"];

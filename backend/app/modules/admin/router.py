@@ -7,7 +7,7 @@ CSRF and Origin protection come from the `/api/v1` router and the middleware.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from math import ceil
 from typing import Annotated, Any
 
@@ -18,6 +18,8 @@ from app.database.session import SessionDep
 from app.modules.admin.audit_search import search_audit
 from app.modules.admin.catalog_router import brand_router, category_router, product_router
 from app.modules.admin.customers_router import router as customers_router
+from app.modules.admin.dashboard import build_dashboard
+from app.modules.admin.dashboard_schemas import DashboardPeriod, DashboardResponse
 from app.modules.admin.errors import TargetNotFoundError
 from app.modules.admin.orders_router import router as orders_router
 from app.modules.admin.params import utc_range
@@ -43,6 +45,7 @@ PROBLEMS: dict[int | str, dict[str, Any]] = {
 UserId = Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807)]
 RoleName = Annotated[str, Path(min_length=1, max_length=40, pattern=r"^[a-z_]+$")]
 Manager = Annotated[Actor, require_permission(Permission.ROLES_MANAGE)]
+DashboardReader = Annotated[Actor, require_permission(Permission.DASHBOARD_READ)]
 AuditReader = Annotated[Actor, require_permission(Permission.AUDIT_READ)]
 
 
@@ -194,3 +197,18 @@ async def search_audit_log(
         occurred_to=end,
     )
     return await search_audit(session, filters, page, page_size)
+
+
+@router.get(
+    "/dashboard",
+    operation_id="admin_dashboard",
+    summary="Dashboard KPIs for a UTC period (permission `dashboard.read`)",
+    response_model=DashboardResponse,
+    responses={code: PROBLEMS[code] for code in (401, 403, 422)},
+)
+async def dashboard(
+    _: DashboardReader,
+    session: SessionDep,
+    period: Annotated[DashboardPeriod, Query(description="Window on `orders.created_at`.")] = "30d",
+) -> DashboardResponse:
+    return await build_dashboard(session, period, datetime.now(UTC))
