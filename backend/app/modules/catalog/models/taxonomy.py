@@ -7,14 +7,19 @@ product's schema is its category's attributes plus those of its ancestors.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    DateTime,
     ForeignKey,
     Identity,
     SmallInteger,
     Text,
     UniqueConstraint,
+    false,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -48,6 +53,9 @@ class Category(Base):
     name: Mapped[str] = mapped_column(Text)
     depth: Mapped[int] = mapped_column(SmallInteger)
     sort_order: Mapped[int] = mapped_column(SmallInteger, server_default="0")
+    # Optimistic-concurrency token and soft archive (SHOP-042); archived = hidden from customers.
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class CategoryAttribute(Base):
@@ -68,3 +76,4 @@ class CategoryAttribute(Base):
     filterable: Mapped[bool]
     comparable: Mapped[bool]
     sort_order: Mapped[int] = mapped_column(SmallInteger, server_default="0")
+    required: Mapped[bool] = mapped_column(server_default=false())

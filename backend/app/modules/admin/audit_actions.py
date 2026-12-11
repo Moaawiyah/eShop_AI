@@ -13,16 +13,38 @@ from enum import StrEnum
 
 ADMIN_PREFIX = "/api/v1/admin"
 ROLE_PATH = f"{ADMIN_PREFIX}/users/{{user_id}}/roles/{{role}}"
+PRODUCTS = f"{ADMIN_PREFIX}/products"
+PRODUCT = f"{PRODUCTS}/{{product_id}}"
+CATEGORIES = f"{ADMIN_PREFIX}/categories"
+CATEGORY = f"{CATEGORIES}/{{category_id}}"
 
 
 class AuditAction(StrEnum):
     ROLE_GRANT = "role.grant"
     ROLE_REVOKE = "role.revoke"
     USER_CREATE_ADMIN = "user.create_admin"  # recorded by the `create-admin` command
+    PRODUCT_CREATE = "product.create"
+    PRODUCT_UPDATE = "product.update"
+    PRODUCT_STATUS_CHANGE = "product.status_change"
+    CATEGORY_CREATE = "category.create"
+    CATEGORY_UPDATE = "category.update"
+    CATEGORY_MOVE = "category.move"
+    CATEGORY_ARCHIVE = "category.archive"
+    CATEGORY_RESTORE = "category.restore"
+    CATEGORY_ATTRIBUTES_UPDATE = "category.attributes_update"
 
 
 # (HTTP method, declared path) -> the action recorded by a successful call.
 ADMIN_WRITE_AUDIT_ACTIONS: Mapping[tuple[str, str], AuditAction] = {
     ("PUT", ROLE_PATH): AuditAction.ROLE_GRANT,
     ("DELETE", ROLE_PATH): AuditAction.ROLE_REVOKE,
+    ("POST", PRODUCTS): AuditAction.PRODUCT_CREATE,
+    ("PATCH", PRODUCT): AuditAction.PRODUCT_UPDATE,
+    ("POST", f"{PRODUCT}/status"): AuditAction.PRODUCT_STATUS_CHANGE,
+    ("POST", CATEGORIES): AuditAction.CATEGORY_CREATE,
+    ("PATCH", CATEGORY): AuditAction.CATEGORY_UPDATE,
+    ("POST", f"{CATEGORY}/move"): AuditAction.CATEGORY_MOVE,
+    ("POST", f"{CATEGORY}/archive"): AuditAction.CATEGORY_ARCHIVE,
+    ("POST", f"{CATEGORY}/restore"): AuditAction.CATEGORY_RESTORE,
+    ("PUT", f"{CATEGORY}/attributes"): AuditAction.CATEGORY_ATTRIBUTES_UPDATE,
 }
