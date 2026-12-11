@@ -188,7 +188,8 @@ SHOP-049 (ADV).
 | `roles.manage` | - | yes | `GET /admin/users`, `GET /admin/users/by-email`, `PUT` and `DELETE /admin/users/{id}/roles/{role}` |
 | `audit.read` | - | yes | `GET /admin/audit` |
 | `catalog.read` / `catalog.write` | - | yes | SHOP-042 |
-| `inventory.read` / `inventory.write` | - | yes | SHOP-043 |
+| `inventory.read` | - | yes | `GET /admin/inventory`, `GET /admin/inventory/movements`, `GET /admin/inventory/{id}/movements` (exact quantities: back office only) |
+| `inventory.write` | - | yes | `POST /admin/inventory/{id}/adjustments`, `PUT /admin/inventory/{id}/low-stock-threshold` (audited: `inventory.adjust`, `inventory.threshold_update`) |
 | `orders.read` / `orders.write` | - | yes | SHOP-044 |
 | `customers.read` / `customers.write` | - | yes | SHOP-044 |
 | `dashboard.read` | - | yes | SHOP-045 |

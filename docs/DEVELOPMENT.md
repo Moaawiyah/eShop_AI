@@ -431,6 +431,14 @@ uv run python -m app.manage grant-role --email someone@example.com --role admini
   `ADMIN_SESSION_*` limits and they cannot use the cart or checkout. Further roles are
   managed through `PUT` and `DELETE /api/v1/admin/users/{id}/roles/{role}`.
 
+### 8.0.1 Inventory administration (SHOP-043)
+
+`/api/v1/admin/inventory` needs no new setting or environment variable. Its limits are
+constants of the inventory module (`app/modules/inventory/domain.py`): adjustment 100 000
+units, stock level 1 000 000, low-stock threshold 10 000, note 500 characters. Concurrency
+tests (`tests/integration/test_inventory_admin_concurrency.py`) need the PostgreSQL and Redis
+test services like the other integration tests.
+
 ### 8.1 Demo dataset (SHOP-025)
 
 - Content: 8 top-level categories with nested subcategories (45 in total, up

@@ -1880,6 +1880,462 @@
         }
       }
     },
+    "/api/v1/admin/inventory": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Stock levels with search and status filter (permission `inventory.read`)",
+        "operationId": "admin_inventory_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Name or SKU.",
+              "title": "Q"
+            },
+            "description": "Name or SKU."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/StockFilter"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "422": {
+            "description": "Invalid request, e.g. `invalid_adjustment` (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/inventory/movements": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Movement history of all products, newest first (permission `inventory.read`)",
+        "operationId": "admin_inventory_movements",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MovementReason"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive, UTC (naive = UTC).",
+              "title": "From"
+            },
+            "description": "Inclusive, UTC (naive = UTC)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exclusive, UTC (naive = UTC).",
+              "title": "To"
+            },
+            "description": "Exclusive, UTC (naive = UTC)."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovementListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "422": {
+            "description": "Invalid request, e.g. `invalid_adjustment` (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/inventory/{product_id}/movements": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Movement history of one product, newest first (permission `inventory.read`)",
+        "operationId": "admin_inventory_product_movements",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MovementReason"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive, UTC (naive = UTC).",
+              "title": "From"
+            },
+            "description": "Inclusive, UTC (naive = UTC)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exclusive, UTC (naive = UTC).",
+              "title": "To"
+            },
+            "description": "Exclusive, UTC (naive = UTC)."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovementListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "422": {
+            "description": "Invalid request, e.g. `invalid_adjustment` (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/inventory/{product_id}/adjustments": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adjust stock by a signed delta with a mandatory reason (permission `inventory.write`)",
+        "operationId": "admin_inventory_adjust",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Product Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown product (`target_not_found`)."
+          },
+          "409": {
+            "description": "`stock_would_be_negative` or `stock_limit_exceeded`."
+          },
+          "422": {
+            "description": "Invalid request, e.g. `invalid_adjustment` (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/inventory/{product_id}/low-stock-threshold": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set the low-stock threshold (permission `inventory.write`)",
+        "operationId": "admin_inventory_set_threshold",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Product Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThresholdRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown product (`target_not_found`)."
+          },
+          "422": {
+            "description": "Invalid request, e.g. `invalid_adjustment` (problem details)."
+          }
+        }
+      }
+    },
     "/health/live": {
       "get": {
         "tags": [
@@ -2218,6 +2674,70 @@
         "title": "AddressUpdateRequest",
         "description": "Only the fields sent are changed; `line2` and `region` may be cleared with null."
       },
+      "AdjustmentReason": {
+        "type": "string",
+        "enum": [
+          "received",
+          "returned",
+          "damaged",
+          "lost",
+          "correction"
+        ],
+        "title": "AdjustmentReason",
+        "description": "Reason codes of a back-office adjustment (mandatory; FR-ADM-006)."
+      },
+      "AdjustmentRequest": {
+        "properties": {
+          "delta": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": -100000.0,
+            "title": "Delta",
+            "description": "Signed, non-zero change in units (not an absolute level)."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/AdjustmentReason",
+            "description": "Mandatory reason code."
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note",
+            "description": "Optional plain text."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "delta",
+          "reason"
+        ],
+        "title": "AdjustmentRequest"
+      },
+      "AdjustmentResponse": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/StockItemResponse"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/MovementResponse"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "item",
+          "movement"
+        ],
+        "title": "AdjustmentResponse"
+      },
       "AdminPagination": {
         "properties": {
           "page": {
@@ -2523,6 +3043,15 @@
           "pagination"
         ],
         "title": "AuditListResponse"
+      },
+      "Availability": {
+        "type": "string",
+        "enum": [
+          "in_stock",
+          "low_stock",
+          "out_of_stock"
+        ],
+        "title": "Availability"
       },
       "BrandRef": {
         "properties": {
@@ -2975,6 +3504,148 @@
           "status"
         ],
         "title": "LivenessResponse"
+      },
+      "MovementActor": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "display_name"
+        ],
+        "title": "MovementActor"
+      },
+      "MovementListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MovementResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/AdminPagination"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "title": "MovementListResponse"
+      },
+      "MovementReason": {
+        "type": "string",
+        "enum": [
+          "sale",
+          "cancellation",
+          "adjustment",
+          "received",
+          "returned",
+          "damaged",
+          "lost",
+          "correction"
+        ],
+        "title": "MovementReason",
+        "description": "Movement kind (`sale`, `cancellation`, `adjustment`) or an adjustment reason code."
+      },
+      "MovementResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "product": {
+            "$ref": "#/components/schemas/ProductRef"
+          },
+          "delta": {
+            "type": "integer",
+            "title": "Delta"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "`sale`, `cancellation` or `adjustment`."
+          },
+          "adjustment_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment Reason"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MovementActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "product",
+          "delta",
+          "reason",
+          "adjustment_reason",
+          "note",
+          "actor",
+          "order_id",
+          "created_at"
+        ],
+        "title": "MovementResponse"
       },
       "OrderDetailResponse": {
         "properties": {
@@ -3722,6 +4393,44 @@
         ],
         "title": "ProductListResponse"
       },
+      "ProductRef": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "sku": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sku"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "sku",
+          "name"
+        ],
+        "title": "ProductRef"
+      },
       "ProductSummary": {
         "properties": {
           "product_id": {
@@ -4151,6 +4860,94 @@
           "display"
         ],
         "title": "Specification"
+      },
+      "StockFilter": {
+        "type": "string",
+        "enum": [
+          "in_stock",
+          "low_stock",
+          "out_of_stock",
+          "attention"
+        ],
+        "title": "StockFilter"
+      },
+      "StockItemResponse": {
+        "properties": {
+          "product": {
+            "$ref": "#/components/schemas/ProductRef"
+          },
+          "on_hand": {
+            "type": "integer",
+            "title": "On Hand"
+          },
+          "low_stock_threshold": {
+            "type": "integer",
+            "title": "Low Stock Threshold"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Availability",
+            "description": "Same rule as the storefront category."
+          },
+          "last_movement_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Movement At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product",
+          "on_hand",
+          "low_stock_threshold",
+          "status",
+          "last_movement_at"
+        ],
+        "title": "StockItemResponse"
+      },
+      "StockListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/AdminPagination"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "title": "StockListResponse"
+      },
+      "ThresholdRequest": {
+        "properties": {
+          "low_stock_threshold": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Low Stock Threshold"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "low_stock_threshold"
+        ],
+        "title": "ThresholdRequest"
       },
       "TimelineEntry": {
         "properties": {
