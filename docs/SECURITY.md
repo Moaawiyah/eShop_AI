@@ -97,7 +97,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Planned, SHOP-041 |
 | T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits planned, SHOP-054 |
 | T-19 | Rate-limit evasion by spoofing `X-Forwarded-For` | TB-1, TB-2 | Medium | Medium | Trust the header only from configured proxies; rightmost untrusted entry; shared environments put an edge proxy in front of the frontend; per-account limits independent of the address | Backend side implemented (SHOP-033, ADR-0014); edge proxy required before any shared environment (M10) |
-| T-20 | Account lockout denial of service through failed sign-ins | TB-2 | Medium | Medium | Per-account limits are plain windows of failed attempts (5 per minute, 30 per hour; never escalate, so a lockout lasts at most an hour); back-off keyed on address and (address, account) only | Implemented (SHOP-033, ADR-0014) |
+| T-20 | Account lockout denial of service through failed sign-ins | TB-2 | Medium | Medium | Per-account limits are plain windows of failed attempts (5 per minute, 30 per hour; never escalate, so a lockout lasts at most an hour); back-off keyed on address and (address, account) only | Implemented (SHOP-033, ADR-0014); residual availability risk accepted temporarily by the project owner (2026-12-11, M3 acceptance); brute-force protection must not be weakened |
 
 Likelihood and impact are qualitative and reviewed at each milestone exit.
 
