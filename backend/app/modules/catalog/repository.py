@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
@@ -73,7 +73,7 @@ class CatalogRepository:
         rows = await self._session.execute(
             select(
                 Category.id, Category.parent_id, Category.slug, Category.name, Category.sort_order
-            )
+            ).where(Category.archived_at.is_(None))  # archived categories are not public
         )
         return [CategoryRow(*row) for row in rows]
 
@@ -90,9 +90,10 @@ class CatalogRepository:
                 a.filterable,
                 a.comparable,
                 a.sort_order,
+                a.required,
             ).where(a.category_id.in_(category_ids))
         )
-        return [AttributeRow(*row) for row in rows]
+        return [AttributeRow(*cast(Any, row)) for row in rows]
 
     async def count(self, conditions: Sequence[ColumnElement[bool]]) -> int:
         query = summary_select().where(*conditions).subquery()

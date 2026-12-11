@@ -1,4 +1,4 @@
-"""Migration 0011 (SHOP-043): adjustment columns, constraints, downgrade and upgrade."""
+"""Migration 0012 (SHOP-043): adjustment columns, constraints, downgrade and upgrade."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ async def test_constraints_tie_reason_code_and_actor_to_adjustments(
 
 def test_downgrade_removes_the_additions_and_upgrade_restores_them(clean_tables: Engine) -> None:
     migrated = clean_tables  # emptied first: the new constraints need valid rows to re-apply
-    run_alembic(migrated, "downgrade", "0010")
+    run_alembic(migrated, "downgrade", "0011")
     names = {c["name"] for c in inspect(migrated).get_columns("inventory_movements")}
     assert not COLUMNS & names
     run_alembic(migrated, "upgrade", "head")
