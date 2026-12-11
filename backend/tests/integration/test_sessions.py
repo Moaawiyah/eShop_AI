@@ -167,5 +167,15 @@ async def test_corrupt_record_is_discarded(store: SessionStore, redis: RedisStor
 
 
 def test_record_round_trips_through_json(clock: FakeClock) -> None:
-    record = SessionRecord("h", 7, "customer", "csrf", clock.now, clock.now, clock.now)
+    record = SessionRecord(
+        "h",
+        7,
+        "customer",
+        "csrf",
+        clock.now,
+        clock.now,
+        clock.now,
+        public_id="pub",
+        device="Chrome",
+    )
     assert SessionRecord.loads("h", record.dumps()) == record

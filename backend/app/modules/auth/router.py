@@ -15,6 +15,7 @@ from app.modules.auth.dependencies import (
     CurrentSession,
     RequireSignedIn,
 )
+from app.modules.auth.devices import device_label
 from app.modules.auth.rate_limits import (
     PasswordChangeLimit,
     RegistrationLimit,
@@ -31,6 +32,7 @@ from app.modules.auth.schemas import (
     SignInResponse,
     UserResponse,
 )
+from app.modules.auth.sessions_router import router as sessions_router
 
 REGISTER_MESSAGE = (
     "If the address can be registered, the account has been created. You can now sign in."
@@ -53,6 +55,11 @@ def _settings(request: Request) -> AuthSettings:
 
 
 router = APIRouter(prefix="/auth", tags=["auth"], dependencies=[Depends(_no_store)])
+router.include_router(sessions_router)
+
+
+def _device(request: Request) -> str:
+    return device_label(request.headers.get("user-agent"))
 
 
 @router.get(
@@ -123,7 +130,9 @@ async def sign_in(
     service: AuthServiceDep,
 ) -> SignInResponse:
     charges = await enforce_sign_in_limits(request, body.email)
-    result = await service.sign_in(email=body.email, password=body.password, previous=current)
+    result = await service.sign_in(
+        email=body.email, password=body.password, previous=current, device=_device(request)
+    )
     await refund_sign_in(request, charges)  # only failures count
     set_session_cookie(response, _settings(request), result.session.token)
     user = result.user
@@ -164,6 +173,9 @@ async def change_password(
     _: PasswordChangeLimit,
 ) -> None:
     issued = await service.change_password(
-        current, current_password=body.current_password, new_password=body.new_password
+        current,
+        current_password=body.current_password,
+        new_password=body.new_password,
+        device=_device(request),
     )
     set_session_cookie(response, _settings(request), issued.token)

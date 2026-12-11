@@ -49,6 +49,7 @@ def database_settings() -> Settings:
         "rate_limit_signin_account_per_hour": 100_000,
         "rate_limit_registration_per_hour": 100_000,
         "rate_limit_search_per_minute": 100_000,
+        "rate_limit_session_write_per_minute": 100_000,
     }
     return base.model_copy(update={"app_env": "test", "postgres_db": name, **relaxed})
 

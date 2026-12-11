@@ -2,6 +2,7 @@ import { browserApi } from "@/lib/api/browser-client";
 import type {
   PasswordChangeRequest,
   RegisterRequest,
+  RevokeOthersResult,
   RegisterResponse,
   SignInRequest,
   SignInResponse,
@@ -18,6 +19,17 @@ export const authApi = {
       body,
     }),
   signOut: () => browserApi.request<void>("POST", "/api/v1/auth/sign-out"),
+  listSessions: () => browserApi.get("/api/v1/auth/sessions"),
+  revokeSession: (id: string) =>
+    browserApi.request<void>(
+      "DELETE",
+      `/api/v1/auth/sessions/${encodeURIComponent(id)}`,
+    ),
+  revokeOtherSessions: () =>
+    browserApi.request<RevokeOthersResult>(
+      "POST",
+      "/api/v1/auth/sessions/revoke-others",
+    ),
   changePassword: (body: PasswordChangeRequest) =>
     browserApi.request<void>("POST", "/api/v1/auth/password", { body }),
 };
