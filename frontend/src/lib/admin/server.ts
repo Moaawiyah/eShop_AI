@@ -17,6 +17,7 @@ import {
   type OrdersQuery,
 } from "./orders-query";
 import { toApiQuery, type AuditQuery } from "./audit-query";
+import { toProductApiQuery, type ProductQuery } from "./product-query";
 
 export const STAFF_PAGE_SIZE = 20;
 
@@ -34,6 +35,27 @@ export async function fetchAudit(query: AuditQuery) {
   return (await serverApiForRequest()).get("/api/v1/admin/audit", {
     query: toApiQuery(query),
   });
+}
+
+export async function fetchProducts(query: ProductQuery) {
+  return (await serverApiForRequest()).get("/api/v1/admin/products", {
+    query: toProductApiQuery(query),
+  });
+}
+
+export async function fetchProduct(id: number) {
+  return (await serverApiForRequest()).get(
+    "/api/v1/admin/products/{product_id}",
+    { path: { product_id: id } },
+  );
+}
+
+export async function fetchCategories() {
+  return (await serverApiForRequest()).get("/api/v1/admin/categories");
+}
+
+export async function fetchBrands() {
+  return (await serverApiForRequest()).get("/api/v1/admin/brands");
 }
 
 export async function fetchInventory(query: InventoryQuery) {
