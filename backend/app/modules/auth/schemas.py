@@ -59,6 +59,14 @@ class SignInResponse(Model):
 class SessionResponse(Model):
     authenticated: bool
     user: UserResponse | None
+    roles: list[str] = Field(
+        default_factory=list, description="Back-office roles; empty for customers."
+    )
+    permissions: list[str] = Field(
+        default_factory=list,
+        description="Permissions derived from the roles. For rendering only: the server "
+        "authorizes every request itself.",
+    )
 
 
 class CsrfResponse(Model):

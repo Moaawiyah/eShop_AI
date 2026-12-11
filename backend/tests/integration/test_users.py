@@ -65,3 +65,18 @@ async def test_database_rejects_invalid_rows(
         await UsersService(session).create(
             email=email, display_name=name, password_hash=password_hash
         )
+
+
+async def test_role_reads_for_unknown_and_role_less_users(session: AsyncSession) -> None:
+    users = UsersService(session)
+    assert await users.roles.access_of(999_999) is None
+    assert await users.roles.roles_of(999_999) == frozenset()
+    members, total = await users.roles.staff_page(10, 0)
+    assert (members, total) == ([], 0)
+    created = await users.create(email="a@example.com", display_name="A", password_hash="x" * 30)
+    assert created is not None
+    access = await users.roles.access_of(created.id)
+    assert access is not None
+    assert access.is_active
+    assert access.roles == frozenset()
+    assert await users.get_many([]) == {}

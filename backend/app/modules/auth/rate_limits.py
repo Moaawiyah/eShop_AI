@@ -22,7 +22,7 @@ from fastapi import Depends, Request
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
-from app.modules.auth.dependencies import RequireCustomer
+from app.modules.auth.dependencies import RequireSignedIn
 from app.platform.rate_limit import RateRule
 from app.platform.rate_limit_http import client_ip, enforce, get_limiter, get_rules
 
@@ -62,7 +62,7 @@ async def limit_registration(request: Request) -> None:
     )
 
 
-async def limit_password_change(request: Request, current: RequireCustomer) -> None:
+async def limit_password_change(request: Request, current: RequireSignedIn) -> None:
     rules = get_rules(request)
     await enforce(
         get_limiter(request),

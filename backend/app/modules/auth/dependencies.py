@@ -1,7 +1,10 @@
 """Auth dependencies: the public interface other modules use (ARCHITECTURE 3.3).
 
 `CurrentSession` is optional (None without a valid session) and refreshes the
-session; `RequireCustomer` answers 401 unless a customer is signed in.
+session; `RequireCustomer` answers 401 unless a user is signed in and 403 for a back-office
+(staff) session: back-office accounts are not shoppers (PRD section 5). `RequireSignedIn`
+accepts any signed-in user (password change). Permission checks live in
+`app.modules.auth.authorization`.
 Redis outages surface as the central 503 problem.
 """
 
@@ -13,9 +16,9 @@ from fastapi import Depends, Request
 
 from app.database.session import SessionDep
 from app.modules.auth.components import AuthComponents, get_auth_components
-from app.modules.auth.errors import NotAuthenticatedError
+from app.modules.auth.errors import NotAuthenticatedError, StaffAccountError
 from app.modules.auth.service import AuthService
-from app.modules.auth.sessions import CUSTOMER_ROLE, SessionRecord
+from app.modules.auth.sessions import SessionRecord
 from app.modules.users import UsersService
 
 Components = Annotated[AuthComponents, Depends(get_auth_components)]
@@ -36,9 +39,18 @@ async def get_current_session(request: Request, components: Components) -> Sessi
 CurrentSession = Annotated[SessionRecord | None, Depends(get_current_session)]
 
 
-def require_customer(record: CurrentSession) -> SessionRecord:
-    if record is None or record.user_id is None or record.role != CUSTOMER_ROLE:
+def require_signed_in(record: CurrentSession) -> SessionRecord:
+    if record is None or record.user_id is None:
         raise NotAuthenticatedError
+    return record
+
+
+RequireSignedIn = Annotated[SessionRecord, Depends(require_signed_in)]
+
+
+def require_customer(record: RequireSignedIn) -> SessionRecord:
+    if record.is_staff:
+        raise StaffAccountError
     return record
 
 

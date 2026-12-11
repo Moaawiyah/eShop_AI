@@ -6,6 +6,7 @@ the auth module. Methods that write commit their own transaction.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.users.models import User
 from app.modules.users.repository import UserRepository
+from app.modules.users.roles import UserRoles
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,17 +45,24 @@ class UsersService:
         self._session = session
         self._repository = UserRepository(session)
 
+    @property
+    def roles(self) -> UserRoles:
+        """Back-office role assignments on the same session (the caller commits)."""
+        return UserRoles(self._session)
+
     async def create(
-        self, *, email: str, display_name: str, password_hash: str
+        self, *, email: str, display_name: str, password_hash: str, commit: bool = True
     ) -> UserAccount | None:
         """Create an account; None when the email is already registered.
 
-        `email` must be normalized (`normalize_email`).
+        `email` must be normalized (`normalize_email`). With `commit=False` the caller owns
+        the transaction (account creation together with a role grant and its audit entry).
         """
         user = await self._repository.insert_if_absent(
             email=email, display_name=display_name, password_hash=password_hash
         )
-        await self._session.commit()
+        if commit:
+            await self._session.commit()
         return _account(user) if user else None
 
     async def get_by_email(self, email: str) -> UserAccount | None:
@@ -63,6 +72,11 @@ class UsersService:
     async def get_by_id(self, user_id: int) -> UserAccount | None:
         user = await self._repository.by_id(user_id)
         return _account(user) if user else None
+
+    async def get_many(self, user_ids: Collection[int]) -> dict[int, UserAccount]:
+        """Accounts by ID (unknown IDs are absent); used to label audit actors."""
+        found = await self._repository.by_ids(user_ids)
+        return {user.id: _account(user) for user in found}
 
     async def update_display_name(self, user_id: int, display_name: str) -> UserAccount | None:
         """Change the name shown on the account (FR-PROF-001); None when the user is unknown."""

@@ -22,6 +22,10 @@ SENSITIVE_MARKERS = (
     "api_key",
     "apikey",
     "credential",
+    "hash",
+    "totp",
+    "recovery",
+    "private_key",
 )
 
 

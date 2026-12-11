@@ -43,3 +43,25 @@ class InvalidCurrentPasswordError(AppError):
 
     def __init__(self) -> None:
         super().__init__("The current password is incorrect.")
+
+
+class StaffAccountError(AppError):
+    """A back-office session used a customer-only feature (cart, checkout, orders, wishlist)."""
+
+    status_code = 403
+    code = "back_office_account"
+    title = "Not available for back-office accounts"
+
+    def __init__(self) -> None:
+        super().__init__("Back-office accounts cannot use customer features.")
+
+
+class PermissionDeniedError(AppError):
+    """The caller is signed in but lacks the permission (or holds no back-office role)."""
+
+    status_code = 403
+    code = "permission_denied"
+    title = "Permission denied"
+
+    def __init__(self) -> None:
+        super().__init__("You do not have permission to perform this action.")

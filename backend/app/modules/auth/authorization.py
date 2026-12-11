@@ -1,0 +1,76 @@
+"""Central server-side authorization (SHOP-040, FR-ADM-001, NFR-SEC-005).
+
+`require_permission(Permission.X)` is the only way a back-office route authorizes a caller:
+
+* no valid session: 401;
+* a signed-in caller without the permission (a customer, or a role that lacks it): 403 and a
+  `authorization_denied` security event (never the session token, only the user ID and route);
+* otherwise an `Actor` for the handler.
+
+Every call re-reads `is_active` and the roles from PostgreSQL, so disabling an account or
+revoking a role takes effect on the very next request, before any session is revoked. The
+session must also be a staff session (issued with the stricter timeouts): a session created
+before a role was granted is refused until the user signs in again.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from fastapi import Depends, Request, params
+
+from app.core.permissions import Permission, Role, permissions_for
+from app.core.security_events import security_event
+from app.database.session import SessionDep
+from app.modules.auth.dependencies import CurrentSession
+from app.modules.auth.errors import NotAuthenticatedError, PermissionDeniedError
+from app.modules.users import UsersService
+
+
+@dataclass(frozen=True, slots=True)
+class Actor:
+    """The authorized back-office caller of a request."""
+
+    user_id: int
+    roles: frozenset[Role]
+    permissions: frozenset[Permission]
+    session_id_hash: str
+
+
+class PermissionGuard:
+    """Dependency callable for one permission; the route guard test looks for `permission`."""
+
+    def __init__(self, permission: Permission) -> None:
+        self.permission = permission
+
+    async def __call__(
+        self, request: Request, record: CurrentSession, session: SessionDep
+    ) -> Actor:
+        if record is None or record.user_id is None:
+            raise NotAuthenticatedError
+        access = await UsersService(session).roles.access_of(record.user_id)
+        if access is None or not access.is_active:
+            raise NotAuthenticatedError
+        granted = permissions_for(access.roles)
+        reason = None
+        if not record.is_staff:
+            reason = "not_staff_session"
+        elif self.permission not in granted:
+            reason = "missing_permission"
+        if reason is not None:
+            route = getattr(request.scope.get("route"), "path", "<unmatched>")
+            security_event(
+                "authorization_denied",
+                user_id=record.user_id,
+                permission=self.permission.value,
+                route=str(route),
+                reason=reason,
+            )
+            raise PermissionDeniedError
+        return Actor(record.user_id, access.roles, granted, record.id_hash)
+
+
+def require_permission(permission: Permission) -> params.Depends:
+    """Use as `actor: Annotated[Actor, require_permission(Permission.X)]` in a handler."""
+    guard: params.Depends = Depends(PermissionGuard(permission))
+    return guard

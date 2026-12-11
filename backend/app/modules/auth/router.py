@@ -6,13 +6,14 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response
 
+from app.core.permissions import permissions_for
 from app.core.settings_auth import AuthSettings
 from app.modules.auth.cookies import clear_session_cookie, set_session_cookie
 from app.modules.auth.dependencies import (
     AuthServiceDep,
     Components,
     CurrentSession,
-    RequireCustomer,
+    RequireSignedIn,
 )
 from app.modules.auth.rate_limits import (
     PasswordChangeLimit,
@@ -74,7 +75,7 @@ async def get_csrf_token(
 @router.get(
     "/session",
     operation_id="auth_get_session",
-    summary="Whether the caller is signed in, and who",
+    summary="Whether the caller is signed in, who, and their back-office roles and permissions",
     response_model=SessionResponse,
     responses={503: PROBLEMS[503]},
 )
@@ -82,8 +83,13 @@ async def get_session(current: CurrentSession, service: AuthServiceDep) -> Sessi
     user = await service.current_user(current)
     if user is None:
         return SessionResponse(authenticated=False, user=None)
+    roles = sorted(await service.roles_of(user.id))
+    permissions = sorted(permissions_for(roles))
     return SessionResponse(
-        authenticated=True, user=UserResponse(email=user.email, display_name=user.display_name)
+        authenticated=True,
+        user=UserResponse(email=user.email, display_name=user.display_name),
+        roles=[str(role) for role in roles],
+        permissions=[str(p) for p in permissions],
     )
 
 
@@ -153,7 +159,7 @@ async def change_password(
     body: PasswordChangeRequest,
     request: Request,
     response: Response,
-    current: RequireCustomer,
+    current: RequireSignedIn,
     service: AuthServiceDep,
     _: PasswordChangeLimit,
 ) -> None:

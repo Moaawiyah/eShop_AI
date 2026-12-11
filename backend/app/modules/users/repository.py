@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,6 +44,14 @@ class UserRepository:
         # not the identity-map copy.
         statement = select(User).where(User.id == user_id).execution_options(populate_existing=True)
         return (await self._session.execute(statement)).scalar_one_or_none()
+
+    async def by_ids(self, user_ids: Collection[int]) -> list[User]:
+        if not user_ids:
+            return []
+        statement = (
+            select(User).where(User.id.in_(user_ids)).execution_options(populate_existing=True)
+        )
+        return list((await self._session.execute(statement)).scalars())
 
     async def set_display_name(self, user_id: int, display_name: str) -> None:
         await self._session.execute(

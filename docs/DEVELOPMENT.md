@@ -195,7 +195,9 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
 - Supported variables today: `APP_ENV`, `APP_DEBUG`, `BACKEND_HOST`,
   `BACKEND_PORT`, `ALLOWED_ORIGINS`, `SHUTDOWN_TIMEOUT_SECONDS`, `LOG_LEVEL`,
   `LOG_FORMAT`, `FEATURE_*`, `POSTGRES_*`, `DATABASE_*`, `REDIS_*`,
-  `SESSION_*`, `CART_MAX_QUANTITY_PER_ITEM`, `WISHLIST_MAX_ITEMS`, `SHIPPING_STANDARD_CENTS`, `SHIPPING_EXPRESS_CENTS`, `FREE_SHIPPING_THRESHOLD_CENTS`, `BACKEND_INTERNAL_URL` and `TRUSTED_PROXY_ADDRESSES` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
+  `SESSION_*`, `ADMIN_SESSION_IDLE_TIMEOUT_MINUTES` (default 15, 1 to 240) and
+  `ADMIN_SESSION_ABSOLUTE_TIMEOUT_HOURS` (default 8, 1 to 72; both never above the
+  customer limits; SHOP-040), `CART_MAX_QUANTITY_PER_ITEM`, `WISHLIST_MAX_ITEMS`, `SHIPPING_STANDARD_CENTS`, `SHIPPING_EXPRESS_CENTS`, `FREE_SHIPPING_THRESHOLD_CENTS`, `BACKEND_INTERNAL_URL` and `TRUSTED_PROXY_ADDRESSES` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
 - Replace placeholder secrets with generated values:
   `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
 - Never commit `.env`, paste its contents into issues or prompts, or
@@ -406,6 +408,28 @@ committed files for personal convenience.
   data only; it is safe to re-run on a local database (SHOP-025).
 - Dropping or resetting a shared or cloud database is a destructive
   operation and requires explicit owner approval.
+
+### 8.0 Back-office accounts and roles (SHOP-040)
+
+There are no default administrator credentials. Create the first administrator
+on a migrated database (from `backend/`, as the application role):
+
+```bash
+ESHOP_ADMIN_PASSWORD='a long unique passphrase' \
+  uv run python -m app.manage create-admin --email admin@example.com --display-name "Admin"
+uv run python -m app.manage grant-role --email someone@example.com --role administrator
+```
+
+- The password is read from `ESHOP_ADMIN_PASSWORD` or, when unset, a hidden prompt
+  (asked twice); there is no `--password` option, so it never reaches the process list or
+  shell history. The password policy applies and an existing email is refused.
+- Both commands write an audit entry with the actor `system:cli`; `grant-role` also ends
+  the account's sessions. Exit codes: 0 success, 1 refused, 2 invalid input.
+- With `APP_ENV=staging` or `production` they refuse to run unless you add
+  `--confirm-shared-environment`.
+- Back-office users sign in through the normal sign-in; their sessions use the stricter
+  `ADMIN_SESSION_*` limits and they cannot use the cart or checkout. Further roles are
+  managed through `PUT` and `DELETE /api/v1/admin/users/{id}/roles/{role}`.
 
 ### 8.1 Demo dataset (SHOP-025)
 
