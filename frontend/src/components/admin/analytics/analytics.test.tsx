@@ -151,9 +151,10 @@ describe("AnalyticsView", () => {
       "href",
       "/admin/analytics?period=90d&compare=1",
     );
-    expect(
-      within(nav).getByRole("link", { name: "Compare with previous period" }),
-    ).toHaveAttribute("href", "/admin/analytics?period=7d");
+    // Comparison is on: the toggle link says so in its text (aria-pressed is invalid on links).
+    const toggle = within(nav).getByRole("link", { name: "Hide comparison" });
+    expect(toggle).toHaveAttribute("href", "/admin/analytics?period=7d");
+    expect(toggle).not.toHaveAttribute("aria-pressed");
   });
 
   it("submits a custom range to the URL", () => {

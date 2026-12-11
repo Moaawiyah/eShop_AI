@@ -47,7 +47,6 @@ export function RangeSelector({ query }: { query: AnalyticsQuery }) {
         </ul>
         <Link
           href={analyticsHref({ ...query, compare: !compare })}
-          aria-pressed={compare}
           className={cn(
             LINK,
             "border",
@@ -56,7 +55,8 @@ export function RangeSelector({ query }: { query: AnalyticsQuery }) {
               : "text-muted-foreground hover:bg-accent",
           )}
         >
-          Compare with previous period
+          {/* A link, so state is in its text (aria-pressed is only valid on buttons). */}
+          {compare ? "Hide comparison" : "Compare with previous period"}
         </Link>
       </nav>
       <FilterForm
