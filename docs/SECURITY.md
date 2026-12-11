@@ -81,7 +81,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-01 | Credential stuffing or brute force on sign-in | TB-2 | High | Medium | Rate limits with back-off, Argon2id, uniform errors | Argon2id, uniform errors and rate limits with back-off implemented (SHOP-031, SHOP-033) |
 | T-02 | Session hijacking via XSS | TB-1, TB-2 | Medium | High | `HttpOnly` cookies, CSP, output encoding | CSP implemented (SHOP-019); cookies implemented (SHOP-031) |
 | T-03 | Cross-site request forgery | TB-2 | Medium | High | Synchronizer token plus `Origin` check | `Origin` check implemented (SHOP-019); token implemented (SHOP-032) |
-| T-04 | Insecure direct object reference | TB-2 | Medium | High | `/me` endpoints, object-level checks, authorization sweep tests | Customer endpoints implemented (SHOP-031, SHOP-036 to SHOP-038: own-data queries, `404` for foreign orders and addresses, authorization sweep test that classifies every API operation); back-office roles planned, SHOP-040 |
+| T-04 | Insecure direct object reference | TB-2 | Medium | High | `/me` endpoints, object-level checks, authorization sweep tests | Customer endpoints implemented (SHOP-031, SHOP-036 to SHOP-038: own-data queries, `404` for foreign orders and addresses, authorization sweep test that classifies every API operation); back-office RBAC implemented (SHOP-040): `require_permission` re-reads roles per request, admin route sweep (AC-019) |
 | T-05 | Client-side price or total tampering | TB-2 | Medium | Medium | Server-side totals in cents (FR-CART-004) | Cart implemented (SHOP-036: prices never accepted from clients, totals recomputed from catalog prices); checkout implemented (SHOP-037: the order total is recomputed from catalog prices and must equal the total the customer confirmed; `409 cart_changed` otherwise) |
 | T-06 | Overselling through concurrent checkouts | TB-3 | Medium | Medium | Single-transaction stock decrement with rows locked `FOR UPDATE` in ascending product order (FR-CHK-007) | Implemented, SHOP-037 (AC-015: 50 concurrent buyers, 10 units, 10 paid orders) |
 | T-07 | SQL injection | TB-3 | Low | High | SQLAlchemy parameterized queries only | Planned, SHOP-023 |
@@ -94,7 +94,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-14 | Vulnerable or malicious dependency | CI | Medium | High | Lockfiles, Dependabot, pip-audit, npm audit, pinned actions | Implemented (SHOP-018, Dependabot, reporting audits) |
 | T-15 | Vulnerable container base image | TB-6 | Medium | Medium | Minimal pinned bases, Trivy | Planned, SHOP-075, SHOP-079 |
 | T-16 | Over-privileged cloud credentials | TB-6 | Low | High | OIDC, least-privilege roles, no long-lived keys | Deferred, SHOP-094 |
-| T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Planned, SHOP-041 |
+| T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Implemented (SHOP-041): database privileges and trigger, same-transaction writes |
 | T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits planned, SHOP-054 |
 | T-19 | Rate-limit evasion by spoofing `X-Forwarded-For` | TB-1, TB-2 | Medium | Medium | Trust the header only from configured proxies; rightmost untrusted entry; shared environments put an edge proxy in front of the frontend; per-account limits independent of the address | Backend side implemented (SHOP-033, ADR-0014); edge proxy required before any shared environment (M10) |
 | T-20 | Account lockout denial of service through failed sign-ins | TB-2 | Medium | Medium | Per-account limits are plain windows of failed attempts (5 per minute, 30 per hour; never escalate, so a lockout lasts at most an hour); back-off keyed on address and (address, account) only | Implemented (SHOP-033, ADR-0014); residual availability risk accepted temporarily by the project owner (2026-12-11, M3 acceptance); brute-force protection must not be weakened |
@@ -127,27 +127,112 @@ Likelihood and impact are qualitative and reviewed at each milestone exit.
 | Session identifier | 256 bits from `secrets.token_urlsafe(32)`; stored server-side only as a SHA-256 hash (`eshop:session:<hash>`). Guest sessions are created by `GET /api/v1/auth/csrf`. |
 | Cookie attributes | `HttpOnly`; `Secure` outside local HTTP development; `SameSite=Lax`; `Path=/`; `__Host-` prefix in TLS environments; no `Domain` attribute. Implemented: `SESSION_COOKIE_SECURE` (required `true` in staging and production, which enables the `__Host-eshop_session` name) and `SESSION_COOKIE_SAMESITE` (`lax` or `strict`). |
 | Rotation | New session ID on sign-in and password change; the previous record is deleted. Sign-out deletes the record and clears the cookie (FR-AUTH-004). |
-| Timeouts | Configurable idle and absolute timeouts, enforced both by the Redis TTL and in code against an injectable clock; `last_seen_at` is refreshed at most once per minute (`SESSION_IDLE_TIMEOUT_MINUTES`, `SESSION_ABSOLUTE_TIMEOUT_HOURS`) (FR-AUTH-005). **Approved initial defaults (SHOP-006):** customers 30 minutes idle / 7 days maximum lifetime; back-office roles 15 minutes idle / 8 hours maximum lifetime. |
-| Revocation | Sign-out deletes the server-side session; password change revokes all sessions of the user (`eshop:user-sessions:<id>`) and issues a fresh one (implemented); account disabling will revoke all sessions (planned, M4). Session listing and revocation by users is ADV (FR-AUTH-011, SHOP-048). |
+| Timeouts | Configurable idle and absolute timeouts, enforced both by the Redis TTL and in code against an injectable clock; `last_seen_at` is refreshed at most once per minute (`SESSION_IDLE_TIMEOUT_MINUTES`, `SESSION_ABSOLUTE_TIMEOUT_HOURS`) (FR-AUTH-005). **Approved initial defaults (SHOP-006):** customers 30 minutes idle / 7 days maximum lifetime; back-office (staff) sessions 15 minutes idle / 8 hours maximum lifetime (`ADMIN_SESSION_IDLE_TIMEOUT_MINUTES`, `ADMIN_SESSION_ABSOLUTE_TIMEOUT_HOURS`, implemented in SHOP-040). |
+| Revocation | Sign-out deletes the server-side session; password change revokes all sessions of the user (`eshop:user-sessions:<id>`) and issues a fresh one (implemented); a role grant or revoke revokes all sessions of the user (implemented, SHOP-040); account disabling will do the same (SHOP-044). Session listing and revocation by users is ADV (FR-AUTH-011, SHOP-048). |
 | CSRF | Synchronizer token bound to the session, returned by `GET /api/v1/auth/csrf`, sent in the `X-CSRF-Token` header on every unsafe method, compared in constant time. The `Origin` header (or the `Referer`'s origin when `Origin` is absent) must match an allowed origin; a request with neither header still needs the token. Failures return 403 (`csrf_failed`, `origin_not_allowed`) and `csrf_failed` is logged as a security event (never the token). Enforced by a dependency on the whole `/api/v1` router (`backend/app/modules/auth/csrf.py`); sign-in and registration are protected too (login CSRF), so clients call `GET /auth/csrf` first. The token rotates with the session. Health endpoints are exempt; safe methods never touch the session store. |
 | Same-origin API | The browser calls `/api/v1` on the frontend origin ([ARCHITECTURE section 6.5](ARCHITECTURE.md#65-api-client-and-same-origin-access)). CORS allows only configured origins (NFR-SEC-009). |
 
 ## 7. Authorization (RBAC)
 
-**Status: Planned** (SHOP-040; fine-grained roles SHOP-049, ADV).
+**Status: Implemented** for the Administrator role (SHOP-040, SHOP-041); the
+fine-grained roles Catalog Manager, Order Manager and DevOps Operator are
+SHOP-049 (ADV).
 
 - Roles and the permission matrix are defined in PRD section 5. A user may
-  hold several roles; permissions are the union.
-- Every endpoint declares its required permission through a FastAPI
-  dependency; there is no default-allow route.
+  hold several roles; permissions are the union. Roles are stored in
+  `user_roles` (a CHECK lists the defined roles); permissions are the code-level
+  enum in `backend/app/core/permissions.py` with a static role to permissions
+  mapping. A registered user without a back-office role is a customer and holds
+  no back-office permission.
+- Every back-office route declares its permission with
+  `require_permission(Permission.X)` (`backend/app/modules/auth/authorization.py`);
+  there is no default-allow route. `tests/api/test_admin_guards.py` fails the
+  build for an admin route without that dependency.
+- **Every request** re-reads `is_active` and the roles from PostgreSQL.
+  Disabling an account (401) or revoking a role (403) therefore applies on the
+  next request, before any session is revoked. A role grant or revoke then
+  revokes all of the user's sessions through the session generation counter,
+  and a session issued before a grant (a customer session) is refused on admin
+  routes until the user signs in again.
+- Unauthenticated: 401 (`not_authenticated`). Signed in without the permission:
+  403 (`permission_denied`) and an `authorization_denied` security event with
+  the user ID, permission and route (never a token).
+- **Back-office users are not shoppers** (PRD section 5): a session of a user
+  holding any back-office role is a *staff* session; customer-only routes (cart,
+  wishlist, checkout, orders, profile, addresses) answer 403
+  `back_office_account`. Staff can still change their own password.
+- **Stricter staff timeouts** (FR-AUTH-005): `ADMIN_SESSION_IDLE_TIMEOUT_MINUTES`
+  (default 15) and `ADMIN_SESSION_ABSOLUTE_TIMEOUT_HOURS` (default 8), validated
+  and never longer than the customer limits.
 - Object-level checks: customer endpoints resolve the owner from the
   session (`/me`), never from a client-supplied user ID; objects the caller
   may not see return 404.
-- Role changes are audited and rotate the affected user's sessions.
 - The frontend, an LLM or an MCP client never makes authorization
-  decisions; the frontend only hides navigation.
-- Authorization sweep tests call every endpoint with every role and
-  assert the expected allow or deny result.
+  decisions; the frontend only hides navigation. `GET /api/v1/auth/session`
+  returns `roles` and `permissions` for rendering the admin shell only.
+- Mass assignment: every request schema forbids unknown fields and none declares
+  roles, permissions or account flags (`tests/api/test_mass_assignment.py`); a
+  user cannot grant themselves a role (only `roles.manage` may call the role
+  endpoints).
+- **Last administrator:** revoking `administrator` from the last *active*
+  administrator is refused (409 `last_administrator`). Concurrent revokes are
+  serialized with a PostgreSQL transaction-scoped advisory lock, so two
+  administrators revoking each other leave one (concurrency test).
+- Unknown users and unknown roles both answer 404 `target_not_found` with the
+  same message.
+
+### 7.1 Permission matrix (implemented)
+
+| Permission | Customer | Administrator | Endpoints |
+|---|---|---|---|
+| `roles.manage` | - | yes | `GET /admin/users`, `GET /admin/users/by-email`, `PUT` and `DELETE /admin/users/{id}/roles/{role}` |
+| `audit.read` | - | yes | `GET /admin/audit` |
+| `catalog.read` / `catalog.write` | - | yes | SHOP-042 |
+| `inventory.read` / `inventory.write` | - | yes | SHOP-043 |
+| `orders.read` / `orders.write` | - | yes | SHOP-044 |
+| `customers.read` / `customers.write` | - | yes | SHOP-044 |
+| `dashboard.read` | - | yes | SHOP-045 |
+
+All routes are under `/api/v1/admin`. State-changing routes need the CSRF token
+and an allowed `Origin`. Customers receive 403 on every admin route (AC-019,
+discovered automatically from the application's routes).
+
+### 7.2 Administrator bootstrap
+
+There are no default credentials. The first administrator is created from the
+command line (as the application role, never from the API):
+
+```text
+ESHOP_ADMIN_PASSWORD=... uv run python -m app.manage create-admin --email ... --display-name ...
+uv run python -m app.manage grant-role --email ... --role administrator
+```
+
+The password comes from `ESHOP_ADMIN_PASSWORD` or a hidden prompt, never from
+arguments; the password policy applies; an existing email is refused; each
+command writes an audit entry with the actor `system:cli`. Both refuse
+`APP_ENV=staging|production` unless `--confirm-shared-environment` is given.
+
+### 7.3 Audit guarantees (SHOP-041)
+
+- One append-only `audit_events` table: actor (user ID or `system:<name>`), action,
+  target type and ID, redacted changes `{field: {before, after}}`, correlation ID,
+  UTC time. `GET /admin/audit` (`audit.read`) filters by actor, action, target and
+  time range with bounded, page-based pagination (newest first).
+- **Same transaction:** `audit.record(session, actor, ...)` never commits; the
+  business change and its audit row commit or roll back together. A successful
+  back-office write creates exactly one entry (a repeated idempotent grant, which
+  changes nothing, creates none); failed or refused writes create none and are
+  logged as security events instead.
+- **Append-only in the database:** UPDATE, DELETE and TRUNCATE are revoked from the
+  application role (migration 0010) and a trigger rejects UPDATE and DELETE for
+  every role, the table owner included. No API route updates or deletes entries.
+  A user with audit history cannot be deleted (no `ON DELETE` action on `actor_id`).
+- **No secrets:** field names are checked against the shared redaction denylist
+  (passwords and hashes, tokens, session and CSRF values, TOTP secrets, recovery
+  codes, API keys, credentials, private keys); matching fields keep their entry with
+  both values `[REDACTED]`, nested values are redacted by key.
+- Every admin write route must be listed in `ADMIN_WRITE_AUDIT_ACTIONS`
+  (`backend/app/modules/admin/audit_actions.py`); an unmapped route fails the build.
 
 ## 8. Input Validation, Injection and XSS
 
