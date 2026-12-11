@@ -32,6 +32,20 @@ describe("AdminPage", () => {
     expect(screen.getByText("Secret")).toBeInTheDocument();
   });
 
+  it("accepts any one of several permissions", async () => {
+    access.loadAdminAccess.mockResolvedValue({
+      displayName: "Ada",
+      permissions: ["audit.read_own"],
+    });
+    render(
+      await AdminPage({
+        permission: ["audit.read", "audit.read_own"],
+        children: "Own audit",
+      }),
+    );
+    expect(screen.getByText("Own audit")).toBeInTheDocument();
+  });
+
   it("shows the 403 view when it is not", async () => {
     access.loadAdminAccess.mockResolvedValue({
       displayName: "Ada",

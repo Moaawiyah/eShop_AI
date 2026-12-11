@@ -6,8 +6,9 @@ not a stored role: every registered user without a back-office role is a custome
 back-office permission. Guard routes with `require_permission` (`app.modules.auth.authorization`),
 never by checking a role name.
 
-SHOP-049 adds Catalog Manager, Order Manager and DevOps Operator: add the `Role` member, its
-`ROLE_PERMISSIONS` entry and a migration that extends the `ck_user_roles_known_role` constraint.
+To add a role: add the `Role` member, its `ROLE_PERMISSIONS` entry and a migration that extends
+the `ck_user_roles_known_role` constraint (SHOP-049 did this for the three roles below). Least
+privilege: a role gets only what its duties need; the rationale per role is in SECURITY.md 7.
 """
 
 from __future__ import annotations
@@ -20,6 +21,9 @@ class Role(StrEnum):
     """Back-office roles (the stored values; keep in sync with the migration's CHECK)."""
 
     ADMINISTRATOR = "administrator"
+    CATALOG_MANAGER = "catalog_manager"
+    ORDER_MANAGER = "order_manager"
+    DEVOPS_OPERATOR = "devops_operator"
 
 
 class Permission(StrEnum):
@@ -32,13 +36,38 @@ class Permission(StrEnum):
     CUSTOMERS_READ = "customers.read"
     CUSTOMERS_WRITE = "customers.write"
     AUDIT_READ = "audit.read"
+    AUDIT_READ_OWN = "audit.read_own"  # the holder's own audit entries only (server-enforced)
     ROLES_MANAGE = "roles.manage"
     DASHBOARD_READ = "dashboard.read"
+    OPS_READ = "ops.read"  # operational dashboards (M7); no route uses it yet
+    OPS_AI = "ops.ai"  # the DevOps AI assistant (M8); no route uses it yet
 
 
 # A plain dict on purpose: tests may swap entries to exercise partial roles.
 ROLE_PERMISSIONS: Mapping[Role, frozenset[Permission]] = {
     Role.ADMINISTRATOR: frozenset(Permission),
+    Role.CATALOG_MANAGER: frozenset(
+        {
+            Permission.CATALOG_READ,
+            Permission.CATALOG_WRITE,
+            Permission.INVENTORY_READ,
+            Permission.INVENTORY_WRITE,
+            Permission.AUDIT_READ_OWN,
+        }
+    ),
+    Role.ORDER_MANAGER: frozenset(
+        {
+            Permission.ORDERS_READ,
+            Permission.ORDERS_WRITE,
+            Permission.CUSTOMERS_READ,
+            Permission.CATALOG_READ,
+            Permission.INVENTORY_READ,
+            Permission.DASHBOARD_READ,
+            Permission.AUDIT_READ_OWN,
+        }
+    ),
+    # No audit access until M7: audit entries hold customer emails and customer changes.
+    Role.DEVOPS_OPERATOR: frozenset({Permission.OPS_READ, Permission.OPS_AI}),
 }
 
 

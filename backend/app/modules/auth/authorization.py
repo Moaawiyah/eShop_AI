@@ -45,11 +45,19 @@ class Actor:
 
 
 class PermissionGuard:
-    """Dependency callable for one permission; the route guard test looks for `permission`."""
+    """Dependency callable for one permission; the route guard test looks for `permission`.
 
-    def __init__(self, permission: Permission, *, recent_reauth: bool = False) -> None:
+    `alternatives` are further permissions that also admit the caller (for example `audit.read`
+    or `audit.read_own`); the handler then narrows what each one may see. `recent_reauth`
+    marks a sensitive change that needs a fresh password or MFA-code check.
+    """
+
+    def __init__(
+        self, permission: Permission, *alternatives: Permission, recent_reauth: bool = False
+    ) -> None:
         self.permission = permission
-        self.recent_reauth = recent_reauth  # sensitive change: needs a fresh password/code check
+        self.accepted = frozenset({permission, *alternatives})
+        self.recent_reauth = recent_reauth
 
     async def __call__(
         self,
@@ -67,7 +75,7 @@ class PermissionGuard:
         reason = None
         if not record.is_staff:
             reason = "not_staff_session"
-        elif self.permission not in granted:
+        elif not self.accepted & granted:
             reason = "missing_permission"
         if reason is not None:
             route = getattr(request.scope.get("route"), "path", "<unmatched>")
@@ -92,12 +100,16 @@ class PermissionGuard:
         return Actor(record.user_id, access.roles, granted, record.id_hash)
 
 
-def require_permission(permission: Permission, *, recent_reauth: bool = False) -> params.Depends:
+def require_permission(
+    permission: Permission, *alternatives: Permission, recent_reauth: bool = False
+) -> params.Depends:
     """Use as `actor: Annotated[Actor, require_permission(Permission.X)]` in a handler.
 
     `recent_reauth=True` marks a sensitive change: besides the permission the session must
     hold a password or MFA-code check younger than `REAUTH_WINDOW_MINUTES`
     (`403 reauthentication_required`).
     """
-    guard: params.Depends = Depends(PermissionGuard(permission, recent_reauth=recent_reauth))
+    guard: params.Depends = Depends(
+        PermissionGuard(permission, *alternatives, recent_reauth=recent_reauth)
+    )
     return guard

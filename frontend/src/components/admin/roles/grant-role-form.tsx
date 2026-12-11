@@ -8,10 +8,10 @@ import { Input } from "@/components/ui/input";
 import { useReauth } from "@/components/auth/reauth-provider";
 import { rolesApi } from "@/lib/admin/api";
 import { adminErrorMessage } from "@/lib/admin/messages";
-import { ADMIN_ROLE } from "@/lib/admin/permissions";
+import { ROLES, roleLabel } from "@/lib/admin/roles";
 import type { AdminUser } from "@/lib/api/models";
 
-/** Looks a user up by exact email, then grants the administrator role. */
+/** Looks a user up by exact email, then grants the chosen role (roles add up). */
 export function GrantRoleForm() {
   const router = useRouter();
   const reauth = useReauth();
@@ -19,6 +19,7 @@ export function GrantRoleForm() {
   const [found, setFound] = useState<AdminUser | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [role, setRole] = useState("administrator");
   const [busy, setBusy] = useState(false);
 
   async function lookUp(event: FormEvent): Promise<void> {
@@ -42,8 +43,8 @@ export function GrantRoleForm() {
     setBusy(true);
     setError(null);
     try {
-      await reauth(() => rolesApi.grantAdministrator(user.id));
-      setNotice(`${user.display_name} is now an administrator.`);
+      await reauth(() => rolesApi.grantRole(user.id, role));
+      setNotice(`${user.display_name} now holds the ${roleLabel(role)} role.`);
       setFound(null);
       setEmail("");
       router.refresh();
@@ -54,7 +55,7 @@ export function GrantRoleForm() {
     }
   }
 
-  const alreadyAdmin = found?.roles.includes(ADMIN_ROLE) ?? false;
+  const alreadyHeld = found?.roles.includes(role) ?? false;
 
   return (
     <section
@@ -62,7 +63,7 @@ export function GrantRoleForm() {
       className="rounded-2xl border bg-card p-5"
     >
       <h2 id="grant-heading" className="text-lg font-semibold">
-        Grant administrator
+        Grant a role
       </h2>
       <form onSubmit={(event) => void lookUp(event)} className="mt-3">
         <label htmlFor="grant-email" className="text-sm font-medium">
@@ -82,6 +83,31 @@ export function GrantRoleForm() {
           </Button>
         </div>
       </form>
+      <fieldset className="mt-4">
+        <legend className="text-sm font-medium">Role to grant</legend>
+        <ul className="mt-1.5 space-y-2">
+          {ROLES.map((info) => (
+            <li key={info.value}>
+              <label className="flex cursor-pointer items-start gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="grant-role"
+                  value={info.value}
+                  checked={role === info.value}
+                  onChange={() => setRole(info.value)}
+                  className="mt-1"
+                />
+                <span>
+                  <span className="font-medium">{info.label}</span>
+                  <span className="block text-muted-foreground">
+                    {info.description}
+                  </span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </fieldset>
       <div role="alert" className="mt-3 text-sm font-medium text-destructive">
         {error}
       </div>
@@ -96,9 +122,9 @@ export function GrantRoleForm() {
               {found.email}
             </p>
           </div>
-          {alreadyAdmin ? (
+          {alreadyHeld ? (
             <p className="text-sm text-muted-foreground">
-              Already an administrator.
+              Already holds the {roleLabel(role)} role.
             </p>
           ) : (
             <Button
@@ -107,7 +133,7 @@ export function GrantRoleForm() {
               disabled={busy}
               onClick={() => void grant(found)}
             >
-              Grant administrator{" "}
+              Grant {roleLabel(role)}{" "}
               <span className="sr-only">to {found.display_name}</span>
             </Button>
           )}

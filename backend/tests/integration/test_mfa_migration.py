@@ -1,4 +1,4 @@
-"""Migration 0014 (SHOP-047, TOTP MFA tables): downgrade, upgrade and cascade behaviour."""
+"""Migration 0015 (SHOP-047, TOTP MFA tables): downgrade, upgrade and cascade behaviour."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ TABLES = {"user_mfa", "mfa_recovery_codes"}
 def test_downgrade_removes_only_the_mfa_tables_and_upgrade_restores_them(
     migrated: Engine,
 ) -> None:
-    run_alembic(migrated, "downgrade", "0013")
+    run_alembic(migrated, "downgrade", "0014")
     try:
-        assert current_revision(migrated) == "0013"
+        assert current_revision(migrated) == "0014"
         existing = set(inspect(migrated).get_table_names())
         assert not (TABLES & existing)
         assert {"users", "audit_events", "user_roles"} <= existing  # nothing else touched

@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { useReauth } from "@/components/auth/reauth-provider";
 import { rolesApi } from "@/lib/admin/api";
 import { adminErrorMessage } from "@/lib/admin/messages";
+import { roleLabel } from "@/lib/admin/roles";
 
 type RevokeRoleDialogProps = {
   userId: number;
@@ -66,12 +67,12 @@ export function RevokeRoleDialog({
         <Button type="button" variant="destructive" size="sm">
           Revoke{" "}
           <span className="sr-only">
-            {role} from {displayName}
+            {roleLabel(role)} from {displayName}
           </span>
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
-        <AlertDialogTitle>Revoke the {role} role?</AlertDialogTitle>
+        <AlertDialogTitle>Revoke the {roleLabel(role)} role?</AlertDialogTitle>
         <AlertDialogDescription>
           {displayName} will lose back-office access and be signed out
           everywhere.

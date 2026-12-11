@@ -1188,8 +1188,9 @@ erDiagram
 
 Migration `0009` adds `user_roles` and `0010` adds `audit_events`. Differences from the
 conceptual diagram: there is no `roles` lookup table, because roles are a code-level enum
-(`app/core/permissions.py`) and the CHECK `ck_user_roles_known_role` lists them (SHOP-049
-extends both); permissions are code-level too.
+(`app/core/permissions.py`) and the CHECK `ck_user_roles_known_role` lists them (SHOP-049,
+migration `0014`, added `catalog_manager`, `order_manager` and `devops_operator`); permissions
+are code-level too.
 
 - `user_roles(user_id FK users ON DELETE CASCADE, role text, granted_by FK users ON DELETE
   SET NULL, granted_at timestamptz)`, primary key `(user_id, role)`, index on `role`. A user
@@ -1219,7 +1220,7 @@ extends both); permissions are code-level too.
 
 ### 7.1.5 MFA Schema (SHOP-047)
 
-Migration `0014`: `user_mfa(user_id PK FK users ON DELETE CASCADE, secret_encrypted text, confirmed_at timestamptz NULL, last_used_step bigint NULL, created_at)` (pending until `confirmed_at`) and `mfa_recovery_codes(id identity, user_id FK CASCADE, code_hash text, used_at timestamptz NULL, created_at, UNIQUE(user_id, code_hash))`. Redis: `eshop:mfa-pending:<SHA-256 of cookie token>` (5 minutes). Session records gain `public_id`, `device` and `reauthenticated_at` (SHOP-047, SHOP-048).
+Migration `0015`: `user_mfa(user_id PK FK users ON DELETE CASCADE, secret_encrypted text, confirmed_at timestamptz NULL, last_used_step bigint NULL, created_at)` (pending until `confirmed_at`) and `mfa_recovery_codes(id identity, user_id FK CASCADE, code_hash text, used_at timestamptz NULL, created_at, UNIQUE(user_id, code_hash))`. Redis: `eshop:mfa-pending:<SHA-256 of cookie token>` (5 minutes). Session records gain `public_id`, `device` and `reauthenticated_at` (SHOP-047, SHOP-048).
 
 ### 7.1.3 Implemented Catalog Administration Schema (SHOP-042)
 

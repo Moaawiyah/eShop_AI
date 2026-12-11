@@ -169,7 +169,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Replace the recovery codes (recent re-authentication); returns them ONCE */
+        /** Replace the recovery codes: needs recent re-authentication AND a current TOTP or recovery code (a password alone must not mint a second factor); returns them ONCE */
         post: operations["auth_mfa_regenerate_recovery_codes"];
         delete?: never;
         options?: never;
@@ -955,7 +955,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search the audit log, newest first (permission `audit.read`) */
+        /** Search the audit log (`audit.read`; `audit.read_own`: own entries only) */
         get: operations["admin_audit_search"];
         put?: never;
         post?: never;
@@ -3329,7 +3329,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaCodeRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -3339,6 +3343,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MfaRecoveryCodesResponse"];
                 };
+            };
+            /** @description Wrong code or password (problem details). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the MFA sign-in expired or the code is wrong. */
             401: {
@@ -3360,6 +3371,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
             /** @description Rate limit exceeded; see Retry-After (problem details). */
             429: {

@@ -193,6 +193,18 @@ describe("product form conversion and validation", () => {
     ]);
   });
 
+  it("rejects a SKU the backend would refuse (lowercase, spaces, too long)", () => {
+    for (const sku of ["lap-1", "LAP 1", "LAP--1", `A${"B".repeat(40)}`]) {
+      const errors = validateProduct({ ...valid, sku }, attributes, {
+        creating: true,
+        requireSpecs: false,
+      });
+      expect(errors.sku, sku).toBe(
+        "Use uppercase letters, digits and single hyphens (up to 40).",
+      );
+    }
+  });
+
   it("requires required specs only when asked, and checks types", () => {
     const empty = { ...valid, specs: {} };
     expect(

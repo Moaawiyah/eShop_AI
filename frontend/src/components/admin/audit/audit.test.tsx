@@ -117,6 +117,31 @@ describe("AuditView table", () => {
   });
 });
 
+describe("own-only audit holders", () => {
+  it("sees a notice and no actor filter", () => {
+    render(
+      <AuditView
+        ownOnly
+        query={{ page: 1 }}
+        result={{ ok: true, data: list([]) }}
+      />,
+    );
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "only the audit entries of your own actions",
+    );
+    expect(screen.queryByLabelText("Actor ID")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Action")).toBeInTheDocument();
+  });
+
+  it("full readers keep the actor filter and see no notice", () => {
+    render(
+      <AuditView query={{ page: 1 }} result={{ ok: true, data: list([]) }} />,
+    );
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Actor ID")).toBeInTheDocument();
+  });
+});
+
 describe("AuditFilters", () => {
   it("pre-fills the fields from the URL state", () => {
     render(

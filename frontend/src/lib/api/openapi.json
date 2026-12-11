@@ -380,8 +380,18 @@
         "tags": [
           "auth"
         ],
-        "summary": "Replace the recovery codes (recent re-authentication); returns them ONCE",
+        "summary": "Replace the recovery codes: needs recent re-authentication AND a current TOTP or recovery code (a password alone must not mint a second factor); returns them ONCE",
         "operationId": "auth_mfa_regenerate_recovery_codes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -392,6 +402,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Wrong code or password (problem details)."
           },
           "401": {
             "description": "Not signed in, or the MFA sign-in expired or the code is wrong."
@@ -407,6 +420,16 @@
           },
           "503": {
             "description": "MFA is not configured on this server (`mfa_not_configured`)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
@@ -3358,7 +3381,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Search the audit log, newest first (permission `audit.read`)",
+        "summary": "Search the audit log (`audit.read`; `audit.read_own`: own entries only)",
         "operationId": "admin_audit_search",
         "parameters": [
           {

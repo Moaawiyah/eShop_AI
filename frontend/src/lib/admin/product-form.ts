@@ -33,6 +33,8 @@ type SpecValue = boolean | number | string;
 
 export const MAX_PRICE_CENTS = 100_000_000;
 export const MAX_IMAGES = 10;
+const SKU = /^[A-Z0-9]+(?:-[A-Z0-9]+)*$/; // the backend's rule (catalog domain)
+const SKU_MAX = 40;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const NUMBER = /^-?\d{1,9}(?:\.\d{1,3})?$/;
 
@@ -160,7 +162,14 @@ export function validateProduct(
   options: { creating: boolean; requireSpecs: boolean },
 ): FormErrors {
   const errors: FormErrors = {};
-  if (options.creating && values.sku.trim() === "") errors.sku = "Required.";
+  if (options.creating) {
+    const sku = values.sku.trim();
+    if (sku === "") errors.sku = "Required.";
+    else if (sku.length > SKU_MAX || !SKU.test(sku)) {
+      errors.sku =
+        "Use uppercase letters, digits and single hyphens (up to 40).";
+    }
+  }
   if (!SLUG.test(values.slug.trim())) {
     errors.slug = "Use lowercase letters, digits and single hyphens.";
   }
