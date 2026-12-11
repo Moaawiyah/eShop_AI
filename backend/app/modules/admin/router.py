@@ -7,7 +7,7 @@ CSRF and Origin protection come from the `/api/v1` router and the middleware.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from math import ceil
 from typing import Annotated, Any
 
@@ -17,7 +17,10 @@ from app.core.permissions import Permission, parse_role
 from app.database.session import SessionDep
 from app.modules.admin.audit_search import search_audit
 from app.modules.admin.catalog_router import brand_router, category_router, product_router
-from app.modules.admin.errors import InvalidTimeRangeError, TargetNotFoundError
+from app.modules.admin.customers_router import router as customers_router
+from app.modules.admin.errors import TargetNotFoundError
+from app.modules.admin.orders_router import router as orders_router
+from app.modules.admin.params import utc_range
 from app.modules.admin.roles import RoleAdministration, StaffPage, UserWithRoles
 from app.modules.admin.schemas import (
     AdminPagination,
@@ -48,6 +51,8 @@ def _no_store(response: Response) -> None:
 
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(_no_store)])
+router.include_router(orders_router)
+router.include_router(customers_router)
 for _catalog_router in (product_router, category_router, brand_router):
     router.include_router(_catalog_router)
 
@@ -156,12 +161,6 @@ async def revoke_role(
     return _user(await service.revoke(actor, user_id, parsed))
 
 
-def _utc(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-
-
 @router.get(
     "/audit",
     operation_id="admin_audit_search",
@@ -185,9 +184,7 @@ async def search_audit_log(
     page: Annotated[int, Query(ge=1, le=10_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> AuditListResponse:
-    start, end = _utc(occurred_from), _utc(occurred_to)
-    if start is not None and end is not None and start > end:
-        raise InvalidTimeRangeError
+    start, end = utc_range(occurred_from, occurred_to)
     filters = audit.AuditFilters(
         actor_id=actor_id,
         action=action,
