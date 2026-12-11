@@ -434,6 +434,125 @@ export interface paths {
         patch: operations["addresses_update"];
         trace?: never;
     };
+    "/api/v1/admin/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search orders, newest first (permission `orders.read`) */
+        get: operations["admin_orders_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{order_number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Order detail with payments, timeline and tracking (permission `orders.read`) */
+        get: operations["admin_orders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{order_number}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move an order to processing, shipped, delivered or cancelled (permission `orders.write`) */
+        post: operations["admin_orders_transition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customer accounts with MASKED personal fields (permission `customers.read`) */
+        get: operations["admin_customers_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customer detail: full email, order totals, addresses (permission `customers.read`) */
+        get: operations["admin_customers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/{user_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable an account and revoke its sessions (permission `customers.write`) */
+        post: operations["admin_customers_disable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/{user_id}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-enable a disabled account (permission `customers.write`) */
+        post: operations["admin_customers_enable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/products": {
         parameters: {
             query?: never;
@@ -973,6 +1092,85 @@ export interface components {
             /** Items */
             items: components["schemas"]["AdminCategory"][];
         };
+        /** AdminOrderCustomer */
+        AdminOrderCustomer: {
+            /** Id */
+            id: number;
+            /** Email */
+            email: string;
+            /** Display Name */
+            display_name: string;
+        };
+        /** AdminOrderDetail */
+        AdminOrderDetail: {
+            /** Order Number */
+            order_number: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending_payment" | "paid" | "payment_failed" | "processing" | "shipped" | "delivered" | "cancelled" | "refunded";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            customer: components["schemas"]["AdminOrderCustomer"] | null;
+            /** Items */
+            items: components["schemas"]["OrderItemResponse"][];
+            /** Subtotal Cents */
+            subtotal_cents: number;
+            /** Shipping Cents */
+            shipping_cents: number;
+            /** Total Cents */
+            total_cents: number;
+            /**
+             * Shipping Method
+             * @enum {string}
+             */
+            shipping_method: "standard" | "express";
+            shipping_address: components["schemas"]["PostalAddress"];
+            /** Tracking Number */
+            tracking_number: string | null;
+            /** Payments */
+            payments: components["schemas"]["PaymentAttemptResponse"][];
+            /** Timeline */
+            timeline: components["schemas"]["TimelineEntry"][];
+            /**
+             * Allowed Transitions
+             * @description Statuses an administrator may move the order to now.
+             */
+            allowed_transitions: ("pending_payment" | "paid" | "payment_failed" | "processing" | "shipped" | "delivered" | "cancelled" | "refunded")[];
+        };
+        /** AdminOrderListResponse */
+        AdminOrderListResponse: {
+            /** Items */
+            items: components["schemas"]["AdminOrderSummary"][];
+            pagination: components["schemas"]["OrderPagination"];
+        };
+        /** AdminOrderSummary */
+        AdminOrderSummary: {
+            /** Order Number */
+            order_number: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending_payment" | "paid" | "payment_failed" | "processing" | "shipped" | "delivered" | "cancelled" | "refunded";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Total Cents */
+            total_cents: number;
+            /** Item Count */
+            item_count: number;
+            /** Tracking Number */
+            tracking_number: string | null;
+            /** @description None only if the account is gone. */
+            customer: components["schemas"]["AdminOrderCustomer"] | null;
+        };
         /** AdminPage */
         AdminPage: {
             /** Page */
@@ -1395,6 +1593,85 @@ export interface components {
             /** Csrf Token */
             csrf_token: string;
         };
+        /**
+         * CustomerAddressResponse
+         * @description Street lines and the recipient name are deliberately omitted.
+         */
+        CustomerAddressResponse: {
+            /** Id */
+            id: number;
+            /** City */
+            city: string;
+            /** Region */
+            region: string | null;
+            /** Postal Code */
+            postal_code: string;
+            /** Country Code */
+            country_code: string;
+            /** Is Default */
+            is_default: boolean;
+        };
+        /** CustomerDetailResponse */
+        CustomerDetailResponse: {
+            /** Id */
+            id: number;
+            /** Email */
+            email: string;
+            /** Display Name */
+            display_name: string;
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Is Staff
+             * @description True for a back-office account (not in the list).
+             */
+            is_staff: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Order Count
+             * @description Orders placed, whatever their status.
+             */
+            order_count: number;
+            /**
+             * Total Spent Cents
+             * @description Paid, processing, shipped and delivered orders.
+             */
+            total_spent_cents: number;
+            /** Addresses */
+            addresses: components["schemas"]["CustomerAddressResponse"][];
+        };
+        /** CustomerListResponse */
+        CustomerListResponse: {
+            /** Items */
+            items: components["schemas"]["CustomerSummaryResponse"][];
+            pagination: components["schemas"]["AdminPagination"];
+        };
+        /** CustomerSummaryResponse */
+        CustomerSummaryResponse: {
+            /** Id */
+            id: number;
+            /**
+             * Masked Email
+             * @description e.g. `j***@example.test`; the full email is in the detail.
+             */
+            masked_email: string;
+            /**
+             * Masked Name
+             * @description e.g. `A*** L***`.
+             */
+            masked_name: string;
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** FacetValue */
         FacetValue: {
             /**
@@ -1685,6 +1962,26 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
+        };
+        /** PaymentAttemptResponse */
+        PaymentAttemptResponse: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "approved" | "declined" | "processing_error";
+            /** Amount Cents */
+            amount_cents: number;
+            /**
+             * Reference
+             * @description Simulator reference; not a real payment reference.
+             */
+            reference: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** PlaceOrderRequest */
         PlaceOrderRequest: {
@@ -2118,6 +2415,20 @@ export interface components {
              */
             simulated: boolean;
             /** Note */
+            note?: string | null;
+        };
+        /** TransitionRequest */
+        TransitionRequest: {
+            /**
+             * Status
+             * @description Target status: processing, shipped, delivered or cancelled.
+             * @enum {string}
+             */
+            status: "pending_payment" | "paid" | "payment_failed" | "processing" | "shipped" | "delivered" | "cancelled" | "refunded";
+            /**
+             * Note
+             * @description Plain text, at most 200 characters; shown on the timeline.
+             */
             note?: string | null;
         };
         /** UserResponse */
@@ -3361,6 +3672,373 @@ export interface operations {
                 content?: never;
             };
             /** @description Address not found (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_orders_list: {
+        parameters: {
+            query?: {
+                /** @description Order number (exact or prefix, 3 to 13 characters) or exact email. */
+                q?: string | null;
+                status?: ("pending_payment" | "paid" | "payment_failed" | "processing" | "shipped" | "delivered" | "cancelled" | "refunded") | null;
+                /** @description Inclusive, UTC (naive = UTC). */
+                from?: string | null;
+                /** @description Exclusive, UTC (naive = UTC). */
+                to?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOrderListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_orders_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description e.g. ES-ABC1234567. */
+                order_number: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOrderDetail"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `order_not_found` (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_orders_transition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description e.g. ES-ABC1234567. */
+                order_number: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransitionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOrderDetail"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `order_not_found` (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_transition` (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_customers_list: {
+        parameters: {
+            query?: {
+                /** @description Exact email. */
+                email?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_customers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerDetailResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `customer_not_found` (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_customers_disable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerDetailResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `customer_not_found` (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `cannot_disable_self` or `last_administrator` (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_customers_enable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerDetailResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `customer_not_found` (problem details). */
             404: {
                 headers: {
                     [name: string]: unknown;

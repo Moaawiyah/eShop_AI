@@ -12,18 +12,17 @@ import math
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.shipping import ShippingMethod
-from app.modules.inventory import InventoryService
 from app.modules.orders import presenters
-from app.modules.orders.domain import OrderStatus, transition
+from app.modules.orders.domain import OrderStatus
 from app.modules.orders.errors import OrderNotFoundError
 from app.modules.orders.models import Order
 from app.modules.orders.repository import OrdersRepository
 from app.modules.orders.schemas import OrderDetailResponse, OrderListResponse
 from app.modules.orders.tracking import RecordedEvent, build_timeline
+from app.modules.orders.transitions import OrderTransitions
 from app.modules.payments import PaymentsService
 
 logger = logging.getLogger(__name__)
-RESTOCKED_STATUSES = frozenset({OrderStatus.PAID, OrderStatus.PROCESSING})
 
 
 class OrdersService:
@@ -31,7 +30,7 @@ class OrdersService:
         self._session = session
         self._repository = OrdersRepository(session)
         self._payments = PaymentsService(session)
-        self._inventory = InventoryService(session)
+        self._transitions = OrderTransitions(session, self._repository)
 
     async def list_orders(self, user_id: int, page: int, page_size: int) -> OrderListResponse:
         orders, total = await self._repository.page(user_id, page_size, (page - 1) * page_size)
@@ -58,15 +57,9 @@ class OrdersService:
         order = await self._repository.by_number(user_id, order_number, lock=True)
         if order is None:
             raise OrderNotFoundError
-        previous = OrderStatus(order.status)
-        target = transition(previous, OrderStatus.CANCELLED)  # `invalid_transition` otherwise
-        if previous in RESTOCKED_STATUSES:
-            items = (await self._repository.items([order.id]))[order.id]
-            await self._inventory.restock_for_order(
-                {i.product_id: i.quantity for i in items}, order.id
-            )
-        order.status = target.value
-        self._repository.add_event(order.id, order.status, "Cancelled by the customer")
+        previous = await self._transitions.apply(
+            order, OrderStatus.CANCELLED, "Cancelled by the customer"
+        )  # `invalid_transition` when the state machine refuses
         await self._session.commit()
         logger.info(
             "Order cancelled (order_number=%s previous_status=%s)",

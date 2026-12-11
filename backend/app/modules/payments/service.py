@@ -3,12 +3,24 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.payments.domain import PaymentOutcome, PaymentResult
 from app.modules.payments.models import SimulatedPayment
+
+
+@dataclass(frozen=True, slots=True)
+class PaymentAttempt:
+    """One simulated attempt (no card data exists)."""
+
+    outcome: PaymentOutcome
+    amount_cents: int
+    reference: str
+    created_at: datetime
 
 
 class PaymentsService:
@@ -37,3 +49,17 @@ class PaymentsService:
             .order_by(SimulatedPayment.id)
         )
         return {order_id: PaymentOutcome(outcome) for order_id, outcome in rows}  # last wins
+
+    async def attempts(self, order_id: int) -> list[PaymentAttempt]:
+        """Every simulated attempt of the order, oldest first (back-office detail view)."""
+        rows = await self._session.scalars(
+            select(SimulatedPayment)
+            .where(SimulatedPayment.order_id == order_id)
+            .order_by(SimulatedPayment.id)
+        )
+        return [
+            PaymentAttempt(
+                PaymentOutcome(p.outcome), p.amount_cents, p.simulator_reference, p.created_at
+            )
+            for p in rows
+        ]

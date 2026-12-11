@@ -25,6 +25,24 @@ class LastAdministratorError(AppError):
         super().__init__("At least one active administrator must remain.")
 
 
+class CustomerNotFoundError(AppError):
+    status_code = 404
+    code = "customer_not_found"
+    title = "Customer not found"
+
+    def __init__(self) -> None:
+        super().__init__("No such account.")
+
+
+class CannotDisableSelfError(AppError):
+    status_code = 409
+    code = "cannot_disable_self"
+    title = "Cannot disable your own account"
+
+    def __init__(self) -> None:
+        super().__init__("You cannot disable the account you are signed in with.")
+
+
 class InvalidTimeRangeError(AppError):
     status_code = 422
     code = "invalid_time_range"
