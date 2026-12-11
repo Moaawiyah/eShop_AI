@@ -31,6 +31,33 @@ describe("dollar input conversion", () => {
     }
   });
 
+  it("is exact for amounts that float maths gets wrong", () => {
+    expect(parseDollarsToCents("19.99")).toBe(1999);
+    expect(parseDollarsToCents("0.1")).toBe(10);
+    expect(parseDollarsToCents("0.29")).toBe(29);
+    expect(parseDollarsToCents("1.15")).toBe(115);
+    expect(parseDollarsToCents("4.35")).toBe(435);
+    expect(parseDollarsToCents("0")).toBe(0);
+  });
+
+  it("rejects exponents, negatives, signs and more than 2 decimals", () => {
+    for (const text of [
+      "1e3",
+      "1E3",
+      "-0.5",
+      "+5",
+      "0.001",
+      "19.999",
+      "1.",
+      "NaN",
+      "Infinity",
+      "0x10",
+      "1 000",
+    ]) {
+      expect(parseDollarsToCents(text)).toBeNull();
+    }
+  });
+
   it("round-trips cents through the input representation", () => {
     for (const cents of [0, 7, 100, 1250, 149999]) {
       expect(parseDollarsToCents(centsToDollarInput(cents))).toBe(cents);
