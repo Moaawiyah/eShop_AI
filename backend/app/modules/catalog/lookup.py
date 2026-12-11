@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.catalog.domain import ProductStatus
 from app.modules.catalog.models import Brand, Product, ProductImage
+from app.modules.catalog.presenters import image_url
 from app.modules.catalog.repository import CatalogRepository
 from app.modules.inventory import Availability, availability_rows
 
@@ -73,6 +74,6 @@ def _info(
         price_cents=product.price_cents,
         is_active=product.status == ProductStatus.ACTIVE.value,
         availability=availability,
-        image_url=f"/{image.storage_key}" if image else None,
+        image_url=image_url(image.storage_key) if image else None,
         image_alt=image.alt_text if image else None,
     )

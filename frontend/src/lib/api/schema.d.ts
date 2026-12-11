@@ -434,6 +434,179 @@ export interface paths {
         patch: operations["addresses_update"];
         trace?: never;
     };
+    "/api/v1/admin/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search and filter products of every status (`catalog.read`) */
+        get: operations["admin_products_list"];
+        put?: never;
+        /** Create a draft product (`catalog.write`) */
+        post: operations["admin_products_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/{product_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Product detail with exact stock (`catalog.read`) */
+        get: operations["admin_products_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a product; needs the current `updated_at` (`catalog.write`) */
+        patch: operations["admin_products_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/products/{product_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish, archive or restore a product (`catalog.write`) */
+        post: operations["admin_products_change_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Category tree with archived nodes and attributes (`catalog.read`) */
+        get: operations["admin_categories_list"];
+        put?: never;
+        /** Create a category, last among its siblings (`catalog.write`) */
+        post: operations["admin_categories_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/categories/{category_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename a category or change its slug (`catalog.write`) */
+        patch: operations["admin_categories_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/categories/{category_id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reorder among siblings or move under another parent (`catalog.write`) */
+        post: operations["admin_categories_move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/categories/{category_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive a category without active products (`catalog.write`) */
+        post: operations["admin_categories_archive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/categories/{category_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived category (`catalog.write`) */
+        post: operations["admin_categories_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/categories/{category_id}/attributes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the category's own attribute schema (`catalog.write`) */
+        put: operations["admin_categories_set_attributes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/brands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Brands for filters (permission `catalog.read`) */
+        get: operations["admin_brands_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users": {
         parameters: {
             query?: never;
@@ -628,6 +801,78 @@ export interface components {
             /** Is Default */
             is_default?: boolean | null;
         };
+        /** AdminAttribute */
+        AdminAttribute: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /**
+             * Data Type
+             * @enum {string}
+             */
+            data_type: "numeric" | "text" | "boolean";
+            /** Unit */
+            unit: string | null;
+            /** Filterable */
+            filterable: boolean;
+            /** Comparable */
+            comparable: boolean;
+            /** Required */
+            required: boolean;
+        };
+        /** AdminBrand */
+        AdminBrand: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+        };
+        /** AdminCategory */
+        AdminCategory: {
+            /** Id */
+            id: number;
+            /** Parent Id */
+            parent_id: number | null;
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /** Depth */
+            depth: number;
+            /** Sort Order */
+            sort_order: number;
+            /** Archived */
+            archived: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Attributes
+             * @description Own attributes (not inherited).
+             */
+            attributes: components["schemas"]["AdminAttribute"][];
+            /** Children */
+            children: components["schemas"]["AdminCategory"][];
+        };
+        /** AdminCategoryTree */
+        AdminCategoryTree: {
+            /** Items */
+            items: components["schemas"]["AdminCategory"][];
+        };
+        /** AdminPage */
+        AdminPage: {
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total Items */
+            total_items: number;
+            /** Total Pages */
+            total_pages: number;
+        };
         /** AdminPagination */
         AdminPagination: {
             /** Page */
@@ -638,6 +883,87 @@ export interface components {
             total_items: number;
             /** Total Pages */
             total_pages: number;
+        };
+        /** AdminProduct */
+        AdminProduct: {
+            /** Id */
+            id: number;
+            /** Sku */
+            sku: string;
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /** Brand */
+            brand: string;
+            /** Category Id */
+            category_id: number;
+            /** Category Name */
+            category_name: string;
+            /** Price Cents */
+            price_cents: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "active" | "archived";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Description */
+            description: string;
+            /** Brand Slug */
+            brand_slug: string;
+            /** List Price Cents */
+            list_price_cents: number | null;
+            /** Specifications */
+            specifications: {
+                [key: string]: boolean | number | string;
+            };
+            /** Images */
+            images: components["schemas"]["Image"][];
+            /**
+             * On Hand
+             * @description Exact stock (back office only).
+             */
+            on_hand?: number | null;
+        };
+        /** AdminProductList */
+        AdminProductList: {
+            /** Items */
+            items: components["schemas"]["AdminProductSummary"][];
+            pagination: components["schemas"]["AdminPage"];
+        };
+        /** AdminProductSummary */
+        AdminProductSummary: {
+            /** Id */
+            id: number;
+            /** Sku */
+            sku: string;
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /** Brand */
+            brand: string;
+            /** Category Id */
+            category_id: number;
+            /** Category Name */
+            category_name: string;
+            /** Price Cents */
+            price_cents: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "active" | "archived";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** AdminUserListResponse */
         AdminUserListResponse: {
@@ -680,6 +1006,35 @@ export interface components {
             /** Values */
             values: components["schemas"]["FacetValue"][];
         };
+        /** AttributeInput */
+        AttributeInput: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /**
+             * Data Type
+             * @enum {string}
+             */
+            data_type: "numeric" | "text" | "boolean";
+            /** Unit */
+            unit?: string | null;
+            /**
+             * Filterable
+             * @default false
+             */
+            filterable: boolean;
+            /**
+             * Comparable
+             * @default false
+             */
+            comparable: boolean;
+            /**
+             * Required
+             * @default false
+             */
+            required: boolean;
+        };
         /** AttributeSchema */
         AttributeSchema: {
             /** Key */
@@ -697,6 +1052,20 @@ export interface components {
             filterable: boolean;
             /** Comparable */
             comparable: boolean;
+        };
+        /**
+         * AttributesReplace
+         * @description The category's own attributes in display order (position = sort order).
+         */
+        AttributesReplace: {
+            /**
+             * Updated At
+             * Format: date-time
+             * @description `updated_at` of the record as last read; a mismatch gives 409.
+             */
+            updated_at: string;
+            /** Attributes */
+            attributes: components["schemas"]["AttributeInput"][];
         };
         /** AuditActorResponse */
         AuditActorResponse: {
@@ -818,6 +1187,15 @@ export interface components {
              */
             shipping_options: components["schemas"]["ShippingOption"][];
         };
+        /** CategoryCreate */
+        CategoryCreate: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /** Parent Id */
+            parent_id?: number | null;
+        };
         /** CategoryDetailResponse */
         CategoryDetailResponse: {
             /** Slug */
@@ -836,6 +1214,22 @@ export interface components {
              * @description Own and inherited attributes.
              */
             attributes: components["schemas"]["AttributeSchema"][];
+        };
+        /** CategoryMove */
+        CategoryMove: {
+            /**
+             * Updated At
+             * Format: date-time
+             * @description `updated_at` of the record as last read; a mismatch gives 409.
+             */
+            updated_at: string;
+            /** Parent Id */
+            parent_id?: number | null;
+            /**
+             * Position
+             * @description Index among the new siblings; clamped.
+             */
+            position: number;
         };
         /** CategoryNode */
         CategoryNode: {
@@ -857,6 +1251,28 @@ export interface components {
         CategoryTreeResponse: {
             /** Items */
             items: components["schemas"]["CategoryNode"][];
+        };
+        /** CategoryUpdate */
+        CategoryUpdate: {
+            /**
+             * Updated At
+             * Format: date-time
+             * @description `updated_at` of the record as last read; a mismatch gives 409.
+             */
+            updated_at: string;
+            /** Slug */
+            slug?: string | null;
+            /** Name */
+            name?: string | null;
+        };
+        /** CategoryVersion */
+        CategoryVersion: {
+            /**
+             * Updated At
+             * Format: date-time
+             * @description `updated_at` of the record as last read; a mismatch gives 409.
+             */
+            updated_at: string;
         };
         /** CsrfResponse */
         CsrfResponse: {
@@ -910,7 +1326,7 @@ export interface components {
         Image: {
             /**
              * Url
-             * @description Path relative to the storefront origin.
+             * @description Site-relative path, or an https URL of an allow-listed image host.
              */
             url: string;
             /** Alt Text */
@@ -919,6 +1335,23 @@ export interface components {
             license: string;
             /** Attribution */
             attribution: string;
+        };
+        /** ImageInput */
+        ImageInput: {
+            /**
+             * Url
+             * @description `/demo/...` asset path or allow-listed https URL.
+             */
+            url: string;
+            /** Alt Text */
+            alt_text: string;
+            /** Attribution */
+            attribution: string;
+            /**
+             * License
+             * @default Unspecified
+             */
+            license: string;
         };
         /** LivenessResponse */
         LivenessResponse: {
@@ -1144,6 +1577,40 @@ export interface components {
             /** Max Cents */
             max_cents: number | null;
         };
+        /** ProductCreate */
+        ProductCreate: {
+            /** Sku */
+            sku: string;
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Brand
+             * @description Brand name; created if new.
+             */
+            brand: string;
+            /** Category Id */
+            category_id: number;
+            /**
+             * Price Cents
+             * @description Integer USD cents.
+             */
+            price_cents: number;
+            /** List Price Cents */
+            list_price_cents?: number | null;
+            /** Specifications */
+            specifications?: {
+                [key: string]: boolean | number | string;
+            };
+            /** Images */
+            images?: components["schemas"]["ImageInput"][];
+        };
         /** ProductDetailResponse */
         ProductDetailResponse: {
             /**
@@ -1207,6 +1674,20 @@ export interface components {
             pagination: components["schemas"]["Pagination"];
             facets: components["schemas"]["Facets"];
         };
+        /** ProductStatusChange */
+        ProductStatusChange: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "active" | "archived";
+            /**
+             * Updated At
+             * Format: date-time
+             * @description `updated_at` of the record as last read; a mismatch gives 409.
+             */
+            updated_at: string;
+        };
         /** ProductSummary */
         ProductSummary: {
             /**
@@ -1237,6 +1718,38 @@ export interface components {
             availability: "in_stock" | "low_stock" | "out_of_stock";
             rating: components["schemas"]["RatingSummary"];
             image: components["schemas"]["Image"] | null;
+        };
+        /**
+         * ProductUpdate
+         * @description Only the fields present change; `specifications` and `images` replace the full set.
+         */
+        ProductUpdate: {
+            /**
+             * Updated At
+             * Format: date-time
+             * @description `updated_at` of the record as last read; a mismatch gives 409.
+             */
+            updated_at: string;
+            /** Slug */
+            slug?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Brand */
+            brand?: string | null;
+            /** Category Id */
+            category_id?: number | null;
+            /** Price Cents */
+            price_cents?: number | null;
+            /** List Price Cents */
+            list_price_cents?: number | null;
+            /** Specifications */
+            specifications?: {
+                [key: string]: boolean | number | string;
+            } | null;
+            /** Images */
+            images?: components["schemas"]["ImageInput"][] | null;
         };
         /** ProfileResponse */
         ProfileResponse: {
@@ -2657,6 +3170,717 @@ export interface operations {
             };
             /** @description Invalid request (problem details). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_products_list: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                status?: ("draft" | "active" | "archived") | null;
+                category_id?: number | null;
+                brand?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProductList"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or catalog data (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_products_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown product or category (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale `updated_at` or a business-rule conflict (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or catalog data (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_products_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown product or category (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or catalog data (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_products_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown product or category (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale `updated_at` or a business-rule conflict (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or catalog data (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_products_change_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductStatusChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProduct"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown product or category (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale `updated_at` or a business-rule conflict (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or catalog data (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_categories_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCategoryTree"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_categories_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCategory"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown product or category (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale `updated_at` or a business-rule conflict (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or catalog data (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_categories_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCategory"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown product or category (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale `updated_at` or a business-rule conflict (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or catalog data (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_categories_move: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryMove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCategory"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown product or category (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale `updated_at` or a business-rule conflict (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or catalog data (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_categories_archive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryVersion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCategory"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown product or category (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale `updated_at` or a business-rule conflict (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or catalog data (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_categories_restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryVersion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCategory"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown product or category (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale `updated_at` or a business-rule conflict (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or catalog data (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_categories_set_attributes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttributesReplace"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCategory"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown product or category (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale `updated_at` or a business-rule conflict (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or catalog data (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_brands_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminBrand"][];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
