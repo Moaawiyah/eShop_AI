@@ -57,6 +57,14 @@ class Order(Base):
         UniqueConstraint("user_id", "idempotency_key"),
         # Order history of a customer, newest first (FR-ORD-004).
         Index("ix_orders_user_id_created_at", "user_id", "created_at"),
+        # Back-office search (SHOP-044): status filter, date range, order-number prefix.
+        Index("ix_orders_status_created_at", "status", "created_at"),
+        Index("ix_orders_created_at", "created_at"),
+        Index(
+            "ix_orders_order_number_pattern",
+            "order_number",
+            postgresql_ops={"order_number": "text_pattern_ops"},
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)

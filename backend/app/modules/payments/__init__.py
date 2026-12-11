@@ -5,10 +5,11 @@ Public interface (ARCHITECTURE 3.3): `PaymentAuthorizer` (the port), `PaymentSim
 """
 
 from app.modules.payments.domain import PaymentAuthorizer, PaymentOutcome, PaymentResult
-from app.modules.payments.service import PaymentsService
+from app.modules.payments.service import PaymentAttempt, PaymentsService
 from app.modules.payments.simulator import PaymentSimulator
 
 __all__ = [
+    "PaymentAttempt",
     "PaymentAuthorizer",
     "PaymentOutcome",
     "PaymentResult",
