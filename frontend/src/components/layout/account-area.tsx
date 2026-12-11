@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Session } from "@/lib/api/models";
+import { isStaff } from "@/lib/admin/permissions";
 import { getSession } from "@/lib/auth/session";
 
 import { AccountMenu } from "./account-menu";
@@ -11,7 +12,17 @@ import { AccountMenu } from "./account-menu";
 /** Pure view of the session state (testable without the server). */
 export function AccountAreaView({ session }: { session: Session | null }) {
   if (session?.authenticated && session.user) {
-    return <AccountMenu displayName={session.user.display_name} />;
+    const staff = isStaff(session);
+    return (
+      <div className="flex items-center gap-1">
+        {staff ? (
+          <Button asChild variant="ghost" size="lg">
+            <Link href="/admin">Admin</Link>
+          </Button>
+        ) : null}
+        <AccountMenu displayName={session.user.display_name} staff={staff} />
+      </div>
+    );
   }
   return (
     <div className="flex items-center gap-1">
