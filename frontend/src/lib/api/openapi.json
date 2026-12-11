@@ -3088,6 +3088,56 @@
         }
       }
     },
+    "/api/v1/admin/dashboard": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Dashboard KPIs for a UTC period (permission `dashboard.read`)",
+        "operationId": "admin_dashboard",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "all"
+              ],
+              "type": "string",
+              "description": "Window on `orders.created_at`.",
+              "default": "30d",
+              "title": "Period"
+            },
+            "description": "Window on `orders.created_at`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "422": {
+            "description": "Invalid request (problem details)."
+          }
+        }
+      }
+    },
     "/api/v1/admin/inventory": {
       "get": {
         "tags": [
@@ -5606,6 +5656,139 @@
         ],
         "title": "CustomerSummaryResponse"
       },
+      "DashboardResponse": {
+        "properties": {
+          "period": {
+            "type": "string",
+            "enum": [
+              "7d",
+              "30d",
+              "90d",
+              "all"
+            ],
+            "title": "Period"
+          },
+          "window_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Start",
+            "description": "Inclusive UTC start; null for `all`."
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "revenue_cents": {
+            "type": "integer",
+            "title": "Revenue Cents"
+          },
+          "order_count": {
+            "type": "integer",
+            "title": "Order Count"
+          },
+          "average_order_value_cents": {
+            "type": "integer",
+            "title": "Average Order Value Cents",
+            "description": "revenue // orders, rounded down; 0 if none."
+          },
+          "excluded_orders": {
+            "$ref": "#/components/schemas/ExcludedOrders"
+          },
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/DayRevenue"
+            },
+            "type": "array",
+            "title": "Daily",
+            "description": "Revenue orders per UTC day (last 90 days max)."
+          },
+          "inventory": {
+            "$ref": "#/components/schemas/InventoryAttention"
+          },
+          "imports": {
+            "$ref": "#/components/schemas/ImportsStatus"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "period",
+          "window_start",
+          "generated_at",
+          "revenue_cents",
+          "order_count",
+          "average_order_value_cents",
+          "excluded_orders",
+          "daily",
+          "inventory",
+          "imports"
+        ],
+        "title": "DashboardResponse"
+      },
+      "DayRevenue": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date",
+            "description": "UTC calendar day."
+          },
+          "revenue_cents": {
+            "type": "integer",
+            "title": "Revenue Cents"
+          },
+          "order_count": {
+            "type": "integer",
+            "title": "Order Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "date",
+          "revenue_cents",
+          "order_count"
+        ],
+        "title": "DayRevenue"
+      },
+      "ExcludedOrders": {
+        "properties": {
+          "pending_payment": {
+            "type": "integer",
+            "title": "Pending Payment"
+          },
+          "payment_failed": {
+            "type": "integer",
+            "title": "Payment Failed"
+          },
+          "cancelled": {
+            "type": "integer",
+            "title": "Cancelled"
+          },
+          "refunded": {
+            "type": "integer",
+            "title": "Refunded"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pending_payment",
+          "payment_failed",
+          "cancelled",
+          "refunded"
+        ],
+        "title": "ExcludedOrders",
+        "description": "Orders in the period that are NOT revenue, by status (visible, never summed)."
+      },
       "FacetValue": {
         "properties": {
           "value": {
@@ -5767,6 +5950,54 @@
           "attribution"
         ],
         "title": "ImageInput"
+      },
+      "ImportsStatus": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "not_available",
+            "title": "Status",
+            "default": "not_available"
+          },
+          "available_from": {
+            "type": "string",
+            "const": "M5",
+            "title": "Available From",
+            "default": "M5"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ImportsStatus",
+        "description": "Placeholder until the import pipeline ships in M5; never fabricated jobs."
+      },
+      "InventoryAttention": {
+        "properties": {
+          "low_stock_count": {
+            "type": "integer",
+            "title": "Low Stock Count"
+          },
+          "out_of_stock_count": {
+            "type": "integer",
+            "title": "Out Of Stock Count"
+          },
+          "urgent": {
+            "items": {
+              "$ref": "#/components/schemas/UrgentProductResponse"
+            },
+            "type": "array",
+            "title": "Urgent",
+            "description": "Out of stock first, then fewest left."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "low_stock_count",
+          "out_of_stock_count",
+          "urgent"
+        ],
+        "title": "InventoryAttention"
       },
       "LivenessResponse": {
         "properties": {
@@ -7627,6 +7858,49 @@
           "status"
         ],
         "title": "TransitionRequest"
+      },
+      "UrgentProductResponse": {
+        "properties": {
+          "product_id": {
+            "type": "integer",
+            "title": "Product Id"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "availability": {
+            "type": "string",
+            "enum": [
+              "low_stock",
+              "out_of_stock"
+            ],
+            "title": "Availability"
+          },
+          "on_hand": {
+            "type": "integer",
+            "title": "On Hand"
+          },
+          "low_stock_threshold": {
+            "type": "integer",
+            "title": "Low Stock Threshold"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product_id",
+          "sku",
+          "name",
+          "availability",
+          "on_hand",
+          "low_stock_threshold"
+        ],
+        "title": "UrgentProductResponse"
       },
       "UserResponse": {
         "properties": {

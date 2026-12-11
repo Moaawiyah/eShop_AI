@@ -70,3 +70,6 @@ export type AdminUserList = Schemas["AdminUserListResponse"];
 export type AdminPagination = Schemas["AdminPagination"];
 export type AuditEvent = Schemas["AuditEventResponse"];
 export type AuditList = Schemas["AuditListResponse"];
+export type Dashboard = Schemas["DashboardResponse"];
+export type DashboardPeriod = Dashboard["period"];
+export type DashboardDay = Schemas["DayRevenue"];

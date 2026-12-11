@@ -795,6 +795,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dashboard KPIs for a UTC period (permission `dashboard.read`) */
+        get: operations["admin_dashboard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/inventory": {
         parameters: {
             query?: never;
@@ -1672,6 +1689,68 @@ export interface components {
              */
             created_at: string;
         };
+        /** DashboardResponse */
+        DashboardResponse: {
+            /**
+             * Period
+             * @enum {string}
+             */
+            period: "7d" | "30d" | "90d" | "all";
+            /**
+             * Window Start
+             * @description Inclusive UTC start; null for `all`.
+             */
+            window_start: string | null;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Revenue Cents */
+            revenue_cents: number;
+            /** Order Count */
+            order_count: number;
+            /**
+             * Average Order Value Cents
+             * @description revenue // orders, rounded down; 0 if none.
+             */
+            average_order_value_cents: number;
+            excluded_orders: components["schemas"]["ExcludedOrders"];
+            /**
+             * Daily
+             * @description Revenue orders per UTC day (last 90 days max).
+             */
+            daily: components["schemas"]["DayRevenue"][];
+            inventory: components["schemas"]["InventoryAttention"];
+            imports: components["schemas"]["ImportsStatus"];
+        };
+        /** DayRevenue */
+        DayRevenue: {
+            /**
+             * Date
+             * Format: date
+             * @description UTC calendar day.
+             */
+            date: string;
+            /** Revenue Cents */
+            revenue_cents: number;
+            /** Order Count */
+            order_count: number;
+        };
+        /**
+         * ExcludedOrders
+         * @description Orders in the period that are NOT revenue, by status (visible, never summed).
+         */
+        ExcludedOrders: {
+            /** Pending Payment */
+            pending_payment: number;
+            /** Payment Failed */
+            payment_failed: number;
+            /** Cancelled */
+            cancelled: number;
+            /** Refunded */
+            refunded: number;
+        };
         /** FacetValue */
         FacetValue: {
             /**
@@ -1745,6 +1824,36 @@ export interface components {
              * @default Unspecified
              */
             license: string;
+        };
+        /**
+         * ImportsStatus
+         * @description Placeholder until the import pipeline ships in M5; never fabricated jobs.
+         */
+        ImportsStatus: {
+            /**
+             * Status
+             * @default not_available
+             * @constant
+             */
+            status: "not_available";
+            /**
+             * Available From
+             * @default M5
+             * @constant
+             */
+            available_from: "M5";
+        };
+        /** InventoryAttention */
+        InventoryAttention: {
+            /** Low Stock Count */
+            low_stock_count: number;
+            /** Out Of Stock Count */
+            out_of_stock_count: number;
+            /**
+             * Urgent
+             * @description Out of stock first, then fewest left.
+             */
+            urgent: components["schemas"]["UrgentProductResponse"][];
         };
         /** LivenessResponse */
         LivenessResponse: {
@@ -2430,6 +2539,24 @@ export interface components {
              * @description Plain text, at most 200 characters; shown on the timeline.
              */
             note?: string | null;
+        };
+        /** UrgentProductResponse */
+        UrgentProductResponse: {
+            /** Product Id */
+            product_id: number;
+            /** Sku */
+            sku: string;
+            /** Name */
+            name: string;
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "low_stock" | "out_of_stock";
+            /** On Hand */
+            on_hand: number;
+            /** Low Stock Threshold */
+            low_stock_threshold: number;
         };
         /** UserResponse */
         UserResponse: {
@@ -4995,6 +5122,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_dashboard: {
+        parameters: {
+            query?: {
+                /** @description Window on `orders.created_at`. */
+                period?: "7d" | "30d" | "90d" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardResponse"];
                 };
             };
             /** @description Not signed in (problem details). */
