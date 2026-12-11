@@ -1,6 +1,6 @@
 import { test as base, expect, type Page } from "@playwright/test";
 
-import { registerViaApi, signInViaApi } from "./api";
+import { ANONYMOUS, registerViaApi, signInViaApi } from "./api";
 import { discoverCatalog, type CatalogFacts } from "./catalog";
 import { newCustomer, type Customer } from "./env";
 import { hydrateOnNavigation } from "./hydration";
@@ -20,14 +20,14 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
   catalog: [
     async ({ playwright }, use, workerInfo) => {
       const baseURL = workerInfo.project.use.baseURL;
-      const api = await playwright.request.newContext({ baseURL });
+      const api = await playwright.request.newContext({ baseURL, storageState: ANONYMOUS });
       await use(await discoverCatalog(api));
       await api.dispose();
     },
     { scope: "worker" },
   ],
   customer: async ({ playwright, baseURL }, use) => {
-    const api = await playwright.request.newContext({ baseURL });
+    const api = await playwright.request.newContext({ baseURL, storageState: ANONYMOUS });
     const customer = newCustomer();
     await registerViaApi(api, baseURL ?? "", customer);
     await api.dispose();
