@@ -42,6 +42,6 @@ the agent rules below and never overrides `CLAUDE.md`.
 
 ## 3. Current Milestone
 
-M3 — Customer Authentication, Storefront, Search, Cart and Simulated Checkout. M2 closed on 2026-12-01 with the
-owner's approval. Implement only approved M3 tasks within their roadmap scope; do not start
-M4 before the owner accepts M3.
+M4 — Admin Dashboard, Inventory, Order Management and Auditing. M3 closed on 2026-12-11 with the
+owner's approval. Implement only approved M4 tasks within their roadmap scope; do not start
+M5 before the owner accepts M4.

@@ -6,8 +6,8 @@
 | Version | 0.2 — Draft |
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-002, SHOP-003, SHOP-004, SHOP-006, SHOP-007, SHOP-008, SHOP-009, SHOP-124 |
-| Current milestone | M3 — Customer Authentication, Storefront, Search, Cart and Simulated Checkout |
-| Last updated | 2026-12-05 |
+| Current milestone | M4 — Admin Dashboard, Inventory, Order Management and Auditing |
+| Last updated | 2026-12-11 |
 | Related | `docs/PRD.md` v0.3, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/rules/` |
 
 > **Implementation status:** M0 is closed (2026-11-28): SHOP-001 to
@@ -16,9 +16,11 @@
 > documents and the start of M1. M1 is closed (2026-12-01): all M1 tasks
 > are done and the project owner approved the final acceptance and the
 > start of M2. M2 is closed (2026-12-01): all M2 tasks are done and the
-> project owner approved the final acceptance and the start of M3. M3 is in
-> progress; the Status column of the M3 table (section 7) shows which tasks
-> are done. Everything from M4 onwards is **planned**.
+> project owner approved the final acceptance and the start of M3. M3 is
+> closed (2026-12-11): all M3 tasks are done and the project owner approved
+> the final acceptance, accepted ADR-0012 to ADR-0014 and approved the start
+> of M4. M4 is in progress; the Status column of the M4 table (section 7)
+> shows which tasks are done. Everything from M5 onwards is **planned**.
 
 ## 1. How to Read This Roadmap
 
@@ -552,19 +554,19 @@ Each milestone adds its own criteria below.
 - **Scope:** in: RBAC, audit service, admin UI and APIs. Out: imports and
   background jobs (M5).
 
-| ID | Task | Track | Priority | Effort | Depends on |
-|---|---|---|---|---|---|
-| SHOP-040 | RBAC: roles, permissions, authorization dependencies, object-level checks, role assignment; admin route sweep test | MVP | Highest | 2.5 | SHOP-039 |
-| SHOP-041 | Audit logging service: append-only entries with actor, action, target and redacted changes; audit search | MVP | Highest | 2 | SHOP-040 |
-| SHOP-042 | Admin product and category management with attribute schema validation; archive over delete | MVP | Highest | 4 | SHOP-040, SHOP-041 |
-| SHOP-043 | Inventory management: movements with reasons, low-stock threshold | MVP | High | 2 | SHOP-042 |
-| SHOP-044 | Admin order management and customer views (masked personal fields, disable account) | MVP | High | 2.5 | SHOP-041 |
-| SHOP-045 | Admin dashboard KPIs (revenue, orders, AOV, low stock, import status placeholder until M5) | MVP | Medium | 2 | SHOP-043, SHOP-044 |
-| SHOP-046 | End-to-end tests for AW-01, AW-05, AW-06 and AW-07 | MVP | High | 2 | SHOP-045 |
-| SHOP-047 | TOTP multi-factor authentication for back-office users | ADV | Low | 2 | SHOP-040 |
-| SHOP-048 | Session management: view and revoke active sessions | ADV | Low | 1 | SHOP-031 |
-| SHOP-049 | Fine-grained roles: Catalog Manager, Order Manager, DevOps Operator | ADV | Medium | 1.5 | SHOP-040 |
-| SHOP-050 | Dashboard trends, top products and category performance | ADV | Low | 1.5 | SHOP-045 |
+| ID | Task | Track | Priority | Effort | Depends on | Status |
+|---|---|---|---|---|---|---|
+| SHOP-040 | RBAC: roles, permissions, authorization dependencies, object-level checks, role assignment; admin route sweep test | MVP | Highest | 2.5 | SHOP-039 | To do |
+| SHOP-041 | Audit logging service: append-only entries with actor, action, target and redacted changes; audit search | MVP | Highest | 2 | SHOP-040 | To do |
+| SHOP-042 | Admin product and category management with attribute schema validation; archive over delete | MVP | Highest | 4 | SHOP-040, SHOP-041 | To do |
+| SHOP-043 | Inventory management: movements with reasons, low-stock threshold | MVP | High | 2 | SHOP-042 | To do |
+| SHOP-044 | Admin order management and customer views (masked personal fields, disable account) | MVP | High | 2.5 | SHOP-041 | To do |
+| SHOP-045 | Admin dashboard KPIs (revenue, orders, AOV, low stock, import status placeholder until M5) | MVP | Medium | 2 | SHOP-043, SHOP-044 | To do |
+| SHOP-046 | End-to-end tests for AW-01, AW-05, AW-06 and AW-07 | MVP | High | 2 | SHOP-045 | To do |
+| SHOP-047 | TOTP multi-factor authentication for back-office users | ADV | Low | 2 | SHOP-040 | To do |
+| SHOP-048 | Session management: view and revoke active sessions | ADV | Low | 1 | SHOP-031 | To do |
+| SHOP-049 | Fine-grained roles: Catalog Manager, Order Manager, DevOps Operator | ADV | Medium | 1.5 | SHOP-040 | To do |
+| SHOP-050 | Dashboard trends, top products and category performance | ADV | Low | 1.5 | SHOP-045 | To do |
 
 - **Deliverables:** admin module and UI, audit service, dashboard.
 - **PRD requirements:** FR-ADM-001 to 012, FR-ADM-014, FR-PLAT-011,
