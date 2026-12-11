@@ -12,6 +12,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.core.permissions import Role
 from app.core.security_events import account_ref, security_event
 from app.modules.auth.errors import (
     InvalidCredentialsError,
@@ -22,7 +23,13 @@ from app.modules.auth.errors import (
 from app.modules.auth.hooks import SignInHook
 from app.modules.auth.password_policy import check_password
 from app.modules.auth.passwords import PasswordService
-from app.modules.auth.sessions import CUSTOMER_ROLE, IssuedSession, SessionRecord, SessionStore
+from app.modules.auth.sessions import (
+    CUSTOMER_ROLE,
+    STAFF_ROLE,
+    IssuedSession,
+    SessionRecord,
+    SessionStore,
+)
 from app.modules.users import UserAccount, UsersService
 
 
@@ -94,17 +101,22 @@ class AuthService:
                 password_changed=False,
                 expected_hash=user.password_hash,
             )
+        kind = await self._session_kind(user.id)  # after the generation read: a grant bumps it
         session = await self._sessions.create(  # rotation
-            user_id=user.id, role=CUSTOMER_ROLE, generation=generation
+            user_id=user.id, role=kind, generation=generation
         )
         guest_hash: str | None = None
         if previous is not None:
             await self._sessions.delete_hash(previous.id_hash)
             guest_hash = None if previous.is_authenticated else previous.id_hash
-        if guest_hash is not None:
+        if guest_hash is not None and kind == CUSTOMER_ROLE:  # staff have no cart to merge into
             for hook in self._sign_in_hooks:  # hooks handle their own failures
                 await hook(user.id, guest_hash)
         return SignInResult(user=user, session=session, previous_guest_id_hash=guest_hash)
+
+    async def _session_kind(self, user_id: int) -> str:
+        """`staff` for a user holding any back-office role, else `customer` (read fresh)."""
+        return STAFF_ROLE if await self._users.roles.roles_of(user_id) else CUSTOMER_ROLE
 
     async def sign_out(self, record: SessionRecord | None) -> None:
         if record is not None:
@@ -127,7 +139,11 @@ class AuthService:
         revoked = await self._sessions.revoke_user(user.id)
         security_event("password_changed", account=account_ref(user.email))
         security_event("sessions_revoked", account=account_ref(user.email), count=revoked)
-        return await self._sessions.create(user_id=user.id, role=CUSTOMER_ROLE)
+        return await self._sessions.create(user_id=user.id, role=await self._session_kind(user.id))
+
+    async def roles_of(self, user_id: int) -> frozenset[Role]:
+        """The user's back-office roles from the database (never from the session)."""
+        return await self._users.roles.roles_of(user_id)
 
     async def current_user(self, record: SessionRecord | None) -> UserAccount | None:
         """The active user of a signed-in session, else None."""

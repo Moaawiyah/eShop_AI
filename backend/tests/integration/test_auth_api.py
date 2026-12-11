@@ -46,7 +46,12 @@ async def test_register_sign_in_session_sign_out(database_settings: Settings) ->
     async with running_app(database_settings) as (_, client):
         registered = await register(client)
         assert registered.status_code == 202
-        assert (await client.get(f"{API}/session")).json() == {"authenticated": False, "user": None}
+        assert (await client.get(f"{API}/session")).json() == {
+            "authenticated": False,
+            "user": None,
+            "roles": [],
+            "permissions": [],
+        }
 
         signed_in = await sign_in(client, "ADA@Example.com")
         assert signed_in.status_code == 200
@@ -54,7 +59,12 @@ async def test_register_sign_in_session_sign_out(database_settings: Settings) ->
         assert "no-store" in signed_in.headers["cache-control"]
 
         session = (await client.get(f"{API}/session")).json()
-        assert session == {"authenticated": True, "user": {"email": EMAIL, "display_name": "Ada"}}
+        assert session == {
+            "authenticated": True,
+            "user": {"email": EMAIL, "display_name": "Ada"},
+            "roles": [],  # a customer holds no back-office role or permission
+            "permissions": [],
+        }
         assert "password" not in (await client.get(f"{API}/session")).text
 
         signed_out = await client.post(f"{API}/sign-out")

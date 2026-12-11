@@ -87,7 +87,7 @@ def declared_operations(app: FastAPI) -> set[tuple[str, str]]:
     return {
         (method.upper(), path)
         for path, item in paths.items()
-        if path.startswith("/api/v1/")
+        if path.startswith("/api/v1/") and not path.startswith("/api/v1/admin/")  # see test_admin_*
         for method in item
         if method in {"get", "put", "post", "patch", "delete"}
     }

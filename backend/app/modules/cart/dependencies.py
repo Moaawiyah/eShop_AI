@@ -9,7 +9,7 @@ from fastapi import Depends, Request, Response
 from app.core.shipping import ShippingRates
 from app.database.session import SessionDep
 from app.modules.auth.dependencies import CurrentSession
-from app.modules.auth.errors import NotAuthenticatedError
+from app.modules.auth.errors import NotAuthenticatedError, StaffAccountError
 from app.modules.auth.sessions import SessionRecord
 from app.modules.cart.domain import CartOwner
 from app.modules.cart.service import CartService
@@ -56,6 +56,8 @@ def optional_owner(record: CurrentSession) -> CartOwner | None:
 
 
 def owner_of(record: SessionRecord) -> CartOwner:
+    if record.is_staff:  # back-office accounts are not shoppers (PRD section 5)
+        raise StaffAccountError
     if record.user_id is not None:
         return CartOwner(user_id=record.user_id)
     return CartOwner(guest_hash=record.id_hash)

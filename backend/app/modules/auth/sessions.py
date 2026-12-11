@@ -33,6 +33,7 @@ from app.database.redis import RedisStore, redis_key
 Clock = Callable[[], datetime]
 TOUCH_INTERVAL = timedelta(seconds=60)
 CUSTOMER_ROLE = "customer"
+STAFF_ROLE = "staff"  # a user holding any back-office role: stricter timeouts, no shopping
 MAX_TOKEN_LENGTH = 128
 
 
@@ -63,6 +64,10 @@ class SessionRecord:
     @property
     def is_authenticated(self) -> bool:
         return self.user_id is not None
+
+    @property
+    def is_staff(self) -> bool:
+        return self.role == STAFF_ROLE
 
     def dumps(self) -> str:
         return json.dumps(
@@ -105,7 +110,15 @@ class SessionStore:
         self._redis = redis.client
         self._idle = timedelta(seconds=settings.session_idle_seconds)
         self._absolute = timedelta(seconds=settings.session_absolute_seconds)
+        self._staff_idle = timedelta(seconds=settings.admin_session_idle_seconds)
+        self._staff_absolute = timedelta(seconds=settings.admin_session_absolute_seconds)
         self._clock = clock
+
+    def _idle_for(self, role: str | None) -> timedelta:
+        return self._staff_idle if role == STAFF_ROLE else self._idle
+
+    def _absolute_for(self, role: str | None) -> timedelta:
+        return self._staff_absolute if role == STAFF_ROLE else self._absolute
 
     @staticmethod
     def _key(id_hash: str) -> str:
@@ -116,7 +129,7 @@ class SessionStore:
         return redis_key("user-sessions", str(user_id))
 
     def _ttl_seconds(self, record: SessionRecord, now: datetime) -> int:
-        remaining = min(self._idle, record.absolute_expires_at - now)
+        remaining = min(self._idle_for(record.role), record.absolute_expires_at - now)
         return max(1, int(remaining.total_seconds()))
 
     @staticmethod
@@ -134,7 +147,9 @@ class SessionStore:
         role: str | None = None,
         generation: int | None = None,
     ) -> IssuedSession:
-        """Create a guest (no user) or customer session with a fresh token and CSRF token.
+        """Create a guest (no user), customer or staff (`role=STAFF_ROLE`) session.
+
+        The session gets a fresh token and CSRF token.
 
         Sign-in passes the `generation` it read BEFORE verifying the password; when None
         the current generation is read here (password change, tests).
@@ -150,13 +165,14 @@ class SessionStore:
             csrf_token=secrets.token_urlsafe(32),
             created_at=now,
             last_seen_at=now,
-            absolute_expires_at=now + self._absolute,
+            absolute_expires_at=now + self._absolute_for(role),
             generation=generation or 0,
         )
         async with self._redis.pipeline(transaction=True) as pipe:
             pipe.set(self._key(record.id_hash), record.dumps(), ex=self._ttl_seconds(record, now))
             if user_id is not None:
                 pipe.sadd(self._user_key(user_id), record.id_hash)
+                # The customer limit is the longest: it bounds the set for every session kind.
                 pipe.expire(self._user_key(user_id), int(self._absolute.total_seconds()))
             await pipe.execute()
         return IssuedSession(token=token, record=record)
@@ -180,7 +196,9 @@ class SessionStore:
             await self.delete_hash(id_hash)  # issued before a revoke-all
             return None
         now = self._clock()
-        if now >= record.absolute_expires_at or now - record.last_seen_at >= self._idle:
+        if now >= record.absolute_expires_at or now - record.last_seen_at >= self._idle_for(
+            record.role
+        ):
             await self.delete_hash(id_hash)
             return None
         if now - record.last_seen_at >= TOUCH_INTERVAL:
