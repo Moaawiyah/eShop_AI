@@ -30,14 +30,23 @@ const FIELDS = [
  * so a reload or a shared link keeps the state. Invalid values are dropped
  * by the same parser the page uses.
  */
-export function AuditFilters({ query }: { query: AuditQuery }) {
+export function AuditFilters({
+  query,
+  hideActor = false,
+}: {
+  query: AuditQuery;
+  hideActor?: boolean;
+}) {
+  const fields = FIELDS.filter(
+    ({ name }) => !(hideActor && name === "actor_id"),
+  );
   const router = useRouter();
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const raw = Object.fromEntries(
-      FIELDS.map(({ name }) => [name, String(data.get(name) ?? "")]),
+      fields.map(({ name }) => [name, String(data.get(name) ?? "")]),
     );
     const search = serializeAuditQuery(parseAuditQuery(raw)); // page resets to 1
     router.push(search ? `/admin/audit?${search}` : "/admin/audit");
@@ -49,7 +58,7 @@ export function AuditFilters({ query }: { query: AuditQuery }) {
       aria-label="Audit filters"
       className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
     >
-      {FIELDS.map(({ name, label, type, key }) => (
+      {fields.map(({ name, label, type, key }) => (
         <div key={name} className="space-y-1.5">
           <label htmlFor={`audit-${name}`} className="text-sm font-medium">
             {label}

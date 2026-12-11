@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { loadAdminAccess } from "@/lib/admin/access";
-import { hasPermission, type Permission } from "@/lib/admin/permissions";
+import { hasAnyPermission, type Permission } from "@/lib/admin/permissions";
 
 import { NotAuthorized } from "./not-authorized";
 
@@ -15,11 +15,11 @@ export async function AdminPage({
   permission,
   children,
 }: {
-  permission: Permission;
+  permission: Permission | readonly Permission[];
   children: ReactNode;
 }) {
   const access = await loadAdminAccess();
-  if (!hasPermission(access.permissions, permission)) {
+  if (!hasAnyPermission(access.permissions, permission)) {
     return (
       <NotAuthorized homeHref="/admin" homeLabel="Back to the dashboard" />
     );

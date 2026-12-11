@@ -44,15 +44,21 @@ def admin_routes(app: FastAPI) -> list[AdminRoute]:
     return found
 
 
-def required_permission(dependant: Dependant) -> Permission | None:
-    """The permission of the first `PermissionGuard` in the dependency tree, if any."""
+def required_guard(dependant: Dependant) -> PermissionGuard | None:
+    """The first `PermissionGuard` in the dependency tree, if any."""
     for sub in dependant.dependencies:
         if isinstance(sub.call, PermissionGuard):
-            return sub.call.permission
-        found = required_permission(sub)
+            return sub.call
+        found = required_guard(sub)
         if found is not None:
             return found
     return None
+
+
+def required_permission(dependant: Dependant) -> Permission | None:
+    """The primary permission of the route's guard, if any."""
+    guard = required_guard(dependant)
+    return None if guard is None else guard.permission
 
 
 def unguarded(app: FastAPI) -> list[str]:

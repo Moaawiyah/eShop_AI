@@ -11,13 +11,25 @@ import { AuditTable } from "./audit-table";
 export function AuditView({
   query,
   result,
+  ownOnly = false,
 }: {
   query: AuditQuery;
+  /** The viewer holds only `audit.read_own`: the server shows their entries alone. */
+  ownOnly?: boolean;
   result: Loaded<AuditList>;
 }) {
   return (
     <>
-      <AuditFilters query={query} />
+      {ownOnly ? (
+        <p
+          role="note"
+          className="mb-4 rounded-xl border bg-muted/40 p-3 text-sm"
+        >
+          You can see only the audit entries of your own actions, so the actor
+          filter is not available.
+        </p>
+      ) : null}
+      <AuditFilters query={query} hideActor={ownOnly} />
       {result.ok ? (
         <>
           <AuditTable events={result.data.items} />

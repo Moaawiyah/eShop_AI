@@ -2928,7 +2928,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Search the audit log, newest first (permission `audit.read`)",
+        "summary": "Search the audit log (`audit.read`; `audit.read_own`: own entries only)",
         "operationId": "admin_audit_search",
         "parameters": [
           {

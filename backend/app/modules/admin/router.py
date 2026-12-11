@@ -46,7 +46,7 @@ UserId = Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807)]
 RoleName = Annotated[str, Path(min_length=1, max_length=40, pattern=r"^[a-z_]+$")]
 Manager = Annotated[Actor, require_permission(Permission.ROLES_MANAGE)]
 DashboardReader = Annotated[Actor, require_permission(Permission.DASHBOARD_READ)]
-AuditReader = Annotated[Actor, require_permission(Permission.AUDIT_READ)]
+AuditReader = Annotated[Actor, require_permission(Permission.AUDIT_READ, Permission.AUDIT_READ_OWN)]
 
 
 def _no_store(response: Response) -> None:
@@ -167,12 +167,12 @@ async def revoke_role(
 @router.get(
     "/audit",
     operation_id="admin_audit_search",
-    summary="Search the audit log, newest first (permission `audit.read`)",
+    summary="Search the audit log (`audit.read`; `audit.read_own`: own entries only)",
     response_model=AuditListResponse,
     responses={code: PROBLEMS[code] for code in (401, 403, 422)},
 )
 async def search_audit_log(
-    _: AuditReader,
+    reader: AuditReader,
     session: SessionDep,
     actor_id: Annotated[int | None, Query(ge=1, le=9_223_372_036_854_775_807)] = None,
     action: Annotated[str | None, Query(max_length=100, pattern=r"^[a-z0-9_.-]+$")] = None,
@@ -188,6 +188,8 @@ async def search_audit_log(
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> AuditListResponse:
     start, end = utc_range(occurred_from, occurred_to)
+    if Permission.AUDIT_READ not in reader.permissions:
+        actor_id = reader.user_id  # own entries only: any `actor_id` the caller sent is ignored
     filters = audit.AuditFilters(
         actor_id=actor_id,
         action=action,
