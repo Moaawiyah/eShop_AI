@@ -55,7 +55,10 @@ async def test_register_sign_in_session_sign_out(database_settings: Settings) ->
 
         signed_in = await sign_in(client, "ADA@Example.com")
         assert signed_in.status_code == 200
-        assert signed_in.json() == {"user": {"email": EMAIL, "display_name": "Ada"}}
+        assert signed_in.json() == {
+            "user": {"email": EMAIL, "display_name": "Ada"},
+            "mfa_required": False,
+        }
         assert "no-store" in signed_in.headers["cache-control"]
 
         session = (await client.get(f"{API}/session")).json()

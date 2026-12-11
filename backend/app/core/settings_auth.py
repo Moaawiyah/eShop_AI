@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field, model_validator
+from cryptography.fernet import Fernet
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings
 
 from app.core.settings_stores import DataStoreSettings
@@ -25,6 +26,41 @@ class AuthSettings(DataStoreSettings, BaseSettings):
     # Staff sessions (users holding a back-office role): never longer than the customer limits.
     admin_session_idle_timeout_minutes: int = Field(default=15, ge=1, le=240)
     admin_session_absolute_timeout_hours: int = Field(default=8, ge=1, le=72)
+
+    # Back-office MFA (SHOP-047). Comma-separated Fernet keys: the first encrypts, every key
+    # decrypts (rotation). Unset: MFA endpoints answer 503 `mfa_not_configured`.
+    mfa_encryption_key: SecretStr = SecretStr("")
+    # How long a password or code check counts as "recent" for sensitive changes.
+    reauth_window_minutes: int = Field(default=10, ge=1, le=120)
+    # When true, staff without MFA can reach only the enrollment endpoints.
+    admin_mfa_required: bool = False
+
+    @model_validator(mode="after")
+    def _mfa_key_is_usable(self) -> AuthSettings:
+        raw = self.mfa_encryption_key.get_secret_value()
+        for key in self.mfa_keys:
+            try:
+                Fernet(key)
+            except ValueError:
+                raise ValueError(
+                    "MFA_ENCRYPTION_KEY must hold Fernet keys (urlsafe base64, 32 bytes)"
+                ) from None
+        if self.admin_mfa_required and not raw.strip():
+            raise ValueError("ADMIN_MFA_REQUIRED needs MFA_ENCRYPTION_KEY")
+        return self
+
+    @property
+    def mfa_keys(self) -> list[str]:
+        raw = self.mfa_encryption_key.get_secret_value()
+        return [key.strip() for key in raw.split(",") if key.strip()]
+
+    @property
+    def reauth_window_seconds(self) -> int:
+        return self.reauth_window_minutes * 60
+
+    @property
+    def mfa_pending_cookie_name(self) -> str:
+        return "__Host-eshop_mfa_pending" if self.session_cookie_secure else "eshop_mfa_pending"
 
     @model_validator(mode="after")
     def _admin_limits_are_stricter(self) -> AuthSettings:

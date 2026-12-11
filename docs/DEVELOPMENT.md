@@ -201,9 +201,21 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
   `LOG_FORMAT`, `FEATURE_*`, `POSTGRES_*`, `DATABASE_*`, `REDIS_*`,
   `SESSION_*`, `ADMIN_SESSION_IDLE_TIMEOUT_MINUTES` (default 15, 1 to 240) and
   `ADMIN_SESSION_ABSOLUTE_TIMEOUT_HOURS` (default 8, 1 to 72; both never above the
-  customer limits; SHOP-040), `CART_MAX_QUANTITY_PER_ITEM`, `WISHLIST_MAX_ITEMS`, `SHIPPING_STANDARD_CENTS`, `SHIPPING_EXPRESS_CENTS`, `FREE_SHIPPING_THRESHOLD_CENTS`, `BACKEND_INTERNAL_URL` and `TRUSTED_PROXY_ADDRESSES` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
+  customer limits; SHOP-040), `MFA_ENCRYPTION_KEY`, `REAUTH_WINDOW_MINUTES` (default 10) and `ADMIN_MFA_REQUIRED` (default false; SHOP-047, see below), `RATE_LIMIT_SESSION_WRITE_PER_MINUTE` (SHOP-048), `CART_MAX_QUANTITY_PER_ITEM`, `WISHLIST_MAX_ITEMS`, `SHIPPING_STANDARD_CENTS`, `SHIPPING_EXPRESS_CENTS`, `FREE_SHIPPING_THRESHOLD_CENTS`, `BACKEND_INTERNAL_URL` and `TRUSTED_PROXY_ADDRESSES` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
 - Replace placeholder secrets with generated values:
   `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
+- Back-office MFA (SHOP-047) needs an encryption key for the stored TOTP secrets. Generate
+  one locally and put it in your ignored `.env` (never commit it, never paste it into
+  prompts or CI logs):
+  `cd backend && uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+  Without it the MFA endpoints answer `503 mfa_not_configured` and nothing else changes.
+  **Rotation:** set `MFA_ENCRYPTION_KEY=<new>,<old>` (the first key encrypts, every listed
+  key decrypts), restart, then re-enroll or drop the old key once no stored secret needs
+  it; dropping a key that still protects a stored secret makes that user's MFA unusable
+  (they need a recovery by an operator, who can delete the `user_mfa` row). A malformed
+  key stops start-up. `ADMIN_MFA_REQUIRED=true` also requires the key. Windows: a password
+  or code check counts for `REAUTH_WINDOW_MINUTES` (default 10) for role grants and
+  revokes, account disabling, MFA disabling and recovery-code regeneration.
 - Never commit `.env`, paste its contents into issues or prompts, or
   print secrets in logs.
 - Defaults are safe: AI uses the mock provider, external sources and

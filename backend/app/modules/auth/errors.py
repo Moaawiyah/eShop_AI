@@ -76,3 +76,36 @@ class SessionNotFoundError(AppError):
 
     def __init__(self) -> None:
         super().__init__("Session not found.")
+
+
+class MfaChallengeExpiredError(AppError):
+    """No valid pending sign-in (missing, expired or already used): sign in again."""
+
+    status_code = 401
+    code = "mfa_challenge_expired"
+    title = "Sign-in expired"
+
+    def __init__(self) -> None:
+        super().__init__("Your sign-in expired. Enter your email and password again.")
+
+
+class ReauthenticationRequiredError(AppError):
+    """A sensitive change needs a recent password or MFA code check (SHOP-047)."""
+
+    status_code = 403
+    code = "reauthentication_required"
+    title = "Re-authentication required"
+
+    def __init__(self) -> None:
+        super().__init__("Confirm your password or a code to continue.")
+
+
+class MfaEnrollmentRequiredError(AppError):
+    """`ADMIN_MFA_REQUIRED` is on and the staff user has not enabled MFA yet."""
+
+    status_code = 403
+    code = "mfa_enrollment_required"
+    title = "Two-factor authentication required"
+
+    def __init__(self) -> None:
+        super().__init__("Set up two-factor authentication to use the back office.")

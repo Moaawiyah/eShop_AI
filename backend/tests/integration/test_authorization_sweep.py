@@ -57,6 +57,12 @@ CUSTOMER_ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", "/api/v1/auth/sessions", None),
     ("DELETE", "/api/v1/auth/sessions/{public_id}", None),
     ("POST", "/api/v1/auth/sessions/revoke-others", None),
+    ("GET", "/api/v1/auth/mfa", None),
+    ("POST", "/api/v1/auth/mfa/enroll", {"password": "a"}),
+    ("POST", "/api/v1/auth/mfa/confirm", {"code": "000000"}),
+    ("POST", "/api/v1/auth/mfa/disable", {"password": "a", "code": "000000"}),
+    ("POST", "/api/v1/auth/mfa/recovery-codes", None),
+    ("POST", "/api/v1/auth/reauthenticate", {"password": "a"}),
 ]
 
 
@@ -68,6 +74,7 @@ PUBLIC_OPERATIONS: set[tuple[str, str]] = {
     ("POST", "/api/v1/auth/register"),
     ("POST", "/api/v1/auth/sign-in"),
     ("POST", "/api/v1/auth/sign-out"),
+    ("POST", "/api/v1/auth/mfa/verify"),  # pre-authentication: needs the pending cookie
     ("GET", "/api/v1/categories"),
     ("GET", "/api/v1/categories/{slug}"),
     ("GET", "/api/v1/products"),

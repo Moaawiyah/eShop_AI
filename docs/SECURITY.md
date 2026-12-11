@@ -115,7 +115,25 @@ Likelihood and impact are qualitative and reviewed at each milestone exit.
 | Account enumeration | Sign-in: one generic 401 for unknown email, wrong password and inactive account, with a dummy Argon2 verification for unknown accounts (FR-AUTH-007). Registration: identical 202 response whether or not the email exists, the password is hashed and one insert is executed in both cases; policy errors are evaluated before any lookup and do not depend on the account. No automatic sign-in after registration, and no email is sent. |
 | Password change | Requires the current password and invalidates the user's other sessions (FR-AUTH-008). |
 | Password reset (ADV) | Single-use, time-limited token, stored hashed, delivered only to the local mail catcher (FR-AUTH-009, UD-15, SHOP-057). |
-| MFA (ADV) | TOTP for back-office roles (FR-AUTH-010, SHOP-047). |
+| MFA | TOTP for back-office roles (implemented, FR-AUTH-010, SHOP-047): see section 5.1. |
+
+### 5.1 Multi-factor authentication (SHOP-047)
+
+**Status: Implemented** for back-office users (customers cannot enroll). `backend/app/modules/auth/`
+(`totp.py`, `mfa_*`, `reauth.py`).
+
+| Control | Design |
+|---|---|
+| Algorithm | RFC 6238 TOTP in about 40 lines of standard library (`hmac`, `hashlib`, `base64`, `secrets`): HMAC-SHA1, 6 digits, 30 second steps, a window of one step either side. Tested against the RFC 6238 vectors. No `pyotp` dependency. |
+| Secret at rest | 160-bit random secret, stored Fernet-encrypted (`cryptography`, Apache-2.0 or BSD; AES-128-CBC with HMAC-SHA256) with `MFA_ENCRYPTION_KEY` (comma-separated keys rotate: the first encrypts, all decrypt). Never logged, never in audit entries (the audit and log redaction also mask `totp`/`recovery`/`secret` keys), returned only by `POST /auth/mfa/enroll`. A missing key means `503 mfa_not_configured`; a malformed or required-but-missing key stops start-up. |
+| Enrollment | `POST /auth/mfa/enroll` (staff, password re-authentication) returns the `otpauth://` URI and base32 key once; `POST /auth/mfa/confirm` with a valid code activates MFA and returns 10 single-use recovery codes once, and signs out every other session (they never saw the second factor). Audit entry `mfa.enroll`. |
+| Recovery codes | 80 random bits each (`XXXX-XXXX-XXXX-XXXX`). Stored as plain SHA-256 of the normalised code: with 80 random bits a leaked table cannot be inverted, so Argon2 and a pepper add cost without security (a pepper would also tie the hashes to the rotating key). Consumed with one conditional `UPDATE ... WHERE used_at IS NULL`, so concurrent use succeeds once. |
+| Sign-in | A correct password for a staff user with MFA creates no session: it sets a short-lived (5 minute) `eshop_mfa_pending` cookie bound to a Redis record `eshop:mfa-pending:<SHA-256>` (user, the session generation read BEFORE the password check, device label) and answers `{mfa_required: true}`. `POST /auth/mfa/verify` with a TOTP or recovery code consumes it and creates the session (rotating the session ID, same generation and revoke-all race protection as password-only sign-in). A wrong code does not burn the pending record; the rate limit does the throttling. |
+| Replay | `user_mfa.last_used_step` is advanced by one conditional `UPDATE ... WHERE last_used_step < :step`; a code whose step is not newer is rejected, also across concurrent requests. |
+| Rate limits | Verification charges one attempt per client IP and per user (progressive back-off, refunded on success); sign-in limits are unchanged. Failures are `mfa_failed` security events (user ID only, never the code). |
+| Re-authentication | A session records `reauthenticated_at` (password at sign-in, or `POST /auth/reauthenticate` with a password or TOTP/recovery code). Role grant and revoke, disabling an account, disabling MFA and regenerating recovery codes need it within `REAUTH_WINDOW_MINUTES` (default 10): otherwise `403 reauthentication_required`, enforced in the server (`require_permission(..., recent_reauth=True)`); the frontend only prompts. Disabling MFA also needs the password and a current code; regenerating invalidates the old codes. Audit entries `mfa.disable` and `mfa.recovery_regenerate` carry no secret value. |
+| `ADMIN_MFA_REQUIRED` | When true, staff without MFA get `403 mfa_enrollment_required` on every admin route and can use only the account and MFA endpoints. |
+| Threats | Replay (step guard), brute force of 6 digits (limits per IP and user, 1 in 33,000 per attempt), theft of the database (encrypted secret, hashed codes, key outside the database), stolen password alone (no session without the code), stolen session (sensitive changes need a fresh check), lost device (recovery codes, operator can delete the `user_mfa` row), enrollment hijack by a session thief (password required, other sessions revoked). Out of scope: phishing-resistant factors (WebAuthn) and SMS. |
 
 ## 6. Sessions and CSRF Protection
 

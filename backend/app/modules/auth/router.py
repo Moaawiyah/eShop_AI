@@ -8,7 +8,11 @@ from fastapi import APIRouter, Depends, Request, Response
 
 from app.core.permissions import permissions_for
 from app.core.settings_auth import AuthSettings
-from app.modules.auth.cookies import clear_session_cookie, set_session_cookie
+from app.modules.auth.cookies import (
+    clear_session_cookie,
+    set_mfa_pending_cookie,
+    set_session_cookie,
+)
 from app.modules.auth.dependencies import (
     AuthServiceDep,
     Components,
@@ -16,6 +20,8 @@ from app.modules.auth.dependencies import (
     RequireSignedIn,
 )
 from app.modules.auth.devices import device_label
+from app.modules.auth.mfa_router import reauth_router
+from app.modules.auth.mfa_router import router as mfa_router
 from app.modules.auth.rate_limits import (
     PasswordChangeLimit,
     RegistrationLimit,
@@ -32,6 +38,7 @@ from app.modules.auth.schemas import (
     SignInResponse,
     UserResponse,
 )
+from app.modules.auth.service import MfaChallenge
 from app.modules.auth.sessions_router import router as sessions_router
 
 REGISTER_MESSAGE = (
@@ -56,6 +63,8 @@ def _settings(request: Request) -> AuthSettings:
 
 router = APIRouter(prefix="/auth", tags=["auth"], dependencies=[Depends(_no_store)])
 router.include_router(sessions_router)
+router.include_router(mfa_router)
+router.include_router(reauth_router)
 
 
 def _device(request: Request) -> str:
@@ -133,7 +142,10 @@ async def sign_in(
     result = await service.sign_in(
         email=body.email, password=body.password, previous=current, device=_device(request)
     )
-    await refund_sign_in(request, charges)  # only failures count
+    await refund_sign_in(request, charges)  # only failures count (the password was right)
+    if isinstance(result, MfaChallenge):
+        set_mfa_pending_cookie(response, _settings(request), result.token)
+        return SignInResponse(mfa_required=True)
     set_session_cookie(response, _settings(request), result.session.token)
     user = result.user
     return SignInResponse(user=UserResponse(email=user.email, display_name=user.display_name))

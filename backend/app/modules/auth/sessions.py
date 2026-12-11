@@ -74,6 +74,8 @@ class SessionRecord:
     # the record: it is NOT the cookie token and NOT derived from the Redis key.
     public_id: str = ""
     device: str = UNKNOWN_DEVICE  # coarse label (browser and OS family), never an IP address
+    # Last password or MFA-code check (SHOP-047): sensitive changes need it to be recent.
+    reauthenticated_at: datetime | None = None
 
     @property
     def is_authenticated(self) -> bool:
@@ -95,6 +97,9 @@ class SessionRecord:
                 "generation": self.generation,
                 "public_id": self.public_id,
                 "device": self.device,
+                "reauthenticated_at": (
+                    self.reauthenticated_at.isoformat() if self.reauthenticated_at else None
+                ),
             }
         )
 
@@ -112,6 +117,11 @@ class SessionRecord:
             generation=int(data.get("generation", 0)),
             public_id=str(data.get("public_id") or legacy_public_id(id_hash)),
             device=str(data.get("device") or UNKNOWN_DEVICE),
+            reauthenticated_at=(
+                datetime.fromisoformat(data["reauthenticated_at"])
+                if data.get("reauthenticated_at")
+                else None
+            ),
         )
 
 
@@ -188,6 +198,7 @@ class SessionStore:
             generation=generation or 0,
             public_id=new_public_id(),
             device=device,
+            reauthenticated_at=now if user_id is not None else None,  # sign-in checked a password
         )
         async with self._redis.pipeline(transaction=True) as pipe:
             pipe.set(self._key(record.id_hash), record.dumps(), ex=self._ttl_seconds(record, now))
@@ -215,6 +226,18 @@ class SessionStore:
                 ex=self._ttl_seconds(record, now),
                 xx=True,
             )
+        return record
+
+    def now(self) -> datetime:
+        return self._clock()
+
+    async def mark_reauthenticated(self, record: SessionRecord) -> SessionRecord:
+        """Stamp a password or code check on the session (never resurrects a revoked one)."""
+        now = self._clock()
+        record = replace(record, reauthenticated_at=now)
+        await self._redis.set(
+            self._key(record.id_hash), record.dumps(), ex=self._ttl_seconds(record, now), xx=True
+        )
         return record
 
     async def peek(self, id_hash: str) -> SessionRecord | None:

@@ -1,6 +1,8 @@
 import { browserApi } from "@/lib/api/browser-client";
 import type {
   PasswordChangeRequest,
+  MfaEnrollment,
+  MfaRecoveryCodes,
   RegisterRequest,
   RevokeOthersResult,
   RegisterResponse,
@@ -30,6 +32,32 @@ export const authApi = {
       "POST",
       "/api/v1/auth/sessions/revoke-others",
     ),
+  mfaStatus: () => browserApi.get("/api/v1/auth/mfa"),
+  mfaEnroll: (password: string) =>
+    browserApi.request<MfaEnrollment>("POST", "/api/v1/auth/mfa/enroll", {
+      body: { password },
+    }),
+  mfaConfirm: (code: string) =>
+    browserApi.request<MfaRecoveryCodes>("POST", "/api/v1/auth/mfa/confirm", {
+      body: { code },
+    }),
+  mfaVerify: (code: string) =>
+    browserApi.request<SignInResponse>("POST", "/api/v1/auth/mfa/verify", {
+      body: { code },
+    }),
+  mfaDisable: (password: string, code: string) =>
+    browserApi.request<void>("POST", "/api/v1/auth/mfa/disable", {
+      body: { password, code },
+    }),
+  mfaRegenerate: () =>
+    browserApi.request<MfaRecoveryCodes>(
+      "POST",
+      "/api/v1/auth/mfa/recovery-codes",
+    ),
+  reauthenticate: (proof: { password: string } | { code: string }) =>
+    browserApi.request<void>("POST", "/api/v1/auth/reauthenticate", {
+      body: proof,
+    }),
   changePassword: (body: PasswordChangeRequest) =>
     browserApi.request<void>("POST", "/api/v1/auth/password", { body }),
 };

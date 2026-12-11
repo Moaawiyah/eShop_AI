@@ -16,7 +16,10 @@ from fastapi import Depends, Request
 
 from app.database.session import SessionDep
 from app.modules.auth.components import AuthComponents, get_auth_components
-from app.modules.auth.errors import NotAuthenticatedError, StaffAccountError
+from app.modules.auth.errors import NotAuthenticatedError, PermissionDeniedError, StaffAccountError
+from app.modules.auth.mfa_flows import MfaFlows
+from app.modules.auth.mfa_repository import MfaRepository
+from app.modules.auth.mfa_service import MfaService
 from app.modules.auth.service import AuthService
 from app.modules.auth.sessions import SessionRecord
 from app.modules.users import UsersService
@@ -57,9 +60,47 @@ def require_customer(record: RequireSignedIn) -> SessionRecord:
 RequireCustomer = Annotated[SessionRecord, Depends(require_customer)]
 
 
+def build_mfa_service(session: SessionDep, components: AuthComponents) -> MfaService:
+    return MfaService(MfaRepository(session), components.secret_box, components.sessions.now)
+
+
+def get_mfa_service(session: SessionDep, components: Components) -> MfaService:
+    return build_mfa_service(session, components)
+
+
+MfaServiceDep = Annotated[MfaService, Depends(get_mfa_service)]
+
+
+def get_mfa_flows(session: SessionDep, components: Components) -> MfaFlows:
+    return MfaFlows(
+        UsersService(session),
+        components.passwords,
+        components.sessions,
+        components.pending,
+        build_mfa_service(session, components),
+    )
+
+
+MfaFlowsDep = Annotated[MfaFlows, Depends(get_mfa_flows)]
+
+
+def require_staff(record: RequireSignedIn) -> SessionRecord:
+    if not record.is_staff:
+        raise PermissionDeniedError
+    return record
+
+
+RequireStaff = Annotated[SessionRecord, Depends(require_staff)]
+
+
 def get_auth_service(session: SessionDep, components: Components) -> AuthService:
     return AuthService(
-        UsersService(session), components.passwords, components.sessions, components.sign_in_hooks
+        UsersService(session),
+        components.passwords,
+        components.sessions,
+        components.sign_in_hooks,
+        mfa=build_mfa_service(session, components),
+        pending=components.pending,
     )
 
 

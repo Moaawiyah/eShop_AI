@@ -128,6 +128,335 @@
         }
       }
     },
+    "/api/v1/auth/mfa": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "MFA status of the signed-in back-office user",
+        "operationId": "auth_mfa_status",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the MFA sign-in expired or the code is wrong."
+          },
+          "403": {
+            "description": "Staff only, CSRF failure, or `reauthentication_required`."
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa/enroll": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start enrollment (re-authenticates with the password); returns the secret ONCE",
+        "operationId": "auth_mfa_enroll",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaEnrollRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaEnrollResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Wrong code or password (problem details)."
+          },
+          "401": {
+            "description": "Not signed in, or the MFA sign-in expired or the code is wrong."
+          },
+          "403": {
+            "description": "Staff only, CSRF failure, or `reauthentication_required`."
+          },
+          "409": {
+            "description": "MFA already enabled, not enabled, or enrollment not started."
+          },
+          "429": {
+            "description": "Rate limit exceeded; see Retry-After (problem details)."
+          },
+          "503": {
+            "description": "MFA is not configured on this server (`mfa_not_configured`)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa/confirm": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Activate MFA with a valid code; returns 10 single-use recovery codes ONCE",
+        "operationId": "auth_mfa_confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaRecoveryCodesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Wrong code or password (problem details)."
+          },
+          "401": {
+            "description": "Not signed in, or the MFA sign-in expired or the code is wrong."
+          },
+          "403": {
+            "description": "Staff only, CSRF failure, or `reauthentication_required`."
+          },
+          "409": {
+            "description": "MFA already enabled, not enabled, or enrollment not started."
+          },
+          "429": {
+            "description": "Rate limit exceeded; see Retry-After (problem details)."
+          },
+          "503": {
+            "description": "MFA is not configured on this server (`mfa_not_configured`)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa/verify": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Complete a sign-in with a TOTP or recovery code (needs the pending-sign-in cookie)",
+        "operationId": "auth_mfa_verify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the MFA sign-in expired or the code is wrong."
+          },
+          "403": {
+            "description": "Staff only, CSRF failure, or `reauthentication_required`."
+          },
+          "429": {
+            "description": "Rate limit exceeded; see Retry-After (problem details)."
+          },
+          "503": {
+            "description": "MFA is not configured on this server (`mfa_not_configured`)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa/disable": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Disable MFA (needs the password, a current code and recent re-authentication)",
+        "operationId": "auth_mfa_disable",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaDisableRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Wrong code or password (problem details)."
+          },
+          "401": {
+            "description": "Not signed in, or the MFA sign-in expired or the code is wrong."
+          },
+          "403": {
+            "description": "Staff only, CSRF failure, or `reauthentication_required`."
+          },
+          "409": {
+            "description": "MFA already enabled, not enabled, or enrollment not started."
+          },
+          "429": {
+            "description": "Rate limit exceeded; see Retry-After (problem details)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa/recovery-codes": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Replace the recovery codes (recent re-authentication); returns them ONCE",
+        "operationId": "auth_mfa_regenerate_recovery_codes",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaRecoveryCodesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the MFA sign-in expired or the code is wrong."
+          },
+          "403": {
+            "description": "Staff only, CSRF failure, or `reauthentication_required`."
+          },
+          "409": {
+            "description": "MFA already enabled, not enabled, or enrollment not started."
+          },
+          "429": {
+            "description": "Rate limit exceeded; see Retry-After (problem details)."
+          },
+          "503": {
+            "description": "MFA is not configured on this server (`mfa_not_configured`)."
+          }
+        }
+      }
+    },
+    "/api/v1/auth/reauthenticate": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Prove your identity again (password or TOTP/recovery code) for sensitive changes",
+        "operationId": "auth_reauthenticate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReauthenticateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Wrong code or password (problem details)."
+          },
+          "401": {
+            "description": "Not signed in, or the MFA sign-in expired or the code is wrong."
+          },
+          "403": {
+            "description": "Staff only, CSRF failure, or `reauthentication_required`."
+          },
+          "429": {
+            "description": "Rate limit exceeded; see Retry-After (problem details)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/csrf": {
       "get": {
         "tags": [
@@ -6115,6 +6444,123 @@
         ],
         "title": "LivenessResponse"
       },
+      "MfaCodeRequest": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "MfaCodeRequest"
+      },
+      "MfaDisableRequest": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "password",
+          "code"
+        ],
+        "title": "MfaDisableRequest"
+      },
+      "MfaEnrollRequest": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "title": "MfaEnrollRequest"
+      },
+      "MfaEnrollResponse": {
+        "properties": {
+          "secret": {
+            "type": "string",
+            "title": "Secret"
+          },
+          "otpauth_uri": {
+            "type": "string",
+            "title": "Otpauth Uri"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "secret",
+          "otpauth_uri"
+        ],
+        "title": "MfaEnrollResponse",
+        "description": "Shown ONCE: the secret is stored encrypted and never returned again."
+      },
+      "MfaRecoveryCodesResponse": {
+        "properties": {
+          "recovery_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recovery Codes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "recovery_codes"
+        ],
+        "title": "MfaRecoveryCodesResponse",
+        "description": "Shown ONCE; only hashes are stored."
+      },
+      "MfaStatusResponse": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "enrollment_pending": {
+            "type": "boolean",
+            "title": "Enrollment Pending"
+          },
+          "recovery_codes_remaining": {
+            "type": "integer",
+            "title": "Recovery Codes Remaining"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled",
+          "enrollment_pending",
+          "recovery_codes_remaining"
+        ],
+        "title": "MfaStatusResponse"
+      },
       "MovementActor": {
         "properties": {
           "id": {
@@ -7526,6 +7972,39 @@
         ],
         "title": "ReadinessResponse"
       },
+      "ReauthenticateRequest": {
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ReauthenticateRequest"
+      },
       "RegisterRequest": {
         "properties": {
           "email": {
@@ -7791,15 +8270,25 @@
       "SignInResponse": {
         "properties": {
           "user": {
-            "$ref": "#/components/schemas/UserResponse"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mfa_required": {
+            "type": "boolean",
+            "title": "Mfa Required",
+            "default": false
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "user"
-        ],
-        "title": "SignInResponse"
+        "title": "SignInResponse",
+        "description": "`mfa_required` true: the password was right but no session exists yet; send the code\nto `POST /auth/mfa/verify`. `user` is only present once the sign-in is complete."
       },
       "Specification": {
         "properties": {

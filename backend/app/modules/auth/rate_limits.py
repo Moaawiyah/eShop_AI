@@ -71,6 +71,16 @@ async def limit_password_change(request: Request, current: RequireSignedIn) -> N
     )
 
 
+async def enforce_mfa_limits(request: Request, user_id: int | None) -> SignInCharges:
+    """Charge one MFA attempt per client IP and, when a challenge exists, per user."""
+    rules = get_rules(request)
+    charges: SignInCharges = [(rules.mfa_ip, client_ip(request))]
+    if user_id is not None:
+        charges.append((rules.mfa_user, f"user:{user_id}"))
+    await enforce(get_limiter(request), charges, route="/auth/mfa/verify")
+    return charges
+
+
 async def limit_session_write(request: Request, current: RequireSignedIn) -> None:
     await enforce(
         get_limiter(request),

@@ -7,6 +7,7 @@ level, like `bootstrap.py`; add each new module's models here.
 from __future__ import annotations
 
 from app.database.base import Base
+from app.modules.auth import mfa_models
 from app.modules.cart import models as cart_models
 from app.modules.catalog import models as catalog_models
 from app.modules.inventory import models as inventory_models
@@ -19,6 +20,7 @@ from app.platform.audit import models as audit_models
 MODEL_MODULES = (
     audit_models,
     cart_models,
+    mfa_models,
     catalog_models,
     inventory_models,
     orders_models,
