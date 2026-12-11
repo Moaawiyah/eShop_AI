@@ -40,8 +40,8 @@ test("an administrator grants and revokes the administrator role (role assignmen
   await expect(page.getByRole("heading", { name: "Roles", level: 1 })).toBeVisible();
   await page.getByLabel("User email (exact match)").fill(user.email);
   await page.getByRole("button", { name: "Look up" }).click();
-  await page.getByRole("button", { name: /^Grant administrator/ }).click();
-  await expect(page.getByText(`${user.name} is now an administrator.`)).toBeVisible();
+  await page.getByRole("button", { name: /^Grant Administrator/ }).click();
+  await expect(page.getByText(`${user.name} now holds the Administrator role.`)).toBeVisible();
 
   // The grant revoked the old session; signing in again gives a staff session that reaches /admin.
   const old = await stale.get("/api/v1/auth/session");
@@ -55,7 +55,7 @@ test("an administrator grants and revokes the administrator role (role assignmen
 
   // Revoke through the roles page: the user's next admin request is refused.
   const row = await openStaffRow(page, user.email);
-  await row.getByRole("button", { name: /Revoke administrator/ }).click();
+  await row.getByRole("button", { name: /Revoke Administrator/ }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Revoke role" }).click();
   await expect(page.getByRole("alertdialog")).toBeHidden();
   await expect(await openStaffRow(page, user.email)).toHaveCount(0);

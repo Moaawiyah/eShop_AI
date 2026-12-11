@@ -4,7 +4,12 @@ import { Suspense } from "react";
 import { AdminPage } from "@/components/admin/admin-page";
 import { DashboardView } from "@/components/admin/dashboard/dashboard-view";
 import { PageHeader } from "@/components/admin/page-header";
+import { NoSections } from "@/components/admin/no-sections";
 import { Skeleton } from "@/components/ui/skeleton";
+import { loadAdminAccess } from "@/lib/admin/access";
+import { firstVisibleHref } from "@/lib/admin/nav";
+import { hasPermission } from "@/lib/admin/permissions";
+import { redirect } from "next/navigation";
 import { parsePeriod } from "@/lib/admin/dashboard";
 import { loadResult } from "@/lib/admin/load";
 import { fetchDashboard } from "@/lib/admin/server";
@@ -19,6 +24,13 @@ async function DashboardContent({
   searchParams: SearchParams;
 }) {
   const period = parsePeriod((await searchParams).period);
+  const { permissions } = await loadAdminAccess();
+  if (!hasPermission(permissions, "dashboard.read")) {
+    // Partial roles land on their first section instead of a 403.
+    const href = firstVisibleHref(permissions);
+    if (href === null) return <NoSections />;
+    redirect(href);
+  }
   return (
     <AdminPage permission="dashboard.read">
       <PageHeader title="Dashboard">

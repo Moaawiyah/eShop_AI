@@ -10,7 +10,7 @@ import { RolesView } from "./roles-view";
 const router = { refresh: vi.fn(), push: vi.fn() };
 const api = vi.hoisted(() => ({
   findByEmail: vi.fn(),
-  grantAdministrator: vi.fn(),
+  grantRole: vi.fn(),
   revokeRole: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -57,7 +57,7 @@ describe("RolesView staff list", () => {
   it("lists staff with their roles and renders names as text", () => {
     view();
     const row = screen.getByRole("row", { name: /root/i });
-    expect(within(row).getByText("administrator")).toBeInTheDocument();
+    expect(within(row).getByText("Administrator")).toBeInTheDocument();
     expect(screen.getByText("Root <b>Admin</b>")).toBeInTheDocument();
     expect(document.querySelector("b")).toBeNull();
   });
@@ -104,7 +104,7 @@ describe("grant flow", () => {
   it("looks a user up by exact email, grants and refreshes", async () => {
     const user = userEvent.setup();
     api.findByEmail.mockResolvedValue(customer);
-    api.grantAdministrator.mockResolvedValue({
+    api.grantRole.mockResolvedValue({
       ...customer,
       roles: ["administrator"],
     });
@@ -113,12 +113,12 @@ describe("grant flow", () => {
     await lookUp(user, "ada@example.test");
     expect(api.findByEmail).toHaveBeenCalledWith("ada@example.test");
     await user.click(
-      await screen.findByRole("button", { name: /Grant administrator to Ada/ }),
+      await screen.findByRole("button", { name: /Grant Administrator to Ada/ }),
     );
 
-    expect(api.grantAdministrator).toHaveBeenCalledWith(2);
+    expect(api.grantRole).toHaveBeenCalledWith(2, "administrator");
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "Ada is now an administrator.",
+      "Ada now holds the Administrator role.",
     );
     expect(router.refresh).toHaveBeenCalled();
   });
@@ -128,7 +128,9 @@ describe("grant flow", () => {
     api.findByEmail.mockResolvedValue(admin);
     view();
     await lookUp(user, "root@example.test");
-    expect(await screen.findByText("Already an administrator.")).toBeVisible();
+    expect(
+      await screen.findByText("Already holds the Administrator role."),
+    ).toBeVisible();
     expect(
       screen.queryByRole("button", { name: /Grant administrator to/ }),
     ).not.toBeInTheDocument();
@@ -142,14 +144,54 @@ describe("grant flow", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "No matching user was found.",
     );
-    expect(api.grantAdministrator).not.toHaveBeenCalled();
+    expect(api.grantRole).not.toHaveBeenCalled();
+  });
+});
+
+describe("granting each role", () => {
+  it.each([
+    ["Catalog Manager", "catalog_manager"],
+    ["Order Manager", "order_manager"],
+    ["DevOps Operator", "devops_operator"],
+    ["Administrator", "administrator"],
+  ])("grants %s", async (label, value) => {
+    const user = userEvent.setup();
+    api.findByEmail.mockResolvedValue(customer);
+    api.grantRole.mockResolvedValue({ ...customer, roles: [value] });
+    view();
+    await user.type(screen.getByLabelText(/User email/), "ada@example.test");
+    await user.click(screen.getByRole("button", { name: "Look up" }));
+    await user.click(screen.getByRole("radio", { name: new RegExp(label) }));
+    await user.click(
+      await screen.findByRole("button", { name: new RegExp(`Grant ${label}`) }),
+    );
+    expect(api.grantRole).toHaveBeenCalledWith(2, value);
+  });
+
+  it("shows a description for every role", () => {
+    view();
+    expect(screen.getAllByRole("radio")).toHaveLength(4);
+    expect(screen.getByText(/Everything: catalog/)).toBeVisible();
+    expect(screen.getByText(/No customer, order, catalog/)).toBeVisible();
+  });
+
+  it("shows several roles of one user, each revocable", () => {
+    view([{ ...customer, roles: ["catalog_manager", "order_manager"] }]);
+    expect(
+      within(screen.getByRole("row", { name: /Ada/ })).getByText(
+        "Catalog Manager",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Revoke Order Manager from Ada/ }),
+    ).toBeVisible();
   });
 });
 
 describe("revoke flow", () => {
   async function openDialog(user: ReturnType<typeof userEvent.setup>) {
     await user.click(
-      screen.getByRole("button", { name: /Revoke administrator from/ }),
+      screen.getByRole("button", { name: /Revoke Administrator from/ }),
     );
     return screen.findByRole("alertdialog");
   }

@@ -1188,8 +1188,9 @@ erDiagram
 
 Migration `0009` adds `user_roles` and `0010` adds `audit_events`. Differences from the
 conceptual diagram: there is no `roles` lookup table, because roles are a code-level enum
-(`app/core/permissions.py`) and the CHECK `ck_user_roles_known_role` lists them (SHOP-049
-extends both); permissions are code-level too.
+(`app/core/permissions.py`) and the CHECK `ck_user_roles_known_role` lists them (SHOP-049,
+migration `0014`, added `catalog_manager`, `order_manager` and `devops_operator`); permissions
+are code-level too.
 
 - `user_roles(user_id FK users ON DELETE CASCADE, role text, granted_by FK users ON DELETE
   SET NULL, granted_at timestamptz)`, primary key `(user_id, role)`, index on `role`. A user
@@ -1375,7 +1376,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 |---|---|---|---|
 | Health (implemented, SHOP-013) | `/health` | `GET /health/live` (always `200 {"status":"ok"}`), `GET /health/ready` (`200 {"status":"ready"}` after start-up, `503 {"status":"not_ready"}` before start-up and once shutdown begins; and while PostgreSQL is unreachable, SHOP-023; Redis checks arrive in M3, Watchdog checks in M8) | Public |
 | Config (implemented, SHOP-016) | `/api/v1/config` | `GET /config/public-flags` (`200 {"ai_assistant": false}`; allow-listed flags only, `Cache-Control: no-store`) | Public |
-| Auth (implemented, SHOP-031) | `/api/v1/auth` | `GET /csrf` (creates a guest session when needed; `{csrf_token}`), `GET /session` (`{authenticated, user}`), `POST /register` (202, identical response whether or not the email exists), `POST /sign-in` (new session; generic 401), `POST /sign-out` (204), `POST /password` (204; revokes all sessions, issues a fresh one). Operation IDs `auth_*`; all responses `Cache-Control: no-store` | Public or session |
+| Auth (implemented, SHOP-031) | `/api/v1/auth` | `GET /csrf` (creates a guest session when needed; `{csrf_token}`), `GET /session` (`{authenticated, user}`), `POST /register` (202, identical response whether or not the email exists), `POST /sign-in` (new session; generic 401), `POST /sign-out` (204), `POST /password` (204; revokes all sessions, issues a fresh one), `GET /sessions` (own active sessions: `id`, `created_at`, `last_seen_at`, `device`, `current`; SHOP-048), `DELETE /sessions/{id}` (204; 404 for unknown or foreign IDs), `POST /sessions/revoke-others` (`{revoked}`). Operation IDs `auth_*`; all responses `Cache-Control: no-store` | Public or session |
 | Profile (implemented, SHOP-038) | `/api/v1/me` | `GET /me` (`profile_get`), `PATCH /me` (`profile_update`, `display_name` only), `GET/POST /me/addresses` (`addresses_list`, `addresses_create`; at most 10, the first is the default, `409 address_limit_reached`), `PATCH/DELETE /me/addresses/{address_id}` (`addresses_update`, `addresses_delete`; another customer's address is `404`) | Customer |
 | Catalog (implemented, SHOP-026, SHOP-027) | `/api/v1/categories`, `/api/v1/products` | `GET /categories` (tree), `GET /categories/{slug}` (breadcrumb, subcategories, own and inherited attribute schema), `GET /products` (active products; `q`, `category` including subcategories, `brand`, `price_min_cents`, `price_max_cents`, `availability`, `rating_min`, and for the selected category `attr.<key>` or `attr.<key>.min`/`.max`; `sort=relevance\|newest\|price_asc\|price_desc\|rating`; `page`, `page_size` with `page * page_size` ≤ 10,000; response `items`, `pagination` and `facets`), `GET /products/{slug}` (specifications, images, labeled demo reviews; draft and archived products are 404). Availability categories only, never stock counts. Planned: `GET /products/compare?slugs=…` (M3) | Public |
 | Search (implemented, SHOP-027) | `/api/v1/search` | `GET /search?q=…` (required keywords with typo tolerance, the same filters, facets and sorting as `GET /products`, default sort `relevance`; [ADR-0011](adr/0011-postgresql-search-and-data-access.md)) | Public |

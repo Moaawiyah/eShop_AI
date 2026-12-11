@@ -54,6 +54,9 @@ CUSTOMER_ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", "/api/v1/orders/{order_number}", None),
     ("POST", "/api/v1/orders/{order_number}/cancel", None),
     ("POST", "/api/v1/auth/password", {"current_password": "a", "new_password": "b"}),
+    ("GET", "/api/v1/auth/sessions", None),
+    ("DELETE", "/api/v1/auth/sessions/{public_id}", None),
+    ("POST", "/api/v1/auth/sessions/revoke-others", None),
 ]
 
 
@@ -106,7 +109,9 @@ async def test_guests_get_401_on_every_customer_endpoint(database_settings: Sett
     async with running_app(database_settings) as (_, guest):
         await guest.get("/api/v1/auth/csrf")  # a guest session, so CSRF passes
         for method, template, body in CUSTOMER_ENDPOINTS:
-            url = template.format(address_id=1, product_id=1, order_number="ES-0000000000")
+            url = template.format(
+                address_id=1, product_id=1, order_number="ES-0000000000", public_id="x"
+            )
             response = await guest.request(method, url, json=body)
             assert response.status_code == 401, (method, template)
             assert response.json()["code"] == "not_authenticated"
@@ -114,7 +119,9 @@ async def test_guests_get_401_on_every_customer_endpoint(database_settings: Sett
         anonymous.auto_csrf = False
         for method, template, _ in CUSTOMER_ENDPOINTS:
             if method == "GET":  # no session at all: reads are 401 as well
-                url = template.format(address_id=1, product_id=1, order_number="ES-0000000000")
+                url = template.format(
+                    address_id=1, product_id=1, order_number="ES-0000000000", public_id="x"
+                )
                 assert (await anonymous.get(url)).status_code == 401, template
 
 

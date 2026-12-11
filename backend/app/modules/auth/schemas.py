@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
@@ -75,3 +76,21 @@ class CsrfResponse(Model):
 
 class RegisterResponse(Model):
     message: str
+
+
+class SessionInfo(Model):
+    """One active session of the caller. `id` is an opaque public ID, never the cookie token."""
+
+    id: str
+    created_at: datetime
+    last_seen_at: datetime
+    device: str = Field(description="Coarse browser and OS label; no IP address is kept.")
+    current: bool
+
+
+class SessionListResponse(Model):
+    sessions: list[SessionInfo]
+
+
+class RevokeOthersResponse(Model):
+    revoked: int

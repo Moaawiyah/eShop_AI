@@ -165,8 +165,8 @@ test.describe("audit", () => {
     await page.goto("/admin/roles");
     await page.getByLabel("User email (exact match)").fill(grantee.email);
     await page.getByRole("button", { name: "Look up" }).click();
-    await page.getByRole("button", { name: /^Grant administrator/ }).click();
-    await expect(page.getByText(`${grantee.name} is now an administrator.`)).toBeVisible();
+    await page.getByRole("button", { name: /^Grant Administrator/ }).click();
+    await expect(page.getByText(`${grantee.name} now holds the Administrator role.`)).toBeVisible();
     const found = (await (
       await api.request.get(`/api/v1/admin/users/by-email?email=${encodeURIComponent(grantee.email)}`)
     ).json()) as { id: number };

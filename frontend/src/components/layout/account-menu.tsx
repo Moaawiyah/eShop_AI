@@ -6,6 +6,7 @@ import {
   LayoutDashboardIcon,
   LogOutIcon,
   PackageIcon,
+  ShieldCheckIcon,
   UserIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -72,12 +73,20 @@ export function AccountMenu({
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           {staff ? (
-            <DropdownMenuItem asChild>
-              <Link href="/admin">
-                <LayoutDashboardIcon aria-hidden="true" />
-                Admin
-              </Link>
-            </DropdownMenuItem>
+            <>
+              <DropdownMenuItem asChild>
+                <Link href="/admin">
+                  <LayoutDashboardIcon aria-hidden="true" />
+                  Admin
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href="/admin/account">
+                  <ShieldCheckIcon aria-hidden="true" />
+                  My account
+                </Link>
+              </DropdownMenuItem>
+            </>
           ) : (
             <>
               <DropdownMenuItem asChild>

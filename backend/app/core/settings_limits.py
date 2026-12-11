@@ -18,6 +18,8 @@ class LimitSettings(AuthSettings, BaseSettings):
     rate_limit_signin_account_per_hour: int = Field(default=30, ge=1, le=100_000)
     rate_limit_registration_per_hour: int = Field(default=10, ge=1, le=100_000)
     rate_limit_search_per_minute: int = Field(default=60, ge=1, le=100_000)
+    # Session revocation (SHOP-048), per signed-in user.
+    rate_limit_session_write_per_minute: int = Field(default=30, ge=1, le=10_000)
     # Sign-in lockouts double on every repeated limit hit up to this cap.
     rate_limit_backoff_max_seconds: int = Field(default=900, ge=60, le=86_400)
     # Peers whose X-Forwarded-For is believed (read by Uvicorn, see app.__main__).

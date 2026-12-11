@@ -36,7 +36,7 @@ def test_the_role_constraint_accepts_defined_roles_and_rejects_others(
                 text("INSERT INTO user_roles (user_id, role) VALUES (:u, :r)"),
                 {"u": user, "r": role.value},
             )
-    for bad in ("customer", "Administrator", "", "catalog_manager"):  # SHOP-049 adds more later
+    for bad in ("customer", "Administrator", "", "catalog-manager", "root"):
         with clean_tables.begin() as conn, pytest.raises(IntegrityError):
             conn.execute(
                 text("INSERT INTO user_roles (user_id, role) VALUES (:u, :r)"),
@@ -126,3 +126,37 @@ def test_downgrade_and_upgrade_restore_the_protection(
     assert "append-only" in str(error.value.orig)
     with migrated.begin() as conn:
         conn.execute(text("TRUNCATE audit_events"))  # the owner may empty a test database
+
+
+def test_downgrade_of_the_role_extension_refuses_while_new_roles_are_held(
+    migrated: Engine,
+) -> None:
+    """0014 never deletes grants: it refuses, and works once the new roles are revoked."""
+    user = add_user(migrated, "held@example.com")
+    with migrated.begin() as conn:
+        conn.execute(
+            text("INSERT INTO user_roles (user_id, role) VALUES (:u, 'order_manager')"),
+            {"u": user},
+        )
+    try:
+        with pytest.raises(RuntimeError, match="Revoke those roles first"):
+            run_alembic(migrated, "downgrade", "0013")
+        assert current_revision(migrated) == "0014"
+        assert count(migrated, "SELECT count(*) FROM user_roles") == 1  # nothing was deleted
+        with migrated.begin() as conn:
+            conn.execute(text("DELETE FROM user_roles"))
+            conn.execute(
+                text("INSERT INTO user_roles (user_id, role) VALUES (:u, 'administrator')"),
+                {"u": user},
+            )
+        run_alembic(migrated, "downgrade", "0013")
+        assert current_revision(migrated) == "0013"
+        with migrated.begin() as conn, pytest.raises(IntegrityError):
+            conn.execute(
+                text("INSERT INTO user_roles (user_id, role) VALUES (:u, 'devops_operator')"),
+                {"u": user},
+            )
+    finally:
+        run_alembic(migrated, "upgrade", "head")
+        with migrated.begin() as conn:
+            conn.execute(text("DELETE FROM users WHERE email = 'held@example.com'"))

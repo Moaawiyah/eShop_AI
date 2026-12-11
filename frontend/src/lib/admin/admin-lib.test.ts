@@ -8,8 +8,14 @@ import {
   toApiQuery,
 } from "./audit-query";
 import { adminErrorMessage } from "./messages";
-import { ADMIN_NAV_ITEMS, isNavActive, visibleNavItems } from "./nav";
-import { isStaff } from "./permissions";
+import {
+  ADMIN_NAV_ITEMS,
+  firstVisibleHref,
+  isNavActive,
+  visibleNavItems,
+} from "./nav";
+import { auditOwnOnly, isStaff } from "./permissions";
+import { ROLES, roleLabel } from "./roles";
 
 function problem(status: number, code: string) {
   return new ApiError({ status, code, title: "t", detail: "d" });
@@ -33,8 +39,81 @@ describe("visibleNavItems", () => {
   });
 
   it("shows all nine items to a full administrator", () => {
-    const all = ADMIN_NAV_ITEMS.map((item) => item.permission);
+    const all = ADMIN_NAV_ITEMS.flatMap((item) => item.permission);
     expect(visibleNavItems(all)).toHaveLength(9);
+  });
+});
+
+describe("nav visibility per role", () => {
+  // Permissions per role, copied by hand from SECURITY.md 7 (not imported).
+  const labels = (permissions: string[]) =>
+    visibleNavItems(permissions).map((item) => item.label);
+
+  it("Catalog Manager: products, categories, inventory, own audit", () => {
+    const held = [
+      "catalog.read",
+      "catalog.write",
+      "inventory.read",
+      "inventory.write",
+      "audit.read_own",
+    ];
+    expect(labels(held)).toEqual([
+      "Products",
+      "Categories",
+      "Inventory",
+      "Audit",
+    ]);
+    expect(firstVisibleHref(held)).toBe("/admin/products");
+    expect(auditOwnOnly(held)).toBe(true);
+  });
+
+  it("Order Manager: dashboard, analytics, catalog, inventory, orders, customers, own audit", () => {
+    const held = [
+      "orders.read",
+      "orders.write",
+      "customers.read",
+      "catalog.read",
+      "inventory.read",
+      "dashboard.read",
+      "audit.read_own",
+    ];
+    expect(labels(held)).toEqual([
+      "Dashboard",
+      "Analytics",
+      "Products",
+      "Categories",
+      "Inventory",
+      "Orders",
+      "Customers",
+      "Audit",
+    ]);
+    expect(labels(held)).not.toContain("Roles");
+  });
+
+  it("DevOps Operator sees no admin page yet", () => {
+    const held = ["ops.read", "ops.ai"];
+    expect(labels(held)).toEqual([]);
+    expect(firstVisibleHref(held)).toBeNull();
+  });
+
+  it("Administrator sees everything and the full audit", () => {
+    const held = ADMIN_NAV_ITEMS.flatMap((item) => item.permission);
+    expect(labels(held)).toHaveLength(9);
+    expect(auditOwnOnly(["audit.read", "audit.read_own"])).toBe(false);
+  });
+});
+
+describe("role descriptions", () => {
+  it("describes all four roles", () => {
+    expect(ROLES.map((role) => role.value)).toEqual([
+      "administrator",
+      "catalog_manager",
+      "order_manager",
+      "devops_operator",
+    ]);
+    expect(ROLES.every((role) => role.description.length > 20)).toBe(true);
+    expect(roleLabel("order_manager")).toBe("Order Manager");
+    expect(roleLabel("unknown_role")).toBe("unknown_role");
   });
 });
 

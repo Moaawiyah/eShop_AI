@@ -65,3 +65,14 @@ class PermissionDeniedError(AppError):
 
     def __init__(self) -> None:
         super().__init__("You do not have permission to perform this action.")
+
+
+class SessionNotFoundError(AppError):
+    """Unknown ID or another user's session: indistinguishable on purpose (SHOP-048)."""
+
+    status_code = 404
+    code = "session_not_found"
+    title = "Session not found"
+
+    def __init__(self) -> None:
+        super().__init__("Session not found.")
