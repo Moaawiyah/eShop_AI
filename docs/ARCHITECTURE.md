@@ -555,7 +555,7 @@ which runs in CI from SHOP-017.
 | cart | Implemented (SHOP-036): guest and customer carts, wishlist, cart merge on sign-in (through the auth sign-in hook, registered in `app.bootstrap`; auth never imports cart), server-side totals | carts, cart_items, wishlist_items | catalog, inventory |
 | orders | Implemented (SHOP-037, SHOP-038): checkout in one transaction with idempotency, order state machine, history, simulated tracking timeline, customer cancellation with restock | orders, order_items, order_status_events | cart, catalog, inventory, payments |
 | payments | Implemented (SHOP-037): deterministic payment simulator behind the `PaymentAuthorizer` port, payment records for every attempt | simulated_payments | (none) |
-| admin | Implemented (SHOP-040, SHOP-041): `/api/v1/admin` router, role management (grant, revoke, last-administrator rule) and audit search; later catalog, inventory, order and dashboard use cases. Every route declares a permission; every write is mapped to an audit action | (none) | auth, catalog, inventory, orders, users |
+| admin | Implemented (SHOP-040, SHOP-041): `/api/v1/admin` router, role management (grant, revoke, last-administrator rule), audit search, order search and transitions and customer management (SHOP-044); later catalog, inventory, order and dashboard use cases. Every route declares a permission; every write is mapped to an audit action | (none) | auth, catalog, inventory, orders, users |
 | ai | Shopping assistant, later DevOps assistant, MCP tool definitions, evaluation hooks | assistant session state | catalog, inventory |
 
 The module call graph (section 2.3) is acyclic. Product imports live in
@@ -1198,7 +1198,19 @@ extends both); permissions are code-level too.
   and the trigger `audit_events_append_only` raises on `UPDATE` or `DELETE` for every role.
   The migration role (owner) keeps `TRUNCATE` so test databases can be emptied.
 - The last-administrator rule uses a transaction-scoped advisory lock
-  (`pg_advisory_xact_lock`) taken before the check, so concurrent revokes serialize.
+  (`pg_advisory_xact_lock`) taken before the check, so concurrent revokes and disables
+  serialize.
+- **Back-office order search (SHOP-044, migration `0011`, additive):** indexes
+  `ix_orders_status_created_at (status, created_at)`, `ix_orders_created_at (created_at)` and
+  `ix_orders_order_number_pattern (order_number text_pattern_ops)` for order-number prefix
+  search. No table or column changes.
+- **Admin order and customer use cases (SHOP-044):** the admin module composes the public
+  interfaces of orders (`OrdersAdminService`), users (`CustomerDirectory`, masking) and payments
+  (`PaymentsService.attempts`). `orders.transitions.OrderTransitions` is the single place that
+  applies a status change (state table, restock on cancel, tracking number, status event), used by
+  the customer cancellation and the back office. A transition locks the order row (`FOR UPDATE`),
+  applies the change, writes the audit entry and commits once, so a concurrent conflicting change
+  waits for the lock, then fails with `invalid_transition` (409); exactly one wins.
 
 ### 7.2 Principal Entities
 
@@ -1320,7 +1332,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | Cart and wishlist (implemented, SHOP-036) | `/api/v1/cart`, `/api/v1/me/wishlist` | `GET /cart` (empty without a session or cart; never creates a session), `PUT /cart/items/{product_id}` `{quantity}` (sets the quantity; `409 insufficient_stock` without counts, `422 invalid_quantity` above `CART_MAX_QUANTITY_PER_ITEM`, `404` for inactive products), `DELETE /cart/items/{product_id}`, `POST /cart/acknowledge-changes`; wishlist: `GET /me/wishlist`, `PUT`/`DELETE /me/wishlist/{product_id}`, `POST /me/wishlist/{product_id}/move-to-cart`. Operation IDs `cart_*` and `wishlist_*`; responses carry per-line notices (`price_changed`, `availability_changed`, `unavailable`), `subtotal_cents`, `item_count` and `shipping_options` (`method`, `price_cents`, `total_cents` per shipping method, from the checkout's own rate function; send the chosen `total_cents` as `expected_total_cents`; empty for an empty cart); a wishlist holds at most `WISHLIST_MAX_ITEMS` products (`409 wishlist_full`), and `Cache-Control: no-store`. Clients never send prices (unknown fields are rejected). `product_id` is also part of the catalog product summary | Cart: guest or customer; wishlist: customer |
 | Orders | `/api/v1/orders` | `POST /orders` (implemented, SHOP-037, operation ID `orders_place`: header `Idempotency-Key` 16 to 64 characters of `A-Za-z0-9_-`; body `shipping_address`, `shipping_method` `standard\|express`, `payment_outcome` `approved\|declined\|processing_error`, `expected_total_cents`; `201` new order, also when the simulated payment failed (`status: payment_failed`), `200` for an identical repeated submission, `409` `cart_empty`, `cart_changed`, `out_of_stock` or `idempotency_key_reused`); implemented (SHOP-038): `address_id` (a saved address) instead of `shipping_address`, `GET /orders` (own orders, newest first; `page`, `page_size` up to 50; `orders_list`), `GET /orders/{order_number}` (`orders_get`: items, simulated tracking number and a `timeline` of recorded events plus projected, `simulated: true` steps; another customer's or an unknown number is `404 order_not_found`, never 403), `POST /orders/{order_number}/cancel` (`orders_cancel`: from `pending_payment`, `paid` or `processing`; paid and processing orders are restocked in the same transaction; otherwise `409 invalid_transition`) | Customer |
 | Assistant | `/api/v1/assistant` | `POST /assistant/messages` | Guest or customer, rate limited |
-| Admin | `/api/v1/admin` | `/products`, `/categories`, `/inventory/{product_id}/adjustments`, `/orders/{id}/transitions`, `/customers`, `/imports`, `/jobs`, `/dead-letters`, `/audit` (implemented), `/users` and `/users/{id}/roles/{role}` (implemented), `/dashboard` | Back-office roles |
+| Admin | `/api/v1/admin` | `/products`, `/categories`, `/inventory/{product_id}/adjustments`, `/orders` (implemented), `/orders/{order_number}` (implemented), `/orders/{order_number}/transitions` (implemented, `POST`), `/customers` (implemented, masked list), `/customers/{user_id}` (implemented), `/customers/{user_id}/disable` and `/enable` (implemented, `POST`), `/imports`, `/jobs`, `/dead-letters`, `/audit` (implemented), `/users` and `/users/{id}/roles/{role}` (implemented), `/dashboard` | Back-office roles |
 | Operations (ADV) | `/api/v1/ops` | `POST /ops/assistant/messages`, `GET /ops/incidents/{id}/draft` | DevOps operator |
 
 ## 9. AI and MCP Architecture
