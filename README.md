@@ -4,8 +4,8 @@ A cloud-native, AI-powered electronics e-commerce platform, built as an
 educational, non-commercial portfolio project to demonstrate software
 engineering, DevOps, infrastructure as code, observability, AWS and agentic AI.
 
-> **Status: M4 — Back Office and Auditing (in progress; M3 closed
-> 2026-12-11).** Requirements, architecture, security
+> **Status: M4 — Back Office and Auditing (all tasks done 2026-12-11;
+> awaiting the owner's acceptance).** Requirements, architecture, security
 > baseline, delivery plan and development tooling are documented. The backend
 > and frontend foundations run natively and in Docker Compose, with CI and
 > security scanning. **Implemented:** the customer storefront (catalog
@@ -14,8 +14,11 @@ engineering, DevOps, infrastructure as code, observability, AWS and agentic AI.
 > rate limits), cart and wishlist, a simulated checkout with idempotent
 > orders and atomic stock, order history with simulated tracking and
 > cancellation, profile and saved addresses, with a Playwright end-to-end
-> and accessibility suite. **Planned:** the back office (M4), the AI
-> assistant (M5) and the remaining capabilities below. Payments are always
+> and accessibility suite. The back office: role-based access (Administrator,
+> Catalog Manager, Order Manager, DevOps Operator), an append-only audit log,
+> product, category, inventory, order and customer management, a KPI dashboard
+> with sales analytics, TOTP MFA for staff and self-service session management.
+> **Planned:** the AI assistant (M5) and the remaining capabilities below. Payments are always
 > simulated and all data is synthetic.
 
 ## Objectives
