@@ -1,5 +1,11 @@
 import { browserApi } from "@/lib/api/browser-client";
-import type { AdminUser } from "@/lib/api/models";
+import type {
+  AdjustmentRequest,
+  AdminOrderDetail,
+  AdminUser,
+  CustomerDetail,
+  StockItem,
+} from "@/lib/api/models";
 
 import { ADMIN_ROLE } from "./permissions";
 
@@ -18,5 +24,37 @@ export const rolesApi = {
     browserApi.request<AdminUser>(
       "DELETE",
       `${USERS}/${userId}/roles/${encodeURIComponent(role)}`,
+    ),
+};
+
+const ADMIN = "/api/v1/admin";
+
+export const inventoryApi = {
+  adjust: (productId: number, body: AdjustmentRequest) =>
+    browserApi.request("POST", `${ADMIN}/inventory/${productId}/adjustments`, {
+      body,
+    }),
+  setThreshold: (productId: number, lowStockThreshold: number) =>
+    browserApi.request<StockItem>(
+      "PUT",
+      `${ADMIN}/inventory/${productId}/low-stock-threshold`,
+      { body: { low_stock_threshold: lowStockThreshold } },
+    ),
+};
+
+export const ordersApi = {
+  transition: (orderNumber: string, status: string, note?: string) =>
+    browserApi.request<AdminOrderDetail>(
+      "POST",
+      `${ADMIN}/orders/${encodeURIComponent(orderNumber)}/transitions`,
+      { body: { status, note: note || null } },
+    ),
+};
+
+export const customersApi = {
+  setActive: (userId: number, active: boolean) =>
+    browserApi.request<CustomerDetail>(
+      "POST",
+      `${ADMIN}/customers/${userId}/${active ? "enable" : "disable"}`,
     ),
 };

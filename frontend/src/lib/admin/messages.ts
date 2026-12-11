@@ -8,6 +8,16 @@ const MESSAGES: Readonly<Record<string, string>> = {
   target_not_found: "No matching user was found.",
   permission_denied: "You do not have permission to do that.",
   not_authenticated: "Your session has ended. Sign in again.",
+  stock_would_be_negative:
+    "That would take stock below zero. Use a smaller quantity.",
+  stock_limit_exceeded: "That would exceed the maximum stock level.",
+  invalid_adjustment: "That adjustment is not valid for the chosen reason.",
+  invalid_time_range: "The start date must not be after the end date.",
+  invalid_transition:
+    "This order has changed and that step is no longer allowed. Reload to see its current state.",
+  order_not_found: "That order was not found.",
+  customer_not_found: "That customer was not found.",
+  cannot_disable_self: "You cannot disable your own account.",
   csrf_failed: "Your session expired. Reload the page and try again.",
 };
 
