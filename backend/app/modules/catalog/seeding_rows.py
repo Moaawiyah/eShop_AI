@@ -49,7 +49,7 @@ def product_values(
         "name": product.name,
         "description": product.description,
         "mpn": product.mpn,
-        "gtin": None,
+        "gtin": product.gtin,
         "price_cents": product.price_cents,
         "list_price_cents": product.list_price_cents,
         "status": product.status.value,

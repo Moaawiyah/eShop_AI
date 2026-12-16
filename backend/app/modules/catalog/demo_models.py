@@ -21,6 +21,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.modules.catalog.demo_gen.gtin import is_valid_gtin
 from app.modules.catalog.domain import (
     AttributeType,
     ProductStatus,
@@ -78,6 +79,7 @@ class ProductDef(Frozen):
     brand: Annotated[str, Field(min_length=1, max_length=80)]
     category: Annotated[str, Field(min_length=1, max_length=300)]
     mpn: Annotated[str, Field(min_length=1, max_length=80)] | None = None
+    gtin: str | None = None
     description: LongText
     price_cents: StrictInt
     list_price_cents: StrictInt | None = None
@@ -89,6 +91,13 @@ class ProductDef(Frozen):
 
     _sku = field_validator("sku")(validate_sku)
     _slug = field_validator("slug")(validate_slug)
+
+    @field_validator("gtin")
+    @classmethod
+    def _gtin(cls, value: str | None) -> str | None:
+        if value is not None and not is_valid_gtin(value):
+            raise ValueError("gtin must be 8, 12, 13 or 14 digits with a valid check digit")
+        return value
 
     @model_validator(mode="after")
     def _prices(self) -> ProductDef:

@@ -1,5 +1,6 @@
-"""Load and validate the demo dataset (SHOP-025): 8 top-level categories with attribute
-schemas, and 60 products with specifications, stock and synthetic reviews.
+"""Load and validate the demo dataset (SHOP-025, SHOP-063): 8 top-level categories with attribute
+schemas, 60 hand-written products and the deterministic generated ones, with specifications,
+stock and synthetic reviews.
 
 All data is synthetic: brands are fictional and reviews are labeled demo reviews.
 """
@@ -16,6 +17,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from app.modules.catalog.demo_gen import generate_products
 from app.modules.catalog.demo_models import (
     AttributeDef,
     CategoryNode,
@@ -118,4 +120,9 @@ def _read(name: str) -> object:
 
 
 def load_demo_dataset() -> DemoDataset:
-    return parse_dataset(_read("categories.json"), _read("products.json"))
+    """The 60 hand-written products of `demo/products.json` plus the generated ones (SHOP-063)."""
+    written = _read("products.json")
+    if not isinstance(written, dict):
+        raise CatalogValidationError("demo/products.json must be an object")
+    products = {"products": [*written["products"], *generate_products()]}
+    return parse_dataset(_read("categories.json"), products)

@@ -512,14 +512,34 @@ units, stock level 1 000 000, low-stock threshold 10 000, note 500 characters. C
 tests (`tests/integration/test_inventory_admin_concurrency.py`) need the PostgreSQL and Redis
 test services like the other integration tests.
 
-### 8.1 Demo dataset (SHOP-025)
+### 8.1 Demo dataset (SHOP-025, SHOP-063)
 
 - Content: 8 top-level categories with nested subcategories (45 in total, up
-  to three levels) and their attribute schemas, 60 products (56 active, 2 draft,
-  2 archived; at least 7 active per top-level category) with typed
-  specifications, stock levels covering all availability categories, and 164
-  synthetic reviews (all flagged `is_demo`). Data files:
-  `backend/app/modules/catalog/demo/`.
+  to three levels) and their attribute schemas, and **546 products (530 active,
+  9 draft, 7 archived)**: the 60 hand-written products of `demo/products.json`
+  (`demo-0001` to `demo-0060`, 164 reviews) plus 486 generated ones
+  (`demo-0061` and up, 18 per category in each of the 27 product categories,
+  so every top-level category has at least 40 active products and every
+  subcategory with products is covered). Every product has typed
+  specifications that pass its category schema, integer-cent prices (about a
+  third also carry a higher list price), stock covering all availability
+  categories (about 8% out of stock, 12% low stock; cheap products are the
+  heavily stocked ones), and 0 to 4 synthetic reviews (1,219 in total, all
+  flagged `is_demo`). Data files: `backend/app/modules/catalog/demo/` (the
+  hand-written part); generator: `backend/app/modules/catalog/demo_gen/`.
+- The generator is deterministic: a fixed seed (`demo_gen.SEED`), fixed profiles
+  (`profiles*.py`) and no clock, so seeding twice yields identical data
+  (AC-027). Changing a profile or the seed renumbers later products; the seeder
+  restores edited rows and archives products that left the dataset. Model names
+  are invented words, brands are the existing fictional brands, GTINs are
+  EAN-13 codes in the restricted-circulation prefix 29 with valid check digits
+  (hand-written products have none), and MPNs and SKUs are unique.
+- Images are the existing self-authored placeholders; nothing is fetched. The
+  dataset can be exported to the import CSV/JSON format (one file per
+  top-level category stays under the 50-column limit) and passes the import
+  dry run with zero errors (`tests/integration/test_demo_dataset_import.py`).
+- Seeding takes about 3 seconds locally (546 products, one transaction; about
+  10 seconds including the start of a `docker compose run` container).
 - Command (after `uv run alembic upgrade head`): `uv run python -m app.seed demo`
   from `backend/`, or `docker compose run --rm backend python -m app.seed demo`.
   It runs as the application role and logs a summary.
