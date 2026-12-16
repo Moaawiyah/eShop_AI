@@ -58,7 +58,18 @@ def test_local_mail_hosts_are_accepted(make_settings: Callable[..., Settings], h
 
 
 @pytest.mark.parametrize(
-    "host", ["smtp.gmail.com", "8.8.8.8", "mail.example.com", "email-smtp.us-east-1.amazonaws.com"]
+    "host",
+    [
+        "smtp.gmail.com",
+        "8.8.8.8",
+        "mail.example.com",
+        "email-smtp.us-east-1.amazonaws.com",
+        "169.254.169.254",  # cloud metadata
+        "169.254.1.5",  # link-local
+        "fe80::1",
+        "fd00:ec2::254",
+        "::ffff:169.254.169.254",
+    ],
 )
 def test_public_mail_hosts_are_refused(make_settings: Callable[..., Settings], host: str) -> None:
     with pytest.raises(ValidationError, match="MAIL_CATCHER_HOST"):
