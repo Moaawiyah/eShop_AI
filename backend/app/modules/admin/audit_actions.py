@@ -25,6 +25,8 @@ CATEGORY = f"{CATEGORIES}/{{category_id}}"
 IMPORTS = f"{ADMIN_PREFIX}/imports"
 IMPORT_DRY_RUN_PATH = f"{IMPORTS}/dry-runs"
 IMPORT_RETRY_PATH = f"{IMPORTS}/{{import_id}}/retry"
+IMPORT_RETRY_RECORDS_PATH = f"{IMPORTS}/{{import_id}}/retry-records"
+IMPORT_DUPLICATE_DECISION_PATH = f"{IMPORTS}/{{import_id}}/duplicates/{{candidate_id}}/decision"
 
 
 class AuditAction(StrEnum):
@@ -48,6 +50,8 @@ class AuditAction(StrEnum):
     IMPORT_REQUESTED = "import.requested"  # a file was uploaded and dry-run (SHOP-055)
     IMPORT_CONFIRMED = "import.confirmed"
     IMPORT_RETRIED = "import.retried"
+    IMPORT_DUPLICATE_DECIDED = "import.duplicate_decided"  # probable duplicate review (SHOP-061)
+    IMPORT_RECORDS_RETRIED = "import.records_retried"  # only failed and released rows (SHOP-061)
 
 
 # (HTTP method, declared path) -> the action recorded by a successful call.
@@ -71,4 +75,6 @@ ADMIN_WRITE_AUDIT_ACTIONS: Mapping[tuple[str, str], AuditAction] = {
     ("POST", IMPORT_DRY_RUN_PATH): AuditAction.IMPORT_REQUESTED,
     ("POST", IMPORTS): AuditAction.IMPORT_CONFIRMED,
     ("POST", IMPORT_RETRY_PATH): AuditAction.IMPORT_RETRIED,
+    ("POST", IMPORT_RETRY_RECORDS_PATH): AuditAction.IMPORT_RECORDS_RETRIED,
+    ("POST", IMPORT_DUPLICATE_DECISION_PATH): AuditAction.IMPORT_DUPLICATE_DECIDED,
 }
