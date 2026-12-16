@@ -15,6 +15,13 @@ monotonic; a Redis restart drops every session anyway): a session stores the
 generation read before the password was verified, `revoke_user` increments it,
 and a session whose generation differs in either direction is invalid. This closes the race where a
 sign-in with the OLD password completes after a concurrent password change.
+
+The generation is maintained in Redis, so it cannot be the only guard: a password change that
+committed while Redis was unavailable would leave sessions alive until the asynchronous revoke
+job runs. Every session therefore also stores the user's `credential_version` (a database
+column incremented in the same transaction as the password change). The request dependency
+compares it with the database on every authenticated request (`app.modules.auth.dependencies`),
+which makes a password change effective synchronously and independently of Redis.
 """
 
 from __future__ import annotations
@@ -78,6 +85,8 @@ class SessionRecord:
     device: str = UNKNOWN_DEVICE  # coarse label (browser and OS family), never an IP address
     # Last password or MFA-code check (SHOP-047): sensitive changes need it to be recent.
     reauthenticated_at: datetime | None = None
+    # `users.credential_version` when the password was verified (SHOP-057 closeout).
+    credential_version: int = 0
 
     @property
     def is_authenticated(self) -> bool:
@@ -99,6 +108,7 @@ class SessionRecord:
                 "generation": self.generation,
                 "public_id": self.public_id,
                 "device": self.device,
+                "credential_version": self.credential_version,
                 "reauthenticated_at": (
                     self.reauthenticated_at.isoformat() if self.reauthenticated_at else None
                 ),
@@ -119,6 +129,7 @@ class SessionRecord:
             generation=int(data.get("generation", 0)),
             public_id=str(data.get("public_id") or legacy_public_id(id_hash)),
             device=str(data.get("device") or UNKNOWN_DEVICE),
+            credential_version=int(data.get("credential_version", 0)),
             reauthenticated_at=(
                 datetime.fromisoformat(data["reauthenticated_at"])
                 if data.get("reauthenticated_at")
@@ -176,6 +187,7 @@ class SessionStore:
         user_id: int | None = None,
         role: str | None = None,
         generation: int | None = None,
+        credential_version: int = 0,
         device: str = UNKNOWN_DEVICE,
     ) -> IssuedSession:
         """Create a guest (no user), customer or staff (`role=STAFF_ROLE`) session.
@@ -183,7 +195,8 @@ class SessionStore:
         The session gets a fresh token and CSRF token.
 
         Sign-in passes the `generation` it read BEFORE verifying the password; when None
-        the current generation is read here (password change, tests).
+        the current generation is read here (password change, tests). Likewise it passes the
+        `credential_version` of the user row it verified the password against.
         """
         if user_id is not None and generation is None:
             generation = await self.current_generation(user_id)
@@ -198,6 +211,7 @@ class SessionStore:
             last_seen_at=now,
             absolute_expires_at=now + self._absolute_for(role),
             generation=generation or 0,
+            credential_version=credential_version,
             public_id=new_public_id(),
             device=device,
             reauthenticated_at=now if user_id is not None else None,  # sign-in checked a password
@@ -312,8 +326,8 @@ class SessionStore:
         increment and the check run in one WATCH transaction, so a repeated or concurrent
         execution finds the generation already advanced and does nothing: it must not end the
         session the user opened with the new password. Returns the number of sessions deleted,
-        or None when a revocation had already happened (sessions older than that revocation are
-        rejected on load by their generation; the Redis TTL and the index cleanup remove them).
+        or None when a revocation had already happened (older sessions are rejected on load by
+        their generation; the Redis TTL and the index cleanup remove them).
         """
         key = self._generation_key(user_id)
         while True:

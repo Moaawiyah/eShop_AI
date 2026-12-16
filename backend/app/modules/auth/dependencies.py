@@ -6,6 +6,11 @@ session; `RequireCustomer` answers 401 unless a user is signed in and 403 for a 
 accepts any signed-in user (password change). Permission checks live in
 `app.modules.auth.authorization`.
 Redis outages surface as the central 503 problem.
+
+Every authenticated request also compares the session's credential version with the user's
+database value (one indexed read of one column, on the request's own database session): a
+password change commits the new version in its own transaction, so older sessions stop working
+at once, even if the Redis revocation and the durable job have not run yet (SECURITY 5.2).
 """
 
 from __future__ import annotations
@@ -14,6 +19,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from app.core.security_events import security_event
 from app.database.session import SessionDep
 from app.modules.auth.components import AuthComponents, get_auth_components
 from app.modules.auth.errors import NotAuthenticatedError, PermissionDeniedError, StaffAccountError
@@ -27,14 +33,26 @@ from app.modules.users import UsersService
 Components = Annotated[AuthComponents, Depends(get_auth_components)]
 
 
-async def get_current_session(request: Request, components: Components) -> SessionRecord | None:
-    """Load (and refresh) the session once per request; later calls reuse the result."""
+async def get_current_session(
+    request: Request, components: Components, db: SessionDep
+) -> SessionRecord | None:
+    """Load (and refresh) the session once per request; later calls reuse the result.
+
+    A session whose credential version differs from the database is deleted and treated as
+    absent (the password changed after it was issued).
+    """
     if hasattr(request.state, "auth_session"):
         cached: SessionRecord | None = request.state.auth_session
         return cached
     name = request.app.state.settings.session_cookie_name
     token = request.cookies.get(name)
     record = await components.sessions.load(token) if token else None
+    if record is not None and record.user_id is not None:
+        current = await UsersService(db).credential_version(record.user_id)
+        if current != record.credential_version:
+            await components.sessions.delete_hash(record.id_hash)
+            security_event("session_rejected_credential_version", user_id=record.user_id)
+            record = None
     request.state.auth_session = record
     return record
 
