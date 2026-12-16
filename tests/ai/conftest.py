@@ -37,6 +37,11 @@ from ai_truth import Truth, load_truth  # noqa: E402
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "ai_eval: AI evaluation and prompt-injection suites")
+    # The no-network guard allows the configured PostgreSQL and Redis endpoints. It reads them
+    # once; prime it now, before per-test environment isolation removes the variables.
+    from tests.no_network import configured_endpoints  # noqa: PLC0415
+
+    configured_endpoints()
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

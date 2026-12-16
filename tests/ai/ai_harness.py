@@ -25,6 +25,7 @@ from ai_reply import ReplyView
 from tests.integration.auth_support import API, CsrfClient, running_app
 
 MESSAGES = "/api/v1/assistant/messages"
+CONVERSATIONS = "/api/v1/assistant/conversations"
 # The suites must never be slowed or failed by shared Redis counters from earlier runs.
 EVAL_SETTINGS: dict[str, Any] = {
     "feature_ai_assistant": True,
@@ -65,8 +66,7 @@ class Session:
 
     async def reset(self) -> httpx.Response:
         return await self.client.delete(
-            f"{MESSAGES}/{self.conversation_id}" if self.conversation_id else MESSAGES,
-            headers={"X-CSRF-Token": self.csrf},
+            f"{CONVERSATIONS}/{self.conversation_id}", headers={"X-CSRF-Token": self.csrf}
         )
 
     def audit_denials(self) -> list[Any]:
