@@ -267,7 +267,9 @@ denies with a reason, a retry time and the fallback hint. `AI_TOKENS_PER_REQUEST
 bound AI usage for M6; every non-mock provider scope is also capped by
 `AI_REAL_PROVIDER_TOKENS_PER_DAY` (default `0` = no real-provider spend, at most
 `AI_TOKENS_PER_DAY`) and by `AI_REAL_PROVIDER_CENTS_PER_DAY` (default `0`, estimated spend in
-cents on the provider's daily spending counter; `budget_cents_per_day` of the policy can lower it).
+cents on the provider's daily spending counter; `budget_cents_per_day` of the policy can lower it, and
+`budget_cents_per_month` caps the shared monthly counter that `check` also charges). Request quotas and
+concurrency slots are charged only by `check`, which the adapter calls separately.
 Tokens and cents are reserved in one atomic Redis script before a call (`reserve_tokens`, priced with
 `LLM_PRICE_INPUT_CENTS_PER_MTOK`/`LLM_PRICE_OUTPUT_CENTS_PER_MTOK`, rounded up) and settled to the
 actual usage afterwards; an error or cancellation releases both. The Gatekeeper itself reserves at least
