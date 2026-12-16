@@ -8,6 +8,7 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "cryptography>=51.0.1",
     "fastapi>=0.165.0",
+    "httpx2>=2.16.2",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",
     "redis>=8.2.0",
@@ -24,6 +25,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "--strict-markers"
 markers = [
+    "loopback: may open loopback TCP connections (local fixture server); all other outbound sockets stay blocked",
     "integration: needs the PostgreSQL test database (skipped when unreachable unless REQUIRE_DATABASE_TESTS=1)",
 ]
 
@@ -44,6 +46,10 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "C4", "RUF", "N", "PT", "ASYNC",
 "tests/**" = ["S101", "S105", "S106"]
 # Seeded `random.Random` is the point: reproducible synthetic data, never security-relevant.
 "perf/**" = ["S311"]
+# Taxonomy class names follow ARCHITECTURE 4.2 (`Timeout`, `RateLimited`, ...), not an `Error` suffix.
+"app/integrations/errors.py" = ["N818"]
+# connect_tcp mirrors the httpcore backend signature, whose `timeout` parameter is fixed.
+"app/integrations/http/transport.py" = ["ASYNC109"]
 
 [tool.ruff.format]
 docstring-code-format = true
@@ -224,7 +230,6 @@ forbidden_modules = ["app.modules.orders"]
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.16.2",
     "import-linter>=2.17",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
@@ -284,3 +289,18 @@ type = "forbidden"
 source_modules = ["app.modules"]
 forbidden_modules = ["app.platform.jobs.models", "app.platform.jobs.repository"]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# SHOP-053: the platform layer stays below the SDK and the modules; the Gatekeeper implements
+# `app.platform.outbound_policy` without importing integrations.
+name = "Platform does not import integrations or modules"
+type = "forbidden"
+source_modules = ["app.platform"]
+forbidden_modules = ["app.integrations", "app.modules"]
+
+[[tool.importlinter.contracts]]
+# SHOP-053: the SDK is infrastructure; it knows no module and no API code.
+name = "Integrations do not import modules or the API"
+type = "forbidden"
+source_modules = ["app.integrations"]
+forbidden_modules = ["app.modules", "app.api"]

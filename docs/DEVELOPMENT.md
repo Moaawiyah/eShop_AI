@@ -228,6 +228,18 @@ public; read it with
 `curl -s http://127.0.0.1:8000/api/v1/config/public-flags`
 (`{"ai_assistant":false}`). Restart the backend after changing a flag.
 
+Integration settings (SHOP-053, ADR-0003): outbound calls are denied unless
+`FEATURE_EXTERNAL_PRODUCT_SOURCES=true`, the provider is in
+`INTEGRATION_ENABLED_PROVIDERS` and its exact host is in
+`INTEGRATION_ALLOWED_HOSTS`; the SSRF guard also requires https and public
+addresses. Timeouts, size cap, redirects and retry bounds are the `HTTP_*`
+keys in `.env.example`. `PRODUCT_DATA_ADAPTER` (`mock`, `file`) and
+`STORAGE_ADAPTER` (`memory`, `local`) select adapters. The backend test
+suite blocks all outbound sockets (`backend/tests/no_network.py`): only the
+configured PostgreSQL and Redis endpoints are reachable, loopback needs
+`@pytest.mark.loopback`, and `ALLOW_TEST_NETWORK=1` disables the block for
+a local debugging session only (never in CI).
+
 Accounts and sessions (SHOP-031) need PostgreSQL (migration `0005`) and Redis.
 Try them locally; the session cookie is kept in a cookie jar (`-c`/`-b`):
 

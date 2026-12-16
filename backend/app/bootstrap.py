@@ -8,6 +8,7 @@ from __future__ import annotations
 from argon2 import PasswordHasher
 from fastapi import FastAPI
 
+from app.bootstrap_integrations import close_integrations, wire_integrations
 from app.core.readiness import Readiness
 from app.core.settings import Settings
 from app.core.shipping import ShippingRates
@@ -58,6 +59,7 @@ def wire_components(
     readiness: Readiness = app.state.readiness
     readiness.register_check("database", database.ping)
     readiness.register_check("redis", redis.ping, critical=False)
+    wire_integrations(app, settings)
 
 
 async def close_components(app: FastAPI) -> None:
@@ -66,3 +68,4 @@ async def close_components(app: FastAPI) -> None:
     await database.dispose()
     redis: RedisStore = app.state.redis
     await redis.close()
+    await close_integrations(app)

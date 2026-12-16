@@ -693,7 +693,7 @@ Status: **Approved** ([ADR-0003](adr/0003-internal-sdk-and-provider-abstraction.
 
 | Capability (`integrations/…`) | Interface operations (illustrative) | Adapters | Mock | Official SDK use | Status |
 |---|---|---|---|---|---|
-| `http` | shared client, request with policy | one client per application | transport stub | HTTP client library | Approved, M5 |
+| `http` | shared client, request with policy | one client per application | transport stub | HTTP client library (`httpx2`) | Implemented (SHOP-053) |
 | `product_data` | `fetch_products`, `fetch_prices`, `parse_file` | CSV/JSON files, demo dataset, external sources | fixture-backed | provider SDK where official | CSV/JSON and simulator approved; external sources off by default ([ADR-0017](adr/0017-product-data-sources.md)) |
 | `storage` | `put_object`, `get_url`, `delete_object` | local filesystem, S3-compatible | in-memory | AWS SDK for Python for S3 | Local filesystem approved ([ADR-0018](adr/0018-product-image-storage.md)); S3 deferred (UD-09, SHOP-093) |
 | `llm` | `generate_structured`, `generate_text`, token accounting | provider adapters | deterministic mock | provider SDKs or framework chat-model integrations (UD-06) | Approved interface; provider deferred |
@@ -715,6 +715,41 @@ Status: **Approved** ([ADR-0003](adr/0003-internal-sdk-and-provider-abstraction.
 | Telemetry | One span per call; metrics for calls, latency, errors and (for LLMs) tokens; logs contain metadata only. |
 | Mocks | Every capability has a deterministic mock selected by configuration; the default for local development and tests. |
 | Credentials | Supplied by environment variables or managed secrets; least privilege; never logged. |
+
+**Implemented (SHOP-053).** Layout under `backend/app/integrations/`:
+`errors.py` (taxonomy: `TransientError` family `Timeout`, `RateLimited`,
+`Unavailable`; `PermanentError` family `AuthenticationFailed`, `NotFound`,
+`InvalidRequest`, `InvalidResponse`, `ResponseTooLarge`; `PolicyDeniedError`
+and `SsrfBlocked`; `error_from_status` maps HTTP statuses), `policy.py`
+(default policies), `registry.py` (config-selected adapters),
+`http/{client,retry,ssrf,transport}.py`, `product_data/{port,models,parsing,
+mock,csv_json}.py`, `storage/{port,keys,memory,local}.py`. The package
+docstring states the adapter conventions. Composition:
+`app/bootstrap_integrations.py` builds `app.state.integrations` (HTTP client,
+policy, adapters) once and closes the client on shutdown.
+
+- **Shared HTTP client:** one `httpx2` async client; explicit connect, read
+  and total timeouts, connection limits, streamed size cap, retries only for
+  idempotent methods (GET, HEAD, OPTIONS, PUT, DELETE) and transient errors
+  with exponential back-off, full jitter and a bounded `Retry-After`; clock,
+  sleep and random are injectable. Redirects are followed manually (at most 3)
+  and each hop is re-validated; credentials are stripped on cross-host hops.
+- **SSRF guard (NFR-SEC-017):** https only, exact host allow-list (empty by
+  default), no URL credentials, every DNS answer must be public (loopback,
+  private, link-local, CGNAT, multicast, reserved, NAT64, 6to4, Teredo and
+  metadata ranges refused; IPv4-mapped IPv6 judged by its IPv4 part), and
+  the TCP connect goes to the validated IP (pinned network backend, TLS name
+  checks still use the host name), which closes DNS rebinding.
+- **Outbound policy hook:** `OutboundPolicy` (`check`/`record`, `Decision`)
+  lives in `app/platform/outbound_policy.py`, below the integration layer,
+  so the Gatekeeper (SHOP-054, a platform component) implements it without
+  importing integrations (enforced by import-linter). The client calls
+  `check` before every request attempt and makes no request on a deny.
+  The default `EnabledProvidersPolicy` denies unless the external-sources
+  flag is on and the provider is listed; `DenyAllPolicy` denies everything.
+- **Contract tests:** `backend/tests/integrations/contract.py` holds the
+  suites every `product_data` and `storage` adapter must pass; recorded and
+  synthetic fixtures live in `backend/tests/fixtures/`.
 
 **Packaging:** the SDK stays inside the backend. Extracting a shared
 package is considered only when at least two independently deployed

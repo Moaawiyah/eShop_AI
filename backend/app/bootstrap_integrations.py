@@ -1,0 +1,82 @@
+"""Composition-root wiring of the internal SDK (SHOP-053, ADR-0003).
+
+Builds the single shared HTTP client, the outbound policy and the configured adapters once
+and stores them on `app.state.integrations`; `close_integrations` releases the client.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import httpx2
+from fastapi import FastAPI
+
+from app.core.settings import Settings
+from app.integrations.http.client import HttpClient, HttpLimits
+from app.integrations.http.retry import RetryPolicy
+from app.integrations.http.ssrf import SsrfGuard
+from app.integrations.http.transport import build_transport
+from app.integrations.policy import EnabledProvidersPolicy
+from app.integrations.product_data.port import ProductDataSource
+from app.integrations.registry import build_product_data, build_storage
+from app.integrations.storage.port import ObjectStorage
+from app.platform.outbound_policy import OutboundPolicy
+
+
+@dataclass(frozen=True, slots=True)
+class Integrations:
+    http: HttpClient
+    policy: OutboundPolicy
+    product_data: ProductDataSource
+    storage: ObjectStorage
+
+
+def build_http_client(
+    settings: Settings, policy: OutboundPolicy, guard: SsrfGuard | None = None
+) -> HttpClient:
+    guard = guard or SsrfGuard(settings.integration_allowed_hosts)
+    limits = httpx2.Limits(
+        max_connections=settings.http_max_connections,
+        max_keepalive_connections=settings.http_max_keepalive_connections,
+    )
+    return HttpClient(
+        transport=build_transport(guard, limits),
+        guard=guard,
+        policy=policy,
+        limits=HttpLimits(
+            connect_timeout=settings.http_connect_timeout_seconds,
+            read_timeout=settings.http_read_timeout_seconds,
+            total_timeout=settings.http_total_timeout_seconds,
+            max_connections=settings.http_max_connections,
+            max_keepalive_connections=settings.http_max_keepalive_connections,
+            max_response_bytes=settings.http_max_response_bytes,
+            max_redirects=settings.http_max_redirects,
+        ),
+        retry=RetryPolicy(
+            max_attempts=settings.http_retry_max_attempts,
+            base_delay_seconds=settings.http_retry_base_delay_seconds,
+            max_delay_seconds=settings.http_retry_max_delay_seconds,
+            max_total_seconds=settings.http_retry_max_total_seconds,
+            max_retry_after_seconds=settings.http_retry_max_retry_after_seconds,
+        ),
+        user_agent=settings.integration_user_agent,
+    )
+
+
+def wire_integrations(app: FastAPI, settings: Settings) -> None:
+    """Create the SDK components (no connection is opened until a request is made)."""
+    policy = EnabledProvidersPolicy(
+        settings.integration_enabled_providers,
+        external_sources_enabled=settings.feature_external_product_sources,
+    )
+    app.state.integrations = Integrations(
+        http=build_http_client(settings, policy),
+        policy=policy,
+        product_data=build_product_data(settings),
+        storage=build_storage(settings),
+    )
+
+
+async def close_integrations(app: FastAPI) -> None:
+    integrations: Integrations = app.state.integrations
+    await integrations.http.aclose()
