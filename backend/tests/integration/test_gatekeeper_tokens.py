@@ -122,9 +122,11 @@ async def test_mock_provider_ignores_the_real_provider_cap(redis: RedisStore) ->
     limits = TokenLimits(100, 250, 400, FallbackKind.DEGRADED_MESSAGE, 0)
     clock = Clock(START + secrets.randbelow(10**5) * 86400)  # a fresh day: shared counter
     gate = make_gatekeeper(redis, {}, tokens=limits, clock=clock)
-    for session in ("a", "b", "c", "d"):  # 400 tokens, the normal daily budget
-        assert (await gate.check_tokens(TokenScope("mock", session), 100)).allowed
-    assert (await gate.check_tokens(TokenScope("mock", "e"), 1)).reason == "token_budget_day"
+    tag = secrets.token_hex(4)  # session counters are not day-scoped: keep them unique
+    for session in "abcd":  # 400 tokens, the normal daily budget
+        assert (await gate.check_tokens(TokenScope("mock", f"{tag}{session}"), 100)).allowed
+    denied = await gate.check_tokens(TokenScope("mock", f"{tag}e"), 1)
+    assert denied.reason == "token_budget_day"
 
 
 async def test_parallel_reservations_never_exceed_the_daily_budget_across_sessions(
