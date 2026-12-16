@@ -4,8 +4,9 @@ A cloud-native, AI-powered electronics e-commerce platform, built as an
 educational, non-commercial portfolio project to demonstrate software
 engineering, DevOps, infrastructure as code, observability, AWS and agentic AI.
 
-> **Status: M5 — Integrations, Background Jobs and Product Imports (in
-> progress; M4 closed 2026-12-16).** Requirements, architecture, security
+> **Status: M5 — Integrations, Background Jobs and Product Imports (all
+> tasks done 2026-12-16, SHOP-060 deferred; awaiting the owner's
+> acceptance).** Requirements, architecture, security
 > baseline, delivery plan and development tooling are documented. The backend
 > and frontend foundations run natively and in Docker Compose, with CI and
 > security scanning. **Implemented:** the customer storefront (catalog
@@ -18,7 +19,16 @@ engineering, DevOps, infrastructure as code, observability, AWS and agentic AI.
 > Catalog Manager, Order Manager, DevOps Operator), an append-only audit log,
 > product, category, inventory, order and customer management, a KPI dashboard
 > with sales analytics, TOTP MFA for staff and self-service session management.
-> **Planned:** the AI assistant (M5) and the remaining capabilities below. Payments are always
+> The platform layer: a PostgreSQL-backed job runner with a worker service,
+> single-run schedules, bounded retries and a dead-letter queue; an internal
+> SDK with a shared, SSRF-guarded HTTP client; a Gatekeeper that enforces
+> provider restrictions, quotas, spending and AI token budgets (external calls
+> are disabled by default); CSV/JSON product imports with dry run, duplicate
+> detection, fuzzy duplicate review, price history and retries; job, dead-letter
+> and price-history administration; seeded price synchronization with approval
+> of large changes; password reset and notifications through a local mail
+> catcher; safe image ingestion (off by default); and a 546-product synthetic
+> demo catalog. **Planned:** the AI assistant (M6) and the remaining capabilities below. Payments are always
 > simulated and all data is synthetic.
 
 ## Objectives

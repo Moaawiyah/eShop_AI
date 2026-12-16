@@ -21,8 +21,10 @@
 > the final acceptance, accepted ADR-0012 to ADR-0014 and approved the start
 > of M4. M4 is closed (2026-12-16): all M4 tasks are done, the integrated
 > acceptance passed and the project owner approved the final acceptance and
-> the start of M5. M5 is in progress; the Status column of the M5 table
-> (section 7) shows which tasks are done. Everything from M6 onwards is
+> the start of M5. All M5 tasks are done (2026-12-16; SHOP-060 deferred
+> because the failure data does not justify a circuit breaker; Status column
+> of the M5 table, section 7) and M5 awaits the project owner's final
+> acceptance; M6 starts only after it. Everything from M6 onwards is
 > **planned**.
 
 ## 1. How to Read This Roadmap
@@ -604,7 +606,7 @@ Each milestone adds its own criteria below.
 
 | ID | Task | Track | Priority | Effort | Depends on | Status |
 |---|---|---|---|---|---|---|
-| SHOP-051 | ADRs: job runner (UD-04), data sources (UD-03), image storage (UD-09) | MVP | Highest | 1.5 | SHOP-046 | To do |
+| SHOP-051 | ADRs: job runner (UD-04), data sources (UD-03), image storage (UD-09) | MVP | Highest | 1.5 | SHOP-046 | Done (PR #84) |
 | SHOP-052 | Workers and scheduler: persisted job states, idempotent handlers, bounded retries, DLQ, single-run schedules; expired session and stale guest-cart cleanup job | MVP | Highest | 4 | SHOP-051 | Done (PR #86) |
 | SHOP-053 | Internal SDK and integration layer: ports, shared HTTP client, adapter conventions, mocks, contract test harness (follows ADR-0003) | MVP | High | 3 | SHOP-045 | Done (PR #85) |
 | SHOP-054 | Gatekeeper: inbound rate limits, outbound quotas, AI token budgets, fallbacks | MVP | High | 3 | SHOP-053 | Done (PR #88) |
@@ -613,7 +615,7 @@ Each milestone adds its own criteria below.
 | SHOP-057 | Notification management (in-app and local mail catcher) and password reset | ADV | Medium | 3 | SHOP-052 | Done (PR #89) |
 | SHOP-058 | First authorized external source adapter with caching, quotas and `Retry-After` handling | ADV | Medium | 4 | SHOP-054, SHOP-055 | Done (PR #91) (local fixture source only; a real source needs owner approval, ADR-0017) |
 | SHOP-059 | Scheduled price synchronization, change-threshold approval and seeded price simulator | ADV | Medium | 3 | SHOP-052, SHOP-055 | Done (PR #96) |
-| SHOP-060 | Circuit breaker for external sources (if failure data justifies it) | ADV | Low | 1 | SHOP-058 | To do |
+| SHOP-060 | Circuit breaker for external sources (if failure data justifies it) | ADV | Low | 1 | SHOP-058 | Deferred (fixture failure data in PR #91 does not justify it; revisit with the first approved real source) |
 | SHOP-061 | Fuzzy duplicate review and failed-record retry | ADV | Low | 2 | SHOP-055 | Done (PR #93) |
 | SHOP-062 | Safe remote image ingestion (allow-lists, SSRF protection, re-encoding, license tracking) | ADV | Medium | 2 | SHOP-058 | Done (PR #95) |
 | SHOP-063 | Expand demo dataset to ≥ 500 products | ADV | Medium | 1.5 | SHOP-055 | Done (PR #94) |
