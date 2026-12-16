@@ -1084,6 +1084,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/imports/dry-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a CSV or JSON file; dry run, catalog not written (`imports.write`) */
+        post: operations["admin_imports_dry_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Import job history, newest first (`imports.read`) */
+        get: operations["admin_imports_list"];
+        put?: never;
+        /** Confirm a dry-run upload: enqueue the import job (`imports.write`) */
+        post: operations["admin_imports_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/{import_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One import with counts, attempts and retry links (`imports.read`) */
+        get: operations["admin_imports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/{import_id}/errors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Row errors and duplicates of an import (`imports.read`) */
+        get: operations["admin_imports_errors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/{import_id}/errors.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Row errors as a CSV download, formulas neutralized (`imports.read`) */
+        get: operations["admin_imports_errors_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/{import_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry a failed or partial import as a new linked attempt (`imports.write`) */
+        post: operations["admin_imports_retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -1547,6 +1650,22 @@ export interface components {
             /** Days */
             days: number;
         };
+        /** AttemptResponse */
+        AttemptResponse: {
+            /** Attempt Number */
+            attempt_number: number;
+            /** Outcome */
+            outcome: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Error */
+            error: string | null;
+        };
         /** AttributeFacet */
         AttributeFacet: {
             /**
@@ -2008,6 +2127,64 @@ export interface components {
             /** Order Count */
             order_count: number;
         };
+        /** DryRunResponse */
+        DryRunResponse: {
+            /**
+             * Upload Id
+             * @description Pass to the confirm call; expires if unconfirmed.
+             */
+            upload_id: number;
+            /** Filename */
+            filename: string;
+            /**
+             * File Format
+             * @enum {string}
+             */
+            file_format: "csv" | "json";
+            /** Source */
+            source: string;
+            /** Sha256 */
+            sha256: string;
+            summary: components["schemas"]["DryRunSummary"];
+            /** Issues */
+            issues: components["schemas"]["RowIssueResponse"][];
+            /**
+             * Issues Truncated
+             * @description True when more issues exist than were listed.
+             */
+            issues_truncated: boolean;
+            /**
+             * Unknown Columns
+             * @description Columns that are ignored.
+             */
+            unknown_columns: string[];
+        };
+        /** DryRunSummary */
+        DryRunSummary: {
+            /** Total Rows */
+            total_rows: number;
+            /**
+             * Valid Rows
+             * @description Rows that passed validation and are not file repeats.
+             */
+            valid_rows: number;
+            /** Would Create */
+            would_create: number;
+            /** Would Update */
+            would_update: number;
+            /**
+             * Would Skip
+             * @description Valid rows identical to the catalog (no change).
+             */
+            would_skip: number;
+            /**
+             * Duplicate Rows
+             * @description Repeats within the file or of existing products.
+             */
+            duplicate_rows: number;
+            /** Invalid Rows */
+            invalid_rows: number;
+        };
         /**
          * ExcludedOrders
          * @description Orders in the period that are NOT revenue, by status (visible, never summed).
@@ -2095,6 +2272,137 @@ export interface components {
              * @default Unspecified
              */
             license: string;
+        };
+        /** ImportConfirm */
+        ImportConfirm: {
+            /** Upload Id */
+            upload_id: number;
+        };
+        /** ImportCounts */
+        ImportCounts: {
+            /** Created */
+            created: number;
+            /** Updated */
+            updated: number;
+            /** Skipped */
+            skipped: number;
+            /** Failed */
+            failed: number;
+        };
+        /** ImportDetailResponse */
+        ImportDetailResponse: {
+            /** Id */
+            id: number;
+            /** Job Id */
+            job_id: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "partially_succeeded" | "failed" | "cancelled";
+            /** Source */
+            source: string;
+            /** Filename */
+            filename: string;
+            /** Sha256 */
+            sha256: string;
+            /** Requested By */
+            requested_by: number;
+            /** Total Rows */
+            total_rows: number | null;
+            counts: components["schemas"]["ImportCounts"];
+            /** Retry Of */
+            retry_of: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Attempts */
+            attempts: components["schemas"]["AttemptResponse"][];
+            /** Max Attempts */
+            max_attempts: number;
+            /** Last Error */
+            last_error: string | null;
+            /**
+             * Retried By
+             * @description Imports created by retrying this one.
+             */
+            retried_by: number[];
+            /** Can Retry */
+            can_retry: boolean;
+        };
+        /** ImportErrorListResponse */
+        ImportErrorListResponse: {
+            /** Items */
+            items: components["schemas"]["ImportErrorResponse"][];
+            pagination: components["schemas"]["app__modules__imports__schemas__Pagination"];
+        };
+        /** ImportErrorResponse */
+        ImportErrorResponse: {
+            /**
+             * Row
+             * @description Spreadsheet row (CSV, header = 1) or array index (JSON); 0 = file.
+             */
+            row: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "invalid" | "duplicate" | "conflict";
+            /** Field */
+            field: string | null;
+            /**
+             * Reason
+             * @description Plain text naming the field and the rule; render as text.
+             */
+            reason: string;
+            /** Id */
+            id: number;
+        };
+        /** ImportListResponse */
+        ImportListResponse: {
+            /** Items */
+            items: components["schemas"]["ImportResponse"][];
+            pagination: components["schemas"]["app__modules__imports__schemas__Pagination"];
+        };
+        /** ImportResponse */
+        ImportResponse: {
+            /** Id */
+            id: number;
+            /** Job Id */
+            job_id: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "partially_succeeded" | "failed" | "cancelled";
+            /** Source */
+            source: string;
+            /** Filename */
+            filename: string;
+            /** Sha256 */
+            sha256: string;
+            /** Requested By */
+            requested_by: number;
+            /** Total Rows */
+            total_rows: number | null;
+            counts: components["schemas"]["ImportCounts"];
+            /** Retry Of */
+            retry_of: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
         };
         /**
          * ImportsStatus
@@ -2363,23 +2671,6 @@ export interface components {
             /** Tracking Number */
             tracking_number: string | null;
         };
-        /** Pagination */
-        Pagination: {
-            /** Page */
-            page: number;
-            /** Page Size */
-            page_size: number;
-            /** Total Items */
-            total_items: number;
-            /** Total Pages */
-            total_pages: number;
-            /**
-             * Total Items Capped
-             * @description True when the keywords matched more products than a search keeps: results, counts and facets then cover only the most relevant matches.
-             * @default false
-             */
-            total_items_capped: boolean;
-        };
         /** PasswordChangeRequest */
         PasswordChangeRequest: {
             /** Current Password */
@@ -2554,7 +2845,7 @@ export interface components {
         ProductListResponse: {
             /** Items */
             items: components["schemas"]["ProductSummary"][];
-            pagination: components["schemas"]["Pagination"];
+            pagination: components["schemas"]["app__modules__catalog__schemas__Pagination"];
             facets: components["schemas"]["Facets"];
         };
         /** ProductRef */
@@ -2727,6 +3018,26 @@ export interface components {
         RevokeOthersResponse: {
             /** Revoked */
             revoked: number;
+        };
+        /** RowIssueResponse */
+        RowIssueResponse: {
+            /**
+             * Row
+             * @description Spreadsheet row (CSV, header = 1) or array index (JSON); 0 = file.
+             */
+            row: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "invalid" | "duplicate" | "conflict";
+            /** Field */
+            field: string | null;
+            /**
+             * Reason
+             * @description Plain text naming the field and the rule; render as text.
+             */
+            reason: string;
         };
         /**
          * SessionInfo
@@ -2999,6 +3310,34 @@ export interface components {
         WishlistResponse: {
             /** Items */
             items: components["schemas"]["WishlistEntry"][];
+        };
+        /** Pagination */
+        app__modules__catalog__schemas__Pagination: {
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total Items */
+            total_items: number;
+            /** Total Pages */
+            total_pages: number;
+            /**
+             * Total Items Capped
+             * @description True when the keywords matched more products than a search keeps: results, counts and facets then cover only the most relevant matches.
+             * @default false
+             */
+            total_items_capped: boolean;
+        };
+        /** Pagination */
+        app__modules__imports__schemas__Pagination: {
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total Items */
+            total_items: number;
+            /** Total Pages */
+            total_pages: number;
         };
     };
     responses: never;
@@ -6477,6 +6816,377 @@ export interface operations {
                 content?: never;
             };
             /** @description Invalid request, e.g. `invalid_adjustment` (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_imports_dry_run: {
+        parameters: {
+            query: {
+                filename: string;
+                source?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+                "application/json": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryRunResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The file exceeds the upload limit (problem details). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a CSV or JSON file (problem details). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or unreadable file (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_imports_list: {
+        parameters: {
+            query?: {
+                status?: ("queued" | "running" | "succeeded" | "partially_succeeded" | "failed" | "cancelled") | null;
+                source?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or unreadable file (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_imports_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportConfirm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown import or upload (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or unreadable file (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_imports_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportDetailResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown import or upload (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or unreadable file (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_imports_errors: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                import_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportErrorListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown import or upload (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or unreadable file (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_imports_errors_csv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown import or upload (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or unreadable file (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_imports_retry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown import or upload (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The import cannot be retried in its state (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or unreadable file (problem details). */
             422: {
                 headers: {
                     [name: string]: unknown;

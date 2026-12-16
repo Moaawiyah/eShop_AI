@@ -10,6 +10,7 @@ from app.database.base import Base
 from app.modules.auth import mfa_models
 from app.modules.cart import models as cart_models
 from app.modules.catalog import models as catalog_models
+from app.modules.imports import models as imports_models
 from app.modules.inventory import models as inventory_models
 from app.modules.orders import models as orders_models
 from app.modules.payments import models as payments_models
@@ -24,6 +25,7 @@ MODEL_MODULES = (
     jobs_models,
     mfa_models,
     catalog_models,
+    imports_models,
     inventory_models,
     orders_models,
     payments_models,

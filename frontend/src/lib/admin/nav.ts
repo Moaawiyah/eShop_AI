@@ -1,5 +1,6 @@
 import {
   ChartColumnIcon,
+  FileUpIcon,
   LayoutDashboardIcon,
   type LucideIcon,
   PackageIcon,
@@ -56,6 +57,12 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     href: "/admin/inventory",
     permission: "inventory.read",
     Icon: WarehouseIcon,
+  },
+  {
+    label: "Imports",
+    href: "/admin/imports",
+    permission: "imports.read",
+    Icon: FileUpIcon,
   },
   {
     label: "Orders",

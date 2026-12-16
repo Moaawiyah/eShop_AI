@@ -23,6 +23,7 @@ class JobContext:
     attempt: int
     correlation_id: str
     actor_id: int | None = None
+    max_attempts: int = 0  # 0: unknown; handlers use it to tell a final attempt from a retry
 
 
 @dataclass(frozen=True, slots=True)

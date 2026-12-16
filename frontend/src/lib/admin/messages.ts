@@ -40,6 +40,18 @@ const MESSAGES: Readonly<Record<string, string>> = {
   order_not_found: "That order was not found.",
   customer_not_found: "That customer was not found.",
   cannot_disable_self: "You cannot disable your own account.",
+  import_file_too_large:
+    "That file is larger than the upload limit (10 MB). Split it and try again.",
+  import_file_type_unsupported:
+    "Upload a .csv or .json file that contains text in that format.",
+  invalid_import_file:
+    "The file could not be read as CSV or JSON. Check its structure.",
+  invalid_import_request:
+    "The source name must be 2 to 40 characters (a-z, 0-9, - or _) and not a reserved name.",
+  import_not_found:
+    "That import or upload no longer exists. Upload the file again.",
+  import_not_retryable:
+    "Only a failed or partially succeeded import can be retried.",
   csrf_failed: "Your session expired. Reload the page and try again.",
 };
 

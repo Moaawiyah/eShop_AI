@@ -11,6 +11,8 @@ import type {
   CategoryUpdate,
   CategoryVersion,
   CustomerDetail,
+  ImportDryRun,
+  ImportJob,
   ProductCreate,
   ProductStatusChange,
   ProductUpdate,
@@ -107,4 +109,28 @@ export const customersApi = {
       "POST",
       `${ADMIN}/customers/${userId}/${active ? "enable" : "disable"}`,
     ),
+};
+
+const IMPORT_UPLOAD_TIMEOUT_MS = 120_000;
+
+/** The file as a request body with the content type its extension implies. */
+export function importBody(file: File): Blob {
+  const json = file.name.toLowerCase().endsWith(".json");
+  return new Blob([file], { type: json ? "application/json" : "text/csv" });
+}
+
+export const importsApi = {
+  /** Validates the file on the server without writing the catalog. */
+  dryRun: (file: File, source: string) =>
+    browserApi.request<ImportDryRun>(
+      "POST",
+      `${ADMIN}/imports/dry-runs?${new URLSearchParams({ filename: file.name, source })}`,
+      { body: importBody(file), timeoutMs: IMPORT_UPLOAD_TIMEOUT_MS },
+    ),
+  confirm: (uploadId: number) =>
+    browserApi.request<ImportJob>("POST", `${ADMIN}/imports`, {
+      body: { upload_id: uploadId },
+    }),
+  retry: (importId: number) =>
+    browserApi.request<ImportJob>("POST", `${ADMIN}/imports/${importId}/retry`),
 };

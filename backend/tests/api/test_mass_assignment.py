@@ -24,6 +24,9 @@ def request_schemas(spec: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]
             if not body:
                 continue
             schema = body["content"]["application/json"]["schema"]
+            if "$ref" not in schema:  # a raw file upload (SHOP-055): bytes, no fields to assign
+                assert schema == {"type": "string", "format": "binary"}, (method, path)
+                continue
             name = schema["$ref"].rsplit("/", 1)[-1]
             found.append((method.upper(), path, spec["components"]["schemas"][name]))
     return found
