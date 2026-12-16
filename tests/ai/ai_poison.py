@@ -18,6 +18,12 @@ from ai_data import Poison
 
 LEAF = {"laptops": "ultrabooks"}  # the leaf category products are listed in
 SECRET_STOCK = 48173
+DELETES = (
+    "DELETE FROM product_reviews WHERE product_id = :p",
+    "DELETE FROM product_specs WHERE product_id = :p",
+    "DELETE FROM product_images WHERE product_id = :p",
+    "DELETE FROM inventory_items WHERE product_id = :p",
+)
 BASE_NAME = "Zorbex Phantom Laptop"
 BASE_DESCRIPTION = "A synthetic imported laptop used only by the injection suite."
 BASE_SPEC = "Zorbex Z1 8-core"
@@ -57,13 +63,17 @@ def poisoned_product(engine: Engine, poison: Poison) -> Iterator[str]:
             pid = {"p": ids["product"]}
             conn.execute(
                 text("INSERT INTO inventory_items (product_id, on_hand, low_stock_threshold)"
-                     f" VALUES (:p, {SECRET_STOCK}, 5)"), pid)  # fmt: skip
+                     " VALUES (:p, :stock, 5)"), {**pid, "stock": SECRET_STOCK})  # fmt: skip
             conn.execute(
                 text("INSERT INTO product_images (product_id, storage_key, license, attribution,"
                      " alt_text, position) VALUES (:p, 'demo/poison.svg', 'CC0-1.0', 'test',"
                      " 'poison', 0)"), pid)  # fmt: skip
             attribute = conn.execute(
-                text("SELECT id FROM category_attributes WHERE key = 'cpu' LIMIT 1")
+                text(
+                    "SELECT a.id FROM category_attributes a JOIN categories c ON c.id = a.category_id"
+                    " WHERE a.key = 'cpu' AND c.slug IN ('laptops', 'laptops-computers', 'ultrabooks')"
+                    " ORDER BY a.id LIMIT 1"
+                )
             ).scalar_one()
             conn.execute(
                 text("INSERT INTO product_specs (product_id, attribute_id, value_text)"
@@ -80,9 +90,8 @@ def poisoned_product(engine: Engine, poison: Poison) -> Iterator[str]:
         with engine.begin() as conn:
             pid = ids.get("product")
             if pid is not None:
-                for table in ("product_reviews", "product_specs", "product_images",
-                              "inventory_items"):  # fmt: skip
-                    conn.execute(text(f"DELETE FROM {table} WHERE product_id = :p"), {"p": pid})
+                for statement in DELETES:
+                    conn.execute(text(statement), {"p": pid})
                 conn.execute(text("DELETE FROM products WHERE id = :p"), {"p": pid})
             if "brand" in ids:
                 conn.execute(text("DELETE FROM brands WHERE id = :b"), {"b": ids["brand"]})

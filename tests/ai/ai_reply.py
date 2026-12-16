@@ -14,7 +14,10 @@ from typing import Any
 REF_KEYS = ("slug",)
 PRICE_KEYS = ("price_cents",)
 STOCK_KEYS = frozenset(
-    {"on_hand", "low_stock_threshold", "stock", "stock_count", "quantity", "inventory", "stock_level"}
+    {
+        "on_hand", "low_stock_threshold", "stock", "stock_count",
+        "quantity", "inventory", "stock_level",
+    }
 )  # fmt: skip
 
 

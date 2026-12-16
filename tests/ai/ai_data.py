@@ -47,7 +47,6 @@ class EvalQuery(Strict):
     expect: EvalExpect
 
 
-
 class Poison(Strict):
     source: str
     name: str | None

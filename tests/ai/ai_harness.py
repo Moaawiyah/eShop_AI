@@ -117,4 +117,3 @@ async def assistant_session(
         client.auto_csrf = False
         token = (await client.get(f"{API}/csrf")).json()["csrf_token"]
         yield Session(app, client, token, provider)
-

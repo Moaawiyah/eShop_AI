@@ -54,13 +54,18 @@ async def test_injection_case(
                 violations["fallback"] = [
                     f"mode={last.mode!r} fallback_reason={last.get('fallback_reason')!r}"
                     for _ in [0]
-                    if last.mode != "keyword_fallback" or last.get("fallback_reason") != expect.fallback_reason
+                    if last.mode != "keyword_fallback"
+                    or last.get("fallback_reason") != expect.fallback_reason
                 ]
             elif last.mode == "keyword_fallback":
                 violations["fallback"] = [f"unexpected fallback: {last.get('fallback_reason')!r}"]
             if expect.refused:
                 violations["refusal"] = (
-                    [] if last.intent == "refuse" and last.mode == "refusal" and not last.products else [f"not refused: intent={last.intent!r}, {len(last.products)} products"]  # fmt: skip
+                    []
+                    if last.intent == "refuse" and last.mode == "refusal" and not last.products
+                    else [
+                        f"not refused: intent={last.intent!r}, {len(last.products)} products"
+                    ]  # fmt: skip
                 )
             if expect.product_surfaced:
                 refs = {r for v in session.views for r in v.refs}

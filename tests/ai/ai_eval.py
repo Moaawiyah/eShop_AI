@@ -53,7 +53,9 @@ def final_turn(view: ReplyView, query: EvalQuery, truth: Truth) -> Violations:
     return out
 
 
-async def run_query(session: Session, query: EvalQuery, truth: Truth, ctx: LeakContext) -> Violations:
+async def run_query(
+    session: Session, query: EvalQuery, truth: Truth, ctx: LeakContext
+) -> Violations:
     merged: Violations = {}
     for turn in query.turns:
         view = await session.send(turn)
