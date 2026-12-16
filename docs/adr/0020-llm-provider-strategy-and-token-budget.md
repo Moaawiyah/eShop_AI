@@ -116,18 +116,49 @@ Constraints that shape the decision:
     unavailability (Gatekeeper fails closed), a disabled provider, a timeout
     or invalid output after one retry all lead to the non-AI keyword search
     with a notice (NFR-AI-015, NFR-REL-003, AC-044).
-11. **SHOP-072 (semantic retrieval with embeddings): deferred.** pgvector is a
-    new technology (extension, custom PostgreSQL image, CI image change,
-    migration); local embedding models need heavy runtimes (torch or
-    onnxruntime plus model weights); provider embeddings are paid; hashed or
-    TF-IDF vectors add nothing over PostgreSQL full-text and trigram search
-    (ADR-0011). The M6 approach is PostgreSQL search plus a curated synonym
-    and use-case map in the deterministic intent parser. FR-SRCH-009 and
-    FR-AI-012 are MAY/ADV. Revisit with its own ADR when a free local runtime
-    is approved.
-12. **SHOP-074 (real-provider evaluation run): excluded** until the owner
+11. **Estimated spending cap.** Next to the token budgets, the real provider
+    has an estimated daily spending cap in integer cents
+    (`AI_REAL_PROVIDER_CENTS_PER_DAY`, default `0`), reusing the existing
+    Gatekeeper spending-budget mechanism (`budget_cents_per_day` on the
+    provider policy and its atomic Redis script). Prices are configurable
+    integer cents per million tokens (`LLM_PRICE_INPUT_CENTS_PER_MTOK`,
+    `LLM_PRICE_OUTPUT_CENTS_PER_MTOK`, default `0` because the provider is
+    disabled; the owner enters current prices, none are assumed here). The
+    cost reserved before a call is `ceil(estimated_input * input_price +
+    output_cap * output_price) / 1,000,000`; it is settled to the actual cost
+    from `usage` afterwards (cache tokens priced as input) and released on
+    failure. Both budgets (tokens and cents) are reserved atomically before
+    the call, so concurrent requests cannot exceed either one. A concurrency
+    test is required in SHOP-065: N parallel calls against a cap that fits
+    fewer than N must allow no more than the cap and deny the rest, for both
+    tokens and cents. A non-zero cents cap and non-zero prices are part of the
+    activation policy below.
+12. **Real-provider activation policy.** A real provider is active only when
+    ALL hold: `LLM_PROVIDER=anthropic`; `LLM_API_KEY` set from the environment
+    or a managed secret; `FEATURE_EXTERNAL_LLM=true`; the provider enabled in
+    the Gatekeeper policy and listed in `INTEGRATION_ENABLED_PROVIDERS`;
+    `AI_REAL_PROVIDER_TOKENS_PER_DAY` > 0; `AI_REAL_PROVIDER_CENTS_PER_DAY` > 0
+    with non-zero prices; and **explicit project owner approval of paid
+    usage**. Startup validation refuses any partial combination.
+13. **SHOP-072 (semantic retrieval): evaluated, with its own ADR.** SHOP-072
+    evaluates semantic retrieval and records the outcome in a new ADR. The
+    preferred option is a local, free embedding model integrated with the
+    existing PostgreSQL (no standalone vector database). It must measure
+    retrieval quality, latency and resource use against the keyword-search
+    baseline (PostgreSQL full-text and trigram, ADR-0011, plus the curated
+    synonym map in the intent parser) on a fixed dataset. It is deferred with
+    documented evidence if it needs paid APIs, an unapproved external service
+    or unjustified infrastructure (for example a heavy runtime, a custom
+    database image or a new extension without approval). Known concerns to
+    measure: pgvector is a new technology; local models need runtimes such as
+    onnxruntime or torch plus model weights; provider embeddings are paid.
+    Until the ADR exists, the M6 approach is keyword search plus synonyms.
+14. **SHOP-074 (real-provider evaluation run): excluded** until the owner
     approves paid API usage. When approved, it is a manual, budget-capped run
     outside CI; the suites in `tests/ai/` stay mock-only.
+15. **Runtime safety** (conversation state, privacy, injection defences,
+    streaming, cancellation) is decided in
+    [ADR-0022](0022-ai-assistant-runtime-safety.md).
 
 ## Dependency Evaluation
 
@@ -225,7 +256,7 @@ wheel metadata.
 
 - Requirements: NFR-AI-001, NFR-AI-003, NFR-AI-004, NFR-AI-012 to NFR-AI-017,
   NFR-COST-006, NFR-TST-002, NFR-REL-003, FR-AI-002, FR-SRCH-009, FR-AI-012.
-- Tasks: SHOP-064, SHOP-065, SHOP-067, SHOP-072 (deferred), SHOP-074
+- Tasks: SHOP-064, SHOP-065, SHOP-067, SHOP-072 (to be evaluated, own ADR), SHOP-074
   (excluded).
 - Documents: `docs/ARCHITECTURE.md` sections 4 and 9, `docs/SECURITY.md`
   sections 9, 11 and 12, ADR-0002, ADR-0003, ADR-0009, ADR-0016.

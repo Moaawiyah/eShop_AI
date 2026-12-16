@@ -39,15 +39,52 @@ from imports and is therefore untrusted.
    MCP server from the registry; the SDK is imported only there (import-linter
    contract) and verified in tests with an in-memory MCP client.
 4. **External access (SHOP-073, optional): stdio only, local and development
-   only.** A stdio entry point serves exactly the five public catalog tools
-   with an anonymous caller and the same server-side authorization and output
-   limits as the public catalog. It refuses to start unless the environment is
-   local or development, the allow-list cannot be widened by configuration,
-   logs go to stderr, and the process holds its own database credentials in
-   its environment (never in tool output). Availability is returned as the
-   three categories only, never exact stock (the output schema has no numeric
-   stock field). Back-office, `ops.*` and stock-level tools are not
-   registered.
+   only, disabled by default.**
+   - Enabled only by a typed flag (`FEATURE_EXTERNAL_MCP`, default `false`,
+     ADR-0009). The server refuses to start when the flag is off, when the
+     environment is not local or development, and it is never exposed to the
+     public internet (no listening socket exists on stdio).
+   - **Transport and trust boundary.** The local MCP client launches the
+     server as a child process over stdio; the operating-system process
+     boundary (same user, no network listener) is the transport security
+     boundary.
+   - **Authentication.** A local access token is required: the client passes
+     `MCP_ACCESS_TOKEN` (random, at least 32 characters, stored in the
+     client's configuration environment, never in the repository) in the
+     process environment, and the server compares it with the expected value
+     using a constant-time comparison (`hmac.compare_digest`). The server
+     refuses to start without a token or with a short one, never logs it, and
+     the token is not a user credential (it grants only the anonymous public
+     caller).
+   - **Tools.** Exactly the five public catalog tools, a fixed allow-list that
+     configuration cannot widen. Each call is authorized per call as an
+     anonymous public caller by the same registry, arguments are validated,
+     outputs are bounded, and a per-process rate limit applies. Availability
+     is the three categories only, never exact stock.
+   - Logs go to stderr only and contain no tool arguments or results; the
+     process holds its own database credentials in its environment only, with
+     the least-privilege application role.
+   - **Configuration example** for a compatible local MCP client (values are
+     placeholders; the module path is implemented in SHOP-073):
+
+     ```json
+     {
+       "mcpServers": {
+         "eshop-catalog": {
+           "command": "uv",
+           "args": ["run", "--directory", "backend", "python", "-m", "app.integrations.mcp.stdio"],
+           "env": {
+             "APP_ENV": "local",
+             "FEATURE_EXTERNAL_MCP": "true",
+             "MCP_ACCESS_TOKEN": "<random-token-of-32-or-more-characters>",
+             "DATABASE_URL": "<application-role-url-from-your-local-env>"
+           }
+         }
+       }
+     }
+     ```
+
+     Verify with the MCP Inspector that exactly five tools are listed.
 5. **HTTP transport deferred.** Streamable HTTP or SSE exposure adds a public
    attack surface (authentication, CORS, CSRF, rate limits, SSRF-adjacent
    concerns) and needs its own ADR with an authentication model and limits
@@ -89,6 +126,7 @@ from imports and is therefore untrusted.
 - Requirements: FR-AI-020, FR-AI-021, FR-CAT-010, NFR-AI-003, NFR-AI-005,
   AC-029, AC-043.
 - Tasks: SHOP-064, SHOP-066, SHOP-067, SHOP-073.
+- Runtime safety and tool-call caps: ADR-0022.
 - Documents: `docs/ARCHITECTURE.md` sections 4 and 9, `docs/SECURITY.md`
   sections 11 and 12, ADR-0002, ADR-0003, ADR-0020 (dependency evaluation of
   the `mcp` package: version 2.3.0, MIT, depends on `httpx2`).

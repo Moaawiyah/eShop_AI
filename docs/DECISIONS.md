@@ -28,6 +28,7 @@ Architecture Decision Records (ADRs) live in [`docs/adr/`](adr/). Use the
 | [ADR-0019](adr/0019-local-mail-catcher.md) | Local mail catcher (Mailpit) | Accepted | 2026-12-16 |
 | [ADR-0020](adr/0020-llm-provider-strategy-and-token-budget.md) | LLM provider strategy, SDK choice and token budget (UD-06) | Accepted (deciders: Project owner, M6 scope pre-authorized; confirmation at M6 acceptance) | 2026-12-16 |
 | [ADR-0021](adr/0021-mcp-transport-and-exposure.md) | MCP transport and exposure (UD-10) | Accepted (deciders: Project owner, M6 scope pre-authorized; confirmation at M6 acceptance) | 2026-12-16 |
+| [ADR-0022](adr/0022-ai-assistant-runtime-safety.md) | AI assistant runtime: conversation state, privacy, prompt-injection defences and streaming | Accepted (deciders: Project owner, M6 scope pre-authorized; confirmation at M6 acceptance) | 2026-12-16 |
 
 ## Pending Decisions
 
