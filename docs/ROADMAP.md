@@ -6,8 +6,8 @@
 | Version | 0.2 — Draft |
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-002, SHOP-003, SHOP-004, SHOP-006, SHOP-007, SHOP-008, SHOP-009, SHOP-124 |
-| Current milestone | M4 — Admin Dashboard, Inventory, Order Management and Auditing |
-| Last updated | 2026-12-11 |
+| Current milestone | M5 — Internal SDK, External Integrations, Product Synchronization, Background Jobs and Gatekeeper |
+| Last updated | 2026-12-16 |
 | Related | `docs/PRD.md` v0.3, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/rules/` |
 
 > **Implementation status:** M0 is closed (2026-11-28): SHOP-001 to
@@ -19,9 +19,11 @@
 > project owner approved the final acceptance and the start of M3. M3 is
 > closed (2026-12-11): all M3 tasks are done and the project owner approved
 > the final acceptance, accepted ADR-0012 to ADR-0014 and approved the start
-> of M4. All M4 tasks are done (2026-12-11; Status column of the M4 table,
-> section 7) and M4 awaits the project owner's final acceptance; M5 starts only
-> after it. Everything from M5 onwards is **planned**.
+> of M4. M4 is closed (2026-12-16): all M4 tasks are done, the integrated
+> acceptance passed and the project owner approved the final acceptance and
+> the start of M5. M5 is in progress; the Status column of the M5 table
+> (section 7) shows which tasks are done. Everything from M6 onwards is
+> **planned**.
 
 ## 1. How to Read This Roadmap
 
@@ -599,21 +601,21 @@ Each milestone adds its own criteria below.
   Gatekeeper, CSV/JSON import, job administration. ADV: notifications,
   external adapters, price sync, circuit breakers, image ingestion.
 
-| ID | Task | Track | Priority | Effort | Depends on |
-|---|---|---|---|---|---|
-| SHOP-051 | ADRs: job runner (UD-04), data sources (UD-03), image storage (UD-09) | MVP | Highest | 1.5 | SHOP-046 |
-| SHOP-052 | Workers and scheduler: persisted job states, idempotent handlers, bounded retries, DLQ, single-run schedules; expired session and stale guest-cart cleanup job | MVP | Highest | 4 | SHOP-051 |
-| SHOP-053 | Internal SDK and integration layer: ports, shared HTTP client, adapter conventions, mocks, contract test harness (follows ADR-0003) | MVP | High | 3 | SHOP-045 |
-| SHOP-054 | Gatekeeper: inbound rate limits, outbound quotas, AI token budgets, fallbacks | MVP | High | 3 | SHOP-053 |
-| SHOP-055 | CSV/JSON import: dry run, validation, idempotent upsert, GTIN/MPN duplicate detection, price history, job history, retry | MVP | Highest | 4 | SHOP-052, SHOP-053 |
-| SHOP-056 | Admin UI for jobs, dead-letter queue and price history | MVP | High | 2 | SHOP-055 |
-| SHOP-057 | Notification management (in-app and local mail catcher) and password reset | ADV | Medium | 3 | SHOP-052 |
-| SHOP-058 | First authorized external source adapter with caching, quotas and `Retry-After` handling | ADV | Medium | 4 | SHOP-054, SHOP-055 |
-| SHOP-059 | Scheduled price synchronization, change-threshold approval and seeded price simulator | ADV | Medium | 3 | SHOP-052, SHOP-055 |
-| SHOP-060 | Circuit breaker for external sources (if failure data justifies it) | ADV | Low | 1 | SHOP-058 |
-| SHOP-061 | Fuzzy duplicate review and failed-record retry | ADV | Low | 2 | SHOP-055 |
-| SHOP-062 | Safe remote image ingestion (allow-lists, SSRF protection, re-encoding, license tracking) | ADV | Medium | 2 | SHOP-058 |
-| SHOP-063 | Expand demo dataset to ≥ 500 products | ADV | Medium | 1.5 | SHOP-055 |
+| ID | Task | Track | Priority | Effort | Depends on | Status |
+|---|---|---|---|---|---|---|
+| SHOP-051 | ADRs: job runner (UD-04), data sources (UD-03), image storage (UD-09) | MVP | Highest | 1.5 | SHOP-046 | To do |
+| SHOP-052 | Workers and scheduler: persisted job states, idempotent handlers, bounded retries, DLQ, single-run schedules; expired session and stale guest-cart cleanup job | MVP | Highest | 4 | SHOP-051 | To do |
+| SHOP-053 | Internal SDK and integration layer: ports, shared HTTP client, adapter conventions, mocks, contract test harness (follows ADR-0003) | MVP | High | 3 | SHOP-045 | To do |
+| SHOP-054 | Gatekeeper: inbound rate limits, outbound quotas, AI token budgets, fallbacks | MVP | High | 3 | SHOP-053 | To do |
+| SHOP-055 | CSV/JSON import: dry run, validation, idempotent upsert, GTIN/MPN duplicate detection, price history, job history, retry | MVP | Highest | 4 | SHOP-052, SHOP-053 | To do |
+| SHOP-056 | Admin UI for jobs, dead-letter queue and price history | MVP | High | 2 | SHOP-055 | To do |
+| SHOP-057 | Notification management (in-app and local mail catcher) and password reset | ADV | Medium | 3 | SHOP-052 | To do |
+| SHOP-058 | First authorized external source adapter with caching, quotas and `Retry-After` handling | ADV | Medium | 4 | SHOP-054, SHOP-055 | To do |
+| SHOP-059 | Scheduled price synchronization, change-threshold approval and seeded price simulator | ADV | Medium | 3 | SHOP-052, SHOP-055 | To do |
+| SHOP-060 | Circuit breaker for external sources (if failure data justifies it) | ADV | Low | 1 | SHOP-058 | To do |
+| SHOP-061 | Fuzzy duplicate review and failed-record retry | ADV | Low | 2 | SHOP-055 | To do |
+| SHOP-062 | Safe remote image ingestion (allow-lists, SSRF protection, re-encoding, license tracking) | ADV | Medium | 2 | SHOP-058 | To do |
+| SHOP-063 | Expand demo dataset to ≥ 500 products | ADV | Medium | 1.5 | SHOP-055 | To do |
 
 - **Deliverables:** `backend/app/integrations/`, `backend/app/platform/`
   components, import module, job administration UI.

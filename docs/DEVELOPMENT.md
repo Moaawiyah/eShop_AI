@@ -4,8 +4,8 @@
 |---|---|
 | Version | 0.2 |
 | Jira | SHOP-004; setup and verification commands completed in SHOP-020 |
-| Milestone | M4 — Admin Dashboard, Inventory, Order Management and Auditing |
-| Last updated | 2026-12-11 |
+| Milestone | M5 — Internal SDK, External Integrations, Product Synchronization, Background Jobs and Gatekeeper |
+| Last updated | 2026-12-16 |
 | Related | [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](../CONTRIBUTING.md) |
 
 > **Status:** the backend, the frontend and the basic Docker Compose stack

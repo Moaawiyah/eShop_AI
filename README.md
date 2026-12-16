@@ -4,8 +4,8 @@ A cloud-native, AI-powered electronics e-commerce platform, built as an
 educational, non-commercial portfolio project to demonstrate software
 engineering, DevOps, infrastructure as code, observability, AWS and agentic AI.
 
-> **Status: M4 — Back Office and Auditing (all tasks done 2026-12-11;
-> awaiting the owner's acceptance).** Requirements, architecture, security
+> **Status: M5 — Integrations, Background Jobs and Product Imports (in
+> progress; M4 closed 2026-12-16).** Requirements, architecture, security
 > baseline, delivery plan and development tooling are documented. The backend
 > and frontend foundations run natively and in Docker Compose, with CI and
 > security scanning. **Implemented:** the customer storefront (catalog
