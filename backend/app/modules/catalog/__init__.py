@@ -54,7 +54,6 @@ __all__ = [
     "ProductAdministration",
     "ProductImageIngest",
     "ProductInfo",
-    "source_url_hash",
     "SyncPrice",
     "source_url_hash",
 ]
