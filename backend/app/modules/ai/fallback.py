@@ -19,6 +19,7 @@ from app.modules.ai.schemas import MAX_PRODUCTS, AssistantProduct, FallbackReaso
 
 logger = logging.getLogger(__name__)
 MAX_TERMS = 6
+MAX_SEARCHES = 2
 WORD = re.compile(r"[a-z][a-z0-9-]{1,}")
 NOTICES: dict[FallbackReason, str] = {
     "ai_disabled": "The shopping assistant is turned off. Showing keyword search results instead.",
@@ -37,10 +38,14 @@ MESSAGE_WITHOUT_RESULTS = (
 )
 
 
-def keyword_query(text: str) -> str | None:
-    words = [w for w in WORD.findall(text.lower()) if w not in resolve.FILLER]
-    query = " ".join(list(dict.fromkeys(words))[:MAX_TERMS])
-    return query[:100] or None
+def keyword_queries(text: str) -> list[str]:
+    """The full query first, then (when it has several terms) its most distinctive single term:
+    the catalog matches every term, so a long sentence would otherwise find nothing."""
+    words = list(dict.fromkeys(w for w in WORD.findall(text.lower()) if w not in resolve.FILLER))
+    if not words:
+        return []
+    full = " ".join(words[:MAX_TERMS])[:100]
+    return list(dict.fromkeys([full, max(words[:MAX_TERMS], key=len)]))
 
 
 async def keyword_fallback(
@@ -48,14 +53,16 @@ async def keyword_fallback(
 ) -> tuple[str, list[AssistantProduct], str]:
     """`(message, products, notice)`; never raises (an unavailable catalog gives no cards)."""
     products: list[AssistantProduct] = []
-    query = keyword_query(text)
-    if query is not None:
-        gateway = ToolGateway(registry, Caller.anonymous(), TurnCounter(1))
+    gateway = ToolGateway(registry, Caller.anonymous(), TurnCounter(MAX_SEARCHES))
+    for query in keyword_queries(text):
         try:
             result = await gateway.search(query=query, page_size=MAX_PRODUCTS)
-            products = product_views(result.items)
         except Exception as error:  # the fallback must always answer
             if not isinstance(error, ToolError):
                 logger.warning("Keyword fallback search failed (%s)", type(error).__name__)
+            break
+        products = product_views(result.items)
+        if products:
+            break
     message = MESSAGE_WITH_RESULTS if products else MESSAGE_WITHOUT_RESULTS
     return message, products, NOTICES[reason]

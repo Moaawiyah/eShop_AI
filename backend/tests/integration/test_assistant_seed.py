@@ -1,0 +1,91 @@
+"""The assistant against the real demo seed (AC-040, AC-041, AC-042, AC-029) and the
+gateway's tool-call cap against the registry."""
+
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.settings import Settings
+from app.integrations.mcp import Caller, TurnCounter
+from app.modules.ai.bootstrap import build_tool_registry
+from app.modules.ai.errors import AssistantDegraded
+from app.modules.ai.gateway import ToolGateway
+from app.modules.catalog.seeding import CatalogSeeder
+from tests.integration.assistant_support import ask, assistant_app
+
+pytestmark = pytest.mark.anyio
+QUERIES = [
+    ("I need a laptop for video editing under $1,500", 150_000),
+    ("a gaming laptop under $2,000", 200_000),
+    ("laptop under $900", 90_000),
+    ("a smartphone under $600", 60_000),
+    ("headphones under $150", 15_000),
+    ("a monitor under $400", 40_000),
+    ("a tablet under $500", 50_000),
+    ("a laptop with 16 GB RAM under $1,800", 180_000),
+    ("a keyboard under $100", 10_000),
+    ("noise cancelling headphones under $300", 30_000),
+    ("a laptop", None),
+    ("a phone with 5G", None),
+]
+
+
+@pytest.fixture(autouse=True)
+def _stores(live_redis: None) -> None:
+    """Sessions, conversations and rate limits need Redis."""
+
+
+@pytest.fixture
+async def seeded(session: AsyncSession) -> None:
+    await CatalogSeeder(session).seed()
+
+
+def active_prices(engine: Engine) -> dict[str, int]:
+    with engine.connect() as conn:
+        rows = conn.execute(text("SELECT slug, price_cents FROM products WHERE status = 'active'"))
+        return dict(rows.all())
+
+
+async def test_every_query_is_grounded_active_and_within_budget(
+    database_settings: Settings, seeded: None, clean_tables: Engine
+) -> None:
+    prices = active_prices(clean_tables)
+    answered = 0
+    async with assistant_app(database_settings) as (_, client, _llm):
+        for message, budget in QUERIES:
+            body = (await ask(client, message)).json()
+            assert body["mode"] in {"assistant", "no_match"}, message
+            for product in body["products"]:
+                assert product["slug"] in prices  # AC-040
+                assert product["price_cents"] == prices[product["slug"]]  # AC-041
+                assert budget is None or product["price_cents"] <= budget  # AC-042
+                assert product["availability"] in {"in_stock", "low_stock"}
+                assert "on_hand" not in product  # AC-029
+            answered += bool(body["products"])
+    assert answered >= 8  # the seed has real matches for most of these
+
+
+async def test_the_demo_scenario_gives_cards_whose_prices_match_the_catalog(
+    database_settings: Settings, seeded: None, clean_tables: Engine
+) -> None:
+    async with assistant_app(database_settings) as (_, client, _llm):
+        body = (await ask(client, "I need a laptop for video editing under $1,500")).json()
+        follow = (await ask(client, "compare them", body["conversation_id"])).json()
+    assert body["mode"] == "assistant"
+    assert body["products"]
+    assert body["message"]
+    assert follow["mode"] == "assistant"
+    assert follow["comparison"]["slugs"] == [p["slug"] for p in follow["products"]]
+
+
+async def test_the_tool_call_cap_is_a_hard_stop(session: AsyncSession) -> None:
+    registry = build_tool_registry(session)
+    gateway = ToolGateway(registry, Caller.anonymous(), TurnCounter(5))
+    for _ in range(5):
+        await gateway.categories()
+    with pytest.raises(AssistantDegraded) as stop:
+        await gateway.categories()  # the sixth
+    assert stop.value.reason == "budget_exhausted"
+    assert gateway.calls == 5

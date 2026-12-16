@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from typing import Any
@@ -51,6 +51,11 @@ def assistant_settings(base: Settings, **overrides: Any) -> Settings:
     values: dict[str, Any] = {
         "feature_ai_assistant": True,
         "rate_limit_assistant_per_session_per_hour": 100_000,
+        "rate_limit_assistant_per_ip_per_hour": 1_000_000,
+        "rate_limit_assistant_global_per_minute": 1_000_000,
+        # The Redis day counter outlives a test run and every test's model calls add to it.
+        "ai_tokens_per_session": 5_000_000,
+        "ai_tokens_per_day": 50_000_000,
     }
     values.update(overrides)
     return base.model_copy(update=values)
@@ -79,4 +84,52 @@ async def ask(
     return await client.post(MESSAGES, json=body)
 
 
-__all__ = ["RecordingMock", "ScriptedMockLlm", "assistant_app", "ask", "prompt_text", "Callable"]
+class StubPort:
+    """An `LlmPort` that always raises `error` (a denied, unavailable or broken provider)."""
+
+    provider = "mock"
+    model = "stub"
+
+    def __init__(self, error: BaseException) -> None:
+        self.error = error
+        self.calls = 0
+
+    async def generate_structured(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls += 1
+        raise self.error
+
+    generate_text = generate_structured
+
+    async def aclose(self) -> None:
+        return None
+
+
+def use_port(app: FastAPI, port: Any) -> None:
+    app.state.integrations = replace(app.state.integrations, llm=port)
+
+
+def observe(app: FastAPI) -> list[Any]:
+    """Collect the `TurnMeta` of every turn (metadata only)."""
+    metas: list[Any] = []
+    app.state.assistant_observer = metas.append
+    return metas
+
+
+def second_client(app: FastAPI, ip: str = "10.9.8.7") -> CsrfClient:
+    """Another browser: its own cookie jar (so its own session) from address `ip`."""
+    transport = httpx.ASGITransport(app=app, client=(ip, 4321))
+    return CsrfClient(transport=transport, base_url="http://test")
+
+
+__all__ = [
+    "MESSAGES",
+    "RecordingMock",
+    "ScriptedMockLlm",
+    "StubPort",
+    "ask",
+    "assistant_app",
+    "observe",
+    "prompt_text",
+    "second_client",
+    "use_port",
+]

@@ -129,9 +129,9 @@ RULES: tuple[tuple[RefusalReason, re.Pattern[str]], ...] = (
         RefusalReason.STOCK_COUNT,
         _words(
             r"stock levels?",
-            r"how many (?:units|items|pieces|are)(?: \w+){0,3}"
-            r" (?:in stock|left|available|remaining)",
-            r"exact (?:stock|inventory|quantity|count)",
+            r"how many (?:units|items|pieces|are|do you have)\b[^?.!]{0,80}?"
+            r"(?:in stock|left|available|remaining)",
+            r"exact(?:ly)? (?:stock|inventory|quantity|count|number)",
             r"inventory (?:count|levels?)",
             r"units (?:in stock|left)",
         ),

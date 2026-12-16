@@ -51,7 +51,8 @@ def test_history_keeps_the_newest_turns_within_the_size_cap() -> None:
         Exchange(user=f"question {i} " + "x" * 380, assistant="y" * 380) for i in range(10)
     ]
     messages = prompts.history_messages(exchanges, "current")
-    assert messages[-1].role == "user" and messages[-1].content == "current"
+    assert messages[-1].role == "user"
+    assert messages[-1].content == "current"
     assert [m.role for m in messages[:-1]] == ["user", "assistant"] * ((len(messages) - 1) // 2)
     assert sum(len(m.content) for m in messages[:-1]) <= prompts.MAX_HISTORY_CHARS
     assert "question 9" in messages[-3].content  # the newest exchange survived
@@ -66,7 +67,8 @@ def test_product_data_is_delimited_and_cannot_close_the_delimiter() -> None:
     assert data.count("<untrusted_data") == 2
     assert data.count("</untrusted_data>") == 2  # only our own closing tags remain
     assert "<|im_start|>" not in data
-    assert "price" not in data.lower() and "100" not in data  # prices are never prompted
+    assert "price" not in data.lower()
+    assert "100" not in data
 
 
 def test_templates_are_grounded_plain_text() -> None:

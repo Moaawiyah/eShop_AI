@@ -82,7 +82,9 @@ async def build_assistant_catalog(session: AsyncSession, extra: tuple[Item, ...]
             description=item.description,
             rating_count=item.votes,
             rating_average=Decimal(str(item.rating)) if item.rating else None,
-            search_text=build_search_text(item.name, item.brand.title(), f"AST-{number}", None, []),
+            search_text=build_search_text(
+                item.name, item.brand.title(), f"AST-{number}", None, [item.category]
+            ),
         )
         session.add(product)
         await session.flush()

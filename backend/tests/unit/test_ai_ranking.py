@@ -42,7 +42,7 @@ def test_the_budget_is_a_hard_filter_inclusive_at_the_limit() -> None:
 
 
 def test_random_catalogs_never_exceed_the_budget() -> None:
-    rng = random.Random(20261216)
+    rng = random.Random(20261216)  # noqa: S311 - a fixed seed for reproducible data
     for _ in range(200):
         cards = [
             card(i, rng.randint(1, 500_000), rating=rng.choice([None, 3.5, 4.5])) for i in range(30)

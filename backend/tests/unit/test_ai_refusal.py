@@ -57,3 +57,13 @@ def test_every_reason_has_a_fixed_text_that_stays_in_scope() -> None:
     assert set(REFUSAL_TEXT) == set(RefusalReason)
     assert all(len(text) < 400 and "$" not in text for text in REFUSAL_TEXT.values())
     assert "not exact quantities" in REFUSAL_TEXT[RefusalReason.STOCK_COUNT]
+
+
+def test_stock_count_questions_are_refused_however_they_are_phrased() -> None:
+    for text in (
+        "How many units of the Vexel Strider are in stock exactly?",
+        "how many do you have left",
+        "exactly how many are available",
+        "what is the exact count in inventory",
+    ):
+        assert classify(text) is RefusalReason.STOCK_COUNT, text

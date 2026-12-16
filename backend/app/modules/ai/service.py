@@ -9,6 +9,7 @@ keyword fallback with a notice; the storefront never depends on this endpoint.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import Callable
@@ -28,14 +29,16 @@ from app.modules.ai.graph import run_turn
 from app.modules.ai.intent import IntentKind
 from app.modules.ai.llm_runner import LlmRunner
 from app.modules.ai.reply import comparison_view, product_views
+from app.modules.ai.requester import Requester
 from app.modules.ai.schemas import AssistantMessageRequest, AssistantReply, FallbackReason
-from app.modules.ai.state import Conversation, Exchange, ShownRef, StoredIntent
+from app.modules.ai.state import MAX_STORED_TEXT, Conversation, Exchange, ShownRef, StoredIntent
 from app.modules.ai.turn import TurnDeps, TurnState
-from app.platform.rate_limit import RateLimiter, RateRule
+from app.platform.rate_limit import RateLimiter, RateRules
 from app.platform.rate_limit_http import enforce
 
 logger = logging.getLogger(__name__)
 ROUTE = "/assistant/messages"
+TURN_DEADLINE_FACTOR = 4  # intent, explanation, one regeneration, and the catalog calls
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,14 +67,14 @@ class AssistantService:
         enabled: bool,
         components: AssistantComponents,
         limiter: RateLimiter,
-        rate_rule: RateRule,
+        rules: RateRules,
         llm: LlmPort,
         registry: ToolRegistry,
         reference: CatalogReference,
         observer: TurnObserver | None = None,
     ) -> None:
         self._limits, self._enabled, self._components = limits, enabled, components
-        self._limiter, self._rate_rule = limiter, rate_rule
+        self._limiter, self._rules = limiter, rules
         self._llm, self._registry, self._reference = llm, registry, reference
         self._observer = observer
         self._store = components.conversations
@@ -85,20 +88,29 @@ class AssistantService:
         if not deleted:
             raise ConversationNotFoundError
 
-    async def send(self, body: AssistantMessageRequest, session_id: str) -> AssistantReply:
+    async def send(self, body: AssistantMessageRequest, who: Requester) -> AssistantReply:
+        session_id = who.session_id
         if len(body.message) > self._limits.max_message_chars:
             raise MessageTooLongError(self._limits.max_message_chars)
         started = time.monotonic()
         text = redact_text(sanitize_text(body.message, self._limits.max_message_chars))
         try:
-            await enforce(self._limiter, [(self._rate_rule, session_id)], route=ROUTE)
+            await enforce(
+                self._limiter,
+                [
+                    (self._rules.assistant, session_id),
+                    (self._rules.assistant_ip, who.client_ip),
+                    (self._rules.assistant_global, "all"),
+                ],
+                route=ROUTE,
+            )
             if not self._enabled:
                 return await self._unstored(body, text, "ai_disabled")
             conversation_id, conversation = await self._open(session_id, body.conversation_id)
         except RedisError:  # Redis down: no rate limit, no state; keyword search still works
             return await self._unstored(body, text, "provider_unavailable")
         runner = LlmRunner(
-            self._llm, LlmScope(session_id), self._limits.max_output_tokens,
+            self._llm, LlmScope(who.budget_key), self._limits.max_output_tokens,
             self._limits.request_timeout_seconds,
         )  # fmt: skip
         tools = ToolGateway(
@@ -150,9 +162,15 @@ class AssistantService:
             tools=tools, llm=runner, reference=self._reference,
             canary=self._components.canary, max_message_chars=self._limits.max_message_chars,
         )  # fmt: skip
-        return await run_turn(
-            deps, {"text": text.text, "card_detected": text.card, "conversation": conversation}
-        )
+        deadline = self._limits.request_timeout_seconds * TURN_DEADLINE_FACTOR
+        try:
+            async with asyncio.timeout(deadline):  # whole turn; each provider call has its own
+                return await run_turn(
+                    deps,
+                    {"text": text.text, "card_detected": text.card, "conversation": conversation},
+                )
+        except TimeoutError:
+            raise AssistantDegraded("timeout", "turn_deadline") from None
 
     @staticmethod
     def _reply_from(conversation_id: str, state: TurnState) -> AssistantReply:
@@ -181,9 +199,10 @@ class AssistantService:
     ) -> None:
         """Store the redacted exchange and what follow-ups refer to. Card-like input is never
         stored (the message is replaced by a placeholder)."""
-        user = "[message withheld]" if text.card else text.text
+        user = "[message withheld]" if text.card else text.text[:MAX_STORED_TEXT]
         conversation.remember(
-            Exchange(user=user, assistant=reply.message), self._limits.history_turns
+            Exchange(user=user, assistant=reply.message[:MAX_STORED_TEXT]),
+            self._limits.history_turns,
         )
         if reply.products:
             conversation.shown = [

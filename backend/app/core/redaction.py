@@ -52,7 +52,7 @@ EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*
 CARD_PATTERN = re.compile(r"(?<![\w$])(?:\d[ -]?){12,18}\d(?!\w)")  # 13 to 19 digits
 PHONE_PATTERN = re.compile(
     r"(?<![\w$.,])(?:\+\d{1,3}[ .-]?)?(?:\(\d{2,4}\)|\d{2,4})"
-    r"[ .-]?\d{3,4}[ .-]?\d{3,4}(?![\w,]|\.\d)"
+    r"[ .-]?\d{3,4}[ .-]?\d{3,4}(?!\w|\.\d)"
 )
 EMAIL_MASK, PHONE_MASK, CARD_MASK = "[email]", "[phone]", "[card]"
 

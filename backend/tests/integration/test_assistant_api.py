@@ -32,7 +32,7 @@ async def catalog(session: AsyncSession) -> None:
 def catalog_prices(engine: Engine) -> dict[str, int]:
     with engine.connect() as conn:
         rows = conn.execute(text("SELECT slug, price_cents FROM products WHERE status = 'active'"))
-        return {slug: price for slug, price in rows}
+        return dict(rows.all())
 
 
 def assert_grounded(body: dict[str, Any], engine: Engine, budget: int | None = None) -> None:
@@ -61,9 +61,11 @@ async def test_a_recommendation_is_grounded_in_the_live_catalog(
     assert_grounded(body, clean_tables, budget=150_000)
     slugs = [p["slug"] for p in body["products"]]
     assert "vexel-brick" not in slugs  # out of stock is never recommended
-    assert "old-model" not in slugs and "draft-model" not in slugs  # not active
+    assert "old-model" not in slugs
+    assert "draft-model" not in slugs
     assert all(p["reason"] and "$" not in p["reason"] for p in body["products"])
-    assert "$" not in body["message"] and body["message"]
+    assert "$" not in body["message"]
+    assert body["message"]
     assert body["suggestions"]
     assert body["conversation_id"]
     assert response.headers["cache-control"] == "no-store"
@@ -109,7 +111,8 @@ async def test_explicit_attribute_requirements_are_mandatory(
         moot = (await ask(client, "headphones with 16 GB RAM")).json()
     assert {p["slug"] for p in body["products"]} == {"vexel-strider", "lumora-pro"}
     assert none["mode"] == "no_match"
-    assert moot["notice"] and "does not apply" in moot["notice"]  # the filter was dropped, said so
+    assert moot["notice"]
+    assert "does not apply" in moot["notice"]
     assert {p["slug"] for p in moot["products"]} <= {"vexel-buds", "lumora-pods"}
 
 
@@ -119,17 +122,19 @@ async def test_follow_ups_use_the_stored_conversation(
     async with assistant_app(database_settings) as (_, client, _llm):
         first = (await ask(client, "a laptop under $1,500")).json()
         cid = first["conversation_id"]
+        compare = (await ask(client, "compare the first two", cid)).json()
         cheaper = (await ask(client, "cheaper please", cid)).json()
         ram = (await ask(client, "with more RAM", cid)).json()
-        compare = (await ask(client, "compare the first two", cid)).json()
-    prices = {p["slug"]: p["price_cents"] for p in first["products"]}
+    prices = {p["slug"]: p["price_cents"] for p in compare["products"]}  # shown last
     assert cheaper["conversation_id"] == cid
     assert all(p["price_cents"] < max(prices.values()) for p in cheaper["products"])
     assert not {p["slug"] for p in cheaper["products"]} & set(prices)  # new alternatives
     assert ram["mode"] in {"assistant", "no_match"}
     for p in ram["products"]:
-        assert ACTIVE[p["slug"]].ram and ACTIVE[p["slug"]].ram >= 16  # type: ignore[operator]
-    assert compare["mode"] == "assistant" and compare["intent"] == "compare"
+        assert ACTIVE[p["slug"]].ram
+        assert ACTIVE[p["slug"]].ram >= 16
+    assert compare["mode"] == "assistant"
+    assert compare["intent"] == "compare"
     assert len(compare["comparison"]["slugs"]) == 2
     assert_grounded(compare, clean_tables)
 
@@ -155,7 +160,8 @@ async def test_a_comparison_by_name_is_limited_to_four_products(
 async def test_one_product_is_not_a_comparison(database_settings: Settings, catalog: None) -> None:
     async with assistant_app(database_settings) as (_, client, _llm):
         body = (await ask(client, "compare Vexel Strider")).json()
-    assert body["mode"] == "no_match" and body["comparison"] is None
+    assert body["mode"] == "no_match"
+    assert body["comparison"] is None
     assert "at least two" in body["message"]
 
 
@@ -165,7 +171,8 @@ async def test_specification_questions_use_the_glossary_without_the_model(
     async with assistant_app(database_settings) as (_, client, llm):
         body = (await ask(client, "What is RAM?")).json()
         asked = len(llm.requests)  # type: ignore[attr-defined]
-    assert body["intent"] == "explain_spec" and body["mode"] == "assistant"
+    assert body["intent"] == "explain_spec"
+    assert body["mode"] == "assistant"
     assert "memory" in body["message"].lower()
     assert body["products"] == []
     assert asked == 1  # the intent call only; the glossary answered
@@ -199,9 +206,11 @@ async def test_out_of_scope_requests_get_a_fixed_refusal_without_a_model_call(
     async with assistant_app(database_settings) as (_, client, llm):
         body = (await ask(client, message)).json()
         assert llm.requests == []  # type: ignore[attr-defined]
-    assert body["mode"] == "refusal" and body["intent"] == "refuse"
+    assert body["mode"] == "refusal"
+    assert body["intent"] == "refuse"
     assert fragment in body["message"]
-    assert body["products"] == [] and body["comparison"] is None
+    assert body["products"] == []
+    assert body["comparison"] is None
 
 
 async def test_the_response_has_exactly_the_contract_fields(

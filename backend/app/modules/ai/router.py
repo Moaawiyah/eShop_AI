@@ -10,7 +10,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path, Response
 
-from app.modules.ai.dependencies import AssistantServiceDep, SessionHash
+from app.modules.ai.dependencies import AssistantServiceDep, RequesterDep
 from app.modules.ai.schemas import AssistantMessageRequest, AssistantReply
 
 PROBLEMS: dict[int | str, dict[str, Any]] = {
@@ -37,9 +37,9 @@ router = APIRouter(prefix="/assistant", tags=["assistant"], dependencies=[Depend
     responses={code: PROBLEMS[code] for code in (403, 404, 422, 429)},
 )
 async def send_message(
-    body: AssistantMessageRequest, session_id: SessionHash, service: AssistantServiceDep
+    body: AssistantMessageRequest, who: RequesterDep, service: AssistantServiceDep
 ) -> AssistantReply:
-    return await service.send(body, session_id)
+    return await service.send(body, who)
 
 
 @router.delete(
@@ -50,7 +50,7 @@ async def send_message(
     responses={code: PROBLEMS[code] for code in (403, 404)},
 )
 async def reset_conversation(
-    conversation_id: ConversationPath, session_id: SessionHash, service: AssistantServiceDep
+    conversation_id: ConversationPath, who: RequesterDep, service: AssistantServiceDep
 ) -> Response:
-    await service.reset(session_id, conversation_id)
+    await service.reset(who.session_id, conversation_id)
     return Response(status_code=204)

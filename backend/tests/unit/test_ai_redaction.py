@@ -42,3 +42,8 @@ def test_shopping_text_is_left_alone(text: str) -> None:
     result = redact_text(text)
     assert result.text == text
     assert not result.changed
+
+
+def test_a_phone_number_followed_by_punctuation_is_masked() -> None:
+    assert redact_text("call +1 555 123 4567, then a laptop").text == "call [phone], then a laptop"
+    assert redact_text("(555) 123-4567.").text == "[phone]."

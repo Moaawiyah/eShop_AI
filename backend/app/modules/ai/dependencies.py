@@ -11,12 +11,14 @@ from app.database.session import SessionDep
 from app.integrations.llm.port import LlmPort
 from app.modules.ai.bootstrap import build_tool_registry
 from app.modules.ai.components import AssistantComponents, AssistantLimits
+from app.modules.ai.requester import Requester
 from app.modules.ai.service import AssistantService, TurnObserver
 from app.modules.auth.dependencies import CurrentSession
 from app.modules.auth.errors import NotAuthenticatedError
 from app.modules.catalog import CatalogService
 from app.platform.flags import Flag
 from app.platform.rate_limit import RateLimiter, RateRules
+from app.platform.rate_limit_http import client_ip
 
 
 class CatalogAttributes:
@@ -46,7 +48,7 @@ def get_assistant_service(request: Request, db: SessionDep) -> AssistantService:
         enabled=state.flags.is_enabled(Flag.AI_ASSISTANT),
         components=components,
         limiter=limiter,
-        rate_rule=rules.assistant,
+        rules=rules,
         llm=llm,
         registry=build_tool_registry(db),
         reference=CatalogAttributes(CatalogService(db)),
@@ -54,13 +56,12 @@ def get_assistant_service(request: Request, db: SessionDep) -> AssistantService:
     )
 
 
-def session_hash(record: CurrentSession) -> str:
-    """The caller's session (guests included): conversations are bound to it. CSRF guarantees
-    one exists on every unsafe request; reads of other kinds are not offered."""
+def get_requester(request: Request, record: CurrentSession) -> Requester:
+    """The caller (guests included): CSRF guarantees a session on every unsafe request."""
     if record is None:
         raise NotAuthenticatedError
-    return record.id_hash
+    return Requester.of(record.id_hash, client_ip(request), record.user_id)
 
 
 AssistantServiceDep = Annotated[AssistantService, Depends(get_assistant_service)]
-SessionHash = Annotated[str, Depends(session_hash)]
+RequesterDep = Annotated[Requester, Depends(get_requester)]

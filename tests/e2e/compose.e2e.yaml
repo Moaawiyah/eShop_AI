@@ -38,6 +38,13 @@ services:
       APP_PUBLIC_URL: ${E2E_FRONTEND_ORIGIN:-http://127.0.0.1:3000}
       RATE_LIMIT_PASSWORD_RESET_ACCOUNT_PER_HOUR: "100000"
       RATE_LIMIT_PASSWORD_RESET_IP_PER_HOUR: "100000"
+      # AI assistant (SHOP-067, CW-08): on in this stack only, deterministic mock provider; the
+      # raised per-IP and global limits keep the repeated runs from one address from locking out.
+      FEATURE_AI_ASSISTANT: "true"
+      LLM_PROVIDER: mock
+      RATE_LIMIT_ASSISTANT_PER_SESSION_PER_HOUR: "1000"
+      RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR: "100000"
+      RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE: "100000"
   worker:
     environment:
       PRICE_SYNC_SOURCES: e2e-price-sync

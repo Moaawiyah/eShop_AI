@@ -146,8 +146,8 @@ class AuthService:
         guest_hash: str | None = None
         if previous is not None:
             await self._sessions.delete_hash(previous.id_hash)
-            for hook in self._session_end_hooks:  # data bound to the replaced session goes too
-                await hook(previous.id_hash)
+            for end_hook in self._session_end_hooks:  # data bound to the replaced session
+                await end_hook(previous.id_hash)
             guest_hash = None if previous.is_authenticated else previous.id_hash
         if guest_hash is not None and kind == CUSTOMER_ROLE:  # staff have no cart to merge into
             for hook in self._sign_in_hooks:  # hooks handle their own failures
