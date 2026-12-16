@@ -4,7 +4,13 @@ from app.platform.gatekeeper.budget import TokenScope
 from app.platform.gatekeeper.fallback import FallbackKind, FallbackUnavailableError, apply_fallback
 from app.platform.gatekeeper.gatekeeper import Gatekeeper
 from app.platform.gatekeeper.inbound import InboundLimits
-from app.platform.gatekeeper.policy import GatekeeperConfig, PolicyRegistry, TokenLimits
+from app.platform.gatekeeper.policy import (
+    GatekeeperConfig,
+    PolicyRegistry,
+    TokenLimits,
+    TokenPrices,
+)
+from app.platform.gatekeeper.reservation import TokenReservation
 
 __all__ = [
     "FallbackKind",
@@ -14,6 +20,8 @@ __all__ = [
     "InboundLimits",
     "PolicyRegistry",
     "TokenLimits",
+    "TokenPrices",
+    "TokenReservation",
     "TokenScope",
     "apply_fallback",
 ]

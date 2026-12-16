@@ -15,29 +15,45 @@ from redis.asyncio import Redis
 
 from app.database.redis import redis_key
 from app.platform.gatekeeper.policy import TokenLimits
+from app.platform.gatekeeper.quota import spend_day_key
 
+# Reserves tokens and (for real providers) cents in one script, so parallel reservations
+# cannot exceed either budget and a denial consumes nothing. KEYS: day tokens, daily spend
+# (the Gatekeeper spending counter), optional session tokens.
 RESERVE_SCRIPT = """
-local est = tonumber(ARGV[1])
+local est, cents = tonumber(ARGV[1]), tonumber(ARGV[5])
 local day = tonumber(redis.call('GET', KEYS[1]) or '0')
 if day + est > tonumber(ARGV[3]) then return 2 end
-if #KEYS > 1 then
-  local sess = tonumber(redis.call('GET', KEYS[2]) or '0')
+if cents > 0 then
+  local spent = tonumber(redis.call('GET', KEYS[2]) or '0')
+  if spent + cents > tonumber(ARGV[6]) then return 3 end
+end
+if #KEYS > 2 then
+  local sess = tonumber(redis.call('GET', KEYS[3]) or '0')
   if sess + est > tonumber(ARGV[2]) then return 1 end
-  redis.call('INCRBY', KEYS[2], est)
-  if redis.call('TTL', KEYS[2]) < 0 then redis.call('EXPIRE', KEYS[2], tonumber(ARGV[4])) end
+  redis.call('INCRBY', KEYS[3], est)
+  if redis.call('TTL', KEYS[3]) < 0 then redis.call('EXPIRE', KEYS[3], tonumber(ARGV[4])) end
 end
 redis.call('INCRBY', KEYS[1], est)
 if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], 172800) end
+if cents > 0 then
+  redis.call('INCRBY', KEYS[2], cents)
+  if redis.call('TTL', KEYS[2]) < 0 then redis.call('EXPIRE', KEYS[2], 172800) end
+end
 return 0
 """
 
+# Settles with the actual usage (a negative delta frees the reservation). KEYS as above.
 SETTLE_SCRIPT = """
-local delta = tonumber(ARGV[1])
-for i = 1, #KEYS do
-  local value = tonumber(redis.call('GET', KEYS[i]) or '0') + delta
+local tokens, cents = tonumber(ARGV[1]), tonumber(ARGV[2])
+local function add(key, delta)
+  local value = tonumber(redis.call('GET', key) or '0') + delta
   if value < 0 then value = 0 end
-  redis.call('SET', KEYS[i], value, 'KEEPTTL')
+  redis.call('SET', key, value, 'KEEPTTL')
 end
+add(KEYS[1], tokens)
+if cents ~= 0 then add(KEYS[2], cents) end
+for i = 3, #KEYS do add(KEYS[i], tokens) end
 return 0
 """
 
@@ -47,11 +63,18 @@ REQUEST_OVER, SESSION_OVER, DAY_OVER = (
     "token_budget_session",
     "token_budget_day",
 )
+SPEND_OVER = "spend_budget_day"
 REAL_PROVIDER_OFF = "token_budget_real_provider_off"  # AI_REAL_PROVIDER_TOKENS_PER_DAY=0
-NO_RETRY_REASONS = frozenset({REQUEST_OVER, REAL_PROVIDER_OFF})
+REAL_SPEND_OFF = "spend_budget_real_provider_off"  # AI_REAL_PROVIDER_CENTS_PER_DAY=0
+PRICE_UNKNOWN = "spend_price_unknown"  # LLM_PRICE_* not set for a real provider
+NO_RETRY_REASONS = frozenset({REQUEST_OVER, REAL_PROVIDER_OFF, REAL_SPEND_OFF, PRICE_UNKNOWN})
 # Providers on the normal AI budgets; every other provider name is a real provider and is
 # also capped by `real_provider_per_day` (ADR-0020). "llm" is the default scope label.
 MOCK_PROVIDERS = frozenset({"mock", "llm"})
+
+
+def is_mock_provider(provider: str) -> bool:
+    return provider.strip().lower() in MOCK_PROVIDERS
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,31 +94,66 @@ class TokenBudget:
     @staticmethod
     def _keys(scope: TokenScope, now: float) -> list[str]:
         day = datetime.fromtimestamp(now, UTC).strftime("%Y%m%d")
-        keys = [redis_key("gk", "ai", scope.provider, "day", day)]
+        keys = [
+            redis_key("gk", "ai", scope.provider, "day", day),
+            spend_day_key(scope.provider, now),
+        ]
         if scope.session_id is not None:
             digest = hashlib.sha256(scope.session_id.encode()).hexdigest()[:32]
             keys.append(redis_key("gk", "ai", scope.provider, "session", digest))
         return keys
 
-    async def reserve(self, scope: TokenScope, estimated: int, now: float) -> str | None:
-        """None when reserved, else the denial reason. Redis errors propagate."""
-        if estimated < 0 or estimated > self.limits.per_request:
+    async def reserve(
+        self,
+        scope: TokenScope,
+        estimated: int,
+        now: float,
+        *,
+        cents: int = 0,
+        policy_cents_cap: int | None = None,
+    ) -> str | None:
+        """None when tokens (and `cents` for a real provider) are reserved, else the denial
+        reason. `policy_cents_cap` is the provider policy's `budget_cents_per_day`. Redis
+        errors propagate."""
+        if estimated < 0 or cents < 0 or estimated > self.limits.per_request:
             return REQUEST_OVER
-        per_day = self.limits.per_day
-        if scope.provider.strip().lower() not in MOCK_PROVIDERS:
+        per_day, cents_cap = self.limits.per_day, 0
+        if is_mock_provider(scope.provider):
+            cents = 0  # the mock spends no money
+        else:
             if self.limits.real_provider_per_day <= 0:
                 return REAL_PROVIDER_OFF
+            if self.limits.real_provider_cents_per_day <= 0:
+                return REAL_SPEND_OFF
             per_day = min(per_day, self.limits.real_provider_per_day)
+            cents_cap = self.limits.real_provider_cents_per_day
+            if policy_cents_cap is not None:
+                cents_cap = min(cents_cap, policy_cents_cap)
         result = int(
             await self._reserve(
                 keys=self._keys(scope, now),
-                args=[estimated, self.limits.per_session, per_day, SESSION_TTL_SECONDS],
+                args=[estimated, self.limits.per_session, per_day, SESSION_TTL_SECONDS, cents,
+                      cents_cap],
             )
+        )  # fmt: skip
+        return {0: None, 1: SESSION_OVER, 2: DAY_OVER, 3: SPEND_OVER}[result]
+
+    async def settle(
+        self,
+        scope: TokenScope,
+        actual: int,
+        reserved: int,
+        now: float,
+        *,
+        actual_cents: int = 0,
+        reserved_cents: int = 0,
+    ) -> None:
+        cents = (
+            0 if is_mock_provider(scope.provider) else max(0, actual_cents) - max(0, reserved_cents)
         )
-        return {0: None, 1: SESSION_OVER, 2: DAY_OVER}[result]
+        await self._settle(
+            keys=self._keys(scope, now), args=[max(0, actual) - max(0, reserved), cents]
+        )
 
-    async def settle(self, scope: TokenScope, actual: int, reserved: int, now: float) -> None:
-        await self._settle(keys=self._keys(scope, now), args=[max(0, actual) - max(0, reserved)])
 
-
-__all__ = ["TokenBudget", "TokenScope"]
+__all__ = ["PRICE_UNKNOWN", "TokenBudget", "TokenScope", "is_mock_provider"]

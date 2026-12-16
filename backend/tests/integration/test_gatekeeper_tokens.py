@@ -16,7 +16,7 @@ from tests.integration.gatekeeper_support import START, Clock, make_gatekeeper, 
 
 pytestmark = pytest.mark.anyio
 # The unique test providers count as real providers, so the real cap equals the daily cap.
-LIMITS = TokenLimits(100, 250, 400, FallbackKind.DEGRADED_MESSAGE, 400)
+LIMITS = TokenLimits(100, 250, 400, FallbackKind.DEGRADED_MESSAGE, 400, 100_000)
 
 
 @pytest.fixture
@@ -108,7 +108,7 @@ async def _degraded() -> str:
 async def test_real_provider_daily_cap_is_lower_than_the_normal_daily_budget(
     redis: RedisStore,
 ) -> None:
-    limits = TokenLimits(100, 250, 400, FallbackKind.DEGRADED_MESSAGE, 150)
+    limits = TokenLimits(100, 250, 400, FallbackKind.DEGRADED_MESSAGE, 150, 100_000)
     gate = make_gatekeeper(redis, {}, tokens=limits)
     scope = TokenScope(unique_provider(), "s1")
     assert (await gate.check_tokens(scope, 100)).allowed
@@ -119,7 +119,7 @@ async def test_real_provider_daily_cap_is_lower_than_the_normal_daily_budget(
 
 
 async def test_mock_provider_ignores_the_real_provider_cap(redis: RedisStore) -> None:
-    limits = TokenLimits(100, 250, 400, FallbackKind.DEGRADED_MESSAGE, 0)
+    limits = TokenLimits(100, 250, 400, FallbackKind.DEGRADED_MESSAGE, 0, 0)
     clock = Clock(START + secrets.randbelow(10**5) * 86400)  # a fresh day: shared counter
     gate = make_gatekeeper(redis, {}, tokens=limits, clock=clock)
     tag = secrets.token_hex(4)  # session counters are not day-scoped: keep them unique
@@ -144,7 +144,7 @@ async def test_parallel_reservations_never_exceed_the_daily_budget_across_sessio
 async def test_parallel_reservations_never_exceed_the_real_provider_cap(
     redis: RedisStore,
 ) -> None:
-    limits = TokenLimits(100, 250, 400, FallbackKind.DEGRADED_MESSAGE, 150)
+    limits = TokenLimits(100, 250, 400, FallbackKind.DEGRADED_MESSAGE, 150, 100_000)
     gate = make_gatekeeper(redis, {}, tokens=limits)
     provider = unique_provider()
     decisions = await asyncio.gather(

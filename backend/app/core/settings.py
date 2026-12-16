@@ -158,6 +158,9 @@ class Settings(
             listed_providers=self.integration_enabled_providers,
             policy_enabled=policy is not None and policy.enabled,
             real_tokens_per_day=self.ai_real_provider_tokens_per_day,
+            real_cents_per_day=self.ai_real_provider_cents_per_day,
+            price_input_cents=self.llm_price_input_cents_per_mtok,
+            price_output_cents=self.llm_price_output_cents_per_mtok,
         )
         if missing:
             raise ValueError("LLM_PROVIDER=anthropic requires: " + "; ".join(missing))

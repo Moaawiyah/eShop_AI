@@ -266,7 +266,13 @@ denies with a reason, a retry time and the fallback hint. `AI_TOKENS_PER_REQUEST
 `AI_TOKENS_PER_SESSION` and `AI_TOKENS_PER_DAY` (ordered, validated at start-up)
 bound AI usage for M6; every non-mock provider scope is also capped by
 `AI_REAL_PROVIDER_TOKENS_PER_DAY` (default `0` = no real-provider spend, at most
-`AI_TOKENS_PER_DAY`). Counters live in Redis under `eshop:gk:`; if Redis is down
+`AI_TOKENS_PER_DAY`) and by `AI_REAL_PROVIDER_CENTS_PER_DAY` (default `0`, estimated spend in
+cents on the provider's daily spending counter; `budget_cents_per_day` of the policy can lower it).
+Tokens and cents are reserved in one atomic Redis script before a call (`reserve_tokens`, priced with
+`LLM_PRICE_INPUT_CENTS_PER_MTOK`/`LLM_PRICE_OUTPUT_CENTS_PER_MTOK`, rounded up) and settled to the
+actual usage afterwards; an error or cancellation releases both. The Gatekeeper itself reserves at least
+`ceil(estimated tokens x the dearer price)` cents for a real provider (a caller cannot skip the cap by
+omitting `cents`) and denies a real provider whose prices are not both set (`spend_price_unknown`). Counters live in Redis under `eshop:gk:`; if Redis is down
 outbound and AI calls are denied (fail closed). Callers handle a denial with
 `apply_fallback(denied.fallback, {FallbackKind.CACHED: ...})`.
 
@@ -279,7 +285,7 @@ AI settings (SHOP-065, ADR-0020; all validated at start-up, defaults are safe): 
 `LLM_PROVIDER=anthropic` stops start-up unless `FEATURE_EXTERNAL_LLM=true`, a key,
 `anthropic` in `INTEGRATION_ENABLED_PROVIDERS`, an enabled
 `{"kind":"llm"}` `anthropic` entry in `GATEKEEPER_PROVIDERS` and
-`AI_REAL_PROVIDER_TOKENS_PER_DAY > 0` are all set (the message names what is missing, never the key).
+`AI_REAL_PROVIDER_TOKENS_PER_DAY > 0`, `AI_REAL_PROVIDER_CENTS_PER_DAY > 0` and both prices `> 0` are all set (the message names what is missing, never the key).
 Tests force LangSmith tracing off; no test or default configuration calls a real provider.
 
 Accounts and sessions (SHOP-031) need PostgreSQL (migration `0005`) and Redis.

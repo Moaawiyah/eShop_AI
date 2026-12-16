@@ -80,6 +80,8 @@ class GatekeeperSettings(IntegrationSettings, BaseSettings):
     # Daily cap for every non-mock provider; 0 (default) denies all real-provider spend and
     # may not exceed AI_TOKENS_PER_DAY (ADR-0020).
     ai_real_provider_tokens_per_day: int = Field(default=0, ge=0, le=1_000_000_000)
+    # Estimated daily spending cap of every non-mock provider, integer USD cents; 0 denies all.
+    ai_real_provider_cents_per_day: int = Field(default=0, ge=0, le=100_000_000)
 
     @field_validator("gatekeeper_providers", mode="before")
     @classmethod
