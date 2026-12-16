@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 import { cn } from "@/lib/utils";
 
-import { NAV_ITEMS } from "./nav-items";
+import { visibleNavItems } from "./nav-items";
 
 type NavListViewProps = {
   orientation: "horizontal" | "vertical";
@@ -13,6 +13,8 @@ type NavListViewProps = {
   pathname: string | null;
   /** Called after a link is activated (used to close the mobile menu). */
   onNavigate?: () => void;
+  /** Public flag `ai_assistant`; the assistant item is hidden while it is off. */
+  assistantEnabled?: boolean;
 };
 
 /** Reads the path at request time; render it inside a Suspense boundary. */
@@ -24,6 +26,7 @@ export function NavListView({
   orientation,
   pathname,
   onNavigate,
+  assistantEnabled = false,
 }: NavListViewProps) {
   return (
     <ul
@@ -32,25 +35,16 @@ export function NavListView({
         orientation === "vertical" ? "flex-col" : "items-center",
       )}
     >
-      {NAV_ITEMS.map((item) => (
+      {visibleNavItems(assistantEnabled).map((item) => (
         <li key={item.label}>
-          {item.href ? (
-            <Link
-              href={item.href}
-              onClick={onNavigate}
-              aria-current={pathname === item.href ? "page" : undefined}
-              className="block rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-muted aria-[current=page]:font-semibold aria-[current=page]:text-primary"
-            >
-              {item.label}
-            </Link>
-          ) : (
-            <span className="flex cursor-default items-center gap-2 px-3 py-2 text-sm text-muted-foreground">
-              {item.label}
-              <span className="rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
-                Coming soon
-              </span>
-            </span>
-          )}
+          <Link
+            href={item.href}
+            onClick={onNavigate}
+            aria-current={pathname === item.href ? "page" : undefined}
+            className="block rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-muted aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+          >
+            {item.label}
+          </Link>
         </li>
       ))}
     </ul>

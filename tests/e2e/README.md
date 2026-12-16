@@ -14,7 +14,7 @@ BASE_URL=http://127.0.0.1:3000 npm test
 
 | Path | Content |
 |---|---|
-| `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `browse`, `filters`, `product`, `compare`, `a11y`, `responsive`, `cart`, `wishlist`, `checkout`, `idempotency`, `concurrency`, `orders`, `account`, `commerce-pages`, `password-reset`; back office (SHOP-046): `admin-products`, `admin-inventory`, `admin-orders`, `admin-audit`, `admin-accounts`, `admin-security`, `admin-a11y`, `admin-responsive` |
+| `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `browse`, `assistant`, `filters`, `product`, `compare`, `a11y`, `responsive`, `cart`, `wishlist`, `checkout`, `idempotency`, `concurrency`, `orders`, `account`, `commerce-pages`, `password-reset`; back office (SHOP-046): `admin-products`, `admin-inventory`, `admin-orders`, `admin-audit`, `admin-accounts`, `admin-security`, `admin-a11y`, `admin-responsive` |
 | `support/` | Fixtures (synthetic customer, discovered catalog facts), API helpers, axe scan, overflow, stock and card-field checks (`expectNoCardFields` is reused by the checkout specs) |
 | `compose.e2e.yaml` | Raises the registration, search and password reset limits; caps the back-off at 60 s; enables notifications and the Mailpit catcher for `password-reset` (needs `NOTIFICATION_ENCRYPTION_KEY` in the env file, see below) |
 
