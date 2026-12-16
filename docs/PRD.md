@@ -948,7 +948,7 @@ owner decision before the milestone that depends on it (mapped in
 | UD-12 | Load-testing and end-to-end testing tools | To be selected by ADR | Before performance and E2E testing |
 | UD-13 | Feature flag implementation | Typed settings only; database-backed flags; OpenFeature-compatible library | Before feature flag implementation |
 | UD-14 | OpenAPI-to-TypeScript generator | To be selected by ADR | Before typed API client implementation |
-| UD-15 | Local mail catcher for notifications | To be selected by ADR | Before notification implementation |
+| UD-15 | **Decided (ADR-0019, SHOP-057):** Mailpit. Local mail catcher for notifications | To be selected by ADR | Before notification implementation |
 
 ## Glossary
 
