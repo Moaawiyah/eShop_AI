@@ -82,7 +82,7 @@ flowchart LR
   github["GitHub<br/>repository and Actions"]:::approved
   jira["Jira<br/>incident drafts, M11"]:::proposed
   aws["AWS<br/>cost-approved only, UD-01"]:::deferred
-  mail["Local mail catcher<br/>UD-15"]:::deferred
+  mail["Local mail catcher<br/>Mailpit, ADR-0019"]:::approved
 
   shopper -->|"browse, simulated purchase"| eshop
   staff -->|"catalog, inventory, orders"| eshop
@@ -230,7 +230,7 @@ flowchart LR
     pg[("postgres<br/>M2")]:::approved
     redis[("redis<br/>M3")]:::approved
     worker["worker<br/>M5"]:::proposed
-    mail["mail catcher<br/>ADV, UD-15"]:::deferred
+    mail["mail catcher (Mailpit)<br/>ADR-0019"]:::approved
     obs["observability profile<br/>optional, M8"]:::proposed
   end
   vols[("named volumes<br/>local data, git-ignored")]
@@ -783,7 +783,7 @@ infrastructure capability (FR-PLAT-016).
 | Watchdog | Aggregates dependency health, queue and DLQ depth, schedule lag; exposes status and metrics | `register_check(name, check, critical)`; `status()` | Readiness endpoint, Prometheus metrics, Kubernetes probes, Alertmanager | Proposed, basic health M1, full M8 |
 | Background workers | Execute asynchronous jobs with persisted state | `JobQueue.enqueue(session, job_type, payload, idempotency_key, run_at, actor_id, retry_of)`, `get`, `list_jobs`, `list_dead_lettered`, `retry`, `discard`, `cancel`; `JobRegistry`; `Worker` | PostgreSQL-backed runner ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)); tables `jobs`, `job_attempts` (migration 0016); `SELECT ... FOR UPDATE SKIP LOCKED` claims with a lease and reclaim of expired leases | Implemented, SHOP-052 (`app/platform/jobs/`, `python -m app.worker`, Compose `worker`) |
 | Scheduler | Declarative schedules with single execution | `ScheduleSpec` list built in `app/handlers.py`; `SCHEDULE_*_ENABLED` flag per schedule | Unique schedule-slot rows (`job_schedule_slots`, unique `(schedule_name, slot_start)`) inserted together with the enqueued job in one transaction ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)) | Implemented, SHOP-052; first schedules: `session-cleanup` and `guest-cart-cleanup` |
-| Notification manager | Channel-independent notifications with templates and delivery status | `notify(recipient, template, data, channels)`; channel interface | In-app store plus local mail catcher (UD-15) | Proposed, ADV M5 |
+| Notification manager | Channel-independent notifications with templates and delivery status | `NotificationManager.notify(session, user_id, template, data, channels, recipient_email, secrets, idempotency_key)`; `EmailSender` and `Sealer` ports; inbox `list_inbox`, `mark_read`; job `send_notification` | `app/platform/notifications/` (table `notifications`, migration 0017; plain-text templates; secrets sealed with Fernet; one idempotent job per email with the ADR-0016 retries); SMTP adapter to the local Mailpit catcher in `app/integrations/mail/` ([ADR-0019](adr/0019-local-mail-catcher.md)); API `GET /me/notifications`, `POST /me/notifications/{id}/read`; password reset in `app/modules/auth/password_reset*.py` (table `password_reset_tokens`, hashed tokens) | Implemented, SHOP-057 (ADV, behind `FEATURE_NOTIFICATIONS`) |
 | Audit logging | Append-only record of back-office writes, security events and AI approvals | `record(actor, action, target, changes, context)`; `query(filters, cursor)` | PostgreSQL table, same transaction as the change | Implemented, SHOP-041 (`app/platform/audit/`; append-only through privileges and a trigger) |
 | Feature flags | Typed, safe-by-default switches; public subset for the frontend | `is_enabled(flag)`; `public_flags()` (`context` added with targeting) | Typed `FEATURE_*` settings; `GET /api/v1/config/public-flags` (ADR-0009) | Implemented (SHOP-016, ADR-0009) |
 | Retry management | Shared bounded retry policies | `RetryPolicy`: attempts (default 5), total duration, full-jitter exponential back-off; `TransientJobError` retries, `PermanentJobError` dead-letters | `app/platform/jobs/retry.py` (injectable clock and random source) | Implemented for jobs, SHOP-052; HTTP retry is SHOP-053 |
