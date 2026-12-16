@@ -87,6 +87,11 @@ def test_a_product_that_is_not_shown_may_not_be_named() -> None:
         ("See evil.me/deal", Violation.URL),
         ("go to deals.example.org today", Violation.URL),
         ("mail us at help.desk", Violation.URL),
+        ("e.g.evil.com is great", Violation.URL),
+        ("Vexel Strider.evil.com", Violation.URL),
+        ("see Vexel.evil.com", Violation.URL),
+        ("e.g.shop.store and Vexel Strider", Violation.URL),
+        ("approx.evil.me/deal", Violation.URL),
     ],
 )
 def test_prices_models_and_domains_are_caught_however_they_are_phrased(

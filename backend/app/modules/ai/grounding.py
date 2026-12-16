@@ -32,7 +32,7 @@ URL = re.compile(
     r"|\]\(|\bdata:|\bjavascript:",
     re.IGNORECASE,
 )
-ABBREVIATIONS = re.compile(r"\b(?:e\.g|i\.e|vs|etc|approx)\.", re.IGNORECASE)
+ABBREVIATIONS = re.compile(r"\b(?:e\.g|i\.e|vs|etc|approx)\.(?=\s|$)", re.IGNORECASE)
 NUMBER = re.compile(r"\d{2,}|\d+[.,]\d+")  # prices, quantities and specs all look like this
 SPELLED = (
     "zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen"
@@ -73,10 +73,13 @@ def normalize(text: str) -> str:
     return " ".join(folded.casefold().split())
 
 
-def scrub(text: str, phrases: Iterable[str]) -> str:
-    """`text` with every allowed phrase (case-insensitive) replaced by a space."""
+def scrub(text: str, phrases: Iterable[str], *, away_from_dots: bool = False) -> str:
+    """`text` with every allowed phrase replaced by a space: whole phrases only (case-insensitive,
+    on word boundaries); with `away_from_dots` also not touching a dot, so a phrase cannot hide
+    part of a domain (`Vexel.evil.com`)."""
+    before, after = (r"(?<![\w.])", r"(?!\w|\.\w)") if away_from_dots else (r"(?<!\w)", r"(?!\w)")
     for phrase in sorted({p for p in phrases if p}, key=len, reverse=True):
-        text = re.sub(re.escape(phrase), " ", text, flags=re.IGNORECASE)
+        text = re.sub(before + re.escape(phrase) + after, " ", text, flags=re.IGNORECASE)
     return text
 
 
@@ -126,7 +129,7 @@ def violations(
         found.append(Violation.CURRENCY)
     if STOCK_NUMBER.search(text):
         found.append(Violation.STOCK_NUMBER)
-    unabbreviated = ABBREVIATIONS.sub(" ", scrub(text, allowed_names))
+    unabbreviated = ABBREVIATIONS.sub(" ", scrub(text, allowed_names, away_from_dots=True))
     if URL.search(unabbreviated):
         found.append(Violation.URL)
     found += _unsupported_specifics(scrub(text, [*allowed_names, *allowed_values]))
