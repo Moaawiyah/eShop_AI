@@ -22,6 +22,9 @@ Architecture Decision Records (ADRs) live in [`docs/adr/`](adr/). Use the
 | [ADR-0013](adr/0013-playwright-end-to-end-tests.md) | Playwright and axe-core for end-to-end and accessibility tests | Accepted | 2026-12-05 |
 | [ADR-0014](adr/0014-redis-rate-limiter.md) | Redis rate limiter for inbound limits | Accepted | 2026-12-05 |
 | [ADR-0015](adr/0015-admin-charting-library.md) | Recharts for admin dashboard charts | Accepted | 2026-12-11 |
+| [ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md) | PostgreSQL-backed job runner and scheduler | Accepted | 2026-12-16 |
+| [ADR-0017](adr/0017-product-data-sources.md) | Product data sources for import and synchronization | Accepted | 2026-12-16 |
+| [ADR-0018](adr/0018-product-image-storage.md) | Product image storage and safe image ingestion | Accepted | 2026-12-16 |
 
 ## Pending Decisions
 
@@ -32,11 +35,9 @@ they are made.
 |---|---|---|
 | UD-01 | AWS container platform | SHOP-093 |
 | UD-02 | Frontend hosting model | SHOP-093 |
-| UD-03 | Authorized product data sources | SHOP-051 |
-| UD-04 | Background job runner | SHOP-051 |
 | UD-05 | Monthly AWS budget ceiling | Before cloud deployment |
 | UD-06 | LLM providers and daily token budget | SHOP-064 |
-| UD-09 | Object storage for images | SHOP-051 (local), SHOP-093 (cloud) |
+| UD-09 | Cloud object storage for images (local storage decided in ADR-0018) | SHOP-093 |
 | UD-10 | MCP transport and external exposure | SHOP-064 |
 | UD-11 | Repository visibility | Public, verified 2026-11-25 (SHOP-006); recorded in SHOP-008 |
 | UD-12 | Load-testing tool (end-to-end tool decided in ADR-0013) | SHOP-081 |

@@ -592,7 +592,8 @@ Each milestone adds its own criteria below.
 - **Objective:** introduce the integration layer, background workers,
   scheduled jobs, bounded retries, dead-letter handling, Gatekeeper and
   product imports.
-- **Prerequisites:** M4 exit; UD-03, UD-04 and UD-09 decided in SHOP-051.
+- **Prerequisites:** M4 exit; UD-03, UD-04 and UD-09 (local) decided in SHOP-051
+  (ADR-0017, ADR-0016, ADR-0018).
 - **Technologies introduced:** background job framework and scheduler
   (UD-04), shared async HTTP client, retry utilities (library or framework
   built-ins), official SDKs of approved data sources (ADV), local mail
@@ -1107,7 +1108,7 @@ and no stage that costs money starts without explicit approval.
 | UD-07 Search implementation | M2 | SHOP-021 |
 | UD-08 Session store | M3 | SHOP-030 |
 | UD-12 E2E tool (M3), load-testing tool (M7) | M3, M7 | SHOP-030, SHOP-081 |
-| UD-03 Data sources, UD-04 job runner, UD-09 image storage | M5 | SHOP-051 |
+| UD-03 Data sources, UD-04 job runner, UD-09 image storage (local) | M5 | SHOP-051 (decided: ADR-0016 to ADR-0018); UD-09 cloud in SHOP-093 |
 | UD-15 Local mail catcher | M5 | SHOP-057 |
 | UD-06 LLM providers and budget, UD-10 MCP transport | M6 | SHOP-064 |
 | UD-01 Container platform, UD-02 frontend hosting, UD-05 budget ceiling | M9 | SHOP-093 |

@@ -680,8 +680,8 @@ Status: **Approved** ([ADR-0003](adr/0003-internal-sdk-and-provider-abstraction.
 | Capability (`integrations/…`) | Interface operations (illustrative) | Adapters | Mock | Official SDK use | Status |
 |---|---|---|---|---|---|
 | `http` | shared client, request with policy | one client per application | transport stub | HTTP client library | Approved, M5 |
-| `product_data` | `fetch_products`, `fetch_prices`, `parse_file` | CSV/JSON files, demo dataset, external sources | fixture-backed | provider SDK where official | CSV/JSON approved; sources deferred (UD-03) |
-| `storage` | `put_object`, `get_url`, `delete_object` | local filesystem, S3-compatible | in-memory | AWS SDK for Python for S3 | Deferred (UD-09) |
+| `product_data` | `fetch_products`, `fetch_prices`, `parse_file` | CSV/JSON files, demo dataset, external sources | fixture-backed | provider SDK where official | CSV/JSON and simulator approved; external sources off by default ([ADR-0017](adr/0017-product-data-sources.md)) |
+| `storage` | `put_object`, `get_url`, `delete_object` | local filesystem, S3-compatible | in-memory | AWS SDK for Python for S3 | Local filesystem approved ([ADR-0018](adr/0018-product-image-storage.md)); S3 deferred (UD-09, SHOP-093) |
 | `llm` | `generate_structured`, `generate_text`, token accounting | provider adapters | deterministic mock | provider SDKs or framework chat-model integrations (UD-06) | Approved interface; provider deferred |
 | `aws` | narrow helpers only when deployed | S3, optional metrics | stubs | AWS SDK for Python | Deferred (M9/M10) |
 | `jira` | `create_issue_draft`, `submit_issue` (approval) | Jira REST API via shared client | recorder | REST API unless an official SDK is confirmed | Proposed, M11 |
@@ -732,8 +732,8 @@ infrastructure capability (FR-PLAT-016).
 |---|---|---|---|---|
 | Gatekeeper | Inbound rate limits, outbound provider quotas, AI token budgets, fallback decisions | `check(policy, key, cost)` returns allow or deny with retry time; `record(policy, key, usage)` | Redis counters; rate-limiting library for HTTP middleware | Approved, inbound limits M3, consolidated M5 |
 | Watchdog | Aggregates dependency health, queue and DLQ depth, schedule lag; exposes status and metrics | `register_check(name, check, critical)`; `status()` | Readiness endpoint, Prometheus metrics, Kubernetes probes, Alertmanager | Proposed, basic health M1, full M8 |
-| Background workers | Execute asynchronous jobs with persisted state | `enqueue(job_type, payload, idempotency_key)`; handler registry | Job framework (UD-04) | Approved concept, M5 |
-| Scheduler | Declarative schedules with single execution | schedule list in configuration; enable flag per schedule | Job framework scheduler or Kubernetes CronJob | Deferred tool (UD-04), M5 |
+| Background workers | Execute asynchronous jobs with persisted state | `enqueue(job_type, payload, idempotency_key)`; handler registry | PostgreSQL-backed runner ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)) | Approved, M5 |
+| Scheduler | Declarative schedules with single execution | schedule list in configuration; enable flag per schedule | Unique schedule-slot rows in PostgreSQL ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)) | Approved, M5 |
 | Notification manager | Channel-independent notifications with templates and delivery status | `notify(recipient, template, data, channels)`; channel interface | In-app store plus local mail catcher (UD-15) | Proposed, ADV M5 |
 | Audit logging | Append-only record of back-office writes, security events and AI approvals | `record(actor, action, target, changes, context)`; `query(filters, cursor)` | PostgreSQL table, same transaction as the change | Implemented, SHOP-041 (`app/platform/audit/`; append-only through privileges and a trigger) |
 | Feature flags | Typed, safe-by-default switches; public subset for the frontend | `is_enabled(flag)`; `public_flags()` (`context` added with targeting) | Typed `FEATURE_*` settings; `GET /api/v1/config/public-flags` (ADR-0009) | Implemented (SHOP-016, ADR-0009) |

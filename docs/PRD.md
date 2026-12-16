@@ -936,13 +936,13 @@ owner decision before the milestone that depends on it (mapped in
 |---|---|---|---|
 | UD-01 | AWS container platform | ECS on Fargate, ECS on EC2, EKS, single EC2 with k3s/Docker | Before cloud deployment |
 | UD-02 | Frontend hosting model | Next.js server in a container; static export to S3 + CloudFront; hybrid | Before frontend deployment |
-| UD-03 | Authorized product data sources | Open product catalogs, manufacturer data, retailer developer programs, owner-curated CSV/JSON | Before external imports |
-| UD-04 | Background job runner | Library-based worker on Redis; PostgreSQL-backed queue; scheduler library | Before import implementation |
+| UD-03 | **Decided (ADR-0017, SHOP-051):** local files, demo data and a seeded simulator; external sources off until the owner approves one. Authorized product data sources | Open product catalogs, manufacturer data, retailer developer programs, owner-curated CSV/JSON | Before external imports |
+| UD-04 | **Decided (ADR-0016, SHOP-051):** PostgreSQL-backed runner. Background job runner | Library-based worker on Redis; PostgreSQL-backed queue; scheduler library | Before import implementation |
 | UD-05 | Monthly AWS budget ceiling | Owner-defined amount | Before cloud deployment |
 | UD-06 | LLM providers and daily token budget | Commercial API(s), local open-weight model runtime, mock only | Before enabling a real provider |
 | UD-07 | Search implementation | PostgreSQL full-text + trigram; pgvector for semantic search; dedicated search engine | Before catalog search implementation |
 | UD-08 | Session store | Redis; PostgreSQL | Before authentication implementation |
-| UD-09 | Local and cloud object storage for images | Filesystem, S3-compatible local storage, Amazon S3 | Before image import |
+| UD-09 | **Local decided (ADR-0018, SHOP-051); cloud open (SHOP-093).** Local and cloud object storage for images | Filesystem, S3-compatible local storage, Amazon S3 | Before image import |
 | UD-10 | MCP transport and external exposure | In-process only; stdio for local clients; HTTP transport with authentication | Before MCP implementation |
 | UD-11 | Repository visibility | Public; private until MVP | Before first push |
 | UD-12 | Load-testing and end-to-end testing tools | To be selected by ADR | Before performance and E2E testing |
