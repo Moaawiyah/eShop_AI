@@ -9,7 +9,7 @@ from collections.abc import Callable
 from datetime import timedelta
 
 from app.core.context import reset_request_id, set_request_id
-from app.platform.jobs.errors import PermanentJobError
+from app.platform.jobs.errors import LeaseLostError, PermanentJobError
 from app.platform.jobs.registry import JobContext, JobRegistry, JobResult
 from app.platform.jobs.repository import ClaimedJob, JobRepository
 from app.platform.jobs.retry import describe_error
@@ -80,14 +80,18 @@ class Worker:
             job.correlation_id,
             job.actor_id,
             job.max_attempts,
+            self.worker_id,
         )
-        keepalive = asyncio.create_task(self._keep_lease(job.id))
+        keepalive = asyncio.create_task(self._keep_lease(job.id, job.attempt))
         try:
             result = await handler(context)
         except asyncio.CancelledError:
-            await asyncio.shield(self._repository.release(job.id, self.worker_id))
+            await asyncio.shield(self._repository.release(job.id, self.worker_id, job.attempt))
             logger.warning("Job released on shutdown", extra=info)
             raise
+        except LeaseLostError:
+            # Another execution took the job over: record nothing, it decides the outcome.
+            logger.warning("Job lease lost", extra=info)
         except PermanentJobError as error:
             await self._failed(job, error, permanent=True, info=info)
         except Exception as error:  # transient and unexpected errors are retried
@@ -95,7 +99,11 @@ class Worker:
         else:
             outcome = result or JobResult()
             owned = await self._repository.succeed(
-                job.id, self.worker_id, partial=outcome.partial, summary=outcome.summary
+                job.id,
+                self.worker_id,
+                partial=outcome.partial,
+                summary=outcome.summary,
+                attempt=job.attempt,
             )
             logger.info("Job finished" if owned else "Job lease lost", extra=info)
         finally:
@@ -107,7 +115,7 @@ class Worker:
         self, job: ClaimedJob, error: BaseException, *, permanent: bool, info: dict[str, object]
     ) -> None:
         status = await self._repository.fail(
-            job.id, self.worker_id, describe_error(error), permanent=permanent
+            job.id, self.worker_id, describe_error(error), permanent=permanent, attempt=job.attempt
         )
         logger.warning(
             "Job failed",
@@ -119,10 +127,12 @@ class Worker:
             },
         )
 
-    async def _keep_lease(self, job_id: int) -> None:
+    async def _keep_lease(self, job_id: int, attempt: int) -> None:
         interval = max(self._lease.total_seconds() / 3, 0.05)
         while True:
             await asyncio.sleep(interval)
             self._beat()
-            if not await self._repository.extend_lease(job_id, self.worker_id, self._lease):
+            if not await self._repository.extend_lease(
+                job_id, self.worker_id, self._lease, attempt
+            ):
                 return
