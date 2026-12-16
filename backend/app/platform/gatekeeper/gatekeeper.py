@@ -1,0 +1,119 @@
+"""The Gatekeeper: enforces outbound provider limits and AI token budgets (FR-PLAT-004).
+
+It implements `OutboundPolicy`, so the shared HTTP client asks it before every request and
+no provider call is made without an allow decision. Denials carry a reason, a retry time
+and the policy's fallback hint. Outbound and AI checks FAIL CLOSED when Redis is down.
+Inbound limits stay in `InboundLimits` (ADR-0014 rules).
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+
+from redis.exceptions import RedisError
+
+from app.core.security_events import security_event
+from app.core.settings_gatekeeper import FallbackKind
+from app.database.redis import RedisStore
+from app.platform.gatekeeper.budget import TokenBudget, TokenScope
+from app.platform.gatekeeper.policy import Clock, GatekeeperConfig
+from app.platform.gatekeeper.quota import (
+    REASONS,
+    OutboundLimiter,
+    Verdict,
+    seconds_until,
+)
+from app.platform.outbound_policy import Decision
+
+logger = logging.getLogger(__name__)
+UNAVAILABLE_RETRY_SECONDS = 30.0
+
+
+class Gatekeeper:
+    def __init__(
+        self, redis: RedisStore, config: GatekeeperConfig, *, clock: Clock = time.time
+    ) -> None:
+        self._config = config
+        self._clock = clock
+        self._limiter = OutboundLimiter(redis.client)
+        self._tokens = TokenBudget(redis.client, config.tokens)
+
+    def _deny(
+        self, provider: str, operation: str, reason: str, retry: float | None, fallback: str
+    ) -> Decision:
+        security_event(
+            "gatekeeper_denied", provider=provider, operation=operation, reason=reason
+        )  # no request data, no secrets
+        return Decision.deny(reason, retry_after_seconds=retry, fallback=fallback)
+
+    async def check(self, provider: str, operation: str, cost: int = 1) -> Decision:
+        name, op = provider.strip().lower(), operation.strip().lower()
+        policy = self._config.registry.get(name)
+        fallback = (policy.fallback if policy else FallbackKind.SKIP).value
+        if not self._config.external_sources_enabled and (policy is None or policy.external):
+            return self._deny(name, op, "external_sources_disabled", None, fallback)
+        if policy is None:
+            return self._deny(name, op, "provider_unknown", None, fallback)
+        if not policy.enabled:
+            return self._deny(name, op, "provider_disabled", None, fallback)
+        if policy.allowed_operations and op not in policy.allowed_operations:
+            return self._deny(name, op, "operation_not_allowed", None, fallback)
+        if cost < 1:
+            return self._deny(name, op, "invalid_cost", None, fallback)
+        now = self._clock()
+        try:
+            verdict = await self._limiter.acquire(
+                name, policy, cost, now, self._config.slot_ttl_seconds, uuid.uuid4().hex
+            )
+        except (RedisError, OSError, TimeoutError):  # fail closed
+            logger.warning("Gatekeeper unavailable: outbound call denied")
+            return self._deny(
+                name, op, "gatekeeper_unavailable", UNAVAILABLE_RETRY_SECONDS, fallback
+            )
+        if verdict is Verdict.ALLOWED:
+            return Decision.allow()
+        return self._deny(name, op, REASONS[verdict], seconds_until(verdict, now), fallback)
+
+    async def record(self, provider: str, operation: str, cost: int, *, success: bool) -> None:
+        """Free the concurrency slot taken by the allowed `check` (always, also after errors)."""
+        name = provider.strip().lower()
+        if self._config.registry.get(name) is None:
+            return
+        try:
+            await self._limiter.release(name, self._clock())
+        except (RedisError, OSError, TimeoutError):
+            logger.warning("Gatekeeper could not release a slot; it expires on its own")
+        logger.info(
+            "outbound call finished",
+            extra={"provider": name, "operation": operation, "success": success},
+        )
+
+    async def check_tokens(self, scope: TokenScope, estimated: int) -> Decision:
+        """Reserve `estimated` tokens against the request, session and daily budgets."""
+        fallback = self._config.tokens.fallback.value
+        try:
+            reason = await self._tokens.reserve(scope, estimated, self._clock())
+        except (RedisError, OSError, TimeoutError):  # fail closed
+            logger.warning("Gatekeeper unavailable: AI call denied")
+            return self._deny(
+                scope.provider,
+                "tokens",
+                "gatekeeper_unavailable",
+                UNAVAILABLE_RETRY_SECONDS,
+                fallback,
+            )
+        if reason is None:
+            return Decision.allow()
+        retry = (
+            None if reason == "token_budget_request" else seconds_until(Verdict.DAY, self._clock())
+        )
+        return self._deny(scope.provider, "tokens", reason, retry, fallback)
+
+    async def record_tokens(self, scope: TokenScope, actual: int, *, reserved: int = 0) -> None:
+        """Settle a reservation with the actual usage (`actual=0` releases it)."""
+        try:
+            await self._tokens.settle(scope, actual, reserved, self._clock())
+        except (RedisError, OSError, TimeoutError):
+            logger.warning("Gatekeeper could not record token usage")

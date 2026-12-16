@@ -240,6 +240,18 @@ configured PostgreSQL and Redis endpoints are reachable, loopback needs
 `@pytest.mark.loopback`, and `ALLOW_TEST_NETWORK=1` disables the block for
 a local debugging session only (never in CI).
 
+Gatekeeper settings (SHOP-054, FR-PLAT-004): `GATEKEEPER_PROVIDERS` is a JSON
+object of per-provider policies (`enabled` defaults to false; requests per
+minute/hour/day, `max_concurrency`, `cost_per_request_cents`, daily and monthly
+`budget_cents_*`, `allowed_operations`, `fallback`). A provider is called only
+when its policy is enabled, it is in `INTEGRATION_ENABLED_PROVIDERS` and (for
+external providers) the external-sources flag is on; otherwise the Gatekeeper
+denies with a reason, a retry time and the fallback hint. `AI_TOKENS_PER_REQUEST`,
+`AI_TOKENS_PER_SESSION` and `AI_TOKENS_PER_DAY` (ordered, validated at start-up)
+bound AI usage for M6. Counters live in Redis under `eshop:gk:`; if Redis is down
+outbound and AI calls are denied (fail closed). Callers handle a denial with
+`apply_fallback(denied.fallback, {FallbackKind.CACHED: ...})`.
+
 Accounts and sessions (SHOP-031) need PostgreSQL (migration `0005`) and Redis.
 Try them locally; the session cookie is kept in a cookie jar (`-c`/`-b`):
 

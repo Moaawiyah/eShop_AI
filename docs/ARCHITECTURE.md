@@ -733,6 +733,8 @@ policy, adapters) once and closes the client on shutdown.
   `check` before every request attempt and makes no request on a deny.
   The default `EnabledProvidersPolicy` denies unless the external-sources
   flag is on and the provider is listed; `DenyAllPolicy` denies everything.
+  Since SHOP-054 the composition root wires the Gatekeeper (below) as the
+  client's policy instead of `EnabledProvidersPolicy`.
 - **Contract tests:** `backend/tests/integrations/contract.py` holds the
   suites every `product_data` and `storage` adapter must pass; recorded and
   synthetic fixtures live in `backend/tests/fixtures/`.
@@ -765,7 +767,7 @@ infrastructure capability (FR-PLAT-016).
 
 | Component | Responsibility | Interface (illustrative) | Built on | Status, milestone |
 |---|---|---|---|---|
-| Gatekeeper | Inbound rate limits, outbound provider quotas, AI token budgets, fallback decisions | `check(policy, key, cost)` returns allow or deny with retry time; `record(policy, key, usage)` | Redis counters; rate-limiting library for HTTP middleware | Approved, inbound limits M3, consolidated M5 |
+| Gatekeeper | Inbound rate limits, outbound provider quotas, AI token budgets, fallback decisions | `check(policy, key, cost)` returns allow or deny with retry time; `record(policy, key, usage)` | Redis counters; rate-limiting library for HTTP middleware | Implemented: inbound limits M3; outbound quotas, spending budgets, concurrency, AI token budgets and fallbacks M5 (SHOP-054, see below) |
 | Watchdog | Aggregates dependency health, queue and DLQ depth, schedule lag; exposes status and metrics | `register_check(name, check, critical)`; `status()` | Readiness endpoint, Prometheus metrics, Kubernetes probes, Alertmanager | Proposed, basic health M1, full M8 |
 | Background workers | Execute asynchronous jobs with persisted state | `enqueue(job_type, payload, idempotency_key)`; handler registry | PostgreSQL-backed runner ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)) | Approved, M5 |
 | Scheduler | Declarative schedules with single execution | schedule list in configuration; enable flag per schedule | Unique schedule-slot rows in PostgreSQL ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)) | Approved, M5 |
@@ -775,6 +777,26 @@ infrastructure capability (FR-PLAT-016).
 | Retry management | Shared bounded retry policies | policy: attempts, total duration, back-off, retryable errors | Job framework retries or a retry library | Approved, M5 |
 | Dead-letter handling | Hold exhausted jobs; inspect, retry or discard with audit | `list()`, `retry(id)`, `discard(id)` | Job framework failure handling plus a table if required | Approved, M5 |
 | Circuit breakers | Stop calling failing providers temporarily | per-provider state: closed, open, half-open | Library, only when justified | Proposed, ADV M5 |
+
+**Gatekeeper (SHOP-054, `backend/app/platform/gatekeeper/`).** `Gatekeeper`
+implements `OutboundPolicy` and ENFORCES: `check(provider, operation, cost)`
+returns `Decision(allowed, reason, retry_after_seconds, fallback)`; the shared
+HTTP client raises `PolicyDeniedError` before any request on a deny, and
+`record` frees the concurrency slot (also after errors). Denials: external flag
+off, unknown or disabled provider, operation not allowed, request quota
+(minute, hour, day, UTC windows), spending budget (integer cents per day and
+month), concurrency limit, Gatekeeper unavailable. One Lua script checks every
+limit and charges them atomically (no overshoot under parallel calls); counters
+use `eshop:gk:` keys (inside the Redis ACL prefix); concurrency slots expire
+after a TTL. Outbound and AI checks fail closed when Redis is unavailable.
+`check_tokens(scope, estimated)` reserves AI tokens against per-request,
+per-session and daily budgets; `record_tokens(scope, actual, reserved=...)`
+settles them (interface for M6; no LLM in M5). `apply_fallback` runs the
+caller's handler for the hint (`cached`, `mock`, `skip`, `degraded_message`).
+`InboundLimits` is a facade over the existing ADR-0014 rate limiter (same
+counters and fail modes) listing every inbound limit. Policies come only from
+typed settings, so request input cannot raise a budget. Not yet built:
+consumption view for operators (FR-PLAT-005, ADV).
 
 **Three distinct control planes:**
 
