@@ -13,6 +13,7 @@ from app.api.health import router as health_router
 from app.api.profile import router as profile_router
 from app.modules.admin.inventory_router import router as admin_inventory_router
 from app.modules.admin.router import router as admin_router
+from app.modules.ai.router import router as assistant_router
 from app.modules.auth.csrf import verify_csrf
 from app.modules.auth.router import router as auth_router
 from app.modules.cart.router import router as cart_router
@@ -47,6 +48,7 @@ api_router.include_router(import_review_router)
 api_router.include_router(price_sync_router)
 api_router.include_router(jobs_router)
 api_router.include_router(price_history_router)
+api_router.include_router(assistant_router)
 
 
 def unversioned_routers() -> list[APIRouter]:
