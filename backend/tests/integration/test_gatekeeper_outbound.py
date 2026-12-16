@@ -110,6 +110,21 @@ async def test_concurrency_limit_denies_and_record_releases_the_slot(redis: Redi
     assert (await gate.check(name, "x")).allowed
 
 
+async def test_record_with_a_slot_token_frees_the_callers_own_slot(redis: RedisStore) -> None:
+    name = unique_provider()
+    gate = make_gatekeeper(redis, {name: make_policy(max_concurrency=2, requests_per_minute=None)})
+    first, second = await gate.check(name, "x"), await gate.check(name, "x")
+    assert first.slot and second.slot and first.slot != second.slot
+    # the second (newest) caller finishes: the oldest slot must stay taken
+    await gate.record(name, "x", 1, success=True, slot=second.slot)
+    assert (await gate.check(name, "x")).allowed
+    assert not (await gate.check(name, "x")).allowed  # first's slot is still held
+    await gate.record(name, "x", 1, success=True, slot=first.slot)
+    assert (await gate.check(name, "x")).allowed
+    await gate.record(name, "x", 1, success=True, slot="unknown")  # unknown token: no effect
+    assert not (await gate.check(name, "x")).allowed
+
+
 async def test_crashed_slots_expire_after_the_ttl(redis: RedisStore) -> None:
     name, clock = unique_provider(), Clock()
     policy = make_policy(max_concurrency=1, requests_per_minute=None)

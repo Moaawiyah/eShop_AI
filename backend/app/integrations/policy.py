@@ -22,7 +22,15 @@ class DenyAllPolicy:
     async def check(self, provider: str, operation: str, cost: int = 1) -> Decision:
         return Decision.deny("external_calls_disabled")
 
-    async def record(self, provider: str, operation: str, cost: int, *, success: bool) -> None:
+    async def record(
+        self,
+        provider: str,
+        operation: str,
+        cost: int,
+        *,
+        success: bool,
+        slot: str | None = None,
+    ) -> None:
         return None
 
 
@@ -43,5 +51,13 @@ class EnabledProvidersPolicy:
             return Decision.deny("provider_disabled")
         return Decision.allow()
 
-    async def record(self, provider: str, operation: str, cost: int, *, success: bool) -> None:
+    async def record(
+        self,
+        provider: str,
+        operation: str,
+        cost: int,
+        *,
+        success: bool,
+        slot: str | None = None,
+    ) -> None:
         logger.debug("outbound call recorded", extra={"provider": provider, "success": success})
