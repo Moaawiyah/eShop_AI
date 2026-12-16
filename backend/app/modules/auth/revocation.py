@@ -4,9 +4,9 @@ The reset enqueues this job in the same transaction as the new password hash, wi
 generation seen after its first revocation (`after_generation`). If the post-commit revocation in
 the request fails (Redis outage), the job runner retries with its bounded backoff until the
 sessions of the user are gone from Redis (they are already rejected by the credential version
-check; this is storage cleanup). Idempotent (SHOP-052): the job revokes only while the generation has
-not advanced past `after_generation`, so a retry, a re-execution after a crash or a second
-worker never ends the session the user opened with the new password. A payload without
+check; this is storage cleanup). Idempotent (SHOP-052): the job revokes only while the
+generation has not advanced past `after_generation`, so a retry, a re-execution after a crash or a
+second worker never ends the session the user opened with the new password. A payload without
 `after_generation` (queued before this guard existed) revokes unconditionally.
 """
 
