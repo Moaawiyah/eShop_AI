@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import NoDecode, SettingsConfigDict
 
-from app.core.settings_integrations import IntegrationSettings
+from app.core.settings_gatekeeper import GatekeeperSettings
 from app.core.settings_jobs import JobSettings
 
 REPOSITORY_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
@@ -42,7 +42,7 @@ def _is_bare_origin(origin: str) -> bool:
     )
 
 
-class Settings(IntegrationSettings, JobSettings):
+class Settings(GatekeeperSettings, JobSettings):
     """Backend configuration; invalid values stop start-up with a validation error."""
 
     model_config = SettingsConfigDict(
