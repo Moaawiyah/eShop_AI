@@ -4,7 +4,7 @@
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-16 |
-| Deciders | Project owner |
+| Deciders | Project owner (accepted at the M5 acceptance, 2026-12-16) |
 | Jira | SHOP-051 |
 
 ## Context
