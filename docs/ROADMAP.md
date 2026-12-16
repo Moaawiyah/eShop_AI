@@ -741,7 +741,7 @@ Each milestone adds its own criteria below.
 | SHOP-067 | LangGraph shopping assistant: intent parsing, deterministic recommendations, grounding validation, refusals, session state, configurable limits | MVP | Highest | 5 | SHOP-065, SHOP-066 | Done (PR #113) |
 | SHOP-068 | Assistant UI with product cards rendered from live data; keyword-search fallback | MVP | High | 3 | SHOP-067 | Not started |
 | SHOP-069 | AI evaluation suite (≥ 30 queries) and prompt-injection suite (≥ 20 cases) in CI | MVP | Highest | 3 | SHOP-067 | Not started |
-| SHOP-070 | AI telemetry: provider, model, tokens, latency, outcome (no content) | MVP | High | 1 | SHOP-067 | Done (PR #TBD) |
+| SHOP-070 | AI telemetry: provider, model, tokens, latency, outcome (no content) | MVP | High | 1 | SHOP-067 | Done (PR #114) |
 | SHOP-071 | Streaming assistant responses | ADV | Medium | 1.5 | SHOP-068 | Not started |
 | SHOP-072 | Semantic retrieval with embeddings (ADR required) | ADV | Low | 4 | SHOP-067 | Not started |
 | SHOP-073 | External MCP client access to public catalog tools | ADV | Low | 2 | SHOP-066 | Not started |
