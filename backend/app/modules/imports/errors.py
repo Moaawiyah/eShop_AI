@@ -59,6 +59,35 @@ class ImportNotRetryableError(AppError):
         super().__init__("Only a failed or partially succeeded import can be retried.")
 
 
+class ImportNotFinishedError(AppError):
+    status_code = 409
+    code = "import_not_finished"
+    title = "Import not finished"
+
+    def __init__(self) -> None:
+        super().__init__("The import is still queued or running; review it once it has finished.")
+
+
+class NothingToRetryError(AppError):
+    status_code = 409
+    code = "nothing_to_retry"
+    title = "Nothing to retry"
+
+    def __init__(self) -> None:
+        super().__init__("This import has no failed or released records left to retry.")
+
+
+class DuplicateDecisionLockedError(AppError):
+    status_code = 409
+    code = "duplicate_decision_locked"
+    title = "Decision is final"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "A retry already took over this record; its decision can no longer change."
+        )
+
+
 class JobNotFoundError(AppError):
     status_code = 404
     code = "job_not_found"

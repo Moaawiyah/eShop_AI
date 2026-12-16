@@ -19,3 +19,6 @@ class ImportSettings(BaseSettings):
     import_staged_retention_hours: int = Field(default=24, ge=1, le=720)
     # Unconfirmed uploads kept per user (the oldest are deleted first).
     import_staged_max_per_user: int = Field(default=10, ge=1, le=100)
+    # Title similarity (pg_trgm, 0.3-1) from which a new product is held as a probable duplicate
+    # for manual review instead of being imported (SHOP-061, FR-IMP-009). Never merged.
+    import_fuzzy_threshold: float = Field(default=0.8, ge=0.3, le=1.0)

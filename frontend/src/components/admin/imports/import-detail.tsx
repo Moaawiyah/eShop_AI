@@ -4,11 +4,17 @@ import { TableHead, TableRegion } from "@/components/admin/data-table";
 import { EmptyTable, LoadError } from "@/components/admin/load-error";
 import { Pagination } from "@/components/catalog/listing/pagination";
 import type { Loaded } from "@/lib/admin/load";
-import type { ImportDetail, ImportErrorList } from "@/lib/api/models";
+import type {
+  DuplicateList,
+  ImportDetail,
+  ImportErrorList,
+} from "@/lib/api/models";
 import { formatDateTime } from "@/lib/commerce/order-status";
 
+import { DuplicateReview } from "./duplicate-review";
 import { IssuesTable } from "./dry-run-report";
 import { RetryAction } from "./retry-action";
+import { RetryRecordsAction } from "./retry-records-action";
 import { ImportStatusBadge } from "./status-badge";
 
 function Fact({
@@ -34,13 +40,20 @@ function When({ value }: { value: string | null }) {
 export function ImportDetailView({
   job,
   errors,
+  duplicates,
   canWrite,
 }: {
   job: ImportDetail;
   errors: Loaded<ImportErrorList>;
+  duplicates: Loaded<DuplicateList>;
   canWrite: boolean;
 }) {
   const base = `/admin/imports/${job.id}`;
+  const finished = ["succeeded", "partially_succeeded", "failed"].includes(
+    job.status,
+  );
+  const released = duplicates.ok ? duplicates.data.releasable : 0;
+  const failedLeft = job.counts.failed > 0 && job.retried_by.length === 0;
   return (
     <div className="space-y-8">
       <section aria-labelledby="summary-title" className="space-y-4">
@@ -50,6 +63,9 @@ export function ImportDetailView({
         <div className="flex flex-wrap items-center gap-3">
           <ImportStatusBadge status={job.status} />
           {canWrite && job.can_retry ? <RetryAction importId={job.id} /> : null}
+          {canWrite && finished && (failedLeft || released > 0) ? (
+            <RetryRecordsAction importId={job.id} />
+          ) : null}
         </div>
         <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3 lg:grid-cols-4">
           <Fact label="File">{job.filename}</Fact>
@@ -122,6 +138,17 @@ export function ImportDetailView({
           </TableRegion>
         </section>
       ) : null}
+      <section aria-labelledby="duplicates-title">
+        <h2 id="duplicates-title" className="mb-3 text-lg font-semibold">
+          Probable duplicates
+        </h2>
+        <DuplicateReview
+          importId={job.id}
+          duplicates={duplicates}
+          canWrite={canWrite}
+          hrefFor={(page) => `${base}?dpage=${page}#duplicates-title`}
+        />
+      </section>
       <section aria-labelledby="errors-title">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h2 id="errors-title" className="text-lg font-semibold">

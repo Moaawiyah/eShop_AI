@@ -9,7 +9,11 @@ import { LoadError } from "@/components/admin/load-error";
 import { OpsFallback } from "@/components/admin/ops-fallback";
 import { PageHeader } from "@/components/admin/page-header";
 import { loadAdminAccess } from "@/lib/admin/access";
-import { fetchImport, fetchImportErrors } from "@/lib/admin/imports-server";
+import {
+  fetchDuplicates,
+  fetchImport,
+  fetchImportErrors,
+} from "@/lib/admin/imports-server";
 import { loadResult, pageParam } from "@/lib/admin/load";
 import { hasPermission } from "@/lib/admin/permissions";
 
@@ -29,9 +33,11 @@ async function DetailContent({
   const importId = pageParam(raw);
   if (String(importId) !== raw) notFound();
   const page = pageParam((await searchParams).page);
-  const [job, errors, access] = await Promise.all([
+  const duplicatePage = pageParam((await searchParams).dpage);
+  const [job, errors, duplicates, access] = await Promise.all([
     loadResult(() => fetchImport(importId)),
     loadResult(() => fetchImportErrors(importId, page)),
+    loadResult(() => fetchDuplicates(importId, duplicatePage)),
     loadAdminAccess(),
   ]);
   if (!job.ok && job.code === "import_not_found") notFound();
@@ -46,6 +52,7 @@ async function DetailContent({
         <ImportDetailView
           job={job.data}
           errors={errors}
+          duplicates={duplicates}
           canWrite={hasPermission(access.permissions, "imports.write")}
         />
       ) : (
