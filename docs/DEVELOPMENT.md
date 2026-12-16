@@ -270,7 +270,9 @@ bound AI usage for M6; every non-mock provider scope is also capped by
 cents on the provider's daily spending counter; `budget_cents_per_day` of the policy can lower it).
 Tokens and cents are reserved in one atomic Redis script before a call (`reserve_tokens`, priced with
 `LLM_PRICE_INPUT_CENTS_PER_MTOK`/`LLM_PRICE_OUTPUT_CENTS_PER_MTOK`, rounded up) and settled to the
-actual usage afterwards; an error or cancellation releases both. Counters live in Redis under `eshop:gk:`; if Redis is down
+actual usage afterwards; an error or cancellation releases both. The Gatekeeper itself reserves at least
+`ceil(estimated tokens x the dearer price)` cents for a real provider (a caller cannot skip the cap by
+omitting `cents`) and denies a real provider whose prices are not both set (`spend_price_unknown`). Counters live in Redis under `eshop:gk:`; if Redis is down
 outbound and AI calls are denied (fail closed). Callers handle a denial with
 `apply_fallback(denied.fallback, {FallbackKind.CACHED: ...})`.
 

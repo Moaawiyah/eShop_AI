@@ -6,7 +6,13 @@ import secrets
 
 from app.core.settings_gatekeeper import ProviderPolicy
 from app.database.redis import RedisStore
-from app.platform.gatekeeper import Gatekeeper, GatekeeperConfig, PolicyRegistry, TokenLimits
+from app.platform.gatekeeper import (
+    Gatekeeper,
+    GatekeeperConfig,
+    PolicyRegistry,
+    TokenLimits,
+    TokenPrices,
+)
 from app.platform.gatekeeper.fallback import FallbackKind
 
 START = 1_893_456_000.0  # 2030-01-01T00:00:00Z
@@ -37,12 +43,14 @@ def make_gatekeeper(
     external: bool = True,
     external_llm: bool = False,
     tokens: TokenLimits | None = None,
+    prices: TokenPrices | None = None,
     slot_ttl: int = 60,
 ) -> Gatekeeper:
     config = GatekeeperConfig(
         registry=PolicyRegistry(providers),
         external_sources_enabled=external,
         external_llm_enabled=external_llm,
+        prices=TokenPrices(1, 1) if prices is None else prices,
         slot_ttl_seconds=slot_ttl,
         tokens=tokens or TokenLimits(100, 300, 1000, FallbackKind.DEGRADED_MESSAGE, 1000, 100_000),
     )

@@ -227,3 +227,14 @@ def test_the_gatekeeper_prices_calls_from_its_configuration() -> None:
         TokenPrices(500, 2500),
     )
     assert Gatekeeper(broken_store(), config).cost_cents(4000, 800) == 4
+
+
+async def test_zero_prices_deny_a_real_provider_without_redis() -> None:
+    limits = TokenLimits(100, 300, 1000, FallbackKind.DEGRADED_MESSAGE, 500, 900)
+    gate = make_gatekeeper(broken_store(), {}, tokens=limits, prices=TokenPrices())
+    assert gate.reserved_cents(TokenScope("anthropic"), 10) is None
+    assert gate.reserved_cents(TokenScope("mock"), 10, cents=5) == 0
+    decision = await gate.check_tokens(TokenScope("anthropic", "s"), 10)
+    assert (decision.allowed, decision.reason) == (False, "spend_price_unknown")
+    reservation = await gate.reserve_tokens(TokenScope("anthropic", "s"), 10)
+    assert not reservation.decision.allowed
