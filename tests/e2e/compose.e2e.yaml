@@ -30,6 +30,9 @@ services:
       ALLOWED_ORIGINS: ${E2E_FRONTEND_ORIGIN:-http://127.0.0.1:3000}
       # Price sync (SHOP-059): only the specs' own import source is repriced; one run per minute.
       PRICE_SYNC_SOURCES: e2e-price-sync
+      # The specs' import creates draft products, so drafts are listed explicitly (the default
+      # is active only). The source scope above still keeps the demo catalog untouched.
+      PRICE_SYNC_PRODUCT_STATUSES: draft,active
       PRICE_SYNC_MANUAL_WINDOW_SECONDS: "60"
       <<: *notifications
       APP_PUBLIC_URL: ${E2E_FRONTEND_ORIGIN:-http://127.0.0.1:3000}
@@ -38,6 +41,7 @@ services:
   worker:
     environment:
       PRICE_SYNC_SOURCES: e2e-price-sync
+      PRICE_SYNC_PRODUCT_STATUSES: draft,active
       PRICE_SYNC_MANUAL_WINDOW_SECONDS: "60"
       <<: *notifications
 

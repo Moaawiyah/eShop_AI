@@ -572,13 +572,15 @@ test services like the other integration tests.
 ### 8.1.0 Price synchronization (SHOP-059)
 
 Back-office route `/admin/price-sync` (`imports.read` to view, `imports.write` to run and decide).
-The `price_sync` job reprices draft and active products from a **seeded price simulator** (simulated prices,
+The `price_sync` job reprices **active** products (by default) from a **seeded price simulator** (simulated prices,
 never market data; no network call). Small changes apply at once and write one `price_history` row
 (source `simulator`, simulated); changes above the threshold are held as pending approvals until a
 Catalog Manager or Administrator approves or rejects them. Settings (all in `.env.example`):
 `SCHEDULE_PRICE_SYNC_ENABLED` (default `false`), `SCHEDULE_PRICE_SYNC_INTERVAL_SECONDS` (3600),
 `PRICE_SYNC_THRESHOLD_PERCENT` (30; a change of exactly this share applies), `PRICE_SYNC_SOURCES`
-(comma-separated product sources to reprice; empty = all non-archived products), `PRICE_SIMULATOR_SEED`
+(comma-separated product sources to reprice; empty = all sources), `PRICE_SYNC_PRODUCT_STATUSES` (default `active`;
+add `draft` explicitly to reprice drafts too; `archived` is refused at start-up because a retired product is never
+repriced; applies to scheduled and manual runs), `PRICE_SIMULATOR_SEED`
 (same seed and slot give the same prices), `PRICE_SYNC_MANUAL_WINDOW_SECONDS` (300).
 
 Run it: start the stack with the worker, sign in as a Catalog Manager or Administrator, open
@@ -586,7 +588,8 @@ Run it: start the stack with the worker, sign in as a Catalog Manager or Adminis
 `SCHEDULE_PRICE_SYNC_ENABLED=true` on the worker. The simulator moves each product by at most 5%,
 and makes at least one large move (31 to 50%) per slot so held changes can be demonstrated.
 Without a worker the request stays `queued`. The end-to-end stack limits the sync to the source
-`e2e-price-sync` (`tests/e2e/compose.e2e.yaml`) so the demo catalog keeps its prices.
+`e2e-price-sync` and sets `PRICE_SYNC_PRODUCT_STATUSES=draft,active` (`tests/e2e/compose.e2e.yaml`), because the
+specs' import creates draft products; the demo catalog keeps its prices.
 
 ### 8.1.1 Product import (SHOP-055)
 
