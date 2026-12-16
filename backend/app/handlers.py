@@ -1,0 +1,48 @@
+"""Composition root for background jobs (ADR-0016): registers handlers and schedules.
+
+`app.platform` never imports modules; this file is where module handlers meet the runner.
+Payloads are empty for the cleanup jobs; each purge is described in its module:
+`app.modules.auth.maintenance` (dangling Redis session-index members) and
+`app.modules.cart.maintenance` (stale guest carts).
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from app.core.settings import Settings
+from app.database.engine import Database
+from app.database.redis import RedisStore
+from app.modules.auth.maintenance import JOB_SESSION_CLEANUP, session_cleanup_handler
+from app.modules.cart.maintenance import JOB_GUEST_CART_CLEANUP, guest_cart_cleanup_handler
+from app.platform.jobs import JobRegistry, ScheduleSpec
+
+
+def build_registry(settings: Settings, database: Database, redis: RedisStore) -> JobRegistry:
+    registry = JobRegistry()
+    registry.register(JOB_SESSION_CLEANUP, session_cleanup_handler(redis))
+    registry.register(
+        JOB_GUEST_CART_CLEANUP,
+        guest_cart_cleanup_handler(
+            database.sessions, timedelta(days=settings.guest_cart_max_age_days)
+        ),
+    )
+    return registry
+
+
+def build_schedules(settings: Settings) -> list[ScheduleSpec]:
+    """Declarative schedule list; every entry has its own enable flag."""
+    return [
+        ScheduleSpec(
+            "session-cleanup",
+            JOB_SESSION_CLEANUP,
+            settings.schedule_session_cleanup_interval_seconds,
+            settings.schedule_session_cleanup_enabled,
+        ),
+        ScheduleSpec(
+            "guest-cart-cleanup",
+            JOB_GUEST_CART_CLEANUP,
+            settings.schedule_guest_cart_cleanup_interval_seconds,
+            settings.schedule_guest_cart_cleanup_enabled,
+        ),
+    ]

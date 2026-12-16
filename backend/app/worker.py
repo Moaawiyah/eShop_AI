@@ -1,0 +1,137 @@
+"""Background worker entry point: `python -m app.worker` (ADR-0016, SHOP-052).
+
+Runs the job loop and the schedule tick in one process, without FastAPI. SIGTERM and SIGINT
+stop claiming new jobs, let the current one finish for up to SHUTDOWN_TIMEOUT_SECONDS, then
+release it back to the queue. Health signal: the loop touches a heartbeat file; the Compose
+healthcheck runs `python -m app.worker --healthcheck`, which exits 0 only while that file is
+fresh.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import os
+import random
+import signal
+import socket
+import sys
+import time
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+
+import app.model_registry  # noqa: F401  (all tables must be known to the mapper: jobs.actor_id -> users)
+from app.core.logging import configure_logging
+from app.core.settings import Settings, get_settings
+from app.database.engine import Database
+from app.database.redis import RedisStore
+from app.handlers import build_registry, build_schedules
+from app.platform.jobs import JobQueue, JobRepository, RetryPolicy, Scheduler, Worker
+from app.platform.jobs.retry import utc_now
+
+logger = logging.getLogger(__name__)
+SCHEDULER_TICK_SECONDS = 15.0
+
+
+def retry_policy(settings: Settings) -> RetryPolicy:
+    return RetryPolicy(
+        max_attempts=settings.job_max_attempts,
+        base_seconds=settings.job_backoff_base_seconds,
+        cap_seconds=settings.job_backoff_cap_seconds,
+        max_total_seconds=settings.job_max_total_duration_seconds,
+    )
+
+
+def heartbeat_writer(path: Path) -> Callable[[], None]:
+    def beat() -> None:
+        try:
+            path.touch()
+            os.utime(path)
+        except OSError:
+            logger.warning("Heartbeat file not writable")
+
+    return beat
+
+
+def healthy(path: Path, max_age_seconds: float, now: float | None = None) -> bool:
+    """True when the heartbeat file exists and is newer than `max_age_seconds`."""
+    try:
+        age = (now if now is not None else time.time()) - path.stat().st_mtime
+    except OSError:
+        return False
+    return age <= max_age_seconds
+
+
+async def schedule_loop(scheduler: Scheduler, stop: asyncio.Event, tick_seconds: float) -> None:
+    while not stop.is_set():
+        try:
+            await scheduler.tick()
+        except Exception:  # a failed tick is retried on the next one
+            logger.exception("Schedule tick failed")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
+
+
+async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
+    """Run until `stop` is set, then shut down gracefully."""
+    database, redis = Database(settings), RedisStore(settings)
+    policy = retry_policy(settings)
+    beat = heartbeat_writer(Path(settings.worker_heartbeat_file))
+    repository = JobRepository(database.sessions, policy, utc_now, random.uniform)
+    worker = Worker(
+        repository,
+        build_registry(settings, database, redis),
+        worker_id=f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}",
+        lease_seconds=settings.job_lease_seconds,
+        poll_interval_seconds=settings.job_poll_interval_seconds,
+        on_beat=beat,
+    )
+    scheduler = Scheduler(
+        database.sessions,
+        JobQueue(policy),
+        build_schedules(settings),
+        missed_window_seconds=settings.job_schedule_missed_window_seconds,
+    )
+    beat()
+    tasks = [
+        asyncio.create_task(worker.run(stop)),
+        asyncio.create_task(schedule_loop(scheduler, stop, SCHEDULER_TICK_SECONDS)),
+    ]
+    try:
+        await stop.wait()
+        _, pending = await asyncio.wait(tasks, timeout=settings.shutdown_timeout_seconds)
+        for task in pending:  # grace period over: the running job is released
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    finally:
+        await database.dispose()
+        await redis.close()
+        logger.info("Worker shut down")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    settings = get_settings()
+    if "--healthcheck" in args:
+        return (
+            0
+            if healthy(Path(settings.worker_heartbeat_file), settings.worker_health_max_age_seconds)
+            else 1
+        )
+    configure_logging(settings.log_level, settings.log_format, service_name="eshop-worker")
+
+    async def runner() -> None:
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, stop.set)
+        await run_worker(settings, stop)
+
+    asyncio.run(runner())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -304,7 +304,7 @@ git ls-files .env.example                 # must list the file
 | Basic | `backend`, `frontend` | M1 (SHOP-122) |
 | Data | + `postgres` | M2 (SHOP-022) |
 | Sessions and limits | + `redis` | M3 (SHOP-030) |
-| Jobs | + `worker`, optional mail catcher (UD-15) | M5 |
+| Jobs | + `worker` (SHOP-052, implemented), optional mail catcher (UD-15) | M5 |
 | Full stack | Profiles and one-command verification | M7 (SHOP-076) |
 | Observability | Optional profile, or the kind cluster | M8 |
 
@@ -380,6 +380,21 @@ docker inspect --format '{{json .State.Health}}' "$(docker compose ps -q backend
 - Data lives in named volumes (from M2). `docker compose down -v` **deletes local
   data**; use it only when you intend to reset.
 - Native development (without containers) stays supported.
+
+**Worker (SHOP-052).** The `worker` service uses the backend image with
+`python -m app.worker`, the application database role only, no published
+port, a read-only root file system with `/tmp` as tmpfs for the heartbeat
+file, and a healthcheck. It starts after `migrate` finishes and Redis is
+healthy. Settings (all in `.env.example`): `JOB_POLL_INTERVAL_SECONDS`,
+`JOB_LEASE_SECONDS`, `JOB_MAX_ATTEMPTS` (5), `JOB_BACKOFF_BASE_SECONDS` (5),
+`JOB_BACKOFF_CAP_SECONDS` (900), `JOB_MAX_TOTAL_DURATION_SECONDS`,
+`JOB_SCHEDULE_MISSED_WINDOW_SECONDS`, `WORKER_HEARTBEAT_FILE`,
+`WORKER_HEALTH_MAX_AGE_SECONDS`, `SCHEDULE_SESSION_CLEANUP_ENABLED` and
+`..._INTERVAL_SECONDS`, `SCHEDULE_GUEST_CART_CLEANUP_ENABLED` and
+`..._INTERVAL_SECONDS`, `GUEST_CART_MAX_AGE_DAYS`. The two cleanup schedules
+touch local data only and default to enabled; a schedule that calls an
+external source must default to disabled. Stop it with
+`docker compose stop worker` (graceful, exits 0).
 
 ### 7.1 Planned Local Ports (Approved in SHOP-006)
 
@@ -553,6 +568,9 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Backend format check | `uv run ruff format --check .` (`backend/`; fix with `uv run ruff format .`) | **Available now** |
 | Backend type check | `uv run mypy app` (`backend/`) | **Available now** |
 | Backend import contracts | `uv run lint-imports` (`backend/`; contracts in `pyproject.toml`) | **Available now** |
+| Run the background worker | `uv run python -m app.worker` (`backend/`; needs PostgreSQL migrated to head and Redis; Compose runs it as the `worker` service) | **Available now** |
+| Worker health probe | `uv run python -m app.worker --healthcheck` (exit 0 while the heartbeat file is fresh; the Compose healthcheck) | **Available now** |
+| Inspect jobs | `docker compose exec postgres psql -U postgres -d eshop -c "select id, job_type, status, attempts from jobs order by id desc limit 20"` (dead letters: `where dead_lettered_at is not null`) | **Available now** |
 | Install frontend dependencies | `npm ci` (`frontend/`) | **Available now** |
 | Run the frontend | `npm run dev` (`frontend/`; http://127.0.0.1:3000, status page `/status`) | **Available now** |
 | Frontend lint | `npm run lint` (`frontend/`; ESLint, zero warnings allowed) | **Available now** |
