@@ -49,11 +49,31 @@ class IntegrationSettings(CommerceSettings, BaseSettings):
     # Local fixture source (SHOP-058). Test/demo opt-in: plain http to loopback hosts only
     # (the Settings validator rejects it in staging/production and next to non-loopback hosts).
     integration_allow_loopback_http: bool = False
+    # Ports plain http to loopback may use (SHOP-058/062 hardening); the port of
+    # EXTERNAL_SOURCE_FIXTURE_BASE_URL is always included. Empty = only that port.
+    integration_loopback_ports: Annotated[list[int], NoDecode] = Field(
+        default_factory=list, max_length=10
+    )
     # Base URL of the local fixture server, e.g. http://127.0.0.1:8765; empty = no adapter built.
     external_source_fixture_base_url: str = Field(default="", max_length=200)
     external_source_cache_ttl_seconds: int = Field(default=300, ge=0, le=86_400)  # 0 = no cache
     external_source_max_response_bytes: int = Field(default=1_048_576, ge=1024, le=10_485_760)
     external_source_max_pages: int = Field(default=20, ge=1, le=200)
+
+    @field_validator("integration_loopback_ports", mode="before")
+    @classmethod
+    def _split_ports(cls, value: object) -> object:
+        items = value.split(",") if isinstance(value, str) else value
+        if not isinstance(items, list):
+            return items
+        return [int(str(item).strip()) for item in items if str(item).strip()]
+
+    @field_validator("integration_loopback_ports")
+    @classmethod
+    def _valid_ports(cls, value: list[int]) -> list[int]:
+        if any(not 1 <= port <= 65_535 for port in value):
+            raise ValueError("INTEGRATION_LOOPBACK_PORTS must be ports between 1 and 65535")
+        return value
 
     @field_validator("integration_enabled_providers", "integration_allowed_hosts", mode="before")
     @classmethod

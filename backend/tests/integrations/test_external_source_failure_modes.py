@@ -37,8 +37,8 @@ async def flaky() -> AsyncIterator[tuple[FixtureProductSource, FixtureServer, li
     async def fake_sleep(seconds: float) -> None:
         sleeps.append(seconds)
 
-    guard = SsrfGuard(["127.0.0.1"], allow_loopback_http=True)
     with FixtureServer(slow_seconds=0.3) as server:
+        guard = SsrfGuard(["127.0.0.1"], allow_loopback_http=True, loopback_ports=[server.port])
         client = HttpClient(
             transport=build_transport(guard, httpx2.Limits(max_keepalive_connections=0)),
             guard=guard,

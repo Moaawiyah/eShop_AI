@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 import httpx2
 from fastapi import FastAPI
@@ -36,6 +37,18 @@ class Integrations:
     external_sources: Mapping[str, ProductDataSource]
 
 
+def loopback_ports(settings: Settings) -> frozenset[int]:
+    """Ports plain-http loopback may use: the configured list plus the fixture URL's port."""
+    ports = set(settings.integration_loopback_ports)
+    try:
+        port = urlsplit(settings.external_source_fixture_base_url).port
+    except ValueError:
+        port = None
+    if port is not None:
+        ports.add(port)
+    return frozenset(ports)
+
+
 def build_http_client(
     settings: Settings,
     policy: OutboundPolicy,
@@ -45,6 +58,7 @@ def build_http_client(
     guard = guard or SsrfGuard(
         settings.integration_allowed_hosts,
         allow_loopback_http=settings.integration_allow_loopback_http,
+        loopback_ports=loopback_ports(settings),
     )
     limits = httpx2.Limits(
         max_connections=settings.http_max_connections,

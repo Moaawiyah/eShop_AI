@@ -8,7 +8,7 @@ and the Gatekeeper as policy (denied unless the `image_ingest` provider is enabl
 
 from __future__ import annotations
 
-from app.bootstrap_integrations import build_http_client
+from app.bootstrap_integrations import build_http_client, loopback_ports
 from app.core.settings import Settings
 from app.database.redis import RedisStore
 from app.integrations.http.ssrf import SsrfGuard
@@ -23,6 +23,7 @@ def build_image_ingestor(settings: Settings, redis: RedisStore) -> ImageIngestor
     guard = SsrfGuard(
         settings.image_ingest_allowed_hosts,
         allow_loopback_http=settings.integration_allow_loopback_http,
+        loopback_ports=loopback_ports(settings),
     )
     http = build_http_client(
         settings,

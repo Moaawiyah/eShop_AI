@@ -43,7 +43,9 @@ class Rig:
     def ingestor(
         self, *, loopback: bool = True, policy: RecordingPolicy | None = None
     ) -> ImageIngestor:
-        guard = SsrfGuard(["127.0.0.1"], allow_loopback_http=loopback)
+        guard = SsrfGuard(
+            ["127.0.0.1"], allow_loopback_http=loopback, loopback_ports=[self.server.port]
+        )
         client = HttpClient(
             transport=build_transport(guard, httpx2.Limits(max_connections=5)),
             guard=guard,

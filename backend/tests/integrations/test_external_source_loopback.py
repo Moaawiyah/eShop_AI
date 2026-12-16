@@ -52,7 +52,9 @@ class Rig:
         policy: RecordingPolicy | None = None,
         **options: object,
     ) -> FixtureProductSource:
-        guard = SsrfGuard(["127.0.0.1"], allow_loopback_http=loopback)
+        guard = SsrfGuard(
+            ["127.0.0.1"], allow_loopback_http=loopback, loopback_ports=[self.server.port]
+        )
         pool = httpx2.Limits(max_connections=5, max_keepalive_connections=0)
 
         async def fake_sleep(seconds: float) -> None:
