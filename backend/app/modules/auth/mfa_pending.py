@@ -3,9 +3,9 @@
 A correct password for a staff user with MFA creates NO session. It creates a pending record
 `eshop:mfa-pending:<SHA-256 of cookie token>` valid for `PENDING_TTL` (Redis TTL plus an
 `expires_at` checked against the injectable clock). The record stores the user, the session
-generation read BEFORE the password was verified (so the sign-in vs password-change race
-protection still holds) and the device label. `take` is atomic (GETDEL): one record completes
-one sign-in, even with concurrent verify requests.
+generation and credential version read BEFORE the password was verified (so the sign-in vs
+password-change race protection still holds) and the device label. `take` is atomic
+(GETDEL): one record completes one sign-in, even with concurrent verify requests.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ class PendingSignIn:
     user_id: int
     generation: int
     device: str
+    credential_version: int = 0
 
 
 class PendingSignInStore:
@@ -45,6 +46,7 @@ class PendingSignInStore:
             "user_id": pending.user_id,
             "generation": pending.generation,
             "device": pending.device,
+            "credential_version": pending.credential_version,
             "expires_at": expires.isoformat(),
         }
         await self._redis.set(self._key(token), json.dumps(record), ex=int(PENDING_TTL.seconds))
@@ -74,6 +76,11 @@ class PendingSignInStore:
             expires = datetime.fromisoformat(data["expires_at"])
             if self._clock() >= expires:
                 return None
-            return PendingSignIn(int(data["user_id"]), int(data["generation"]), str(data["device"]))
+            return PendingSignIn(
+                int(data["user_id"]),
+                int(data["generation"]),
+                str(data["device"]),
+                int(data.get("credential_version", 0)),
+            )
         except (ValueError, KeyError, TypeError):
             return None
