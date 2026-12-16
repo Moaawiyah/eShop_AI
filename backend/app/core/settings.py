@@ -24,6 +24,7 @@ from app.core.settings_notifications import NotificationSettings
 REPOSITORY_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 HOST_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{1,63})+")
 SHARED_ENVIRONMENTS = frozenset({"staging", "production"})
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 Environment = Literal["development", "test", "staging", "production"]
 
@@ -121,6 +122,16 @@ class Settings(GatekeeperSettings, JobSettings, NotificationSettings, ImportSett
             not origin.startswith("https://") for origin in self.allowed_origins
         ):
             raise ValueError("ALLOWED_ORIGINS must use https in staging and production")
+        return self
+
+    @model_validator(mode="after")
+    def _loopback_http_is_local_only(self) -> Settings:
+        if not self.integration_allow_loopback_http:
+            return self
+        if self.app_env in SHARED_ENVIRONMENTS:
+            raise ValueError("INTEGRATION_ALLOW_LOOPBACK_HTTP must be false in staging/production")
+        if any(host not in LOOPBACK_HOSTS for host in self.integration_allowed_hosts):
+            raise ValueError("INTEGRATION_ALLOW_LOOPBACK_HTTP allows only loopback allowed hosts")
         return self
 
     @model_validator(mode="after")

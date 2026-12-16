@@ -6,6 +6,7 @@ and stores them on `app.state.integrations`; `close_integrations` releases the c
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import httpx2
@@ -16,8 +17,9 @@ from app.integrations.http.client import HttpClient, HttpLimits
 from app.integrations.http.retry import RetryPolicy
 from app.integrations.http.ssrf import SsrfGuard
 from app.integrations.http.transport import build_transport
+from app.integrations.product_data.external import RedisResponseCache
 from app.integrations.product_data.port import ProductDataSource
-from app.integrations.registry import build_product_data, build_storage
+from app.integrations.registry import build_external_sources, build_product_data, build_storage
 from app.integrations.storage.port import ObjectStorage
 from app.platform.gatekeeper import Gatekeeper, GatekeeperConfig, InboundLimits
 from app.platform.outbound_policy import OutboundPolicy
@@ -29,12 +31,18 @@ class Integrations:
     policy: OutboundPolicy
     product_data: ProductDataSource
     storage: ObjectStorage
+    # External HTTP sources by provider name; every call is still Gatekeeper-checked (denied
+    # by default). Empty unless a source is configured (SHOP-058: the local fixture only).
+    external_sources: Mapping[str, ProductDataSource]
 
 
 def build_http_client(
     settings: Settings, policy: OutboundPolicy, guard: SsrfGuard | None = None
 ) -> HttpClient:
-    guard = guard or SsrfGuard(settings.integration_allowed_hosts)
+    guard = guard or SsrfGuard(
+        settings.integration_allowed_hosts,
+        allow_loopback_http=settings.integration_allow_loopback_http,
+    )
     limits = httpx2.Limits(
         max_connections=settings.http_max_connections,
         max_keepalive_connections=settings.http_max_keepalive_connections,
@@ -71,11 +79,14 @@ def wire_integrations(app: FastAPI, settings: Settings) -> None:
     policy = Gatekeeper(app.state.redis, GatekeeperConfig.from_settings(settings))
     app.state.gatekeeper = policy  # outbound quotas and AI token budgets (fail closed)
     app.state.inbound_limits = InboundLimits(app.state.rate_limiter, app.state.rate_rules)
+    http = build_http_client(settings, policy)
+    cache = RedisResponseCache(app.state.redis.client, settings.external_source_cache_ttl_seconds)
     app.state.integrations = Integrations(
-        http=build_http_client(settings, policy),
+        http=http,
         policy=policy,
         product_data=build_product_data(settings),
         storage=build_storage(settings),
+        external_sources=build_external_sources(settings, http, cache),
     )
 
 

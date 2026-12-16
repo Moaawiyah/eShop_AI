@@ -6,10 +6,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 from app.core.settings import Settings
+from app.integrations.http.client import HttpClient
 from app.integrations.mail.memory import DisabledEmailSender
 from app.integrations.mail.port import EmailSender
 from app.integrations.mail.smtp import SmtpEmailSender
 from app.integrations.product_data.csv_json import CsvJsonProductData
+from app.integrations.product_data.external import ResponseCache
+from app.integrations.product_data.fixture_source import FixtureProductSource
 from app.integrations.product_data.mock import MockProductData
 from app.integrations.product_data.port import ProductDataSource
 from app.integrations.storage.local import LocalFileStorage
@@ -33,6 +36,24 @@ STORAGE_ADAPTERS: dict[str, Callable[[Settings], ObjectStorage]] = {
 
 def build_product_data(settings: Settings) -> ProductDataSource:
     return PRODUCT_DATA_ADAPTERS[settings.product_data_adapter](settings)
+
+
+def build_external_sources(
+    settings: Settings, http: HttpClient, cache: ResponseCache
+) -> dict[str, ProductDataSource]:
+    """HTTP sources by provider name. Building one grants nothing: the shared client still
+    asks the Gatekeeper before each request, and everything is denied by default."""
+    sources: dict[str, ProductDataSource] = {}
+    if settings.external_source_fixture_base_url:
+        sources[FixtureProductSource.name] = FixtureProductSource(
+            http=http,
+            cache=cache,
+            base_url=settings.external_source_fixture_base_url,
+            max_response_bytes=settings.external_source_max_response_bytes,
+            max_pages=settings.external_source_max_pages,
+            max_retry_after_seconds=settings.http_retry_max_retry_after_seconds,
+        )
+    return sources
 
 
 def build_storage(settings: Settings) -> ObjectStorage:

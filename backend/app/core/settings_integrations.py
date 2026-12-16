@@ -46,6 +46,14 @@ class IntegrationSettings(CommerceSettings, BaseSettings):
     storage_adapter: Literal["memory", "local"] = "memory"
     storage_local_root: str = "var/media"
     storage_max_object_bytes: int = Field(default=5_242_880, ge=1024, le=52_428_800)
+    # Local fixture source (SHOP-058). Test/demo opt-in: plain http to loopback hosts only
+    # (the Settings validator rejects it in staging/production and next to non-loopback hosts).
+    integration_allow_loopback_http: bool = False
+    # Base URL of the local fixture server, e.g. http://127.0.0.1:8765; empty = no adapter built.
+    external_source_fixture_base_url: str = Field(default="", max_length=200)
+    external_source_cache_ttl_seconds: int = Field(default=300, ge=0, le=86_400)  # 0 = no cache
+    external_source_max_response_bytes: int = Field(default=1_048_576, ge=1024, le=10_485_760)
+    external_source_max_pages: int = Field(default=20, ge=1, le=200)
 
     @field_validator("integration_enabled_providers", "integration_allowed_hosts", mode="before")
     @classmethod
