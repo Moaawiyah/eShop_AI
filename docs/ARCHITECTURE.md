@@ -1666,6 +1666,21 @@ flowchart TD
 - Limits at defaults: 2,000 characters, 5 tool calls per turn, 30 s per provider call, 800 output
   tokens, 10 history turns, 30 messages per session and 120 per IP per hour, 600 per minute overall.
 
+- Token estimate per provider call (reserved before the call, settled to actual usage): input
+  `bytes / 3 + 1 + 64 + 8 * messages + schema JSON bytes / 3`, plus `AI_MAX_OUTPUT_TOKENS`. With the
+  mock and defaults an intent call reserves about 1,800 tokens (1,000 input + 800 output), an
+  explanation call about 1,550; the worst case (2,000-character message plus 2,400 characters of
+  history) is about 3,300, below the default `AI_TOKENS_PER_REQUEST` of 4,000. A normal turn makes
+  at most three provider calls (intent, explanation, one regeneration); each structured call retries
+  invalid output at most once (two attempts) inside the port and then degrades to the fallback.
+- Rate limits are charged in stages: session and client IP first, the global per-minute ceiling only for
+  requests those allowed, so a flooding client cannot exhaust it for others; limited requests never
+  reach the Gatekeeper token reservations.
+- Test seams: `app.state.tool_audit` (one shared `ToolAuditLog`, `.records` and `.denied`),
+  `app.modules.ai.prompts.SYSTEM_PROMPT` and `CANARY` (also `app.state.assistant.canary`), the LLM read per
+  request from `app.state.integrations.llm`, and `app.state.assistant_observer` (a callable receiving the
+  metadata-only `TurnMeta` of each turn).
+
 ### 9.2 Grounding and Recommendations
 
 - The model extracts a **structured intent** (category, budget in cents,

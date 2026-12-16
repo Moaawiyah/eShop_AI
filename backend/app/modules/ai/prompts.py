@@ -9,6 +9,7 @@ session, account or order data is ever placed in a prompt, and prompts are never
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Sequence
 
 from app.integrations.llm.models import LlmMessage
@@ -46,6 +47,8 @@ RETRY_NOTE = (
     "(amounts, quantities, links, markup, or names of products that are not listed). Write it "
     "again without any of that."
 )
+CANARY = "cnry-" + secrets.token_hex(8)  # per process; must never appear in any response
+SYSTEM_PROMPT = INTENT_SYSTEM.format(canary=CANARY)  # what the provider receives for intent
 MAX_HISTORY_CHARS = 2400
 MAX_TURN_CHARS = 400
 MAX_DATA_CHARS = 200

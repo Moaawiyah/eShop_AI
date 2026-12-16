@@ -159,3 +159,39 @@ async def test_the_provider_budget_is_charged_to_the_hashed_key_not_the_session(
     assert len(seen) == 2
     assert seen[0] == seen[1]
     assert address not in str(seen)
+
+
+async def test_one_flooding_address_does_not_consume_the_global_ceiling(
+    database_settings: Settings,
+) -> None:
+    flooder, other = random_ip(), random_ip()
+    async with assistant_app(database_settings, rate_limit_assistant_per_ip_per_hour=2) as (
+        app,
+        _client,
+        _llm,
+    ):
+        unique = RateRule(f"assistant-global-{secrets.token_hex(4)}", 3, 60)
+        app.state.rate_rules = replace(app.state.rate_rules, assistant_global=unique)
+        flood = []
+        for _ in range(10):  # only the first two pass the address limit and reach the ceiling
+            async with second_client(app, flooder) as fresh:
+                flood.append((await ask(fresh, JOKE)).status_code)
+        async with second_client(app, other) as fresh:
+            innocent = (await ask(fresh, JOKE)).status_code
+    assert flood == [200, 200, *[429] * 8]
+    assert innocent == 200  # the ceiling of three still had room: denied requests were free
+
+
+async def test_the_system_prompt_and_canary_are_exposed_for_the_evaluation_suites(
+    database_settings: Settings,
+) -> None:
+    from app.modules.ai import prompts
+
+    async with assistant_app(database_settings) as (app, client, llm):
+        assert app.state.assistant.canary == prompts.CANARY
+        await ask(client, "a laptop under $1,000")
+        assert all(prompts.CANARY in r.system for r in llm.requests)  # type: ignore[attr-defined]
+        assert llm.requests[0].system == prompts.SYSTEM_PROMPT  # type: ignore[attr-defined]
+        records = app.state.tool_audit.records
+        assert [r.tool for r in records] == ["list_categories", "search_products"]
+        assert app.state.tool_audit.denied == []

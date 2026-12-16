@@ -50,7 +50,7 @@ def get_assistant_service(request: Request, db: SessionDep) -> AssistantService:
         limiter=limiter,
         rules=rules,
         llm=llm,
-        registry=build_tool_registry(db),
+        registry=build_tool_registry(db, state.tool_audit),
         reference=CatalogAttributes(CatalogService(db)),
         observer=observer,
     )

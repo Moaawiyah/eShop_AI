@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import secrets
 from dataclasses import dataclass
 
 from app.core.settings import Settings
 from app.database.redis import RedisStore
+from app.modules.ai.prompts import CANARY
 from app.modules.ai.state import Clock, ConversationLimits, ConversationStore
 from app.modules.auth.sessions import utc_now
 
@@ -46,5 +46,5 @@ def build_assistant_components(
     )
     return AssistantComponents(
         conversations=ConversationStore(redis, limits, clock),
-        canary="cnry-" + secrets.token_hex(8),
+        canary=CANARY,
     )

@@ -95,15 +95,14 @@ class AssistantService:
         started = time.monotonic()
         text = redact_text(sanitize_text(body.message, self._limits.max_message_chars))
         try:
+            # Staged: the global ceiling is only charged by requests the narrower rules
+            # allowed, so one flooding client cannot exhaust it for everyone.
             await enforce(
                 self._limiter,
-                [
-                    (self._rules.assistant, session_id),
-                    (self._rules.assistant_ip, who.client_ip),
-                    (self._rules.assistant_global, "all"),
-                ],
+                [(self._rules.assistant, session_id), (self._rules.assistant_ip, who.client_ip)],
                 route=ROUTE,
             )
+            await enforce(self._limiter, [(self._rules.assistant_global, "all")], route=ROUTE)
             if not self._enabled:
                 return await self._unstored(body, text, "ai_disabled")
             conversation_id, conversation = await self._open(session_id, body.conversation_id)

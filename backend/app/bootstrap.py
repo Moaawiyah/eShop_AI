@@ -14,6 +14,7 @@ from app.core.settings import Settings
 from app.core.shipping import ShippingRates
 from app.database.engine import Database
 from app.database.redis import RedisStore
+from app.integrations.mcp import ToolAuditLog
 from app.modules.ai.components import build_assistant_components
 from app.modules.ai.hooks import conversation_eraser
 from app.modules.auth.components import build_auth_components
@@ -41,6 +42,7 @@ def wire_components(
     redis = RedisStore(settings)
     app.state.redis = redis
     app.state.assistant = build_assistant_components(settings, redis, clock=clock)
+    app.state.tool_audit = ToolAuditLog()  # shared by every per-request tool registry
     app.state.auth = build_auth_components(
         settings,
         redis,
