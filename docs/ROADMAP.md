@@ -681,17 +681,37 @@ Each milestone adds its own criteria below.
   from `main`.
 - **Approved decisions:** external providers stay disabled; local image
   storage and Mailpit stay until their infrastructure milestones; staff
-  password reset restrictions stay; current DevOps Operator permissions
-  stay for M5 (least-privilege job retry permissions are revisited in M7);
-  DevOps import read access is deferred to M7; free-tier-only and
-  no-paid-provider requirements continue.
+  password recovery stays administrator-assisted with identity
+  verification (self-service reset is customer-only); job retry and
+  discard stay restricted to Administrators (`jobs.write`; DevOps
+  Operators hold `jobs.read` only) and least-privilege job permissions are
+  revisited in M7; DevOps import read access is deferred to M7;
+  free-tier-only and no-paid-provider requirements continue.
+- **Verified security follow-ups:** a password reset or change invalidates
+  every earlier session at its next request, independent of Redis outages
+  and delayed revocation jobs (PR #102); a worker that lost its lease
+  cannot commit side effects or duplicate them (PR #105).
+- **Non-blocking limitations recorded at acceptance:** no notification
+  inbox UI (API only); no admin trigger for image ingestion; no scheduled
+  external product synchronization job (fixture source only); an SMTP
+  message can be sent twice if the worker dies after the server accepts it
+  and before the commit; a re-run after a crash mid-import counts rows the
+  crashed attempt already wrote as skipped; sessions issued before
+  migration 0022 keep credential version 0 until the next password change;
+  `app/worker.py` (78%) and `mfa_pending.py` (83%) have lower coverage than
+  the rest of the backend; MFA and session routes are outside the audit
+  registry guard and there is no generic audit sweep over all admin
+  writes; SQLAlchemy `Result.tuples()` deprecation warnings; some
+  identifier cells in admin tables still break mid-word; a new top-level
+  backend test directory must be added to a CI test shard; one low npm
+  advisory (`minimatch`, Dependabot PR #46).
 - **Deferred requirements:**
 
 | Item | Roadmap ID | Target |
 |---|---|---|
 | AC-026 / NFR-PERF-009 import throughput on PE-1 | SHOP-081 | M7 |
 | FR-PLAT-010 circuit breakers (conditions above) | SHOP-060 | With the first approved real source |
-| Least-privilege job retry permissions for DevOps Operators | SHOP-082 (security review) | M7 |
+| Least-privilege job permissions review (retry and discard stay Administrator-only until then) | SHOP-082 (security review) | M7 |
 | DevOps Operator read access to import jobs | SHOP-082 (security review) | M7 |
 | FR-PLAT-005 Gatekeeper usage reporting view | SHOP-088 | M8 (ADV) |
 | Real external product source or price feed (ADR-0017) | SHOP-058 follow-up | Owner approval required |
