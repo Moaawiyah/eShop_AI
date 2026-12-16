@@ -89,7 +89,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-09 | SSRF through external source URLs or image fetching | TB-4 | Low | High | Host allow-list, private range blocking (NFR-SEC-017) | SDK guard implemented (SHOP-053): https only, exact host allow-list (empty by default), public addresses only, connect pinned to the validated IP, per-hop redirect checks, response size cap, external calls denied by default; image fetching planned, SHOP-062 |
 | T-10 | Direct or indirect prompt injection | TB-5 | High | Medium | Instruction/data separation, tool allow-list, output validation | Planned, SHOP-066 to SHOP-069 |
 | T-11 | Personal data or secrets sent to an LLM | TB-5 | Medium | High | No personal data in prompts; redaction for DevOps AI | Planned, SHOP-065, M11 |
-| T-12 | AI cost abuse | TB-5 | Medium | Medium | Gatekeeper budgets, per-session limits, mock default | Planned, SHOP-054 |
+| T-12 | AI cost abuse | TB-5 | Medium | Medium | Gatekeeper budgets, per-session limits, mock default | Outbound quotas, spending and concurrency limits and AI token budgets enforced, fail closed, denials logged as `gatekeeper_denied` events (SHOP-054); assistant integration in M6 |
 | T-13 | Secret committed to Git | Repository | Medium | High | `.gitignore`, Gitleaks in CI, review | Implemented (`.gitignore`; Gitleaks, SHOP-018) |
 | T-14 | Vulnerable or malicious dependency | CI | Medium | High | Lockfiles, Dependabot, pip-audit, npm audit, pinned actions | Implemented (SHOP-018, Dependabot, reporting audits) |
 | T-15 | Vulnerable container base image | TB-6 | Medium | Medium | Minimal pinned bases, Trivy | Planned, SHOP-075, SHOP-079 |
@@ -420,8 +420,10 @@ implemented (SHOP-032).
 
 ## 9. Rate Limiting and Gatekeeper
 
-**Status: Inbound limits implemented** (SHOP-033); consolidated Gatekeeper
-planned (SHOP-054). Gatekeeper is described in
+**Status: Inbound limits implemented** (SHOP-033); outbound quotas, spending
+budgets, concurrency limits and AI token budgets implemented (SHOP-054; the
+assistant uses the token API from M6). Outbound and AI checks fail closed when
+Redis is unavailable; limits come only from configuration, never request input. Gatekeeper is described in
 [ARCHITECTURE section 5](ARCHITECTURE.md#5-platform-components).
 
 | Responsibility | Detail |

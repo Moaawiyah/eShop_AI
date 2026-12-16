@@ -1,0 +1,133 @@
+"""Gatekeeper decisions that need no Redis, and fail-closed behaviour when Redis is down."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any, cast
+
+import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
+
+from app.core.settings import Settings
+from app.core.settings_gatekeeper import FallbackKind
+from app.database.redis import RedisStore
+from app.platform.gatekeeper import (
+    FallbackUnavailableError,
+    Gatekeeper,
+    GatekeeperConfig,
+    PolicyRegistry,
+    TokenScope,
+    apply_fallback,
+)
+from tests.integration.gatekeeper_support import make_gatekeeper, make_policy
+
+pytestmark = pytest.mark.anyio
+
+
+class BrokenClient:
+    """A Redis client whose every script fails like an unreachable server."""
+
+    def register_script(self, script: str) -> Callable[..., Any]:
+        async def run(**_: Any) -> int:
+            raise RedisConnectionError("down")
+
+        return run
+
+
+def broken_store() -> RedisStore:
+    store = object.__new__(RedisStore)
+    store.client = cast(Any, BrokenClient())
+    return store
+
+
+async def test_unknown_provider_is_denied() -> None:
+    gate = make_gatekeeper(broken_store(), {})
+    decision = await gate.check("nobody", "list")
+    assert (decision.allowed, decision.reason) == (False, "provider_unknown")
+    assert decision.fallback == "skip"
+
+
+async def test_disabled_provider_is_denied_with_its_fallback() -> None:
+    policy = make_policy(enabled=False, fallback=FallbackKind.CACHED)
+    gate = make_gatekeeper(broken_store(), {"acme": policy})
+    decision = await gate.check("ACME", "list")
+    assert (decision.reason, decision.fallback) == ("provider_disabled", "cached")
+
+
+async def test_external_flag_off_denies_external_providers_but_not_mock_ones() -> None:
+    providers = {"acme": make_policy(), "local": make_policy(external=False)}
+    gate = make_gatekeeper(broken_store(), providers, external=False)
+    assert (await gate.check("acme", "list")).reason == "external_sources_disabled"
+    assert (await gate.check("unknown", "list")).reason == "external_sources_disabled"
+    # The mock provider passes the flag and reaches the (broken) limiter, failing closed.
+    assert (await gate.check("local", "list")).reason == "gatekeeper_unavailable"
+
+
+async def test_operation_not_in_the_allow_list_is_denied() -> None:
+    gate = make_gatekeeper(broken_store(), {"acme": make_policy(allowed_operations=("Search",))})
+    assert (await gate.check("acme", "delete")).reason == "operation_not_allowed"
+
+
+async def test_redis_down_fails_closed_for_outbound_calls() -> None:
+    gate = make_gatekeeper(broken_store(), {"acme": make_policy()})
+    decision = await gate.check("acme", "list")
+    assert (decision.allowed, decision.reason) == (False, "gatekeeper_unavailable")
+    assert decision.retry_after_seconds is not None
+    await gate.record("acme", "list", 1, success=True)  # releasing never raises
+
+
+async def test_redis_down_fails_closed_for_ai_tokens() -> None:
+    gate = make_gatekeeper(broken_store(), {})
+    decision = await gate.check_tokens(TokenScope("llm", "s"), 10)
+    assert (decision.allowed, decision.reason) == (False, "gatekeeper_unavailable")
+    assert decision.fallback == "degraded_message"
+    await gate.record_tokens(TokenScope("llm", "s"), 5, reserved=10)
+
+
+async def test_denials_are_logged_as_security_events_without_request_data(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    gate = make_gatekeeper(broken_store(), {})
+    with caplog.at_level("WARNING", logger="app.security"):
+        await gate.check("nobody", "list")
+    record = next(r for r in caplog.records if r.getMessage() == "gatekeeper_denied")
+    assert (record.__dict__["provider"], record.__dict__["reason"]) == (
+        "nobody",
+        "provider_unknown",
+    )
+
+
+async def test_fallback_handler_runs_for_the_matching_hint() -> None:
+    async def cached() -> str:
+        return "from cache"
+
+    async def skipped() -> str:
+        return "skipped"
+
+    handlers = {FallbackKind.CACHED: cached, FallbackKind.SKIP: skipped}
+    assert await apply_fallback("cached", handlers) == "from cache"
+    assert await apply_fallback(FallbackKind.SKIP, handlers) == "skipped"
+
+
+@pytest.mark.parametrize("hint", [None, "mock", "unheard-of"])
+async def test_missing_or_unknown_fallback_is_reported(hint: str | None) -> None:
+    async def cached() -> str:
+        return "from cache"
+
+    with pytest.raises(FallbackUnavailableError):
+        await apply_fallback(hint, {FallbackKind.CACHED: cached})
+
+
+def test_registry_needs_both_policy_and_provider_list(
+    make_settings: Callable[..., Settings],
+) -> None:
+    providers = {"acme": {"enabled": True}, "beta": {"enabled": True}, "gamma": {}}
+    settings = make_settings(
+        gatekeeper_providers=providers, integration_enabled_providers="acme,gamma"
+    )
+    registry = PolicyRegistry.from_settings(settings)
+    flags = {name: policy.enabled for name, policy in registry.providers.items()}
+    assert flags == {"acme": True, "beta": False, "gamma": False}
+    assert isinstance(
+        Gatekeeper(broken_store(), GatekeeperConfig.from_settings(settings)), Gatekeeper
+    )

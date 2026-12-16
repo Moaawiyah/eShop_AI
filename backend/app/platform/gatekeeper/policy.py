@@ -1,0 +1,65 @@
+"""Policy registry built from typed settings (FR-PLAT-004).
+
+The registry is immutable after start-up: no request input can add a provider or raise a
+limit. Unknown providers have no policy and are denied by the Gatekeeper.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+
+from app.core.settings import Settings
+from app.core.settings_gatekeeper import FallbackKind, ProviderPolicy
+
+Clock = Callable[[], float]  # seconds since the Unix epoch (UTC)
+
+
+@dataclass(frozen=True, slots=True)
+class TokenLimits:
+    per_request: int
+    per_session: int
+    per_day: int
+    fallback: FallbackKind
+
+
+@dataclass(frozen=True, slots=True)
+class PolicyRegistry:
+    providers: Mapping[str, ProviderPolicy]
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> PolicyRegistry:
+        """A provider is enabled only when its policy says so AND it is listed in
+        `INTEGRATION_ENABLED_PROVIDERS` (two independent switches)."""
+        listed = set(settings.integration_enabled_providers)
+        return cls(
+            {
+                name: policy.model_copy(update={"enabled": policy.enabled and name in listed})
+                for name, policy in settings.gatekeeper_providers.items()
+            }
+        )
+
+    def get(self, provider: str) -> ProviderPolicy | None:
+        return self.providers.get(provider.strip().lower())
+
+
+@dataclass(frozen=True, slots=True)
+class GatekeeperConfig:
+    registry: PolicyRegistry
+    external_sources_enabled: bool
+    slot_ttl_seconds: int
+    tokens: TokenLimits
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> GatekeeperConfig:
+        return cls(
+            registry=PolicyRegistry.from_settings(settings),
+            external_sources_enabled=settings.feature_external_product_sources,
+            slot_ttl_seconds=settings.gatekeeper_slot_ttl_seconds,
+            tokens=TokenLimits(
+                per_request=settings.ai_tokens_per_request,
+                per_session=settings.ai_tokens_per_session,
+                per_day=settings.ai_tokens_per_day,
+                fallback=settings.ai_budget_fallback,
+            ),
+        )

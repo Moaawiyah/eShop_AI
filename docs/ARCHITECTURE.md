@@ -747,6 +747,8 @@ policy, adapters) once and closes the client on shutdown.
   `check` before every request attempt and makes no request on a deny.
   The default `EnabledProvidersPolicy` denies unless the external-sources
   flag is on and the provider is listed; `DenyAllPolicy` denies everything.
+  Since SHOP-054 the composition root wires the Gatekeeper (below) as the
+  client's policy instead of `EnabledProvidersPolicy`.
 - **Contract tests:** `backend/tests/integrations/contract.py` holds the
   suites every `product_data` and `storage` adapter must pass; recorded and
   synthetic fixtures live in `backend/tests/fixtures/`.
@@ -779,7 +781,7 @@ infrastructure capability (FR-PLAT-016).
 
 | Component | Responsibility | Interface (illustrative) | Built on | Status, milestone |
 |---|---|---|---|---|
-| Gatekeeper | Inbound rate limits, outbound provider quotas, AI token budgets, fallback decisions | `check(policy, key, cost)` returns allow or deny with retry time; `record(policy, key, usage)` | Redis counters; rate-limiting library for HTTP middleware | Approved, inbound limits M3, consolidated M5 |
+| Gatekeeper | Inbound rate limits, outbound provider quotas, AI token budgets, fallback decisions | `check(policy, key, cost)` returns allow or deny with retry time; `record(policy, key, usage)` | Redis counters; rate-limiting library for HTTP middleware | Implemented: inbound limits M3; outbound quotas, spending budgets, concurrency, AI token budgets and fallbacks M5 (SHOP-054, see below) |
 | Watchdog | Aggregates dependency health, queue and DLQ depth, schedule lag; exposes status and metrics | `register_check(name, check, critical)`; `status()` | Readiness endpoint, Prometheus metrics, Kubernetes probes, Alertmanager | Proposed, basic health M1, full M8 |
 | Background workers | Execute asynchronous jobs with persisted state | `JobQueue.enqueue(session, job_type, payload, idempotency_key, run_at, actor_id, retry_of)`, `get`, `list_jobs`, `list_dead_lettered`, `retry`, `discard`, `cancel`; `JobRegistry`; `Worker` | PostgreSQL-backed runner ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)); tables `jobs`, `job_attempts` (migration 0016); `SELECT ... FOR UPDATE SKIP LOCKED` claims with a lease and reclaim of expired leases | Implemented, SHOP-052 (`app/platform/jobs/`, `python -m app.worker`, Compose `worker`) |
 | Scheduler | Declarative schedules with single execution | `ScheduleSpec` list built in `app/handlers.py`; `SCHEDULE_*_ENABLED` flag per schedule | Unique schedule-slot rows (`job_schedule_slots`, unique `(schedule_name, slot_start)`) inserted together with the enqueued job in one transaction ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)) | Implemented, SHOP-052; first schedules: `session-cleanup` and `guest-cart-cleanup` |
@@ -789,6 +791,26 @@ infrastructure capability (FR-PLAT-016).
 | Retry management | Shared bounded retry policies | `RetryPolicy`: attempts (default 5), total duration, full-jitter exponential back-off; `TransientJobError` retries, `PermanentJobError` dead-letters | `app/platform/jobs/retry.py` (injectable clock and random source) | Implemented for jobs, SHOP-052; HTTP retry is SHOP-053 |
 | Dead-letter handling | Hold exhausted jobs; inspect, retry or discard with audit | `list_dead_lettered()`, `retry(job_id, actor_id)` (new job linked by `retry_of`), `discard(job_id, actor_id)`; both audited | A dead-lettered job is `failed` with `dead_lettered_at`; `discarded_at` hides it from the DLQ view | Data model and API implemented, SHOP-052; admin UI is SHOP-056 |
 | Circuit breakers | Stop calling failing providers temporarily | per-provider state: closed, open, half-open | Library, only when justified | Proposed, ADV M5 |
+
+**Gatekeeper (SHOP-054, `backend/app/platform/gatekeeper/`).** `Gatekeeper`
+implements `OutboundPolicy` and ENFORCES: `check(provider, operation, cost)`
+returns `Decision(allowed, reason, retry_after_seconds, fallback)`; the shared
+HTTP client raises `PolicyDeniedError` before any request on a deny, and
+`record` frees the concurrency slot (also after errors). Denials: external flag
+off, unknown or disabled provider, operation not allowed, request quota
+(minute, hour, day, UTC windows), spending budget (integer cents per day and
+month), concurrency limit, Gatekeeper unavailable. One Lua script checks every
+limit and charges them atomically (no overshoot under parallel calls); counters
+use `eshop:gk:` keys (inside the Redis ACL prefix); concurrency slots expire
+after a TTL. Outbound and AI checks fail closed when Redis is unavailable.
+`check_tokens(scope, estimated)` reserves AI tokens against per-request,
+per-session and daily budgets; `record_tokens(scope, actual, reserved=...)`
+settles them (interface for M6; no LLM in M5). `apply_fallback` runs the
+caller's handler for the hint (`cached`, `mock`, `skip`, `degraded_message`).
+`InboundLimits` is a facade over the existing ADR-0014 rate limiter (same
+counters and fail modes) listing every inbound limit. Policies come only from
+typed settings, so request input cannot raise a budget. Not yet built:
+consumption view for operators (FR-PLAT-005, ADV).
 
 **Three distinct control planes:**
 
