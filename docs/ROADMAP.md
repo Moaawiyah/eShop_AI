@@ -6,7 +6,7 @@
 | Version | 0.2 — Draft |
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-002, SHOP-003, SHOP-004, SHOP-006, SHOP-007, SHOP-008, SHOP-009, SHOP-124 |
-| Current milestone | M5 — Internal SDK, External Integrations, Product Synchronization, Background Jobs and Gatekeeper |
+| Current milestone | M6 — AI Shopping Assistant, MCP Tools, Provider Abstraction and AI Evaluation |
 | Last updated | 2026-12-16 |
 | Related | `docs/PRD.md` v0.3, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/rules/` |
 
@@ -21,11 +21,12 @@
 > the final acceptance, accepted ADR-0012 to ADR-0014 and approved the start
 > of M4. M4 is closed (2026-12-16): all M4 tasks are done, the integrated
 > acceptance passed and the project owner approved the final acceptance and
-> the start of M5. All M5 tasks are done (2026-12-16; SHOP-060 deferred
-> because the failure data does not justify a circuit breaker; Status column
-> of the M5 table, section 7) and M5 awaits the project owner's final
-> acceptance; M6 starts only after it. Everything from M6 onwards is
-> **planned**.
+> the start of M5. M5 is **conditionally accepted** (2026-12-16): all M5
+> tasks are done except SHOP-060 (circuit breaker), whose deferral the
+> project owner approved; AC-026 remains NOT VERIFIED and is deferred to M7
+> (SHOP-081); the owner accepted ADR-0016 to ADR-0019 and approved the
+> start of M6 after the closeout fixes (M5 acceptance record, section 7).
+> M6 is in progress; everything from M7 onwards is **planned**.
 
 ## 1. How to Read This Roadmap
 
@@ -615,7 +616,7 @@ Each milestone adds its own criteria below.
 | SHOP-057 | Notification management (in-app and local mail catcher) and password reset | ADV | Medium | 3 | SHOP-052 | Done (PR #89) |
 | SHOP-058 | First authorized external source adapter with caching, quotas and `Retry-After` handling | ADV | Medium | 4 | SHOP-054, SHOP-055 | Done (PR #91) (local fixture source only; a real source needs owner approval, ADR-0017) |
 | SHOP-059 | Scheduled price synchronization, change-threshold approval and seeded price simulator | ADV | Medium | 3 | SHOP-052, SHOP-055 | Done (PR #96) |
-| SHOP-060 | Circuit breaker for external sources (if failure data justifies it) | ADV | Low | 1 | SHOP-058 | Deferred (fixture failure data in PR #91 does not justify it; revisit with the first approved real source) |
+| SHOP-060 | Circuit breaker for external sources (if failure data justifies it) | ADV | Low | 1 | SHOP-058 | Deferred, approved by the owner (conditions in the M5 acceptance record below) |
 | SHOP-061 | Fuzzy duplicate review and failed-record retry | ADV | Low | 2 | SHOP-055 | Done (PR #93) |
 | SHOP-062 | Safe remote image ingestion (allow-lists, SSRF protection, re-encoding, license tracking) | ADV | Medium | 2 | SHOP-058 | Done (PR #95) |
 | SHOP-063 | Expand demo dataset to ≥ 500 products | ADV | Medium | 1.5 | SHOP-055 | Done (PR #94) |
@@ -643,6 +644,82 @@ Each milestone adds its own criteria below.
 - **Exit criteria:** AW-02, AW-03 and AW-04 (with demo data) pass end to
   end; MVP platform components operate with mock providers.
 
+#### M5 acceptance record
+
+- **Decision:** conditionally accepted by the project owner on 2026-12-16.
+  The integrated acceptance on `main` at `094b297` passed every M5
+  acceptance criterion except AC-026, which was not measured on PE-1.
+- **AC-026:** NOT VERIFIED — DEFERRED TO M7 (SHOP-081). It is marked PASS
+  only after importing 10,000 valid records at ≥ 1,000 records per minute
+  is measured on the reference environment PE-1. A developer-laptop run
+  (about 14,600 to 27,400 records per minute) is indicative only.
+- **Accepted ADRs:** ADR-0016, ADR-0017, ADR-0018 and ADR-0019.
+- **SHOP-060 deferral (approved):** the only source is the local fixture
+  source, whose failure data does not justify a circuit breaker; bounded
+  retries, `Retry-After` handling, Gatekeeper quotas and fail-closed
+  behaviour already contain failures. Implement it (FR-PLAT-010) only when
+  an approved real source or provider exists **and** at least one of these
+  holds, measured over a representative period: sustained error or timeout
+  rates that exhaust the retry budget for many consecutive jobs; failing
+  calls that add user-visible latency or tie up worker capacity (cascading
+  slowness); retries against a failing provider that consume quota or paid
+  budget; or a provider whose terms require back-off beyond `Retry-After`.
+  The real LLM provider (M6, disabled by default) is assessed against the
+  same conditions before it is ever enabled.
+- **Closeout fixes completed before M6:** shared button hover contrast and
+  job type column wrapping (PR #103); synchronous rejection of sessions
+  whose credential version predates a password change, so no session stays
+  usable while the asynchronous revocation job is pending, with regression
+  tests and a Playwright password-reset test (PR #102, migration 0022); job
+  side-effect fencing and idempotency verified under worker crashes, lease
+  expiry and retries (PR #105); automated price synchronization limited to
+  active products by default, other statuses through
+  `PRICE_SYNC_PRODUCT_STATUSES` (PR #101); backend CI split into a lint job,
+  four test shards and a coverage job with a test-count completeness check
+  (about 5 instead of 12 minutes, PR #104); the two leftover test
+  containers removed after verifying their ownership; shared images rebuilt
+  from `main`.
+- **Approved decisions:** external providers stay disabled; local image
+  storage and Mailpit stay until their infrastructure milestones; staff
+  password recovery stays administrator-assisted with identity
+  verification (self-service reset is customer-only); job retry and
+  discard stay restricted to Administrators (`jobs.write`; DevOps
+  Operators hold `jobs.read` only) and least-privilege job permissions are
+  revisited in M7; DevOps import read access is deferred to M7;
+  free-tier-only and no-paid-provider requirements continue.
+- **Verified security follow-ups:** a password reset or change invalidates
+  every earlier session at its next request, independent of Redis outages
+  and delayed revocation jobs (PR #102); a worker that lost its lease
+  cannot commit side effects or duplicate them (PR #105).
+- **Non-blocking limitations recorded at acceptance:** no notification
+  inbox UI (API only); no admin trigger for image ingestion; no scheduled
+  external product synchronization job (fixture source only); an SMTP
+  message can be sent twice if the worker dies after the server accepts it
+  and before the commit; a re-run after a crash mid-import counts rows the
+  crashed attempt already wrote as skipped; sessions issued before
+  migration 0022 keep credential version 0 until the next password change;
+  `app/worker.py` (78%) and `mfa_pending.py` (83%) have lower coverage than
+  the rest of the backend; MFA and session routes are outside the audit
+  registry guard and there is no generic audit sweep over all admin
+  writes; SQLAlchemy `Result.tuples()` deprecation warnings; some
+  identifier cells in admin tables still break mid-word; a new top-level
+  backend test directory must be added to a CI test shard; one low npm
+  advisory (`minimatch`, Dependabot PR #46).
+- **Deferred requirements:**
+
+| Item | Roadmap ID | Target |
+|---|---|---|
+| AC-026 / NFR-PERF-009 import throughput on PE-1 | SHOP-081 | M7 |
+| FR-PLAT-010 circuit breakers (conditions above) | SHOP-060 | With the first approved real source |
+| Least-privilege job permissions review (retry and discard stay Administrator-only until then) | SHOP-082 (security review) | M7 |
+| DevOps Operator read access to import jobs | SHOP-082 (security review) | M7 |
+| FR-PLAT-005 Gatekeeper usage reporting view | SHOP-088 | M8 (ADV) |
+| Real external product source or price feed (ADR-0017) | SHOP-058 follow-up | Owner approval required |
+| Real email provider (ADR-0019) | — | Owner approval required |
+| Cloud object storage for images (UD-09) | SHOP-093 | M9 |
+| Real-provider AI evaluation (paid API) | SHOP-074 | Owner approval required |
+| SHOP-009 Jira configuration and import; SHOP-125 | SHOP-009, SHOP-125 | Deferred since M0 |
+
 ### M6 — AI Shopping Assistant, MCP Tools, Provider Abstraction and AI Evaluation
 
 - **Objective:** deliver a grounded shopping assistant using LangGraph and
@@ -656,19 +733,19 @@ Each milestone adds its own criteria below.
   tools, assistant, UI, evaluation, AI telemetry. ADV: streaming,
   semantic retrieval, external MCP access, real-provider evaluation.
 
-| ID | Task | Track | Priority | Effort | Depends on |
-|---|---|---|---|---|---|
-| SHOP-064 | ADRs: LLM provider strategy and token budget (UD-06), MCP transport (UD-10) | MVP | Highest | 1 | SHOP-054 |
-| SHOP-065 | LLM provider abstraction, deterministic mock provider, structured output validation; first real adapter disabled by default | MVP | Highest | 3 | SHOP-064, SHOP-053 |
-| SHOP-066 | MCP catalog tools (search, get, compare, categories, availability) with server-side authorization | MVP | Highest | 3 | SHOP-064 |
-| SHOP-067 | LangGraph shopping assistant: intent parsing, deterministic recommendations, grounding validation, refusals, session state, configurable limits | MVP | Highest | 5 | SHOP-065, SHOP-066 |
-| SHOP-068 | Assistant UI with product cards rendered from live data; keyword-search fallback | MVP | High | 3 | SHOP-067 |
-| SHOP-069 | AI evaluation suite (≥ 30 queries) and prompt-injection suite (≥ 20 cases) in CI | MVP | Highest | 3 | SHOP-067 |
-| SHOP-070 | AI telemetry: provider, model, tokens, latency, outcome (no content) | MVP | High | 1 | SHOP-067 |
-| SHOP-071 | Streaming assistant responses | ADV | Medium | 1.5 | SHOP-068 |
-| SHOP-072 | Semantic retrieval with embeddings (ADR required) | ADV | Low | 4 | SHOP-067 |
-| SHOP-073 | External MCP client access to public catalog tools | ADV | Low | 2 | SHOP-066 |
-| SHOP-074 | Real-provider evaluation run (requires paid API approval) | ADV | Low | 1 | SHOP-069 |
+| ID | Task | Track | Priority | Effort | Depends on | Status |
+|---|---|---|---|---|---|---|
+| SHOP-064 | ADRs: LLM provider strategy and token budget (UD-06), MCP transport (UD-10) | MVP | Highest | 1 | SHOP-054 | In review (PR #100) |
+| SHOP-065 | LLM provider abstraction, deterministic mock provider, structured output validation; first real adapter disabled by default | MVP | Highest | 3 | SHOP-064, SHOP-053 | Not started |
+| SHOP-066 | MCP catalog tools (search, get, compare, categories, availability) with server-side authorization | MVP | Highest | 3 | SHOP-064 | Not started |
+| SHOP-067 | LangGraph shopping assistant: intent parsing, deterministic recommendations, grounding validation, refusals, session state, configurable limits | MVP | Highest | 5 | SHOP-065, SHOP-066 | Not started |
+| SHOP-068 | Assistant UI with product cards rendered from live data; keyword-search fallback | MVP | High | 3 | SHOP-067 | Not started |
+| SHOP-069 | AI evaluation suite (≥ 30 queries) and prompt-injection suite (≥ 20 cases) in CI | MVP | Highest | 3 | SHOP-067 | Not started |
+| SHOP-070 | AI telemetry: provider, model, tokens, latency, outcome (no content) | MVP | High | 1 | SHOP-067 | Not started |
+| SHOP-071 | Streaming assistant responses | ADV | Medium | 1.5 | SHOP-068 | Not started |
+| SHOP-072 | Semantic retrieval with embeddings (ADR required) | ADV | Low | 4 | SHOP-067 | Not started |
+| SHOP-073 | External MCP client access to public catalog tools | ADV | Low | 2 | SHOP-066 | Not started |
+| SHOP-074 | Real-provider evaluation run (requires paid API approval) | ADV | Low | 1 | SHOP-069 | Out of scope (requires paid API approval) |
 
 - **Deliverables:** `backend/app/modules/ai/`, MCP tools, assistant UI,
   `tests/ai/` evaluation suites, AI ADRs.
@@ -1028,7 +1105,7 @@ and no stage that costs money starts without explicit approval.
 | NFR-PERF-001 to 006 | Performance | M7 (baseline), M11 | SHOP-081, 112 | AC-030, AC-031 |
 | NFR-PERF-007 | AI performance (mock) | M6 | SHOP-069 | — |
 | NFR-PERF-008 | AI performance (real provider) | M11 (ADV) | SHOP-112 | — |
-| NFR-PERF-009 | Import throughput | M5, M7 | SHOP-055, 081 | AC-026 |
+| NFR-PERF-009 | Import throughput | M5, M7 | SHOP-055, 081 | AC-026 (not verified; deferred to M7) |
 | NFR-REL-001, 002 | Overselling, idempotency | M3 | SHOP-037 | AC-015, AC-016 |
 | NFR-REL-003 | Graceful degradation | M6 | SHOP-068 | AC-044 |
 | NFR-REL-004 | Job retries | M5 | SHOP-052 | AC-047 |

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.2 |
 | Jira | SHOP-004; setup and verification commands completed in SHOP-020 |
-| Milestone | M5 — Internal SDK, External Integrations, Product Synchronization, Background Jobs and Gatekeeper |
+| Milestone | M6 — AI Shopping Assistant, MCP Tools, Provider Abstraction and AI Evaluation |
 | Last updated | 2026-12-16 |
 | Related | [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](../CONTRIBUTING.md) |
 
