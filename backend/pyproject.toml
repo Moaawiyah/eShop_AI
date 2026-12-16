@@ -83,6 +83,7 @@ exclude_also = ['if __name__ == "__main__":']
 
 [tool.importlinter]
 root_package = "app"
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Layered architecture (ARCHITECTURE 3.2)"
@@ -360,3 +361,47 @@ type = "forbidden"
 source_modules = ["app.modules"]
 forbidden_modules = ["app.platform.notifications.models"]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# ADR-0020: the vendor SDK is confined to the single Anthropic adapter module (lazy import);
+# SDK types never leave it. The ignore entries name the only permitted importer.
+name = "anthropic is imported only by the Anthropic adapter"
+type = "forbidden"
+source_modules = ["app"]
+forbidden_modules = ["anthropic"]
+ignore_imports = ["app.integrations.llm.anthropic_adapter -> anthropic"]
+unmatched_ignore_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
+# ADR-0021: the official MCP SDK is confined to the MCP integration package.
+name = "mcp is imported only by the MCP integration package"
+type = "forbidden"
+source_modules = ["app"]
+forbidden_modules = ["mcp"]
+ignore_imports = [
+    "app.integrations.mcp -> mcp",
+    "app.integrations.mcp.** -> mcp",
+]
+unmatched_ignore_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
+# ADR-0020: LangGraph and LangChain are orchestration internals of the AI module only.
+name = "langgraph and langchain are imported only by the AI module"
+type = "forbidden"
+source_modules = ["app"]
+forbidden_modules = ["langgraph", "langchain_core", "langchain_protocol"]
+ignore_imports = [
+    "app.modules.ai -> langgraph",
+    "app.modules.ai.** -> langgraph",
+    "app.modules.ai -> langchain_core",
+    "app.modules.ai.** -> langchain_core",
+]
+unmatched_ignore_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
+# ADR-0020: `httpx` (v1) is a LangGraph transitive dependency the application never calls
+# (outbound HTTP uses `httpx2` through the SDK); LangSmith tracing stays off.
+name = "Application code never imports httpx, langsmith or the LangGraph SDK"
+type = "forbidden"
+source_modules = ["app"]
+forbidden_modules = ["httpx", "langsmith", "langgraph_sdk"]
