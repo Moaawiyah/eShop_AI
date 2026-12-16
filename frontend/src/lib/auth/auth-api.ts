@@ -1,6 +1,9 @@
 import { browserApi } from "@/lib/api/browser-client";
 import type {
   PasswordChangeRequest,
+  PasswordResetConfirmRequest,
+  PasswordResetRequest,
+  PasswordResetRequestResponse,
   MfaEnrollment,
   MfaRecoveryCodes,
   RegisterRequest,
@@ -58,6 +61,16 @@ export const authApi = {
   reauthenticate: (proof: { password: string } | { code: string }) =>
     browserApi.request<void>("POST", "/api/v1/auth/reauthenticate", {
       body: proof,
+    }),
+  requestPasswordReset: (body: PasswordResetRequest) =>
+    browserApi.request<PasswordResetRequestResponse>(
+      "POST",
+      "/api/v1/auth/password-reset/request",
+      { body },
+    ),
+  confirmPasswordReset: (body: PasswordResetConfirmRequest) =>
+    browserApi.request<void>("POST", "/api/v1/auth/password-reset/confirm", {
+      body,
     }),
   changePassword: (body: PasswordChangeRequest) =>
     browserApi.request<void>("POST", "/api/v1/auth/password", { body }),

@@ -157,3 +157,21 @@ class ReauthenticateRequest(Model):
         if (self.password is None) == (self.code is None):
             raise ValueError("send either a password or a code")
         return self
+
+
+class PasswordResetRequest(Model):
+    email: Email
+
+
+class PasswordResetRequestResponse(Model):
+    message: str
+
+
+ResetToken = Annotated[
+    str, Field(min_length=16, max_length=128, repr=False, pattern=r"^[A-Za-z0-9_-]+$")
+]
+
+
+class PasswordResetConfirmRequest(Model):
+    token: ResetToken
+    new_password: Password

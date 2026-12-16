@@ -68,3 +68,19 @@ export function validateChangePassword(v: {
   checkNewPassword(v.new_password, "new_password", fields);
   return result(fields);
 }
+
+export function validateForgotPassword(v: {
+  email: string;
+}): FormFailure | null {
+  const fields: Fields = {};
+  checkEmail(v.email, fields);
+  return result(fields);
+}
+
+export function validateResetPassword(v: {
+  new_password: string;
+}): FormFailure | null {
+  const fields: Fields = {};
+  checkNewPassword(v.new_password, "new_password", fields);
+  return result(fields);
+}

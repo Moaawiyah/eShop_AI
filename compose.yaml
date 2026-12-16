@@ -1,5 +1,5 @@
-# eShop_AI local stack (SHOP-122, SHOP-022, SHOP-030, SHOP-052): PostgreSQL, Redis,
-# migrations, backend, worker and frontend. Local development only. Published ports bind to 127.0.0.1.
+# eShop_AI local stack (SHOP-122, SHOP-022, SHOP-030, SHOP-052, SHOP-057): PostgreSQL, Redis,
+# mail catcher, migrations, backend, worker and frontend. Local development only. Published ports bind to 127.0.0.1.
 # Usage: cp .env.example .env && docker compose up --build -d
 # (see docs/DEVELOPMENT.md sections 7 and 8). Database passwords must be set
 # and the Redis password in .env; Compose refuses to start without them.
@@ -79,6 +79,33 @@ services:
     read_only: true
     tmpfs:
       - /tmp:mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    # Local mail catcher (SHOP-057, ADR-0019, UD-15): receives the SMTP mail of the notification
+    # worker and shows it in a web UI and HTTP API. It stores messages in memory, accepts no
+    # credentials and never relays to the internet. Both ports bind to 127.0.0.1 only.
+    environment:
+      MP_SMTP_BIND_ADDR: 0.0.0.0:1025
+      MP_UI_BIND_ADDR: 0.0.0.0:8025
+      MP_MAX_MESSAGES: "500"
+    ports:
+      - "127.0.0.1:${MAIL_SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${MAIL_UI_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
     security_opt:
       - no-new-privileges:true
     cap_drop:

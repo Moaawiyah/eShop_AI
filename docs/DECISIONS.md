@@ -25,6 +25,7 @@ Architecture Decision Records (ADRs) live in [`docs/adr/`](adr/). Use the
 | [ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md) | PostgreSQL-backed job runner and scheduler | Accepted | 2026-12-16 |
 | [ADR-0017](adr/0017-product-data-sources.md) | Product data sources for import and synchronization | Accepted | 2026-12-16 |
 | [ADR-0018](adr/0018-product-image-storage.md) | Product image storage and safe image ingestion | Accepted | 2026-12-16 |
+| [ADR-0019](adr/0019-local-mail-catcher.md) | Local mail catcher (Mailpit) | Accepted | 2026-12-16 |
 
 ## Pending Decisions
 
@@ -41,7 +42,6 @@ they are made.
 | UD-10 | MCP transport and external exposure | SHOP-064 |
 | UD-11 | Repository visibility | Public, verified 2026-11-25 (SHOP-006); recorded in SHOP-008 |
 | UD-12 | Load-testing tool (end-to-end tool decided in ADR-0013) | SHOP-081 |
-| UD-15 | Local mail catcher | Before notification work |
 
 ## Process
 

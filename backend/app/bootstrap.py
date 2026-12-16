@@ -18,6 +18,8 @@ from app.modules.auth.components import build_auth_components
 from app.modules.auth.sessions import Clock, utc_now
 from app.modules.cart.hooks import guest_cart_merger
 from app.modules.payments import PaymentSimulator
+from app.platform.jobs import JobQueue, RetryPolicy
+from app.platform.notifications import FernetSealer, NotificationManager
 from app.platform.rate_limit import RateLimiter, RateRules
 
 
@@ -54,6 +56,19 @@ def wire_components(
         ],
     )
     app.state.payment_authorizer = PaymentSimulator()  # the payment port (tests may replace)
+    app.state.notifications = NotificationManager(  # emails are sent by the worker's job
+        JobQueue(
+            RetryPolicy(
+                max_attempts=settings.job_max_attempts,
+                base_seconds=settings.job_backoff_base_seconds,
+                cap_seconds=settings.job_backoff_cap_seconds,
+                max_total_seconds=settings.job_max_total_duration_seconds,
+            )
+        ),
+        FernetSealer(settings.notification_keys),
+        email_enabled=settings.email_enabled,
+        clock=clock,
+    )
     app.state.rate_limiter = RateLimiter(redis)
     app.state.rate_rules = RateRules.from_settings(settings)
     readiness: Readiness = app.state.readiness

@@ -610,7 +610,7 @@ Each milestone adds its own criteria below.
 | SHOP-054 | Gatekeeper: inbound rate limits, outbound quotas, AI token budgets, fallbacks | MVP | High | 3 | SHOP-053 | Done (PR #88) |
 | SHOP-055 | CSV/JSON import: dry run, validation, idempotent upsert, GTIN/MPN duplicate detection, price history, job history, retry | MVP | Highest | 4 | SHOP-052, SHOP-053 | To do |
 | SHOP-056 | Admin UI for jobs, dead-letter queue and price history | MVP | High | 2 | SHOP-055 | To do |
-| SHOP-057 | Notification management (in-app and local mail catcher) and password reset | ADV | Medium | 3 | SHOP-052 | To do |
+| SHOP-057 | Notification management (in-app and local mail catcher) and password reset | ADV | Medium | 3 | SHOP-052 | Done (PR #89) |
 | SHOP-058 | First authorized external source adapter with caching, quotas and `Retry-After` handling | ADV | Medium | 4 | SHOP-054, SHOP-055 | To do |
 | SHOP-059 | Scheduled price synchronization, change-threshold approval and seeded price simulator | ADV | Medium | 3 | SHOP-052, SHOP-055 | To do |
 | SHOP-060 | Circuit breaker for external sources (if failure data justifies it) | ADV | Low | 1 | SHOP-058 | To do |
@@ -1109,7 +1109,7 @@ and no stage that costs money starts without explicit approval.
 | UD-08 Session store | M3 | SHOP-030 |
 | UD-12 E2E tool (M3), load-testing tool (M7) | M3, M7 | SHOP-030, SHOP-081 |
 | UD-03 Data sources, UD-04 job runner, UD-09 image storage (local) | M5 | SHOP-051 (decided: ADR-0016 to ADR-0018); UD-09 cloud in SHOP-093 |
-| UD-15 Local mail catcher | M5 | SHOP-057 |
+| UD-15 Local mail catcher | M5 | SHOP-057 (decided: ADR-0019, Mailpit) |
 | UD-06 LLM providers and budget, UD-10 MCP transport | M6 | SHOP-064 |
 | UD-01 Container platform, UD-02 frontend hosting, UD-05 budget ceiling | M9 | SHOP-093 |
 

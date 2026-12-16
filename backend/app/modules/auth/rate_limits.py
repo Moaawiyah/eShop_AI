@@ -92,3 +92,24 @@ async def limit_session_write(request: Request, current: RequireSignedIn) -> Non
 SessionWriteLimit = Annotated[None, Depends(limit_session_write)]
 RegistrationLimit = Annotated[None, Depends(limit_registration)]
 PasswordChangeLimit = Annotated[None, Depends(limit_password_change)]
+
+
+async def limit_password_reset_request(request: Request, email: str) -> None:
+    """Per client IP and per account address; unknown addresses are counted the same."""
+    rules = get_rules(request)
+    await enforce(
+        get_limiter(request),
+        [(rules.password_reset_ip, client_ip(request)), (rules.password_reset_account, email)],
+        route="/auth/password-reset/request",
+    )
+
+
+async def limit_password_reset_confirm(request: Request) -> None:
+    await enforce(
+        get_limiter(request),
+        [(get_rules(request).password_reset_confirm, client_ip(request))],
+        route="/auth/password-reset/confirm",
+    )
+
+
+PasswordResetConfirmLimit = Annotated[None, Depends(limit_password_reset_confirm)]
