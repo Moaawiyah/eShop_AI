@@ -13,7 +13,7 @@ from app.core.settings import Settings
 from app.database.engine import Database
 from app.handlers import build_schedules
 from app.modules.imports.price_sync import JOB_PRICE_SYNC, price_sync_handler
-from app.platform.jobs import JobContext, PermanentJobError, Scheduler
+from app.platform.jobs import JobContext, JobQueue, PermanentJobError, Scheduler
 from tests.integration.imports_support import scalar
 from tests.integration.jobs_support import POLICY, FakeClock, Harness
 from tests.integration.price_sync_support import (
@@ -160,6 +160,59 @@ async def test_archived_products_are_not_repriced(database: Database, clean_tabl
     result = await run_sync(database, {"A": 10_100, "B": 10_100})
     assert result.summary["examined"] == 1
     assert price_of(clean_tables, ids["B"]) == 10_000
+
+
+async def _statuses_of(clean_tables: Engine, **by_sku: str) -> None:
+    with clean_tables.begin() as conn:
+        for sku, status in by_sku.items():
+            conn.execute(
+                text("UPDATE products SET status = :s WHERE sku = :k"), {"s": status, "k": sku}
+            )
+
+
+async def test_by_default_only_active_products_are_repriced(
+    database: Database, clean_tables: Engine
+) -> None:
+    ids = await make_products(database, {"A": 10_000, "D": 10_000, "R": 10_000})
+    await _statuses_of(clean_tables, D="draft", R="archived")
+    result = await run_sync(database, {"A": 10_100, "D": 10_100, "R": 10_100})
+    assert result.summary["examined"] == 1
+    assert price_of(clean_tables, ids["A"]) == 10_100
+    assert price_of(clean_tables, ids["D"]) == 10_000
+    assert price_of(clean_tables, ids["R"]) == 10_000
+    assert history(clean_tables, ids["D"]) == []
+    assert history(clean_tables, ids["R"]) == []
+
+
+async def test_draft_products_are_repriced_only_when_configured(
+    database: Database, clean_tables: Engine
+) -> None:
+    ids = await make_products(database, {"A": 10_000, "D": 10_000, "R": 10_000})
+    await _statuses_of(clean_tables, D="draft", R="archived")
+    result = await run_sync(
+        database, {"A": 10_100, "D": 10_100, "R": 10_100}, statuses=["draft", "active"]
+    )
+    assert result.summary["examined"] == 2
+    assert price_of(clean_tables, ids["D"]) == 10_100
+    assert price_of(clean_tables, ids["R"]) == 10_000
+
+
+async def test_a_manual_run_follows_the_same_status_scope(
+    database: Database, clean_tables: Engine
+) -> None:
+    ids = await make_products(database, {"D": 10_000})
+    await _statuses_of(clean_tables, D="draft")
+    async with database.session() as session:
+        queued = await JobQueue().enqueue(
+            session, JOB_PRICE_SYNC, {"slot": SLOT.isoformat(), "trigger": "manual"}
+        )
+        await session.commit()
+    handler = price_sync_handler(runner(database, {"D": 10_100}), database.sessions)
+    payload = {"slot": SLOT.isoformat(), "trigger": "manual"}
+    result = await handler(JobContext(queued.job.id, JOB_PRICE_SYNC, payload, 1, "cid"))
+    assert result is not None
+    assert result.summary["examined"] == 0
+    assert price_of(clean_tables, ids["D"]) == 10_000
 
 
 async def test_the_handler_rejects_a_job_without_a_slot(database: Database) -> None:

@@ -32,12 +32,14 @@ from app.modules.catalog.price_history import (
     PriceHistoryReader,
 )
 from app.modules.catalog.price_sync import (
+    SYNCABLE_STATUSES,
     CatalogPriceSync,
     PriceChangedError,
     SyncPrice,
 )
 
 __all__ = [
+    "SYNCABLE_STATUSES",
     "CatalogImportWriter",
     "CatalogLookup",
     "CatalogPriceSync",

@@ -62,7 +62,9 @@ export function JobsTable({ jobs, label }: { jobs: Job[]; label: string }) {
                 </span>
               ) : null}
             </td>
-            <td className="px-4 py-3 break-all">{job.job_type}</td>
+            <td className="px-4 py-3 whitespace-nowrap" data-testid="job-type">
+              {job.job_type}
+            </td>
             <td className="space-y-1 px-4 py-3">
               <ImportStatusBadge status={job.status} />
               <div>

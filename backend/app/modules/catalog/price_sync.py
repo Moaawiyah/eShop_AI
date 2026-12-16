@@ -1,6 +1,7 @@
 """Public catalog interface for price synchronization (SHOP-059, FR-IMP-010..013).
 
-`CatalogPriceSync.prices` lists the draft and active products a sync may reprice;
+`CatalogPriceSync.prices` lists the products a sync may reprice: those whose status is in the
+statuses it was built with (active only by default; `draft` on request, never `archived`);
 `apply_price` changes one price under a row lock and writes exactly one `price_history` row.
 It never commits: the caller owns the transaction. A product list price below the new price
 is cleared, because the catalog requires `list_price_cents >= price_cents`.
@@ -37,6 +38,9 @@ class ProductGoneError(AppError):
         super().__init__("The product no longer exists.")
 
 
+SYNCABLE_STATUSES = ("draft", "active")  # an archived product is never repriced
+
+
 @dataclass(frozen=True, slots=True)
 class SyncPrice:
     product_id: int
@@ -45,13 +49,17 @@ class SyncPrice:
 
 
 class CatalogPriceSync:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, statuses: Collection[str] = ("active",)) -> None:
+        unknown = set(statuses) - set(SYNCABLE_STATUSES)
+        if unknown or not statuses:
+            raise ValueError(f"price sync statuses must be a subset of {SYNCABLE_STATUSES}")
         self._session = session
+        self._statuses = sorted(set(statuses))
 
     async def prices(self, sources: Collection[str] = ()) -> list[SyncPrice]:
-        """Draft and active products (not archived), optionally only those of `sources`."""
+        """Products in the configured statuses, optionally only those of `sources`."""
         query = select(Product.id, Product.sku, Product.price_cents).where(
-            Product.status.in_(("draft", "active"))
+            Product.status.in_(self._statuses)
         )
         if sources:
             query = query.where(Product.source.in_(list(sources)))

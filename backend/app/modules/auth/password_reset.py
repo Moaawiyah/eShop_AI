@@ -7,9 +7,12 @@ protected by MFA and role grants, and an email-only reset would bypass that; an 
 sets their credentials instead (documented in SECURITY).
 
 Confirm: the token is single use (atomic consume), time limited and stored hashed. The policy is
-checked before the token is consumed, so a weak password can be corrected. After the change every
-session of the user is revoked (before the commit, so a session store outage fails the
-request without consuming the token) and an in-app and email notice is queued.
+checked before the token is consumed, so a weak password can be corrected. The commit of the new
+hash also increments `users.credential_version`, which makes every older session invalid at the
+next request regardless of Redis (synchronous guarantee, SECURITY 5.2). In addition every session
+of the user is revoked (before the commit, so a session store outage fails the request without
+consuming the token; again after it, best effort; and by a durable job that cleans Redis) and an
+in-app and email notice is queued.
 """
 
 from __future__ import annotations
@@ -135,7 +138,10 @@ class PasswordResetService:
         await self._queue.enqueue(
             self._session,
             JOB_REVOKE_USER_SESSIONS,
-            {"user_id": user.id},
+            {
+                "user_id": user.id,
+                "after_generation": await self._sessions.current_generation(user.id),
+            },
             idempotency_key=f"password-reset-revoke:{hash_token(digest)[:32]}",
         )
         await self._users.update_password_hash(user.id, new_hash)  # commits everything above

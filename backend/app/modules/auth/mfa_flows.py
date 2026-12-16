@@ -56,6 +56,7 @@ class MfaFlows:
             user_id=user.id,
             role=STAFF_ROLE if roles else CUSTOMER_ROLE,
             generation=challenge.generation,
+            credential_version=challenge.credential_version,
             device=challenge.device,
         )
         if previous is not None:

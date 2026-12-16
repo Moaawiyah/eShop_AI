@@ -45,6 +45,10 @@ class UserRepository:
         statement = select(User).where(User.id == user_id).execution_options(populate_existing=True)
         return (await self._session.execute(statement)).scalar_one_or_none()
 
+    async def credential_version_of(self, user_id: int) -> int | None:
+        statement = select(User.credential_version).where(User.id == user_id)
+        return (await self._session.execute(statement)).scalar_one_or_none()
+
     async def by_ids(self, user_ids: Collection[int]) -> list[User]:
         if not user_ids:
             return []
@@ -66,6 +70,7 @@ class UserRepository:
         values: dict[str, object] = {"password_hash": password_hash, "updated_at": func.now()}
         if changed:
             values["password_changed_at"] = func.now()
+            values["credential_version"] = User.credential_version + 1  # same transaction
         statement = update(User).where(User.id == user_id)
         if expected_hash is not None:
             statement = statement.where(User.password_hash == expected_hash)

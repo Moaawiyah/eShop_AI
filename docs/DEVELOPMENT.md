@@ -572,13 +572,15 @@ test services like the other integration tests.
 ### 8.1.0 Price synchronization (SHOP-059)
 
 Back-office route `/admin/price-sync` (`imports.read` to view, `imports.write` to run and decide).
-The `price_sync` job reprices draft and active products from a **seeded price simulator** (simulated prices,
+The `price_sync` job reprices **active** products (by default) from a **seeded price simulator** (simulated prices,
 never market data; no network call). Small changes apply at once and write one `price_history` row
 (source `simulator`, simulated); changes above the threshold are held as pending approvals until a
 Catalog Manager or Administrator approves or rejects them. Settings (all in `.env.example`):
 `SCHEDULE_PRICE_SYNC_ENABLED` (default `false`), `SCHEDULE_PRICE_SYNC_INTERVAL_SECONDS` (3600),
 `PRICE_SYNC_THRESHOLD_PERCENT` (30; a change of exactly this share applies), `PRICE_SYNC_SOURCES`
-(comma-separated product sources to reprice; empty = all non-archived products), `PRICE_SIMULATOR_SEED`
+(comma-separated product sources to reprice; empty = all sources), `PRICE_SYNC_PRODUCT_STATUSES` (default `active`;
+add `draft` explicitly to reprice drafts too; `archived` is refused at start-up because a retired product is never
+repriced; applies to scheduled and manual runs), `PRICE_SIMULATOR_SEED`
 (same seed and slot give the same prices), `PRICE_SYNC_MANUAL_WINDOW_SECONDS` (300).
 
 Run it: start the stack with the worker, sign in as a Catalog Manager or Administrator, open
@@ -586,7 +588,8 @@ Run it: start the stack with the worker, sign in as a Catalog Manager or Adminis
 `SCHEDULE_PRICE_SYNC_ENABLED=true` on the worker. The simulator moves each product by at most 5%,
 and makes at least one large move (31 to 50%) per slot so held changes can be demonstrated.
 Without a worker the request stays `queued`. The end-to-end stack limits the sync to the source
-`e2e-price-sync` (`tests/e2e/compose.e2e.yaml`) so the demo catalog keeps its prices.
+`e2e-price-sync` and sets `PRICE_SYNC_PRODUCT_STATUSES=draft,active` (`tests/e2e/compose.e2e.yaml`), because the
+specs' import creates draft products; the demo catalog keeps its prices.
 
 ### 8.1.1 Product import (SHOP-055)
 
@@ -794,13 +797,14 @@ This block mirrors the CI jobs (**available now**). Run it from the repository
 root; each group stops at the first failure.
 
 ```bash
-# Backend (CI job "Backend")
+# Backend (CI jobs "Backend lint and types", "Backend tests (...)" and "Backend coverage";
+# locally one unsharded run covers the same tests and the same total coverage)
 (cd backend && unset VIRTUAL_ENV && uv sync --locked \
   && uv run ruff check . \
   && uv run ruff format --check . \
-  && uv run mypy app \
+  && uv run mypy app perf \
   && uv run lint-imports \
-  && uv run pytest --cov=app --cov-branch --cov-report=term-missing)
+  && REQUIRE_DATABASE_TESTS=1 uv run pytest --cov=app --cov=perf --cov-branch --cov-report=term-missing)
 
 # Frontend (CI job "Frontend")
 (cd frontend && npm ci \
@@ -841,18 +845,26 @@ Actions (`.github/dependabot.yml`); review them like any other change.
 
 | Workflow | Job | Blocks merge | Runs |
 |---|---|---|---|
-| `ci.yml` | `Backend`, `Frontend`, `API types drift`, `End-to-end`, `Repository` | Through the aggregate `CI result` (required) | Pull requests and pushes to `main` |
+| `ci.yml` | `Backend lint and types`, `Backend tests (...)` (four shards), `Backend coverage`, `Frontend`, `API types drift`, `End-to-end`, `Repository` | Through the aggregate `CI result` (required) | Pull requests and pushes to `main` |
 | `security.yml` | `Gitleaks` | Yes (required) | Pull requests, pushes to `main`, weekly (Monday 06:00 UTC) and manual |
 | `security.yml` | `pip-audit (report)`, `npm audit (report)` | No; reporting only until M7 adds gates | Same as Gitleaks |
 
 - Branch protection on `main` requires `CI result` and `Gitleaks`.
 - Results: the pull request's *Checks* tab, or the repository's *Actions*
   tab. Rerun a failed job with *Re-run failed jobs*, or push a new commit.
-- `Backend` starts a PostgreSQL 18 service container, creates the roles
-  and `eshop_test` with the same SQL files as Compose, and runs unit, API
-  and integration tests together (`REQUIRE_DATABASE_TESTS=1`). `Repository`
-  also validates `compose.yaml`.
-- On pull requests a job runs only when its paths changed: `Backend` for
+- The backend is checked by three job kinds that run in parallel where possible (SHOP-063 closeout):
+  `Backend lint and types` (Ruff, format check, mypy with a cached `.mypy_cache`, import contracts; no
+  database), four `Backend tests (...)` shards and `Backend coverage`. Each shard starts its own
+  PostgreSQL 18 service container and ACL-protected Redis, creates the roles and `eshop_test` with the same
+  SQL files as Compose and runs its slice with `REQUIRE_DATABASE_TESTS=1` and branch coverage
+  (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration i-z`). The slices
+  are listed in the `matrix` of `ci.yml` and are separate databases, so the TRUNCATE-based isolation of the
+  integration tests is unaffected. `Backend coverage` downloads the per-shard coverage data and JUnit files,
+  fails unless the number of tests that ran equals `pytest --collect-only` with none skipped or failed,
+  then runs `coverage combine` and reports the combined line and branch total in the job summary. A new
+  integration test file is picked up automatically (by file-name range); a new top-level test directory must
+  be added to a shard, otherwise the completeness check fails. `Repository` also validates `compose.yaml`.
+- On pull requests a job runs only when its paths changed: the three backend jobs for
   `backend/**` and `deployment/docker/postgres/**`, `Frontend` for `frontend/**`, `API types drift` for either,
   and all three when `ci.yml` itself changes; `Repository` always runs.
   `CI result` always reports and treats skipped jobs as passed, failed or
@@ -861,8 +873,9 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   `tests/e2e/**` (and `ci.yml`). It builds the Compose stack with throwaway random passwords, seeds the
   demo catalog, runs the Chromium projects, uploads the HTML report and traces on failure and always runs
   `docker compose down -v` (CI only). Timeout 20 minutes; the rate-limit spec alone waits about two minutes.
-- The CI target is under 10 minutes for the other jobs; dependency caches are used for uv and
-  npm.
+- Timeouts keep typical durations at or below about 60% of the limit: lint and types 10 minutes, each test
+  shard 12, coverage 8, Frontend 10, End-to-end 20. The CI target for the backend is under 8 minutes of
+  wall-clock time; dependency caches are used for uv, npm and mypy.
 - Reproduce a failure locally with the matching command in section 10.1.
 
 ### 10.4 End-to-End and Accessibility Tests (SHOP-039, SHOP-046, ADR-0013)
@@ -872,8 +885,13 @@ Projects: `desktop` (Chromium, 1280 px), `mobile` (Chromium, 360 px, touch) and 
 alone, because exhausting the sign-in limit locks the client address for a minute).
 
 ```bash
-# 1. A stack with the demo catalog. The override raises only the registration and search limits
-#    (the suite creates synthetic accounts such as e2e-<random>@example.test) and caps the back-off at 60 s.
+# 1. A stack with the demo catalog. The override raises only the registration, search and password reset
+#    limits (the suite creates synthetic accounts such as e2e-<random>@example.test), caps the back-off at 60 s
+#    and enables notifications for the password reset spec: the worker mails the Mailpit service. The override
+#    needs a throwaway sealing key in the env file the stack starts with (generate one per run, never commit it):
+cp .env.example /tmp/e2e.env   # then set the passwords as in section 7, plus:
+sed -i "s|^NOTIFICATION_ENCRYPTION_KEY=.*|NOTIFICATION_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')|" /tmp/e2e.env
+export COMPOSE_ENV_FILES=/tmp/e2e.env
 docker compose -f compose.yaml -f tests/e2e/compose.e2e.yaml up -d --build --wait
 docker compose -f compose.yaml -f tests/e2e/compose.e2e.yaml run --rm backend python -m app.seed demo
 # Next to another Compose project: use `-p eshop_e2e`, other *_PORT values, FRONTEND_PROXY_SUBNET and
@@ -881,7 +899,7 @@ docker compose -f compose.yaml -f tests/e2e/compose.e2e.yaml run --rm backend py
 
 # 2. The suite (from tests/e2e/)
 cd tests/e2e && npm ci && npx playwright install chromium
-BASE_URL=http://127.0.0.1:3000 npm test                       # all projects
+BASE_URL=http://127.0.0.1:3000 npm test                       # all projects (E2E_MAILPIT_URL, default http://127.0.0.1:8025)
 BASE_URL=http://127.0.0.1:3000 npx playwright test --project=desktop specs/a11y.spec.ts
 npm run typecheck && npm run report                           # type check; open the HTML report
 ```
@@ -901,6 +919,12 @@ npm run typecheck && npm run report                           # type check; open
   create-admin` (section 8.0), so the Compose variables `COMPOSE_PROJECT_NAME`, `COMPOSE_FILE` and
   `COMPOSE_ENV_FILES` must select the stack under test (the CI job sets them). Passwords are random per run and
   never committed; each spec creates and archives its own category and product. Details: `tests/e2e/README.md`.
+- `password-reset` (CW password reset, SHOP-057): registers a synthetic customer, signs in a second browser context,
+  requests a reset (the same generic message for an unknown address), reads the email through Mailpit's HTTP API
+  (`E2E_MAILPIT_URL`, default `http://127.0.0.1:8025`, published on 127.0.0.1 only), opens the link (the token is in
+  the fragment and leaves the address bar), sets a new password, then checks that the old password fails, the new one
+  works, the other context is signed out on its next request and the link cannot be used twice. It needs the
+  override above (`FEATURE_NOTIFICATIONS`, `MAIL_CATCHER_HOST`, the sealing key) and the `worker` service.
 - Against a stack with the default limits registrations are capped at 10 per hour per address, and the
   rate-limit spec needs the 60 s back-off cap; use the override.
 
