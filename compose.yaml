@@ -150,6 +150,9 @@ services:
       REDIS_PORT: "6379"
       REDIS_USER: ${REDIS_USER:-eshop_app}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+      # Ingested product images are served read-only from the media volume (SHOP-062).
+      STORAGE_ADAPTER: local
+      STORAGE_LOCAL_ROOT: /var/media
       # X-Forwarded-For is believed only from the frontend proxy (fixed address below),
       # so rate limits see the real client (SHOP-033, SECURITY section 9).
       FORWARDED_ALLOW_IPS: ${FRONTEND_PROXY_IP:-172.29.0.10}
@@ -160,6 +163,8 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - media-data:/var/media:ro
     init: true
     # SHUTDOWN_TIMEOUT_SECONDS (default 20) plus margin.
     stop_grace_period: 30s
@@ -186,6 +191,11 @@ services:
       REDIS_PORT: "6379"
       REDIS_USER: ${REDIS_USER:-eshop_app}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+      # The only writer of the media volume (SHOP-062; ingestion is off unless enabled in .env).
+      STORAGE_ADAPTER: local
+      STORAGE_LOCAL_ROOT: /var/media
+    volumes:
+      - media-data:/var/media
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -244,3 +254,4 @@ networks:
 
 volumes:
   postgres-data:
+  media-data:

@@ -71,6 +71,7 @@ CUSTOMER_ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
 # Guest-or-public operations: no customer identity is required (cart is per session).
 PUBLIC_OPERATIONS: set[tuple[str, str]] = {
     ("GET", "/api/v1/config/public-flags"),
+    ("GET", "/api/v1/media/{key}"),  # product images: public, read-only (SHOP-062)
     ("GET", "/api/v1/auth/csrf"),
     ("GET", "/api/v1/auth/session"),
     ("POST", "/api/v1/auth/register"),

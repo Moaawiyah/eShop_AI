@@ -17,6 +17,7 @@ from app.modules.auth.csrf import verify_csrf
 from app.modules.auth.router import router as auth_router
 from app.modules.cart.router import router as cart_router
 from app.modules.cart.wishlist_router import router as wishlist_router
+from app.modules.catalog.media import router as media_router
 from app.modules.catalog.router import router as catalog_router
 from app.modules.imports.jobs_router import router as jobs_router
 from app.modules.imports.price_history_router import router as price_history_router
@@ -33,6 +34,7 @@ api_router = APIRouter(prefix=API_PREFIX, dependencies=[Depends(verify_csrf)])
 api_router.include_router(config_router)
 api_router.include_router(auth_router)
 api_router.include_router(catalog_router)
+api_router.include_router(media_router)
 api_router.include_router(cart_router)
 api_router.include_router(wishlist_router)
 api_router.include_router(orders_router)

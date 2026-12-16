@@ -25,6 +25,8 @@ COPY --from=builder --chown=root:root /app/.venv /app/.venv
 COPY --from=builder --chown=root:root /app/app /app/app
 COPY --from=builder --chown=root:root /app/alembic.ini /app/alembic.ini
 COPY --from=builder --chown=root:root /app/migrations /app/migrations
+# Media root (SHOP-062): a named volume mounted here inherits this ownership.
+RUN mkdir -p /var/media && chown 10001:10001 /var/media
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \

@@ -86,3 +86,21 @@ class LocalFileStorage:
 
     async def exists(self, key: str) -> bool:
         return await asyncio.to_thread(self._path(key).is_file)
+
+    async def read_object(self, key: str) -> bytes | None:
+        path = self._path(key)
+        try:
+            return await asyncio.to_thread(self._read, path)
+        except FileNotFoundError:
+            return None
+        except OSError:
+            raise Unavailable(
+                "storage read failed", provider=self.name, operation="read_object"
+            ) from None
+
+    def _read(self, path: Path) -> bytes:
+        with path.open("rb") as handle:
+            data = handle.read(self._max + 1)
+        if len(data) > self._max:
+            raise OSError("stored object exceeds the size limit")
+        return data

@@ -40,3 +40,7 @@ class MemoryStorage:
 
     async def exists(self, key: str) -> bool:
         return validate_key(key) in self.objects
+
+    async def read_object(self, key: str) -> bytes | None:
+        stored = self.objects.get(validate_key(key))
+        return stored[0] if stored else None

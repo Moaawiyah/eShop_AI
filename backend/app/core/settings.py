@@ -17,6 +17,7 @@ from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import NoDecode, SettingsConfigDict
 
 from app.core.settings_gatekeeper import GatekeeperSettings
+from app.core.settings_images import ImageSettings
 from app.core.settings_imports import ImportSettings
 from app.core.settings_jobs import JobSettings
 from app.core.settings_notifications import NotificationSettings
@@ -47,7 +48,12 @@ def _is_bare_origin(origin: str) -> bool:
 
 
 class Settings(
-    GatekeeperSettings, JobSettings, NotificationSettings, ImportSettings, PriceSyncSettings
+    GatekeeperSettings,
+    JobSettings,
+    NotificationSettings,
+    ImportSettings,
+    PriceSyncSettings,
+    ImageSettings,
 ):
     """Backend configuration; invalid values stop start-up with a validation error."""
 
@@ -133,7 +139,8 @@ class Settings(
             return self
         if self.app_env in SHARED_ENVIRONMENTS:
             raise ValueError("INTEGRATION_ALLOW_LOOPBACK_HTTP must be false in staging/production")
-        if any(host not in LOOPBACK_HOSTS for host in self.integration_allowed_hosts):
+        hosts = [*self.integration_allowed_hosts, *self.image_ingest_allowed_hosts]
+        if any(host not in LOOPBACK_HOSTS for host in hosts):
             raise ValueError("INTEGRATION_ALLOW_LOOPBACK_HTTP allows only loopback allowed hosts")
         return self
 

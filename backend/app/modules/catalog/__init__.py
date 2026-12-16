@@ -7,11 +7,17 @@ admin module (they never commit: the caller audits and commits); request and res
 in `admin_schemas` and `admin_views`. The import interface (SHOP-055) is `CatalogImportWriter`
 with the types in `import_models` and `ImportDirectory` (category and specification checks);
 price synchronization (SHOP-059) uses `CatalogPriceSync`.
+`ProductImageIngest` records a worker-ingested remote image with its provenance (SHOP-062).
 `PriceHistoryReader` (SHOP-056) reads `price_history` for the back office.
 """
 
 from app.modules.catalog.admin_categories import CategoryAdministration
 from app.modules.catalog.admin_products import ProductAdministration
+from app.modules.catalog.image_ingest import (
+    IngestedImageRecord,
+    ProductImageIngest,
+    source_url_hash,
+)
 from app.modules.catalog.import_directory import (
     CatalogValidationError,
     ImportCategory,
@@ -39,12 +45,15 @@ __all__ = [
     "CategoryAdministration",
     "ImportCategory",
     "ImportDirectory",
+    "IngestedImageRecord",
     "PriceChange",
     "PriceChangePage",
     "PriceChangedError",
     "PriceHistoryFilters",
     "PriceHistoryReader",
     "ProductAdministration",
+    "ProductImageIngest",
     "ProductInfo",
     "SyncPrice",
+    "source_url_hash",
 ]

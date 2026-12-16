@@ -24,8 +24,13 @@ def category_ref(row: CategoryRow) -> CategoryRef:
 
 
 def image_url(storage_key: str) -> str:
-    """A site-relative path for demo assets, or the allow-listed https URL as stored."""
-    return storage_key if storage_key.startswith("https://") else f"/{storage_key}"
+    """A site-relative path for demo assets, the read-only media route for ingested images
+    (`products/...` keys, SHOP-062), or the allow-listed https URL as stored."""
+    if storage_key.startswith("https://"):
+        return storage_key
+    return (
+        f"/api/v1/media/{storage_key}" if storage_key.startswith("products/") else f"/{storage_key}"
+    )
 
 
 def image(model: ProductImage) -> Image:

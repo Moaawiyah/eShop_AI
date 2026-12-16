@@ -37,7 +37,10 @@ class Integrations:
 
 
 def build_http_client(
-    settings: Settings, policy: OutboundPolicy, guard: SsrfGuard | None = None
+    settings: Settings,
+    policy: OutboundPolicy,
+    guard: SsrfGuard | None = None,
+    max_response_bytes: int | None = None,
 ) -> HttpClient:
     guard = guard or SsrfGuard(
         settings.integration_allowed_hosts,
@@ -57,7 +60,7 @@ def build_http_client(
             total_timeout=settings.http_total_timeout_seconds,
             max_connections=settings.http_max_connections,
             max_keepalive_connections=settings.http_max_keepalive_connections,
-            max_response_bytes=settings.http_max_response_bytes,
+            max_response_bytes=max_response_bytes or settings.http_max_response_bytes,
             max_redirects=settings.http_max_redirects,
         ),
         retry=RetryPolicy(
