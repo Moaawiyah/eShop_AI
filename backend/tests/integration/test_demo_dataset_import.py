@@ -20,6 +20,7 @@ from app.modules.catalog.seeding import CatalogSeeder
 from app.modules.imports.dry_run import DryRunResult, dry_run
 
 pytestmark = pytest.mark.anyio
+FUZZY_THRESHOLD = 0.8  # the default of `IMPORT_FUZZY_THRESHOLD` (SHOP-061)
 BASE = ("external_id", "name", "brand", "category", "price_cents", "description", "gtin", "mpn",
         "status", "image_url", "image_license", "image_attribution")  # fmt: skip
 
@@ -55,7 +56,7 @@ def to_csv(products: list[ProductDef]) -> bytes:
 
 async def check(session: AsyncSession, name: str, content: bytes) -> DryRunResult:
     parsed = MockProductData().parse_file(name, content)
-    return await dry_run(session, "file-import", parsed, ())
+    return await dry_run(session, "file-import", parsed, (), FUZZY_THRESHOLD)
 
 
 async def seed_categories_only(session: AsyncSession, dataset: DemoDataset) -> None:
