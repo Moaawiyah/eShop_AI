@@ -42,6 +42,6 @@ the agent rules below and never overrides `CLAUDE.md`.
 
 ## 3. Current Milestone
 
-M5 — Internal SDK, External Integrations, Product Synchronization, Background Jobs and Gatekeeper. M4 closed on
-2026-12-16 with the owner's approval. Implement only approved M5 tasks within their roadmap scope;
-do not start M6 before the owner accepts M5.
+M6 — AI Shopping Assistant, MCP Tools, Provider Abstraction and AI Evaluation. M5 was
+conditionally accepted on 2026-12-16 (AC-026 deferred to M7, SHOP-060 deferred). Implement only
+approved M6 tasks within their roadmap scope; do not start M7 before the owner accepts M6.

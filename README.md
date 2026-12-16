@@ -4,9 +4,10 @@ A cloud-native, AI-powered electronics e-commerce platform, built as an
 educational, non-commercial portfolio project to demonstrate software
 engineering, DevOps, infrastructure as code, observability, AWS and agentic AI.
 
-> **Status: M5 — Integrations, Background Jobs and Product Imports (all
-> tasks done 2026-12-16, SHOP-060 deferred; awaiting the owner's
-> acceptance).** Requirements, architecture, security
+> **Status: M6 — AI Shopping Assistant, MCP Tools and AI Evaluation (in
+> progress). M5 was conditionally accepted on 2026-12-16: AC-026 (import
+> throughput on the reference environment) is deferred to M7 (SHOP-081) and
+> the SHOP-060 circuit breaker is deferred.** Requirements, architecture, security
 > baseline, delivery plan and development tooling are documented. The backend
 > and frontend foundations run natively and in Docker Compose, with CI and
 > security scanning. **Implemented:** the customer storefront (catalog
@@ -28,7 +29,7 @@ engineering, DevOps, infrastructure as code, observability, AWS and agentic AI.
 > and price-history administration; seeded price synchronization with approval
 > of large changes; password reset and notifications through a local mail
 > catcher; safe image ingestion (off by default); and a 546-product synthetic
-> demo catalog. **Planned:** the AI assistant (M6) and the remaining capabilities below. Payments are always
+> demo catalog. **In progress:** the AI shopping assistant (M6). **Planned:** the remaining capabilities below. Payments are always
 > simulated and all data is synthetic.
 
 ## Objectives

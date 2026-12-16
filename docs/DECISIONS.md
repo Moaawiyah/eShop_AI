@@ -27,6 +27,9 @@ Architecture Decision Records (ADRs) live in [`docs/adr/`](adr/). Use the
 | [ADR-0018](adr/0018-product-image-storage.md) | Product image storage and safe image ingestion | Accepted | 2026-12-16 |
 | [ADR-0019](adr/0019-local-mail-catcher.md) | Local mail catcher (Mailpit) | Accepted | 2026-12-16 |
 
+The project owner accepted ADR-0016 to ADR-0019 with the conditional M5
+acceptance on 2026-12-16.
+
 ## Pending Decisions
 
 Unresolved decisions are tracked in PRD section 20.3 and become ADRs when
