@@ -573,6 +573,20 @@ failed (invalid rows and database conflicts). Job states: `queued`, `running`, `
 (`POST /admin/imports/{id}/retry`, only from `failed` or `partially_succeeded`, once per import) creates a
 new linked import that reads the same stored file again; unchanged rows are skipped.
 
+**Probable duplicates and record retry (SHOP-061).** After the exact rules above, a row that would
+create a new product is compared by normalised title (lower case, punctuation folded; PostgreSQL
+`pg_trgm` `similarity()`) with the existing products of the same brand and category that came from
+another source. A best match at or above `IMPORT_FUZZY_THRESHOLD` (0.8; range 0.3 to 1) is **held**:
+counted as skipped, never imported or merged, and listed in the review queue of the import
+(`/admin/imports/{id}`, section "Probable duplicates", side by side with the existing product). The
+dry run reports these rows without writing. A person with `imports.write` decides: "Not a duplicate"
+releases the row, "Duplicate" keeps it skipped (changeable until a retry took the row over). **Retry
+failed records** (`POST /admin/imports/{id}/retry-records`) creates a new linked import that processes
+only the failed rows (on the first record retry of that import) and the released rows, never the rows
+that succeeded; 409 when nothing is left. Brands that do not exist yet and products of the same source
+are not compared. Limitations: one best match per row; a whole-file retry
+(`/retry`) evaluates the rows again and does not remember earlier decisions.
+
 ```bash
 # upload through the API (session cookie and CSRF token as for any admin write)
 curl -b cookies -H "X-CSRF-Token: $T" -H "Content-Type: text/csv" --data-binary @products.csv \
@@ -582,7 +596,8 @@ cd backend && uv run pytest tests/integration/test_imports_perf.py -s   # AC-026
 
 Settings (`.env.example`): `IMPORT_MAX_UPLOAD_BYTES` (10485760), `IMPORT_BATCH_SIZE` (100, rows per
 transaction), `IMPORT_REPORT_MAX_ROWS` (1000 problems listed per dry run; counts are complete),
-`IMPORT_STAGED_RETENTION_HOURS` (24) and `IMPORT_STAGED_MAX_PER_USER` (10) for unconfirmed uploads.
+`IMPORT_STAGED_RETENTION_HOURS` (24) and `IMPORT_STAGED_MAX_PER_USER` (10) for unconfirmed uploads,
+`IMPORT_FUZZY_THRESHOLD` (0.8, title similarity from which a new product is held for review).
 Measured throughput on a developer laptop (local PostgreSQL): 10,000 records in about 22 s
 (about 27,000 records per minute; AC-026 asks for 1,000); the PE-1 figure is taken in SHOP-081.
 
