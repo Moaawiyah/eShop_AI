@@ -158,6 +158,13 @@ class JobQueue:
             session, JobFilters(dead_lettered=True), limit=limit, offset=offset
         )
 
+    async def retries_of(self, session: AsyncSession, job_id: int) -> list[int]:
+        """IDs of the jobs created by retrying `job_id`, oldest first (FR-IMP-016)."""
+        rows = await session.scalars(
+            select(JobRow.id).where(JobRow.retry_of == job_id).order_by(JobRow.id)
+        )
+        return list(rows)
+
     async def retry(self, session: AsyncSession, job_id: int, actor_id: int) -> EnqueueResult:
         """Create a new job linked to a failed or partially succeeded one (FR-IMP-016).
 

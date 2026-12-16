@@ -25,6 +25,9 @@ CATEGORY = f"{CATEGORIES}/{{category_id}}"
 IMPORTS = f"{ADMIN_PREFIX}/imports"
 IMPORT_DRY_RUN_PATH = f"{IMPORTS}/dry-runs"
 IMPORT_RETRY_PATH = f"{IMPORTS}/{{import_id}}/retry"
+JOBS = f"{ADMIN_PREFIX}/jobs"
+JOB_RETRY_PATH = f"{JOBS}/{{job_id}}/retry"
+JOB_DISCARD_PATH = f"{JOBS}/{{job_id}}/discard"
 
 
 class AuditAction(StrEnum):
@@ -48,6 +51,8 @@ class AuditAction(StrEnum):
     IMPORT_REQUESTED = "import.requested"  # a file was uploaded and dry-run (SHOP-055)
     IMPORT_CONFIRMED = "import.confirmed"
     IMPORT_RETRIED = "import.retried"
+    JOB_RETRIED = "job.retry"  # recorded by `JobQueue.retry` (the same string)
+    JOB_DISCARDED = "job.discard"  # recorded by `JobQueue.discard`
 
 
 # (HTTP method, declared path) -> the action recorded by a successful call.
@@ -71,4 +76,6 @@ ADMIN_WRITE_AUDIT_ACTIONS: Mapping[tuple[str, str], AuditAction] = {
     ("POST", IMPORT_DRY_RUN_PATH): AuditAction.IMPORT_REQUESTED,
     ("POST", IMPORTS): AuditAction.IMPORT_CONFIRMED,
     ("POST", IMPORT_RETRY_PATH): AuditAction.IMPORT_RETRIED,
+    ("POST", JOB_RETRY_PATH): AuditAction.JOB_RETRIED,
+    ("POST", JOB_DISCARD_PATH): AuditAction.JOB_DISCARDED,
 }

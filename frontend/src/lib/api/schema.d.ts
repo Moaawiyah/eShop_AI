@@ -1255,6 +1255,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job history, newest first (`jobs.read`) */
+        get: operations["admin_jobs_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/jobs/dead-letter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The dead-letter queue: failed jobs that were not discarded (`jobs.read`) */
+        get: operations["admin_jobs_dead_letter"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One job with its attempt history and redacted details (`jobs.read`) */
+        get: operations["admin_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/jobs/{job_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry a failed or partially succeeded job as a new linked job (`jobs.write`) */
+        post: operations["admin_jobs_retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/jobs/{job_id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard a dead-lettered job; the record is kept (`jobs.write`) */
+        post: operations["admin_jobs_discard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/price-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Price changes, newest first, with old and new price in cents (`imports.read`) */
+        get: operations["admin_price_history_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -2513,6 +2615,176 @@ export interface components {
              */
             urgent: components["schemas"]["UrgentProductResponse"][];
         };
+        /** JobAttemptResponse */
+        JobAttemptResponse: {
+            /** Attempt Number */
+            attempt_number: number;
+            /** Worker Id */
+            worker_id: string;
+            /** Outcome */
+            outcome: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Error
+             * @description Redacted, plain text.
+             */
+            error: string | null;
+        };
+        /** JobDetailResponse */
+        JobDetailResponse: {
+            /** Id */
+            id: number;
+            /** Job Type */
+            job_type: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "partially_succeeded" | "failed" | "cancelled";
+            /** Attempts */
+            attempts: number;
+            /** Max Attempts */
+            max_attempts: number;
+            /**
+             * Run At
+             * Format: date-time
+             */
+            run_at: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Dead Lettered At */
+            dead_lettered_at: string | null;
+            /** Discarded At */
+            discarded_at: string | null;
+            /**
+             * Retry Of
+             * @description The job this one is a retry of, if any.
+             */
+            retry_of: number | null;
+            /**
+             * Last Error
+             * @description Redacted, plain text.
+             */
+            last_error: string | null;
+            /**
+             * In Dead Letter Queue
+             * @description Dead-lettered and not discarded.
+             */
+            in_dead_letter_queue: boolean;
+            /** Actor Id */
+            actor_id: number | null;
+            /** Correlation Id */
+            correlation_id: string | null;
+            /**
+             * Payload
+             * @description Redacted; references records by ID.
+             */
+            payload: {
+                [key: string]: unknown;
+            };
+            /**
+             * Result
+             * @description Redacted summary of a finished run.
+             */
+            result: {
+                [key: string]: unknown;
+            } | null;
+            /** Attempt History */
+            attempt_history: components["schemas"]["JobAttemptResponse"][];
+            /**
+             * Retried By
+             * @description Jobs created by retrying this one, oldest first.
+             */
+            retried_by: number[];
+            /**
+             * Import Id
+             * @description The import this job runs (import jobs only).
+             */
+            import_id: number | null;
+            /** Can Retry */
+            can_retry: boolean;
+            /** Can Discard */
+            can_discard: boolean;
+        };
+        /** JobListResponse */
+        JobListResponse: {
+            /** Items */
+            items: components["schemas"]["JobResponse"][];
+            pagination: components["schemas"]["JobPagination"];
+        };
+        /** JobPagination */
+        JobPagination: {
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total Items */
+            total_items: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /** JobResponse */
+        JobResponse: {
+            /** Id */
+            id: number;
+            /** Job Type */
+            job_type: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "partially_succeeded" | "failed" | "cancelled";
+            /** Attempts */
+            attempts: number;
+            /** Max Attempts */
+            max_attempts: number;
+            /**
+             * Run At
+             * Format: date-time
+             */
+            run_at: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Dead Lettered At */
+            dead_lettered_at: string | null;
+            /** Discarded At */
+            discarded_at: string | null;
+            /**
+             * Retry Of
+             * @description The job this one is a retry of, if any.
+             */
+            retry_of: number | null;
+            /**
+             * Last Error
+             * @description Redacted, plain text.
+             */
+            last_error: string | null;
+            /**
+             * In Dead Letter Queue
+             * @description Dead-lettered and not discarded.
+             */
+            in_dead_letter_queue: boolean;
+        };
         /** LivenessResponse */
         LivenessResponse: {
             /**
@@ -2879,6 +3151,53 @@ export interface components {
              * @description ISO 3166-1 alpha-2, e.g. US.
              */
             country_code: string;
+        };
+        /** PriceChangeResponse */
+        PriceChangeResponse: {
+            /** Id */
+            id: number;
+            /** Product Id */
+            product_id: number;
+            /** Sku */
+            sku: string;
+            /**
+             * Product Name
+             * @description Plain text; render as text.
+             */
+            product_name: string;
+            /** Old Price Cents */
+            old_price_cents: number;
+            /** New Price Cents */
+            new_price_cents: number;
+            /** Source */
+            source: string;
+            /**
+             * Simulated
+             * @description True for demo prices from the price simulator.
+             */
+            simulated: boolean;
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+        };
+        /** PriceHistoryListResponse */
+        PriceHistoryListResponse: {
+            /** Items */
+            items: components["schemas"]["PriceChangeResponse"][];
+            pagination: components["schemas"]["PriceHistoryPagination"];
+        };
+        /** PriceHistoryPagination */
+        PriceHistoryPagination: {
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total Items */
+            total_items: number;
+            /** Total Pages */
+            total_pages: number;
         };
         /** PriceRange */
         PriceRange: {
@@ -7479,6 +7798,316 @@ export interface operations {
                 content?: never;
             };
             /** @description Invalid request or unreadable file (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_jobs_list: {
+        parameters: {
+            query?: {
+                status?: ("queued" | "running" | "succeeded" | "partially_succeeded" | "failed" | "cancelled") | null;
+                job_type?: string | null;
+                /** @description Inclusive, UTC (naive = UTC). */
+                from?: string | null;
+                /** @description Exclusive, UTC (naive = UTC). */
+                to?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_jobs_dead_letter: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDetailResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown job (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_jobs_retry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown job (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The job is not in a state that allows this (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_jobs_discard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown job (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The job is not in a state that allows this (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_price_history_list: {
+        parameters: {
+            query?: {
+                product_id?: number | null;
+                source?: string | null;
+                /** @description Only simulated, or only real. */
+                simulated?: boolean | null;
+                /** @description Inclusive, UTC (naive = UTC). */
+                from?: string | null;
+                /** @description Exclusive, UTC (naive = UTC). */
+                to?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceHistoryListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
             422: {
                 headers: {
                     [name: string]: unknown;
