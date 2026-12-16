@@ -2340,7 +2340,7 @@ export interface components {
         ImportErrorListResponse: {
             /** Items */
             items: components["schemas"]["ImportErrorResponse"][];
-            pagination: components["schemas"]["app__modules__imports__schemas__Pagination"];
+            pagination: components["schemas"]["ImportPagination"];
         };
         /** ImportErrorResponse */
         ImportErrorResponse: {
@@ -2368,7 +2368,18 @@ export interface components {
         ImportListResponse: {
             /** Items */
             items: components["schemas"]["ImportResponse"][];
-            pagination: components["schemas"]["app__modules__imports__schemas__Pagination"];
+            pagination: components["schemas"]["ImportPagination"];
+        };
+        /** ImportPagination */
+        ImportPagination: {
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total Items */
+            total_items: number;
+            /** Total Pages */
+            total_pages: number;
         };
         /** ImportResponse */
         ImportResponse: {
@@ -2671,6 +2682,23 @@ export interface components {
             /** Tracking Number */
             tracking_number: string | null;
         };
+        /** Pagination */
+        Pagination: {
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total Items */
+            total_items: number;
+            /** Total Pages */
+            total_pages: number;
+            /**
+             * Total Items Capped
+             * @description True when the keywords matched more products than a search keeps: results, counts and facets then cover only the most relevant matches.
+             * @default false
+             */
+            total_items_capped: boolean;
+        };
         /** PasswordChangeRequest */
         PasswordChangeRequest: {
             /** Current Password */
@@ -2845,7 +2873,7 @@ export interface components {
         ProductListResponse: {
             /** Items */
             items: components["schemas"]["ProductSummary"][];
-            pagination: components["schemas"]["app__modules__catalog__schemas__Pagination"];
+            pagination: components["schemas"]["Pagination"];
             facets: components["schemas"]["Facets"];
         };
         /** ProductRef */
@@ -3310,34 +3338,6 @@ export interface components {
         WishlistResponse: {
             /** Items */
             items: components["schemas"]["WishlistEntry"][];
-        };
-        /** Pagination */
-        app__modules__catalog__schemas__Pagination: {
-            /** Page */
-            page: number;
-            /** Page Size */
-            page_size: number;
-            /** Total Items */
-            total_items: number;
-            /** Total Pages */
-            total_pages: number;
-            /**
-             * Total Items Capped
-             * @description True when the keywords matched more products than a search keeps: results, counts and facets then cover only the most relevant matches.
-             * @default false
-             */
-            total_items_capped: boolean;
-        };
-        /** Pagination */
-        app__modules__imports__schemas__Pagination: {
-            /** Page */
-            page: number;
-            /** Page Size */
-            page_size: number;
-            /** Total Items */
-            total_items: number;
-            /** Total Pages */
-            total_pages: number;
         };
     };
     responses: never;

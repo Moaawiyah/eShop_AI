@@ -138,7 +138,7 @@ flowchart TB
 
   boot["main.py and bootstrap<br/>composition root"]:::proposed
   api["api/<br/>routers assembly, dependencies, middleware, errors"]:::approved
-  modules["modules/<br/>auth, users, catalog, inventory, cart,<br/>orders, payments, admin, ai"]:::approved
+  modules["modules/<br/>auth, users, catalog, inventory, cart,<br/>orders, payments, admin, imports, ai"]:::approved
   integ["integrations/<br/>http, product_data, storage, llm, aws, jira, mcp"]:::approved
   platform["platform/<br/>gatekeeper, jobs, scheduler, audit, flags,<br/>notifications, resilience, watchdog"]:::approved
   db["database/<br/>PostgreSQL sessions, Redis client, migrations"]:::approved
@@ -176,6 +176,7 @@ flowchart LR
   admin --> orders
   admin --> users
   admin --> auth
+  imports["imports"]:::approved --> catalog
   ai["ai"]:::approved --> catalog
   ai --> inventory
 ```
@@ -551,7 +552,8 @@ which runs in CI from SHOP-017.
 |---|---|---|---|
 | auth | Implemented (SHOP-031, SHOP-040): registration, sign-in/out, sessions (customer and staff kinds), CSRF tokens, password policy and hashing, `require_permission` authorization | sessions (Redis, ADR-0012) | users |
 | users | Accounts implemented (SHOP-031); profile and saved addresses implemented (SHOP-038, `AddressBook`; the `/me` routes live in `app.api.profile` because users may not import auth); back-office role assignments implemented (SHOP-040, `UserRoles`) | users, roles, user_roles, addresses | (none) |
-| catalog | Categories, brands, attribute schemas, products, specifications, images, demo reviews, search and facets, price history, product imports | categories, brands, products, specs, images, product_reviews, price_history, import_jobs | inventory |
+| catalog | Categories, brands, attribute schemas, products, specifications, images, demo reviews, search and facets, back-office administration; (SHOP-055) price history and the public import interface `CatalogImportWriter` (plan without writing, idempotent upsert by source and external ID, GTIN then brand + MPN duplicate rules, one `price_history` row per price change) | categories, brands, products, specs, images, product_reviews, price_history | inventory |
+| imports | Implemented (SHOP-055): CSV and JSON upload with streamed size limit and type checks, dry run (row errors, duplicate report, nothing written), confirmation that enqueues the `import_products` job, the job handler (per-batch transactions, counts, per-row errors, `partially_succeeded`), history, error export (CSV with formula neutralization), retry as a linked attempt. Router `/api/v1/admin/imports` with `imports.read`/`imports.write`; mounted by `app.api.router`, handler registered in `app.handlers`. Uses only the public catalog interface and the audit action constants of admin | import_files, import_jobs, import_job_errors | catalog |
 | inventory | Stock levels, availability categories and (SHOP-037, SHOP-038) the movement ledger with `lock_and_check` / `decrement_for_order` / `restock_for_order` for checkout and cancellation; low-stock thresholds; (SHOP-043) `StockAdministration`, the only exit for exact counts, used by the back office | inventory_items, inventory_movements | (none) |
 | cart | Implemented (SHOP-036): guest and customer carts, wishlist, cart merge on sign-in (through the auth sign-in hook, registered in `app.bootstrap`; auth never imports cart), server-side totals | carts, cart_items, wishlist_items | catalog, inventory |
 | orders | Implemented (SHOP-037, SHOP-038): checkout in one transaction with idempotency, order state machine, history, simulated tracking timeline, customer cancellation with restock | orders, order_items, order_status_events | cart, catalog, inventory, payments |
@@ -559,9 +561,12 @@ which runs in CI from SHOP-017.
 | admin | Implemented (SHOP-040, SHOP-041, SHOP-042, SHOP-043, SHOP-044): `/api/v1/admin` router, role management (grant, revoke, last-administrator rule), audit search, product and category administration (`CatalogAdministration` records the audit entry and commits; the catalog module's `ProductAdministration` and `CategoryAdministration` never commit) and inventory administration (overview, adjustments, movement history, thresholds), order search and transitions and customer management (SHOP-044); later dashboard use cases. Every route declares a permission; every write is mapped to an audit action | (none) | auth, catalog, inventory, orders, users |
 | ai | Shopping assistant, later DevOps assistant, MCP tool definitions, evaluation hooks | assistant session state | catalog, inventory |
 
-The module call graph (section 2.3) is acyclic. Product imports live in
-`catalog` because they write catalog data; import execution uses
-`platform` jobs.
+The module call graph (section 2.3) is acyclic. Product imports live in their own
+`imports` module (SHOP-055): it validates files and runs the job, but writes catalog data only
+through `CatalogImportWriter`, so no module touches another's tables. import-linter contracts
+keep `imports` on the public catalog interface (and admin's audit constants) and forbid any
+module from depending on `imports`; only the composition root (`app.api.router`,
+`app.handlers`, `app.model_registry`) wires it. Import execution uses `platform` jobs.
 
 ### 3.4 API Boundaries
 
@@ -747,6 +752,8 @@ policy, adapters) once and closes the client on shutdown.
   `check` before every request attempt and makes no request on a deny.
   The default `EnabledProvidersPolicy` denies unless the external-sources
   flag is on and the provider is listed; `DenyAllPolicy` denies everything.
+  Since SHOP-054 the composition root wires the Gatekeeper (below) as the
+  client's policy instead of `EnabledProvidersPolicy`.
 - **Contract tests:** `backend/tests/integrations/contract.py` holds the
   suites every `product_data` and `storage` adapter must pass; recorded and
   synthetic fixtures live in `backend/tests/fixtures/`.
@@ -779,7 +786,7 @@ infrastructure capability (FR-PLAT-016).
 
 | Component | Responsibility | Interface (illustrative) | Built on | Status, milestone |
 |---|---|---|---|---|
-| Gatekeeper | Inbound rate limits, outbound provider quotas, AI token budgets, fallback decisions | `check(policy, key, cost)` returns allow or deny with retry time; `record(policy, key, usage)` | Redis counters; rate-limiting library for HTTP middleware | Approved, inbound limits M3, consolidated M5 |
+| Gatekeeper | Inbound rate limits, outbound provider quotas, AI token budgets, fallback decisions | `check(policy, key, cost)` returns allow or deny with retry time; `record(policy, key, usage)` | Redis counters; rate-limiting library for HTTP middleware | Implemented: inbound limits M3; outbound quotas, spending budgets, concurrency, AI token budgets and fallbacks M5 (SHOP-054, see below) |
 | Watchdog | Aggregates dependency health, queue and DLQ depth, schedule lag; exposes status and metrics | `register_check(name, check, critical)`; `status()` | Readiness endpoint, Prometheus metrics, Kubernetes probes, Alertmanager | Proposed, basic health M1, full M8 |
 | Background workers | Execute asynchronous jobs with persisted state | `JobQueue.enqueue(session, job_type, payload, idempotency_key, run_at, actor_id, retry_of)`, `get`, `list_jobs`, `list_dead_lettered`, `retry`, `discard`, `cancel`; `JobRegistry`; `Worker` | PostgreSQL-backed runner ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)); tables `jobs`, `job_attempts` (migration 0016); `SELECT ... FOR UPDATE SKIP LOCKED` claims with a lease and reclaim of expired leases | Implemented, SHOP-052 (`app/platform/jobs/`, `python -m app.worker`, Compose `worker`) |
 | Scheduler | Declarative schedules with single execution | `ScheduleSpec` list built in `app/handlers.py`; `SCHEDULE_*_ENABLED` flag per schedule | Unique schedule-slot rows (`job_schedule_slots`, unique `(schedule_name, slot_start)`) inserted together with the enqueued job in one transaction ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)) | Implemented, SHOP-052; first schedules: `session-cleanup` and `guest-cart-cleanup` |
@@ -789,6 +796,26 @@ infrastructure capability (FR-PLAT-016).
 | Retry management | Shared bounded retry policies | `RetryPolicy`: attempts (default 5), total duration, full-jitter exponential back-off; `TransientJobError` retries, `PermanentJobError` dead-letters | `app/platform/jobs/retry.py` (injectable clock and random source) | Implemented for jobs, SHOP-052; HTTP retry is SHOP-053 |
 | Dead-letter handling | Hold exhausted jobs; inspect, retry or discard with audit | `list_dead_lettered()`, `retry(job_id, actor_id)` (new job linked by `retry_of`), `discard(job_id, actor_id)`; both audited | A dead-lettered job is `failed` with `dead_lettered_at`; `discarded_at` hides it from the DLQ view | Data model and API implemented, SHOP-052; admin UI is SHOP-056 |
 | Circuit breakers | Stop calling failing providers temporarily | per-provider state: closed, open, half-open | Library, only when justified | Proposed, ADV M5 |
+
+**Gatekeeper (SHOP-054, `backend/app/platform/gatekeeper/`).** `Gatekeeper`
+implements `OutboundPolicy` and ENFORCES: `check(provider, operation, cost)`
+returns `Decision(allowed, reason, retry_after_seconds, fallback)`; the shared
+HTTP client raises `PolicyDeniedError` before any request on a deny, and
+`record` frees the concurrency slot (also after errors). Denials: external flag
+off, unknown or disabled provider, operation not allowed, request quota
+(minute, hour, day, UTC windows), spending budget (integer cents per day and
+month), concurrency limit, Gatekeeper unavailable. One Lua script checks every
+limit and charges them atomically (no overshoot under parallel calls); counters
+use `eshop:gk:` keys (inside the Redis ACL prefix); concurrency slots expire
+after a TTL. Outbound and AI checks fail closed when Redis is unavailable.
+`check_tokens(scope, estimated)` reserves AI tokens against per-request,
+per-session and daily budgets; `record_tokens(scope, actual, reserved=...)`
+settles them (interface for M6; no LLM in M5). `apply_fallback` runs the
+caller's handler for the hint (`cached`, `mock`, `skip`, `degraded_message`).
+`InboundLimits` is a facade over the existing ADR-0014 rate limiter (same
+counters and fail modes) listing every inbound limit. Policies come only from
+typed settings, so request input cannot raise a budget. Not yet built:
+consumption view for operators (FR-PLAT-005, ADV).
 
 **Three distinct control planes:**
 
@@ -1436,7 +1463,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | Cart and wishlist (implemented, SHOP-036) | `/api/v1/cart`, `/api/v1/me/wishlist` | `GET /cart` (empty without a session or cart; never creates a session), `PUT /cart/items/{product_id}` `{quantity}` (sets the quantity; `409 insufficient_stock` without counts, `422 invalid_quantity` above `CART_MAX_QUANTITY_PER_ITEM`, `404` for inactive products), `DELETE /cart/items/{product_id}`, `POST /cart/acknowledge-changes`; wishlist: `GET /me/wishlist`, `PUT`/`DELETE /me/wishlist/{product_id}`, `POST /me/wishlist/{product_id}/move-to-cart`. Operation IDs `cart_*` and `wishlist_*`; responses carry per-line notices (`price_changed`, `availability_changed`, `unavailable`), `subtotal_cents`, `item_count` and `shipping_options` (`method`, `price_cents`, `total_cents` per shipping method, from the checkout's own rate function; send the chosen `total_cents` as `expected_total_cents`; empty for an empty cart); a wishlist holds at most `WISHLIST_MAX_ITEMS` products (`409 wishlist_full`), and `Cache-Control: no-store`. Clients never send prices (unknown fields are rejected). `product_id` is also part of the catalog product summary | Cart: guest or customer; wishlist: customer |
 | Orders | `/api/v1/orders` | `POST /orders` (implemented, SHOP-037, operation ID `orders_place`: header `Idempotency-Key` 16 to 64 characters of `A-Za-z0-9_-`; body `shipping_address`, `shipping_method` `standard\|express`, `payment_outcome` `approved\|declined\|processing_error`, `expected_total_cents`; `201` new order, also when the simulated payment failed (`status: payment_failed`), `200` for an identical repeated submission, `409` `cart_empty`, `cart_changed`, `out_of_stock` or `idempotency_key_reused`); implemented (SHOP-038): `address_id` (a saved address) instead of `shipping_address`, `GET /orders` (own orders, newest first; `page`, `page_size` up to 50; `orders_list`), `GET /orders/{order_number}` (`orders_get`: items, simulated tracking number and a `timeline` of recorded events plus projected, `simulated: true` steps; another customer's or an unknown number is `404 order_not_found`, never 403), `POST /orders/{order_number}/cancel` (`orders_cancel`: from `pending_payment`, `paid` or `processing`; paid and processing orders are restocked in the same transaction; otherwise `409 invalid_transition`) | Customer |
 | Assistant | `/api/v1/assistant` | `POST /assistant/messages` | Guest or customer, rate limited |
-| Admin | `/api/v1/admin` | `/products` (implemented, SHOP-042: `GET` list with `q`, `status`, `category_id`, `brand`, `page`, `page_size`; `GET /{id}` with exact stock; `POST`; `PATCH /{id}`; `POST /{id}/status`), `/categories` (implemented, SHOP-042: `GET` tree; `POST`; `PATCH /{id}`; `POST /{id}/move`, `/archive`, `/restore`; `PUT /{id}/attributes`), `/brands` (implemented, `GET`), `/inventory` (implemented, SHOP-043: `GET /inventory?q&status&page`, `GET /inventory/movements`, `GET /inventory/{product_id}/movements`, `POST /inventory/{product_id}/adjustments`, `PUT /inventory/{product_id}/low-stock-threshold`), `/orders` (implemented, SHOP-044), `/orders/{order_number}` (implemented), `/orders/{order_number}/transitions` (implemented, `POST`), `/customers` (implemented, masked list), `/customers/{user_id}` (implemented), `/customers/{user_id}/disable` and `/enable` (implemented, `POST`), `/imports`, `/jobs`, `/dead-letters`, `/audit` (implemented), `/users` and `/users/{id}/roles/{role}` (implemented), `/dashboard` (implemented, SHOP-045; section 8.1), `/analytics` (implemented, SHOP-050; section 8.2) | Back-office roles |
+| Admin | `/api/v1/admin` | `/products` (implemented, SHOP-042: `GET` list with `q`, `status`, `category_id`, `brand`, `page`, `page_size`; `GET /{id}` with exact stock; `POST`; `PATCH /{id}`; `POST /{id}/status`), `/categories` (implemented, SHOP-042: `GET` tree; `POST`; `PATCH /{id}`; `POST /{id}/move`, `/archive`, `/restore`; `PUT /{id}/attributes`), `/brands` (implemented, `GET`), `/inventory` (implemented, SHOP-043: `GET /inventory?q&status&page`, `GET /inventory/movements`, `GET /inventory/{product_id}/movements`, `POST /inventory/{product_id}/adjustments`, `PUT /inventory/{product_id}/low-stock-threshold`), `/orders` (implemented, SHOP-044), `/orders/{order_number}` (implemented), `/orders/{order_number}/transitions` (implemented, `POST`), `/customers` (implemented, masked list), `/customers/{user_id}` (implemented), `/customers/{user_id}/disable` and `/enable` (implemented, `POST`), `/imports` (implemented, SHOP-055: `POST /imports/dry-runs?filename&source` with the raw file as body (`text/csv` or `application/json`), `POST /imports` to confirm an upload, `GET /imports?status&source&page`, `GET /imports/{id}`, `GET /imports/{id}/errors`, `GET /imports/{id}/errors.csv`, `POST /imports/{id}/retry`), `/jobs`, `/dead-letters`, `/audit` (implemented), `/users` and `/users/{id}/roles/{role}` (implemented), `/dashboard` (implemented, SHOP-045; section 8.1), `/analytics` (implemented, SHOP-050; section 8.2) | Back-office roles |
 | Operations (ADV) | `/api/v1/ops` | `POST /ops/assistant/messages`, `GET /ops/incidents/{id}/draft` | DevOps operator |
 
 ### 8.1 Dashboard Metrics (SHOP-045, FR-ADM-012)

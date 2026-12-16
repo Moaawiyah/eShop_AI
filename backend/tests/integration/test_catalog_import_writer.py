@@ -1,4 +1,4 @@
-"""The public catalog import interface: plan, apply, price history (SHOP-055, FR-IMP-005/006/010)."""
+"""The public catalog import interface: plan, apply, price history (SHOP-055, FR-IMP-005/010)."""
 
 from __future__ import annotations
 
@@ -81,7 +81,8 @@ async def test_creating_stores_provenance_stock_specs_and_an_image(
     database: Database, clean_tables: Engine
 ) -> None:
     (created,) = await apply(database, upsert(1, image=IMAGE, status="active"))
-    assert created.action is ImportAction.CREATED and created.product_id
+    assert created.action is ImportAction.CREATED
+    assert created.product_id
     rows = fetch(
         clean_tables,
         "SELECT source, external_id, status, last_synced_at, sku FROM products",

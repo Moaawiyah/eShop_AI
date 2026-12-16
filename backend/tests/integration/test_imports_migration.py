@@ -65,8 +65,10 @@ def test_only_one_original_import_per_file_but_retries_may_share_it(clean_tables
         ).scalar_one()
         file_id = conn.execute(
             text(
-                "INSERT INTO import_files (sha256, filename, file_format, source, size_bytes, content,"
-                " uploaded_by, summary) VALUES ('h', 'f.csv', 'csv', 's', 1, decode('78', 'hex'), :u, '{}') RETURNING id"
+                "INSERT INTO import_files (sha256, filename, file_format, source, size_bytes,"
+                " content, uploaded_by, summary)"
+                " VALUES ('h', 'f.csv', 'csv', 's', 1, decode('78', 'hex'), :u, '{}')"
+                " RETURNING id"
             ),
             {"u": user},
         ).scalar_one()
@@ -83,7 +85,8 @@ def test_only_one_original_import_per_file_but_retries_may_share_it(clean_tables
                 conn.execute(
                     text(
                         "INSERT INTO import_jobs (job_id, file_id, requested_by, source, filename,"
-                        " sha256, status, retry_of) VALUES (:j, :f, :u, 's', 'f.csv', 'h', 'queued', :r)"
+                        " sha256, status, retry_of)"
+                        " VALUES (:j, :f, :u, 's', 'f.csv', 'h', 'queued', :r)"
                         " RETURNING id"
                     ),
                     {"j": job, "f": file_id, "u": user, "r": retry_of},

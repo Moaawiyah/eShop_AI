@@ -64,9 +64,9 @@ export function ImportUpload() {
     }
   }
 
-  const importable =
+  const unchanged =
     report !== null &&
-    report.summary.would_create + report.summary.would_update > 0;
+    report.summary.would_create + report.summary.would_update === 0;
 
   return (
     <div className="space-y-6">
@@ -130,15 +130,16 @@ export function ImportUpload() {
             <Button
               type="button"
               size="lg"
-              disabled={!importable || busy}
+              disabled={report?.summary.total_rows === 0 || busy}
               aria-busy={phase === "confirming"}
               onClick={() => void confirm()}
             >
               {phase === "confirming" ? "Starting…" : "Confirm import"}
             </Button>
-            {!importable ? (
+            {unchanged ? (
               <span className="text-sm text-muted-foreground">
-                Nothing to create or update.
+                Nothing would be created or updated; confirming records the run
+                only.
               </span>
             ) : null}
           </div>

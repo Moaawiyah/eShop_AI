@@ -17,7 +17,7 @@ class Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class Pagination(Model):
+class ImportPagination(Model):
     page: int
     page_size: int
     total_items: int
@@ -100,7 +100,7 @@ class ImportDetailResponse(ImportResponse):
 
 class ImportListResponse(Model):
     items: list[ImportResponse]
-    pagination: Pagination
+    pagination: ImportPagination
 
 
 class ImportErrorResponse(RowIssueResponse):
@@ -109,4 +109,4 @@ class ImportErrorResponse(RowIssueResponse):
 
 class ImportErrorListResponse(Model):
     items: list[ImportErrorResponse]
-    pagination: Pagination
+    pagination: ImportPagination

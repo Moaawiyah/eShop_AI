@@ -16,10 +16,10 @@ from app.integrations.http.client import HttpClient, HttpLimits
 from app.integrations.http.retry import RetryPolicy
 from app.integrations.http.ssrf import SsrfGuard
 from app.integrations.http.transport import build_transport
-from app.integrations.policy import EnabledProvidersPolicy
 from app.integrations.product_data.port import ProductDataSource
 from app.integrations.registry import build_product_data, build_storage
 from app.integrations.storage.port import ObjectStorage
+from app.platform.gatekeeper import Gatekeeper, GatekeeperConfig, InboundLimits
 from app.platform.outbound_policy import OutboundPolicy
 
 
@@ -64,11 +64,13 @@ def build_http_client(
 
 
 def wire_integrations(app: FastAPI, settings: Settings) -> None:
-    """Create the SDK components (no connection is opened until a request is made)."""
-    policy = EnabledProvidersPolicy(
-        settings.integration_enabled_providers,
-        external_sources_enabled=settings.feature_external_product_sources,
-    )
+    """Create the SDK components (no connection is opened until a request is made).
+
+    The Gatekeeper is the HTTP client's policy: external calls stay denied unless the
+    external-sources flag, the provider policy and the provider list all allow them."""
+    policy = Gatekeeper(app.state.redis, GatekeeperConfig.from_settings(settings))
+    app.state.gatekeeper = policy  # outbound quotas and AI token budgets (fail closed)
+    app.state.inbound_limits = InboundLimits(app.state.rate_limiter, app.state.rate_rules)
     app.state.integrations = Integrations(
         http=build_http_client(settings, policy),
         policy=policy,

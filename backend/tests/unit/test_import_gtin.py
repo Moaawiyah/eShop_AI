@@ -24,7 +24,7 @@ def test_valid_gtins_of_every_length(value: str) -> None:
         "123456789012345",  # 15 digits
         "40063813339A1",
         "",
-        "４００６３８１３３３９３１",  # full-width digits are not ASCII
+        "\uff14\uff10\uff10\uff16\uff13\uff18\uff11\uff13\uff13\uff13\uff19\uff13\uff11",
         " 4006381333931",
     ],
 )

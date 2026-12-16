@@ -52,7 +52,7 @@ async def test_ten_thousand_valid_records_import_at_the_required_rate(
     )
     rate = RECORDS / seconds * 60
     with capsys.disabled():
-        print(f"\nAC-026: {RECORDS} records in {seconds:.1f}s = {rate:,.0f} records/minute")
+        print(f"\nAC-026: {RECORDS} records in {seconds:.1f}s = {rate:,.0f} records/minute")  # noqa: T201
     assert product_count(clean_tables) == RECORDS
     assert scalar(clean_tables, "SELECT status FROM import_jobs") == "succeeded"
     assert rate >= MINIMUM_PER_MINUTE

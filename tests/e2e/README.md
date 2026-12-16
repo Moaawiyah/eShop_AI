@@ -34,7 +34,8 @@ limit up front, so never sign in many clients in parallel (`apiShoppers` signs i
 | `admin-audit` | AW-07: filter by actor, action, target and UTC range, before and after values, filters kept in the URL; AC-020: exactly one entry per UI write (product create, stock adjust, order transition, role grant) and no secret values |
 | `admin-accounts` | Role grant and revocation (the grant revokes the old session), account disable and re-enable |
 | `admin-security` | AC-019: 403 for a customer on admin reads and CSRF-valid writes, 401 anonymous, the not-authorized view, redirect to sign-in |
-| `admin-a11y` | axe on 13 admin pages in the light and dark theme |
+| `admin-imports` | AW-02/AW-03 (SHOP-055): CSV upload with an invalid row and a duplicate, dry run lists them and writes nothing, confirm, the worker's job ends `partially_succeeded`, the same file again creates 0; a failed import is retried as a linked attempt. Needs the `worker` service (part of the default stack) |
+| `admin-a11y` | axe on the admin pages (including imports) in the light and dark theme |
 | `admin-responsive` | No page overflow at 360 px and 1280 px (tables scroll in their own region), collapsible sidebar (desktop), keyboard drawer (mobile) |
 
 `admin-products`, `admin-orders` and `admin-responsive` also run in the `mobile` project.

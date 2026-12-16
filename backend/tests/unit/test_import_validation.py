@@ -125,7 +125,8 @@ def test_images_need_licence_attribution_and_an_allowed_host() -> None:
     assert "image_url" in issues_of(image_url=url)
     ok = validate(image_url=url, image_license="CC-BY", image_attribution="Someone")
     assert isinstance(ok, ProductUpsert)
-    assert ok.image is not None and ok.image.alt_text == "Laptop"
+    assert ok.image is not None
+    assert ok.image.alt_text == "Laptop"
     other = issues_of(
         image_url="https://evil.example.org/a.png", image_license="x", image_attribution="y"
     )
@@ -148,7 +149,8 @@ def test_text_is_stored_as_plain_text_without_interpretation() -> None:
 
 
 def test_sources_must_be_slugs_and_not_reserved() -> None:
-    assert valid_source("file-import") and valid_source("partner_feed-2")
+    assert valid_source("file-import")
+    assert valid_source("partner_feed-2")
     assert not any(valid_source(s) for s in ("admin", "demo", "perf", "A", "x", "Bad Name", "a/b"))
 
 

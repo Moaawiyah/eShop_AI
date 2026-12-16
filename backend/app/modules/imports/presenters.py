@@ -12,16 +12,16 @@ from app.modules.imports.schemas import (
     DryRunSummary,
     ImportCounts,
     ImportErrorResponse,
+    ImportPagination,
     ImportResponse,
-    Pagination,
     RowIssueResponse,
 )
 
 MAX_REASON = 300
 
 
-def pagination(page: int, page_size: int, total: int) -> Pagination:
-    return Pagination(
+def pagination(page: int, page_size: int, total: int) -> ImportPagination:
+    return ImportPagination(
         page=page, page_size=page_size, total_items=total, total_pages=ceil(total / page_size)
     )
 
