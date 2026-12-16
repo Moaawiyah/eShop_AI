@@ -1676,8 +1676,14 @@ flowchart TD
 - Rate limits are charged in stages: session and client IP first, the global per-minute ceiling only for
   requests those allowed, so a flooding client cannot exhaust it for others; limited requests never
   reach the Gatekeeper token reservations.
-- Trade-offs and limits of the design: guests behind one NAT share one token budget and one per-IP
-  allowance (the key is the hashed client IP; signed-in users are keyed by user ID). The 30 s timeout
+- Trade-offs and limits of the design: the Gatekeeper token budget is per real session (the hashed
+  user ID when signed in, else the hashed session ID), so guests behind one NAT never share it, and its
+  Redis keys expire after 24 hours. Rotating guest sessions to reset it is bounded by the per-IP request
+  limit (120 per hour) times the bounded cost of a turn (at most three provider calls, each at most
+  `AI_TOKENS_PER_REQUEST`, so at most 1,440,000 reserved tokens per address per hour, far less settled)
+  and by the global `AI_TOKENS_PER_DAY` budget; the per-IP window key expires with its window.
+  The token settings have intentional upper bounds (request 1,000,000, session 10,000,000, day
+  1,000,000,000) that stop start-up when exceeded (`.env.example`). The 30 s timeout
   applies to each provider call; the whole turn has a deadline of four times that (120 s by default).
   Conversations of sessions revoked elsewhere (password change, revoke) become unreachable and expire
   by their TTL; sign-out and sign-in erase the session's own. The budget keys are plain SHA-256 hashes,

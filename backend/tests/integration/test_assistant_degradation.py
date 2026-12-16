@@ -261,3 +261,21 @@ async def test_a_failing_observer_never_breaks_a_reply(
     assert response.json()["mode"] == "assistant"
     assert "observer failed (RuntimeError)" in caplog.text
     assert "secret detail" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "I need a laptop for video editing under $1,500",
+        "looking for a good laptop with a great screen",
+        "show me some headphones",
+    ],
+)
+async def test_the_fallback_still_returns_cards_for_typical_shopping_sentences(
+    database_settings: Settings, catalog: None, message: str
+) -> None:
+    async with assistant_app(
+        database_settings, ai_tokens_per_request=100, ai_max_output_tokens=50
+    ) as (_, client, _llm):
+        body = (await ask(client, message)).json()
+    assert_fallback(body, "budget_exhausted")  # at least one card, from the keyword search

@@ -119,46 +119,75 @@ async def test_the_global_ceiling_limits_all_clients_together(
     assert codes == [200, 200, 429]
 
 
-async def test_the_token_budget_key_survives_session_rotation() -> None:
+async def test_the_token_budget_key_is_the_real_session_or_the_user() -> None:
     guest_a = Requester.of("session-1", "198.51.100.7", None)
-    guest_b = Requester.of("session-2", "198.51.100.7", None)  # rotated session, same address
-    other = Requester.of("session-3", "198.51.100.8", None)
+    guest_b = Requester.of("session-2", "198.51.100.7", None)  # same address, another guest
     user_a = Requester.of("session-4", "198.51.100.7", 42)
     user_b = Requester.of("session-5", "198.51.100.99", 42)  # signed in elsewhere, same user
-    assert guest_a.budget_key == guest_b.budget_key != other.budget_key
+    assert guest_a.budget_key != guest_b.budget_key  # guests behind one address stay independent
     assert user_a.budget_key == user_b.budget_key != guest_a.budget_key
     for who in (guest_a, user_a):  # hashed: no address, user ID or session in the key
         assert "198.51.100.7" not in who.budget_key
-        assert "42" not in who.budget_key
+        assert "session-1" not in who.budget_key
         assert len(who.budget_key) == 32
 
 
-async def test_the_provider_budget_is_charged_to_the_hashed_key_not_the_session(
+async def test_two_guest_sessions_from_one_address_have_independent_session_budgets(
     database_settings: Settings,
 ) -> None:
-    seen: list[str | None] = []
+    address = random_ip()
+    async with assistant_app(
+        database_settings, ai_tokens_per_session=4500, ai_tokens_per_request=4000
+    ) as (app, _client, _llm):
+        modes = []
+        async with second_client(app, address) as first:
+            for _ in range(12):  # until this session's own budget runs out
+                modes.append((await ask(first, "a laptop under $1,000")).json())
+                if modes[-1]["mode"] == "keyword_fallback":
+                    break
+        async with second_client(app, address) as second:
+            fresh = (await ask(second, "a laptop under $1,000")).json()
+    assert modes[-1]["fallback_reason"] == "budget_exhausted"
+    assert fresh["fallback_reason"] is None  # the other guest on the same address is unaffected
+    assert len(modes) > 1  # the first guest really used several turns before running out
 
-    class Spy:
-        provider, model = "mock", "spy"
 
-        async def generate_structured(self, schema, system, messages, *, scope, **_):  # type: ignore[no-untyped-def]
-            seen.append(scope.session_id)
-            raise RuntimeError("stop")
+async def test_rotating_sessions_cannot_outrun_the_per_ip_request_limit(
+    database_settings: Settings,
+) -> None:
+    address = random_ip()
+    async with assistant_app(database_settings, rate_limit_assistant_per_ip_per_hour=4) as (
+        app,
+        _client,
+        _llm,
+    ):
+        codes = []
+        for _ in range(6):  # a new guest session, so a new token budget, every time
+            async with second_client(app, address) as fresh:
+                codes.append((await ask(fresh, "a laptop under $1,000")).status_code)
+    assert codes == [200, 200, 200, 200, 429, 429]
 
-        async def aclose(self) -> None:
-            return None
 
-    from tests.integration.assistant_support import use_port
+async def test_budget_and_rate_keys_expire(database_settings: Settings) -> None:
+    import hashlib
+
+    from app.database.redis import redis_key
+    from app.modules.auth.sessions import hash_token
+    from app.platform.rate_limit import RateLimiter
 
     address = random_ip()
     async with assistant_app(database_settings) as (app, _client, _llm):
-        use_port(app, Spy())
-        for _ in range(2):  # two guest sessions, one address
-            async with second_client(app, address) as fresh:
-                await ask(fresh, "a laptop under $1,000")
-    assert len(seen) == 2
-    assert seen[0] == seen[1]
-    assert address not in str(seen)
+        async with second_client(app, address) as guest:
+            await ask(guest, "a laptop under $1,000")
+            session_hash = hash_token(guest.cookies["eshop_session"])
+        budget_key = Requester.of(session_hash, address, None).budget_key
+        digest = hashlib.sha256(budget_key.encode()).hexdigest()[:32]
+        redis = app.state.redis.client
+        budget_ttl = await redis.ttl(redis_key("gk", "ai", "mock", "session", digest))
+        rule = app.state.rate_rules.assistant_ip
+        rate_ttl = await redis.ttl(RateLimiter._keys(rule, address)[0])
+    assert 0 < budget_ttl <= 86_400  # the session budget is kept for at most a day
+    assert 0 < rate_ttl <= rule.window_seconds  # the per-IP window is bounded too
 
 
 async def test_one_flooding_address_does_not_consume_the_global_ceiling(
