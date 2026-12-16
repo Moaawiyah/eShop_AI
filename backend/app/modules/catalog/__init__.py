@@ -7,6 +7,7 @@ admin module (they never commit: the caller audits and commits); request and res
 in `admin_schemas` and `admin_views`. The import interface (SHOP-055) is `CatalogImportWriter`
 with the types in `import_models` and `ImportDirectory` (category and specification checks);
 price synchronization (SHOP-059) uses `CatalogPriceSync`.
+`PriceHistoryReader` (SHOP-056) reads `price_history` for the back office.
 """
 
 from app.modules.catalog.admin_categories import CategoryAdministration
@@ -18,6 +19,12 @@ from app.modules.catalog.import_directory import (
 )
 from app.modules.catalog.import_writer import CatalogImportWriter
 from app.modules.catalog.lookup import CatalogLookup, ProductInfo
+from app.modules.catalog.price_history import (
+    PriceChange,
+    PriceChangePage,
+    PriceHistoryFilters,
+    PriceHistoryReader,
+)
 from app.modules.catalog.price_sync import (
     CatalogPriceSync,
     PriceChangedError,
@@ -32,6 +39,10 @@ __all__ = [
     "CategoryAdministration",
     "ImportCategory",
     "ImportDirectory",
+    "PriceChange",
+    "PriceChangePage",
+    "PriceHistoryFilters",
+    "PriceHistoryReader",
     "PriceChangedError",
     "ProductAdministration",
     "ProductInfo",

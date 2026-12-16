@@ -34,7 +34,7 @@ PRD_INTENT: dict[Role, frozenset[str]] = {
             "audit.read_own",
         }
     ),
-    Role.DEVOPS_OPERATOR: frozenset({"ops.read", "ops.ai"}),
+    Role.DEVOPS_OPERATOR: frozenset({"ops.read", "ops.ai", "jobs.read"}),  # PRD 5: R only
 }
 
 
@@ -51,7 +51,12 @@ def test_only_the_administrator_holds_the_sensitive_permissions(role: Role) -> N
 
 
 def test_devops_gets_no_customer_order_catalog_dashboard_or_audit_access() -> None:
-    assert ROLE_PERMISSIONS[Role.DEVOPS_OPERATOR] == {P.OPS_READ, P.OPS_AI}
+    assert ROLE_PERMISSIONS[Role.DEVOPS_OPERATOR] == {P.OPS_READ, P.OPS_AI, P.JOBS_READ}
+
+
+def test_only_the_administrator_can_change_jobs() -> None:
+    writers = {role for role, held in ROLE_PERMISSIONS.items() if P.JOBS_WRITE in held}
+    assert writers == {Role.ADMINISTRATOR}
 
 
 def test_multiple_roles_give_the_union() -> None:

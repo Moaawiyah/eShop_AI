@@ -28,6 +28,9 @@ IMPORT_RETRY_PATH = f"{IMPORTS}/{{import_id}}/retry"
 PRICE_SYNC = f"{ADMIN_PREFIX}/price-sync"
 PRICE_SYNC_RUNS = f"{PRICE_SYNC}/runs"
 PRICE_APPROVAL = f"{PRICE_SYNC}/approvals/{{approval_id}}"
+JOBS = f"{ADMIN_PREFIX}/jobs"
+JOB_RETRY_PATH = f"{JOBS}/{{job_id}}/retry"
+JOB_DISCARD_PATH = f"{JOBS}/{{job_id}}/discard"
 
 
 class AuditAction(StrEnum):
@@ -54,6 +57,8 @@ class AuditAction(StrEnum):
     PRICE_SYNC_REQUESTED = "price_sync.requested"  # "run now" (SHOP-059)
     PRICE_CHANGE_APPROVED = "price_change.approved"
     PRICE_CHANGE_REJECTED = "price_change.rejected"
+    JOB_RETRIED = "job.retry"  # recorded by `JobQueue.retry` (the same string)
+    JOB_DISCARDED = "job.discard"  # recorded by `JobQueue.discard`
 
 
 # (HTTP method, declared path) -> the action recorded by a successful call.
@@ -80,4 +85,6 @@ ADMIN_WRITE_AUDIT_ACTIONS: Mapping[tuple[str, str], AuditAction] = {
     ("POST", PRICE_SYNC_RUNS): AuditAction.PRICE_SYNC_REQUESTED,
     ("POST", f"{PRICE_APPROVAL}/approve"): AuditAction.PRICE_CHANGE_APPROVED,
     ("POST", f"{PRICE_APPROVAL}/reject"): AuditAction.PRICE_CHANGE_REJECTED,
+    ("POST", JOB_RETRY_PATH): AuditAction.JOB_RETRIED,
+    ("POST", JOB_DISCARD_PATH): AuditAction.JOB_DISCARDED,
 }

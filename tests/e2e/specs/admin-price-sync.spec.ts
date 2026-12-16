@@ -190,8 +190,18 @@ test("a manager runs the sync, approves one held change once and rejects another
     }),
   ).toHaveAttribute(
     "href",
-    `/admin/price-history?product=${toApprove.product_id}`,
+    `/admin/price-history?product_id=${toApprove.product_id}`,
   );
+  // The per-product history page (SHOP-056) shows the change once, labelled simulated.
+  await rowOf(toApprove.product_name)
+    .getByRole("link", { name: /Price history of/ })
+    .click();
+  const historyRowsView = page
+    .getByRole("table", { name: "Price changes, newest first" })
+    .locator("tbody tr");
+  await expect(historyRowsView).toHaveCount(1);
+  await expect(historyRowsView.first()).toContainText("Simulated");
+  await expect(historyRowsView.first()).toContainText("simulator");
 
   // Reject: the price stays and no history row is written.
   await page.goto(`/admin/price-sync?status=pending`);

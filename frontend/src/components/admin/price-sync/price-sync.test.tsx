@@ -71,7 +71,7 @@ describe("held changes", () => {
     expect(screen.getByText("Simulated")).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: /Price history of Mock Laptop/ }),
-    ).toHaveAttribute("href", "/admin/price-history?product=9");
+    ).toHaveAttribute("href", "/admin/price-history?product_id=9");
   });
 
   it("asks for confirmation, then approves once and refreshes", async () => {

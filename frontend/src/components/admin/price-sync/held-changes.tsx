@@ -38,7 +38,7 @@ function percent(value: number): string {
 function Actions({ row, canWrite }: { row: PriceApproval; canWrite: boolean }) {
   const history = (
     <Link
-      href={`/admin/price-history?product=${row.product_id}`}
+      href={`/admin/price-history?product_id=${row.product_id}`}
       aria-label={`Price history of ${productLabel(row)}`}
       className="text-primary underline"
     >
