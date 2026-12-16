@@ -8,7 +8,10 @@ A change of at most the threshold applies at once through `CatalogPriceSync` and
 `price_history` row; a larger one becomes a pending approval and the price is NOT changed
 (never auto-applied). A newer proposal or an applied change supersedes the product's older
 pending approval. The whole run is ONE transaction guarded by the unique `slot_start`, so a
-retry, a second worker or a repeated request for the slot changes nothing twice.
+retry, a second worker or a repeated request for the slot changes nothing twice. A crash before
+the commit rolls the whole run back (nothing is lost or half applied); after it, the slot row is
+committed with the changes, so the re-executed job reports `already_ran`. A concurrent execution
+waits on the unique slot row, and the transaction first verifies the job lease (`hold_lease`).
 
 Payload: `{"slot": <ISO time>, "trigger": "manual"}` for a manual run; a scheduled run has no
 payload and takes its slot from the job idempotency key `schedule:price-sync:<slot>`.
@@ -17,7 +20,7 @@ payload and takes its slot from the job idempotency key `schedule:price-sync:<sl
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -29,13 +32,21 @@ from app.integrations.product_data.models import PriceRecord
 from app.integrations.product_data.port import ProductDataSource
 from app.modules.catalog import CatalogPriceSync, PriceChangedError, SyncPrice
 from app.modules.imports.price_models import PriceChangeApproval, PriceSyncRun
-from app.platform.jobs import JobContext, JobHandler, JobQueue, JobResult, PermanentJobError
+from app.platform.jobs import (
+    JobContext,
+    JobHandler,
+    JobQueue,
+    JobResult,
+    PermanentJobError,
+    hold_lease,
+)
 
 logger = logging.getLogger(__name__)
 JOB_PRICE_SYNC = "price_sync"
 SCHEDULE_NAME = "price-sync"
 SourceFactory = Callable[[datetime, Sequence[PriceRecord]], ProductDataSource]
 Sessions = async_sessionmaker[AsyncSession]
+Fence = Callable[[AsyncSession], Awaitable[None]]
 
 
 def change_pct(old: int, new: int) -> Decimal:
@@ -77,9 +88,16 @@ class PriceSyncRunner:
         self._clock = clock
 
     async def run(
-        self, job_id: int, slot: datetime, trigger: str, requested_by: int | None
+        self,
+        job_id: int,
+        slot: datetime,
+        trigger: str,
+        requested_by: int | None,
+        fence: Fence | None = None,
     ) -> JobResult:
         async with self._sessions() as session, session.begin():
+            if fence is not None:
+                await fence(session)  # a stale execution (lease reclaimed) never commits
             run_id = (
                 await session.execute(
                     insert(PriceSyncRun)
@@ -184,6 +202,12 @@ def price_sync_handler(runner: PriceSyncRunner, sessions: Sessions) -> JobHandle
 
     async def handle(context: JobContext) -> JobResult:
         slot, trigger = await slot_of(context)
-        return await runner.run(context.job_id, slot, trigger, context.actor_id)
+        return await runner.run(
+            context.job_id,
+            slot,
+            trigger,
+            context.actor_id,
+            lambda session: hold_lease(session, context),
+        )
 
     return handle

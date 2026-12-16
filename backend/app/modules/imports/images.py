@@ -6,7 +6,10 @@ ingestor was built) -> permitted licence and attribution recorded -> product exi
 already ingested for this `(product, source URL hash)`. Only then the shared client fetches
 (SSRF guard and Gatekeeper inside), the image is re-encoded and stored, and its provenance
 (licence, attribution, source URL, fetch time, sha256) is recorded. Idempotent: a repeated or
-retried job records nothing twice (content-addressed key plus a unique index).
+retried job records nothing twice (content-addressed key plus a unique index). A crash after the
+fetch but before the record commits leaves only the content-addressed object (rewritten
+identically by the re-execution); two concurrent executions race on the unique index and the
+loser records nothing.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from app.platform.jobs import (
     JobResult,
     PermanentJobError,
     TransientJobError,
+    hold_lease,
 )
 
 logger = logging.getLogger(__name__)
@@ -93,6 +97,7 @@ def ingest_image_handler(
             image.stored.key, image.stored.sha256, url, licence, attribution, alt_text, clock()
         )
         async with sessions() as session, session.begin():
+            await hold_lease(session, context)  # a stale execution never records the image
             created = await ProductImageIngest(session).record(product_id, record)
         return JobResult(summary={"ingested": int(created), "unchanged": int(not created)})
 
