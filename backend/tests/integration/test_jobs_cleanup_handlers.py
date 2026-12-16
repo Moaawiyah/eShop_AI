@@ -170,6 +170,7 @@ async def test_composition_root_registers_both_cleanups(
         JOB_GUEST_CART_CLEANUP,
         JOB_SESSION_CLEANUP,
         "import_products",
+        "price_sync",
         JOB_SEND_NOTIFICATION,
     ]
     handler = registry.get(JOB_GUEST_CART_CLEANUP)

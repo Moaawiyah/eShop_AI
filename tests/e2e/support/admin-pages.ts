@@ -13,6 +13,7 @@ export const ADMIN_PAGES: AdminPageDef[] = [
   { name: "inventory", path: () => "/admin/inventory?status=all" },
   { name: "stock movements", path: () => "/admin/inventory/movements" },
   { name: "imports", path: () => "/admin/imports" },
+  { name: "price sync", path: () => "/admin/price-sync" },
   { name: "price history", path: () => "/admin/price-history" },
   { name: "jobs", path: () => "/admin/jobs?status=failed" },
   { name: "dead-letter queue", path: () => "/admin/jobs/dead-letter" },

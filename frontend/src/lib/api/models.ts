@@ -115,6 +115,12 @@ export type DuplicateDecision = Schemas["DuplicateDecision"]["decision"];
 export type RetryRecords = Schemas["RetryRecordsResponse"];
 export type ProbableDuplicate = Schemas["ProbableDuplicateResponse"];
 
+export type PriceSyncRuns = Schemas["PriceSyncRunListResponse"];
+export type PriceSyncRun = Schemas["PriceSyncRunResponse"];
+export type PriceApproval = Schemas["PriceApprovalResponse"];
+export type PriceApprovalList = Schemas["PriceApprovalListResponse"];
+export type PriceApprovalStatus = PriceApproval["status"];
+export type PriceSyncRequest = Schemas["PriceSyncRequestResponse"];
 export type Job = Schemas["JobResponse"];
 export type JobDetail = Schemas["JobDetailResponse"];
 export type JobAttempt = Schemas["JobAttemptResponse"];

@@ -38,7 +38,8 @@ limit up front, so never sign in many clients in parallel (`apiShoppers` signs i
 | `admin-import-review` | FR-IMP-009/017 (SHOP-061): a look-alike new product is held (the dry run lists it, the import writes nothing), the person decides side by side, "not a duplicate" releases it, *Retry failed records* imports only the released row as a linked job, the decision is then final; a confirmed duplicate stays skipped |
 | `admin-jobs` | AW-03, AC-024, AC-047 (SHOP-056): a failed import job (a valid file naming a missing category, so the worker fails it permanently and it is dead-lettered) is opened from `/admin/jobs`, retried after confirmation as a linked job while the original stays listed, and a dead-lettered job is discarded; each write leaves one audit entry on `/admin/audit` |
 | `admin-price-history` | AW-04 (price history part), AC-025: two imports change a price; `/admin/price-history` shows old and new price, source, and the per-product filter narrows it |
-| `admin-a11y` | axe on the admin pages (including imports, jobs, dead-letter queue and price history) in the light and dark theme |
+| `admin-a11y` | axe on the admin pages (including imports, price sync, jobs, dead-letter queue and price history) in the light and dark theme |
+| `admin-price-sync` | AW-04 (SHOP-059): import 60 products into the source `e2e-price-sync`, run the sync now (the worker runs it with the seeded simulator), the latest run is listed, held changes above 30% show simulated prices; one is approved (price changes once, one simulated history row) and one is rejected (price and history unchanged). Reads `price_history` with `docker compose exec postgres psql` |
 | `admin-responsive` | No page overflow at 360 px and 1280 px (tables scroll in their own region), collapsible sidebar (desktop), keyboard drawer (mobile) |
 
 `admin-products`, `admin-orders` and `admin-responsive` also run in the `mobile` project.
