@@ -15,7 +15,13 @@ from app.modules.ai.errors import AssistantDegraded
 from app.modules.ai.grounding import Violation
 from app.modules.ai.intent import Explanation, IntentKind
 from app.modules.ai.schemas import MAX_REPLY_CHARS
+from app.modules.ai.tools.schemas import ProductCard
 from app.modules.ai.turn import TurnDeps, TurnState
+
+
+def _shown_names(shown: list[ProductCard]) -> list[str]:
+    """Names and brands of the products being shown: the only ones prose may mention."""
+    return [*(c.name for c in shown), *(c.brand for c in shown)]
 
 
 def _known_names(state: TurnState) -> list[str]:
@@ -80,7 +86,7 @@ async def validate_grounding(state: TurnState, deps: TurnDeps) -> TurnState:
     text = state.get("explanation") or ""
     reasons = dict(state.get("reasons", {}))
     if state.get("model_text"):
-        allowed = [c.name for c in shown]
+        allowed = _shown_names(shown)
         if _bad(state, deps, text, allowed):
             retry = await _regenerate(state, deps)
             if retry is not None and not _bad(state, deps, retry.explanation, allowed):
@@ -89,7 +95,7 @@ async def validate_grounding(state: TurnState, deps: TurnDeps) -> TurnState:
                 text, reasons = _template(state, len(shown)), {}
     elif not text:
         text = _template(state, len(shown))
-    allowed_now = [c.name for c in shown]
+    allowed_now = _shown_names(shown)
     clean_reasons = {
         slug: reason
         for slug, reason in reasons.items()

@@ -155,3 +155,39 @@ async def test_csrf_protects_both_routes(database_settings: Settings, catalog: N
     assert {no_session.status_code, missing.status_code, wrong.status_code} == {403}
     assert delete.status_code == 403
     assert no_session.json()["code"] == "csrf_failed"
+
+
+async def test_reset_with_an_unavailable_store_is_a_503_not_a_404(
+    database_settings: Settings, catalog: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    async def down(*_args: object, **_kwargs: object) -> None:
+        raise RedisConnectionError("down")
+
+    async with assistant_app(database_settings) as (app, client, _llm):
+        cid = (await ask(client, QUERY)).json()["conversation_id"]
+        unknown = await client.delete(f"{CONVERSATIONS}/unknownid_0123456789")
+        monkeypatch.setattr(app.state.assistant.conversations, "delete", down)
+        failed = await client.delete(f"{CONVERSATIONS}/{cid}")
+    assert failed.status_code == 503
+    assert failed.json()["code"] == "assistant_unavailable"
+    assert failed.headers["retry-after"] == "5"
+    assert unknown.status_code == 404  # foreign and unknown stay identical 404s
+
+
+async def test_reset_is_charged_to_the_assistant_limits(
+    database_settings: Settings, catalog: None
+) -> None:
+    async with assistant_app(database_settings, rate_limit_assistant_per_session_per_hour=3) as (
+        _,
+        client,
+        _llm,
+    ):
+        cid = (await ask(client, QUERY)).json()["conversation_id"]  # 1
+        codes = [
+            (await client.delete(f"{CONVERSATIONS}/unknownid_0123456789")).status_code
+            for _ in range(3)  # 2, 3, then over the limit
+        ]
+    assert codes == [404, 404, 429]
+    assert cid

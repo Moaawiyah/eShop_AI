@@ -19,7 +19,8 @@ from app.platform.gatekeeper.quota import NO_LIMIT, spend_day_key, spend_month_k
 
 # Reserves tokens and (for real providers) cents in one script, so parallel reservations
 # cannot exceed any budget and a denial consumes nothing. KEYS: day tokens, daily spend and
-# monthly spend (the Gatekeeper spending counters), optional session tokens.
+# monthly spend (the Gatekeeper spending counters), then the optional session tokens and the
+# optional per-client-address hourly tokens (ARGV 8: has session key, 9: address cap, 10: its TTL).
 RESERVE_SCRIPT = """
 local est, cents = tonumber(ARGV[1]), tonumber(ARGV[5])
 local day = tonumber(redis.call('GET', KEYS[1]) or '0')
@@ -33,11 +34,27 @@ if cents > 0 then
     if month + cents > month_cap then return 4 end
   end
 end
-if #KEYS > 3 then
-  local sess = tonumber(redis.call('GET', KEYS[4]) or '0')
+local has_session, ip_cap = tonumber(ARGV[8]), tonumber(ARGV[9])
+local next_key, session_key, ip_key = 4, nil, nil
+if has_session == 1 then session_key = KEYS[next_key]; next_key = next_key + 1 end
+if ip_cap > 0 then ip_key = KEYS[next_key] end
+if session_key then
+  local sess = tonumber(redis.call('GET', session_key) or '0')
   if sess + est > tonumber(ARGV[2]) then return 1 end
-  redis.call('INCRBY', KEYS[4], est)
-  if redis.call('TTL', KEYS[4]) < 0 then redis.call('EXPIRE', KEYS[4], tonumber(ARGV[4])) end
+end
+if ip_key then
+  local used = tonumber(redis.call('GET', ip_key) or '0')
+  if used + est > ip_cap then return 5 end
+end
+if session_key then
+  redis.call('INCRBY', session_key, est)
+  if redis.call('TTL', session_key) < 0 then
+    redis.call('EXPIRE', session_key, tonumber(ARGV[4]))
+  end
+end
+if ip_key then
+  redis.call('INCRBY', ip_key, est)
+  if redis.call('TTL', ip_key) < 0 then redis.call('EXPIRE', ip_key, tonumber(ARGV[10])) end
 end
 redis.call('INCRBY', KEYS[1], est)
 if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], 172800) end
@@ -65,11 +82,13 @@ return 0
 """
 
 SESSION_TTL_SECONDS = 86_400
+IP_WINDOW_SECONDS = 3_600  # the per-address token budget is a fixed one-hour window
 REQUEST_OVER, SESSION_OVER, DAY_OVER = (
     "token_budget_request",
     "token_budget_session",
     "token_budget_day",
 )
+IP_OVER = "token_budget_ip"  # AI_TOKENS_PER_IP_PER_HOUR
 SPEND_OVER = "spend_budget_day"
 SPEND_MONTH_OVER = "spend_budget_month"
 REAL_PROVIDER_OFF = "token_budget_real_provider_off"  # AI_REAL_PROVIDER_TOKENS_PER_DAY=0
@@ -91,6 +110,8 @@ class TokenScope:
 
     provider: str = "llm"
     session_id: str | None = None
+    # Opaque key of the client address (an IPv6 /64 prefix counts as one address), hashed here.
+    client_key: str | None = None
 
 
 class TokenBudget:
@@ -99,8 +120,7 @@ class TokenBudget:
         self._settle = client.register_script(SETTLE_SCRIPT)
         self.limits = limits
 
-    @staticmethod
-    def _keys(scope: TokenScope, now: float) -> list[str]:
+    def _keys(self, scope: TokenScope, now: float) -> list[str]:
         day = datetime.fromtimestamp(now, UTC).strftime("%Y%m%d")
         keys = [
             redis_key("gk", "ai", scope.provider, "day", day),
@@ -110,7 +130,13 @@ class TokenBudget:
         if scope.session_id is not None:
             digest = hashlib.sha256(scope.session_id.encode()).hexdigest()[:32]
             keys.append(redis_key("gk", "ai", scope.provider, "session", digest))
+        if self._uses_address(scope):
+            digest = hashlib.sha256(str(scope.client_key).encode()).hexdigest()[:32]
+            keys.append(redis_key("gk", "ai", scope.provider, "ip", digest))
         return keys
+
+    def _uses_address(self, scope: TokenScope) -> bool:
+        return self.limits.per_ip_per_hour > 0 and scope.client_key is not None
 
     async def reserve(
         self,
@@ -146,10 +172,19 @@ class TokenBudget:
             await self._reserve(
                 keys=self._keys(scope, now),
                 args=[estimated, self.limits.per_session, per_day, SESSION_TTL_SECONDS, cents,
-                      cents_cap, month_cap],
+                      cents_cap, month_cap, int(scope.session_id is not None),
+                      self.limits.per_ip_per_hour if self._uses_address(scope) else 0,
+                      IP_WINDOW_SECONDS],
             )
         )  # fmt: skip
-        return {0: None, 1: SESSION_OVER, 2: DAY_OVER, 3: SPEND_OVER, 4: SPEND_MONTH_OVER}[result]
+        return {
+            0: None,
+            1: SESSION_OVER,
+            2: DAY_OVER,
+            3: SPEND_OVER,
+            4: SPEND_MONTH_OVER,
+            5: IP_OVER,
+        }[result]
 
     async def settle(
         self,

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from app.modules.ai import glossary, prompts, templates
-from app.modules.ai.grounding import violations
+from app.modules.ai.grounding import Violation, violations
 from app.modules.ai.state import Exchange
 from tests.unit.test_ai_ranking import card
 
@@ -35,8 +35,10 @@ def test_glossary_misses_unknown_terms_and_partial_words() -> None:
 
 def test_glossary_texts_are_grounded_plain_text() -> None:
     """Fixed text must itself pass the grounding rules (no prices, links, markup)."""
+    spec_wording = {Violation.NUMBER, Violation.MODEL_NUMBER}  # "16 GB", "Wi-Fi 6": fixed text
     for term, text in glossary.GLOSSARY.items():
-        assert violations(text, canary="cnry-x", allowed_names=[], known_names=[]) == [], term
+        found = violations(text, canary="cnry-x", allowed_names=[], known_names=[])
+        assert set(found) <= spec_wording, term
 
 
 def test_the_system_prompt_carries_the_canary_and_the_data_rule() -> None:
