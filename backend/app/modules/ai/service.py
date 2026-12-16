@@ -128,7 +128,7 @@ class AssistantService:
         except RedisError:  # Redis down: no rate limit, no state; keyword search still works
             return await self._unstored(body, text, "provider_unavailable")
         runner = LlmRunner(
-            self._llm, LlmScope(who.budget_key), self._limits.max_output_tokens,
+            self._llm, LlmScope(who.budget_key, who.ip_key), self._limits.max_output_tokens,
             self._limits.request_timeout_seconds,
         )  # fmt: skip
         tools = ToolGateway(

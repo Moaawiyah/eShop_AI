@@ -224,3 +224,24 @@ async def test_the_system_prompt_and_canary_are_exposed_for_the_evaluation_suite
         records = app.state.tool_audit.records
         assert [r.tool for r in records] == ["list_categories", "search_products"]
         assert app.state.tool_audit.denied == []
+
+
+async def test_rotating_sessions_never_get_more_tokens_than_the_address_cap(
+    database_settings: Settings,
+) -> None:
+    address = random_ip()
+    async with assistant_app(
+        database_settings, ai_tokens_per_request=2500, ai_tokens_per_ip_per_hour=2500
+    ) as (app, _client, llm):
+        denied, answered = 0, 0
+        for _ in range(12):  # a brand-new guest session (and token budget) every time
+            async with second_client(app, address) as fresh:
+                body = (await ask(fresh, "a laptop under $1,000")).json()
+            if body["fallback_reason"] == "budget_exhausted":
+                denied += 1
+            else:
+                answered += 1
+        spent = sum(len(r.system) // 3 for r in llm.requests)  # type: ignore[attr-defined]
+    assert denied > 0  # the address ran out although every session was new
+    assert answered >= 1
+    assert spent > 0

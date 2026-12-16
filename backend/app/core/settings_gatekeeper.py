@@ -76,6 +76,9 @@ class GatekeeperSettings(IntegrationSettings, BaseSettings):
     ai_tokens_per_request: int = Field(default=4_000, ge=1, le=1_000_000)
     ai_tokens_per_session: int = Field(default=20_000, ge=1, le=10_000_000)
     ai_tokens_per_day: int = Field(default=200_000, ge=1, le=1_000_000_000)
+    # Tokens one client address (an IPv6 /64 counts as one) may spend per hour, whatever its
+    # sessions: rotating guest sessions cannot buy more (SHOP-067).
+    ai_tokens_per_ip_per_hour: int = Field(default=100_000, ge=1, le=1_000_000_000)
     ai_budget_fallback: FallbackKind = FallbackKind.DEGRADED_MESSAGE
     # Daily cap for every non-mock provider; 0 (default) denies all real-provider spend and
     # may not exceed AI_TOKENS_PER_DAY (ADR-0020).
@@ -100,6 +103,12 @@ class GatekeeperSettings(IntegrationSettings, BaseSettings):
     def _token_budgets_are_ordered(self) -> GatekeeperSettings:
         if not self.ai_tokens_per_request <= self.ai_tokens_per_session <= self.ai_tokens_per_day:
             raise ValueError("AI token budgets must satisfy request <= session <= day")
+        return self
+
+    @model_validator(mode="after")
+    def _address_budget_fits_a_request(self) -> GatekeeperSettings:
+        if self.ai_tokens_per_ip_per_hour < self.ai_tokens_per_request:
+            raise ValueError("AI_TOKENS_PER_IP_PER_HOUR must be at least AI_TOKENS_PER_REQUEST")
         return self
 
     @model_validator(mode="after")
