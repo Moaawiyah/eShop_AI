@@ -5872,6 +5872,12 @@
           "404": {
             "description": "Unknown, expired or foreign conversation (problem details)."
           },
+          "429": {
+            "description": "Assistant rate limit; see `Retry-After` (problem details)."
+          },
+          "503": {
+            "description": "Conversation store unavailable; retry (problem details)."
+          },
           "422": {
             "description": "Validation Error",
             "content": {

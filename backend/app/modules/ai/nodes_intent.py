@@ -17,7 +17,9 @@ async def guard(state: TurnState, deps: TurnDeps) -> TurnState:
     return {"refusal": classify(state["text"])}
 
 
-def merge_with_history(intent: Intent, text: str, conversation: Conversation) -> TurnState:
+def merge_with_history(
+    intent: Intent, text: str, conversation: Conversation, budget_hint: int | None = None
+) -> TurnState:
     """Combine the model's proposal with the shopper's own words and the stored state.
 
     * the budget is only what the shopper wrote (or a "cheaper" refinement of the previous one);
@@ -26,7 +28,7 @@ def merge_with_history(intent: Intent, text: str, conversation: Conversation) ->
       attributes from the previous turn."""
     previous = conversation.last_intent
     refinement = previous is not None and resolve.is_refinement(text)
-    budget = resolve.money_cents(text)
+    budget = budget_hint if budget_hint is not None else resolve.money_cents(text)
     exclude: list[str] = []
     if budget is None and refinement and previous is not None:
         budget = previous.budget_cents
@@ -35,11 +37,11 @@ def merge_with_history(intent: Intent, text: str, conversation: Conversation) ->
         budget = min(budget, cheaper_than) if budget else cheaper_than
         exclude = [s.slug for s in conversation.shown]
     inherited = previous.attributes if refinement and previous else []
+    hints = resolve.attribute_hints(text)
+    supported = {a.key for a in (*inherited, *hints)}  # the shopper said it, or it was said before
+    proposed = [a for a in intent.attributes if a.key in supported]
     attributes = resolve.merge_attributes(
-        inherited,
-        intent.attributes,
-        resolve.attribute_hints(text),
-        resolve.raise_minimum(text, inherited),
+        inherited, proposed, hints, resolve.raise_minimum(text, inherited)
     )
     brands = resolve.brands_in_text(intent.brands, text) or (
         previous.brands if refinement and previous else []
@@ -63,7 +65,7 @@ async def parse_intent(state: TurnState, deps: TurnDeps) -> TurnState:
     system = prompts.INTENT_SYSTEM.format(canary=deps.canary)
     messages = prompts.history_messages(conversation.exchanges, state["text"])
     intent = await deps.llm.structured(Intent, system, messages)
-    update = merge_with_history(intent, state["text"], conversation)
+    update = merge_with_history(intent, state["text"], conversation, state.get("budget_hint"))
     if intent.kind is IntentKind.REFUSE:
         update["refusal"] = RefusalReason.UNSUPPORTED
     return update

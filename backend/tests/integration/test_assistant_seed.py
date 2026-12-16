@@ -77,7 +77,7 @@ async def test_the_demo_scenario_gives_cards_whose_prices_match_the_catalog(
     assert len(body["products"]) >= 2  # CW-08: "Compare these" needs comparable products
     assert {p["category_slug"] for p in body["products"]} == {body["products"][0]["category_slug"]}
     assert all(p["price_cents"] <= 150_000 for p in body["products"])
-    assert body["message"]
+    assert "match your request" in body["message"]  # the mock text passed grounding, no template
     assert follow["mode"] == "assistant"
     assert follow["comparison"]["slugs"] == [p["slug"] for p in follow["products"]]
     async with assistant_app(database_settings) as (_, client, _llm):
@@ -103,3 +103,17 @@ async def test_the_tool_call_cap_is_a_hard_stop(session: AsyncSession) -> None:
         await gateway.categories()  # the sixth
     assert stop.value.reason == "budget_exhausted"
     assert gateway.calls == 5
+
+
+async def test_the_fallback_returns_cards_for_the_cw08_sentence_when_the_budget_is_exhausted(
+    database_settings: Settings, seeded: None, clean_tables: Engine
+) -> None:
+    prices = active_prices(clean_tables)
+    async with assistant_app(
+        database_settings, ai_tokens_per_request=100, ai_max_output_tokens=50
+    ) as (_, client, _llm):
+        body = (await ask(client, "I need a laptop for video editing under $1,500")).json()
+    assert body["mode"] == "keyword_fallback"
+    assert body["fallback_reason"] == "budget_exhausted"
+    assert body["products"]  # relevant cards, not an empty list
+    assert all(p["price_cents"] == prices[p["slug"]] for p in body["products"])

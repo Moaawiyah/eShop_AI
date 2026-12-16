@@ -65,3 +65,11 @@ def test_environment_overrides_are_read(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.ai_conversation_idle_ttl_seconds == 600
     assert settings.ai_conversation_max_age_seconds == 7200
     assert AssistantLimits.from_settings(settings).max_message_chars == 500
+
+
+def test_the_address_token_budget_default_and_validation(make_settings: MakeSettings) -> None:
+    assert make_settings().ai_tokens_per_ip_per_hour == 100_000
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, ai_tokens_per_ip_per_hour=0)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, ai_tokens_per_request=4000, ai_tokens_per_ip_per_hour=3999)
