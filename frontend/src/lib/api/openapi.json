@@ -4364,6 +4364,434 @@
         }
       }
     },
+    "/api/v1/admin/imports/dry-runs": {
+      "post": {
+        "tags": [
+          "admin-imports"
+        ],
+        "summary": "Upload a CSV or JSON file; dry run, catalog not written (`imports.write`)",
+        "operationId": "admin_imports_dry_run",
+        "parameters": [
+          {
+            "name": "filename",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "title": "Filename"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 40,
+              "default": "file-import",
+              "title": "Source"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DryRunResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "413": {
+            "description": "The file exceeds the upload limit (problem details)."
+          },
+          "415": {
+            "description": "Not a CSV or JSON file (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or unreadable file (problem details)."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/csv": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/imports": {
+      "post": {
+        "tags": [
+          "admin-imports"
+        ],
+        "summary": "Confirm a dry-run upload: enqueue the import job (`imports.write`)",
+        "operationId": "admin_imports_confirm",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportConfirm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown import or upload (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or unreadable file (problem details)."
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "admin-imports"
+        ],
+        "summary": "Import job history, newest first (`imports.read`)",
+        "operationId": "admin_imports_list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "partially_succeeded",
+                    "failed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40,
+                  "pattern": "^[a-z0-9_-]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or unreadable file (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/imports/{import_id}": {
+      "get": {
+        "tags": [
+          "admin-imports"
+        ],
+        "summary": "One import with counts, attempts and retry links (`imports.read`)",
+        "operationId": "admin_imports_get",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Import Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDetailResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown import or upload (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or unreadable file (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/imports/{import_id}/errors": {
+      "get": {
+        "tags": [
+          "admin-imports"
+        ],
+        "summary": "Row errors and duplicates of an import (`imports.read`)",
+        "operationId": "admin_imports_errors",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Import Id"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportErrorListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown import or upload (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or unreadable file (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/imports/{import_id}/errors.csv": {
+      "get": {
+        "tags": [
+          "admin-imports"
+        ],
+        "summary": "Row errors as a CSV download, formulas neutralized (`imports.read`)",
+        "operationId": "admin_imports_errors_csv",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Import Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown import or upload (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or unreadable file (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/imports/{import_id}/retry": {
+      "post": {
+        "tags": [
+          "admin-imports"
+        ],
+        "summary": "Retry a failed or partial import as a new linked attempt (`imports.write`)",
+        "operationId": "admin_imports_retry",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Import Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown import or upload (problem details)."
+          },
+          "409": {
+            "description": "The import cannot be retried in its state (problem details)."
+          },
+          "422": {
+            "description": "Invalid request or unreadable file (problem details)."
+          }
+        }
+      }
+    },
     "/health/live": {
       "get": {
         "tags": [
@@ -5621,6 +6049,56 @@
         ],
         "title": "AnalyticsWindow"
       },
+      "AttemptResponse": {
+        "properties": {
+          "attempt_number": {
+            "type": "integer",
+            "title": "Attempt Number"
+          },
+          "outcome": {
+            "type": "string",
+            "title": "Outcome"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "attempt_number",
+          "outcome",
+          "started_at",
+          "finished_at",
+          "error"
+        ],
+        "title": "AttemptResponse"
+      },
       "AttributeFacet": {
         "properties": {
           "key": {
@@ -6737,6 +7215,119 @@
         ],
         "title": "DayRevenue"
       },
+      "DryRunResponse": {
+        "properties": {
+          "upload_id": {
+            "type": "integer",
+            "title": "Upload Id",
+            "description": "Pass to the confirm call; expires if unconfirmed."
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "file_format": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "json"
+            ],
+            "title": "File Format"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/DryRunSummary"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RowIssueResponse"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "issues_truncated": {
+            "type": "boolean",
+            "title": "Issues Truncated",
+            "description": "True when more issues exist than were listed."
+          },
+          "unknown_columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unknown Columns",
+            "description": "Columns that are ignored."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "upload_id",
+          "filename",
+          "file_format",
+          "source",
+          "sha256",
+          "summary",
+          "issues",
+          "issues_truncated",
+          "unknown_columns"
+        ],
+        "title": "DryRunResponse"
+      },
+      "DryRunSummary": {
+        "properties": {
+          "total_rows": {
+            "type": "integer",
+            "title": "Total Rows"
+          },
+          "valid_rows": {
+            "type": "integer",
+            "title": "Valid Rows",
+            "description": "Rows that passed validation and are not file repeats."
+          },
+          "would_create": {
+            "type": "integer",
+            "title": "Would Create"
+          },
+          "would_update": {
+            "type": "integer",
+            "title": "Would Update"
+          },
+          "would_skip": {
+            "type": "integer",
+            "title": "Would Skip",
+            "description": "Valid rows identical to the catalog (no change)."
+          },
+          "duplicate_rows": {
+            "type": "integer",
+            "title": "Duplicate Rows",
+            "description": "Repeats within the file or of existing products."
+          },
+          "invalid_rows": {
+            "type": "integer",
+            "title": "Invalid Rows"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "total_rows",
+          "valid_rows",
+          "would_create",
+          "would_update",
+          "would_skip",
+          "duplicate_rows",
+          "invalid_rows"
+        ],
+        "title": "DryRunSummary"
+      },
       "ExcludedOrders": {
         "properties": {
           "pending_payment": {
@@ -6928,6 +7519,433 @@
           "attribution"
         ],
         "title": "ImageInput"
+      },
+      "ImportConfirm": {
+        "properties": {
+          "upload_id": {
+            "type": "integer",
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Upload Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "upload_id"
+        ],
+        "title": "ImportConfirm"
+      },
+      "ImportCounts": {
+        "properties": {
+          "created": {
+            "type": "integer",
+            "title": "Created"
+          },
+          "updated": {
+            "type": "integer",
+            "title": "Updated"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "created",
+          "updated",
+          "skipped",
+          "failed"
+        ],
+        "title": "ImportCounts"
+      },
+      "ImportDetailResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "job_id": {
+            "type": "integer",
+            "title": "Job Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "partially_succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "requested_by": {
+            "type": "integer",
+            "title": "Requested By"
+          },
+          "total_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Rows"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ImportCounts"
+          },
+          "retry_of": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry Of"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/AttemptResponse"
+            },
+            "type": "array",
+            "title": "Attempts"
+          },
+          "max_attempts": {
+            "type": "integer",
+            "title": "Max Attempts"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "retried_by": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Retried By",
+            "description": "Imports created by retrying this one."
+          },
+          "can_retry": {
+            "type": "boolean",
+            "title": "Can Retry"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "job_id",
+          "status",
+          "source",
+          "filename",
+          "sha256",
+          "requested_by",
+          "total_rows",
+          "counts",
+          "retry_of",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "attempts",
+          "max_attempts",
+          "last_error",
+          "retried_by",
+          "can_retry"
+        ],
+        "title": "ImportDetailResponse"
+      },
+      "ImportErrorListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ImportErrorResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/ImportPagination"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "title": "ImportErrorListResponse"
+      },
+      "ImportErrorResponse": {
+        "properties": {
+          "row": {
+            "type": "integer",
+            "title": "Row",
+            "description": "Spreadsheet row (CSV, header = 1) or array index (JSON); 0 = file."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invalid",
+              "duplicate",
+              "conflict"
+            ],
+            "title": "Kind"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "Plain text naming the field and the rule; render as text."
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "row",
+          "kind",
+          "field",
+          "reason",
+          "id"
+        ],
+        "title": "ImportErrorResponse"
+      },
+      "ImportListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ImportResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/ImportPagination"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "title": "ImportListResponse"
+      },
+      "ImportPagination": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total_items": {
+            "type": "integer",
+            "title": "Total Items"
+          },
+          "total_pages": {
+            "type": "integer",
+            "title": "Total Pages"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "page",
+          "page_size",
+          "total_items",
+          "total_pages"
+        ],
+        "title": "ImportPagination"
+      },
+      "ImportResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "job_id": {
+            "type": "integer",
+            "title": "Job Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "partially_succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "requested_by": {
+            "type": "integer",
+            "title": "Requested By"
+          },
+          "total_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Rows"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ImportCounts"
+          },
+          "retry_of": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry Of"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "job_id",
+          "status",
+          "source",
+          "filename",
+          "sha256",
+          "requested_by",
+          "total_rows",
+          "counts",
+          "retry_of",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "ImportResponse"
       },
       "ImportsStatus": {
         "properties": {
@@ -8758,6 +9776,49 @@
           "revoked"
         ],
         "title": "RevokeOthersResponse"
+      },
+      "RowIssueResponse": {
+        "properties": {
+          "row": {
+            "type": "integer",
+            "title": "Row",
+            "description": "Spreadsheet row (CSV, header = 1) or array index (JSON); 0 = file."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invalid",
+              "duplicate",
+              "conflict"
+            ],
+            "title": "Kind"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "Plain text naming the field and the rule; render as text."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "row",
+          "kind",
+          "field",
+          "reason"
+        ],
+        "title": "RowIssueResponse"
       },
       "SessionInfo": {
         "properties": {

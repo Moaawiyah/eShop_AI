@@ -81,7 +81,11 @@ export function createApiClient(options: ApiClientOptions) {
     for (const [name, value] of Object.entries(extra ?? {})) {
       headers.set(name, value);
     }
-    if (body !== undefined) headers.set("Content-Type", "application/json");
+    // A Blob (a file upload) is sent as it is, with its own content type.
+    const raw = body instanceof Blob;
+    if (body !== undefined) {
+      headers.set("Content-Type", raw ? body.type : "application/json");
+    }
     if (UNSAFE_METHODS.has(method)) {
       const token = tokenOverride ?? (await options.csrfToken?.());
       if (token) headers.set("X-CSRF-Token", token);
@@ -91,7 +95,11 @@ export function createApiClient(options: ApiClientOptions) {
       return await (options.fetch ?? fetch)(`${base}${path}`, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: raw
+          ? body
+          : body === undefined
+            ? undefined
+            : JSON.stringify(body),
         credentials: options.credentials,
         cache: "no-store",
         signal: signal

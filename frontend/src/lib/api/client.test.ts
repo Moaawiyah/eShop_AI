@@ -128,3 +128,20 @@ describe("api client", () => {
     ).resolves.toBeUndefined();
   });
 });
+
+describe("api client file uploads", () => {
+  it("sends a Blob as it is with its own content type", async () => {
+    const { client, lastInit, lastHeaders } = setup(() => json({ ok: true }));
+    const file = new Blob(["a,b\n1,2\n"], { type: "text/csv" });
+    await client.request("POST", "/upload", { body: file });
+    expect(lastInit().body).toBe(file);
+    expect(lastHeaders().get("content-type")).toBe("text/csv");
+  });
+
+  it("still serializes other bodies as JSON", async () => {
+    const { client, lastInit, lastHeaders } = setup(() => json({ ok: true }));
+    await client.request("POST", "/x", { body: { a: 1 } });
+    expect(lastInit().body).toBe('{"a":1}');
+    expect(lastHeaders().get("content-type")).toBe("application/json");
+  });
+});

@@ -233,6 +233,8 @@ fine-grained roles Catalog Manager, Order Manager and DevOps Operator (SHOP-049)
 | `orders.write` | Administrator, Order Manager | `POST /admin/orders/{order_number}/transitions` |
 | `customers.read` | Administrator, Order Manager (masked list and detail) | `GET /admin/customers`, `GET /admin/customers/{user_id}` |
 | `customers.write` | Administrator | `POST /admin/customers/{user_id}/disable` and `/enable` (a back-office target also needs `roles.manage`) |
+| `imports.read` | Administrator, Catalog Manager (PRD section 5 also gives DevOps Operator read access; deferred to the M7 operations pages) | `GET /admin/imports`, `/imports/{id}`, `/imports/{id}/errors`, `/imports/{id}/errors.csv` (SHOP-055) |
+| `imports.write` | Administrator, Catalog Manager | `POST /admin/imports/dry-runs`, `POST /admin/imports`, `POST /admin/imports/{id}/retry`; audited as `import.requested`, `import.confirmed`, `import.retried`, one entry each (a replay records none) |
 | `dashboard.read` | Administrator, Order Manager | `GET /admin/dashboard`, `GET /admin/analytics` (read-only, not audited) |
 | `ops.read`, `ops.ai` | DevOps Operator | none yet: reserved for M7 (operational dashboards) and M8 (DevOps AI) |
 
@@ -255,7 +257,7 @@ deleted; no hard-delete endpoint exists.
 | Role | Permissions | Intent |
 |---|---|---|
 | Administrator | all (`roles.manage`, `audit.read`, `customers.write` and everything below) | Full back office |
-| Catalog Manager | `catalog.read/write`, `inventory.read/write`, `audit.read_own` | Products, categories, stock. Imports and price tools arrive in M5 with their own permission names |
+| Catalog Manager | `catalog.read/write`, `inventory.read/write`, `imports.read/write`, `audit.read_own` | Products, categories, stock, product imports. Price tools arrive in M5 |
 | Order Manager | `orders.read/write`, `customers.read`, `catalog.read`, `inventory.read`, `dashboard.read`, `audit.read_own` | Order processing and support; no catalog or stock changes, cannot disable accounts |
 | DevOps Operator | `ops.read`, `ops.ai` | Operational dashboards (M7) and the DevOps AI (M8); both reserved, no route uses them yet |
 
@@ -379,6 +381,16 @@ command writes an audit entry with the actor `system:cli`. Both refuse
 | CSV exports | Cells beginning with `=`, `+`, `-`, `@`, tab or carriage return are prefixed to neutralize formula injection (NFR-SEC-012). |
 | Error responses | RFC 9457 problem details without stack traces; correlation ID included (NFR-SEC-010). |
 | Security headers | CSP, HSTS (TLS only), `X-Content-Type-Options`, `Referrer-Policy`, `frame-ancestors`. Implemented (SHOP-019); see section 8.1. |
+
+### 8.0 Product import uploads and untrusted source data (SHOP-055, implemented)
+
+| Threat | Control |
+|---|---|
+| Oversize or hostile upload | The body is streamed and refused at `IMPORT_MAX_UPLOAD_BYTES` (10 MB; a declared larger `Content-Length` is refused before reading) with 413; extension, declared content type and content must agree on CSV or JSON (415); binary signatures, NUL bytes and wrong-format text are refused; only UTF-8; limits of 100,000 rows, 50 columns, 10,000 characters per cell and JSON depth 4; no archive format is accepted (no zip bomb); the file name is reduced to a display name and never used as a path |
+| Spreadsheet formula injection | `app/core/csv_safe.py` prefixes cells that start with `=`, `+`, `-`, `@`, tab or CR; the only CSV the application produces (the import error export) uses it |
+| Prompt injection and XSS through imported text (R-06, NFR-AI-002) | Imported text is stored as plain text, never interpreted, and rendered by React as text; the `source` column of every product records its origin (anything other than `admin` came from a file and is untrusted: M6 tools must treat it as data). Error reasons are fixed texts that name the field and never echo the cell value (column names are truncated) |
+| Abuse of the write path | `imports.write` is checked on the server for every call; CSRF and Origin checks apply; an upload can only be confirmed by whoever staged it (404 otherwise); unconfirmed uploads expire after 24 hours and at most 10 are kept per user; reserved sources cannot be overwritten; image URLs are stored only when the host is in `CATALOG_IMAGE_HOSTS` and are never fetched (no SSRF, no remote fetch in this task) |
+| Secrets and personal data | Job payloads carry only the file ID; the audit entries hold the file name, source, hash and counts, never file content |
 
 ### 8.1 Security Headers, CORS and Origin Verification (SHOP-019, implemented)
 

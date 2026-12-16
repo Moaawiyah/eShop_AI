@@ -14,6 +14,8 @@ export type Permission =
   | "audit.read_own"
   | "roles.manage"
   | "dashboard.read"
+  | "imports.read"
+  | "imports.write"
   | "ops.read"
   | "ops.ai";
 

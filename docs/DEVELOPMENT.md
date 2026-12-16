@@ -532,6 +532,60 @@ test services like the other integration tests.
   data. Placeholder images (`frontend/public/demo/placeholders/<category>.svg`)
   are self-authored and licensed CC0-1.0.
 
+### 8.1.1 Product import (SHOP-055)
+
+Back-office route `/admin/imports` (permissions `imports.read`, `imports.write`: Catalog Manager
+and Administrator). Flow: upload and **check** the file (dry run: nothing is written to the
+catalog), then **confirm**; a worker (`python -m app.worker`, the `worker` Compose service)
+runs the `import_products` job. Without a running worker a confirmed import stays `queued`.
+
+**File formats.** CSV (UTF-8, header row, comma separated, RFC 4180 quoting) or JSON (an array of
+flat objects, or `{"products": [...]}`), at most 10 MB (`IMPORT_MAX_UPLOAD_BYTES`), 100,000 rows, 50
+columns. Row numbers in reports: CSV spreadsheet row (header = 1), JSON array index (from 1);
+row 0 is the file itself. Samples: `backend/tests/fixtures/product_data/products.csv`, `products.json`.
+
+| Column | Required | Type and rules |
+|---|---|---|
+| `external_id` | yes | text up to 100 characters; with the source it identifies the product (upsert key) |
+| `name` | yes | text up to 300 characters |
+| `brand` | yes | text up to 100 characters; created when new |
+| `category` | yes | category slug, or a unique category name; must exist and not be archived |
+| `price_cents` | yes | whole number of USD cents, 0 to 100,000,000 (`12.50` is rejected) |
+| `description` | no | text up to 5,000 characters; empty keeps the existing text |
+| `sku` | no | uppercase letters, digits, hyphens (up to 40); derived as `<SOURCE>-<EXTERNAL-ID>` when absent |
+| `gtin` | no | 8, 12, 13 or 14 digits with a valid check digit (GTIN-8, UPC-A, EAN-13, GTIN-14) |
+| `mpn` | no | manufacturer part number, up to 100 characters |
+| `status` | no | `draft` (default) or `active`; applies to new products. `active` needs an image and all required specifications |
+| `image_url`, `image_license`, `image_attribution`, `image_alt` | no | an `/demo/...` asset path or an https URL whose host is in `CATALOG_IMAGE_HOSTS`; licence and attribution are required with a URL; never fetched |
+| `spec.<key>` | per category | one column per specification attribute of the category, e.g. `spec.ram_gb`; types come from the attribute schema (numbers, `true/false/yes/no/1/0`, text) |
+
+Unknown columns are ignored (listed in the dry run). Optional columns that are absent or empty never
+clear existing values; `spec.*` values are set key by key. Updates never change SKU, slug or status.
+`source` (query/field, default `file-import`) names the origin: products are matched on `(source,
+external_id)`; `admin`, `demo` and `perf` are reserved. Matching and duplicates, per row in this order:
+same `(source, external_id)` updates the product (no change = `skipped`, last-synced time refreshed);
+otherwise the same GTIN, then the same brand + MPN as another product makes the row a duplicate (skipped
+and reported, never merged); otherwise a product is created with a zero-stock row. A price change writes one
+`price_history` row (old, new, source, `simulated` false, time); creation writes none. Repeats inside the
+file are duplicates too (first row wins). Counts: created, updated, skipped (unchanged and duplicates),
+failed (invalid rows and database conflicts). Job states: `queued`, `running`, `succeeded`,
+`partially_succeeded` (some rows failed), `failed` (nothing could be imported). A retry
+(`POST /admin/imports/{id}/retry`, only from `failed` or `partially_succeeded`, once per import) creates a
+new linked import that reads the same stored file again; unchanged rows are skipped.
+
+```bash
+# upload through the API (session cookie and CSRF token as for any admin write)
+curl -b cookies -H "X-CSRF-Token: $T" -H "Content-Type: text/csv" --data-binary @products.csv \
+  "http://127.0.0.1:8000/api/v1/admin/imports/dry-runs?filename=products.csv&source=file-import"
+cd backend && uv run pytest tests/integration/test_imports_perf.py -s   # AC-026 throughput measurement
+```
+
+Settings (`.env.example`): `IMPORT_MAX_UPLOAD_BYTES` (10485760), `IMPORT_BATCH_SIZE` (100, rows per
+transaction), `IMPORT_REPORT_MAX_ROWS` (1000 problems listed per dry run; counts are complete),
+`IMPORT_STAGED_RETENTION_HOURS` (24) and `IMPORT_STAGED_MAX_PER_USER` (10) for unconfirmed uploads.
+Measured throughput on a developer laptop (local PostgreSQL): 10,000 records in about 22 s
+(about 27,000 records per minute; AC-026 asks for 1,000); the PE-1 figure is taken in SHOP-081.
+
 ### 8.2 Performance dataset (SHOP-028)
 
 A deterministic synthetic dataset (FR-IMP-024, AC-028) for performance

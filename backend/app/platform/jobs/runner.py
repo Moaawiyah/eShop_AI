@@ -73,7 +73,13 @@ class Worker:
             return
         logger.info("Job started", extra=info)
         context = JobContext(
-            job.id, job.job_type, job.payload, job.attempt, job.correlation_id, job.actor_id
+            job.id,
+            job.job_type,
+            job.payload,
+            job.attempt,
+            job.correlation_id,
+            job.actor_id,
+            job.max_attempts,
         )
         keepalive = asyncio.create_task(self._keep_lease(job.id))
         try:

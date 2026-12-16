@@ -39,6 +39,8 @@ class Permission(StrEnum):
     AUDIT_READ_OWN = "audit.read_own"  # the holder's own audit entries only (server-enforced)
     ROLES_MANAGE = "roles.manage"
     DASHBOARD_READ = "dashboard.read"
+    IMPORTS_READ = "imports.read"  # import history, errors and price history (SHOP-055)
+    IMPORTS_WRITE = "imports.write"  # upload, confirm and retry product imports
     OPS_READ = "ops.read"  # operational dashboards (M7); no route uses it yet
     OPS_AI = "ops.ai"  # the DevOps AI assistant (M8); no route uses it yet
 
@@ -52,6 +54,8 @@ ROLE_PERMISSIONS: Mapping[Role, frozenset[Permission]] = {
             Permission.CATALOG_WRITE,
             Permission.INVENTORY_READ,
             Permission.INVENTORY_WRITE,
+            Permission.IMPORTS_READ,
+            Permission.IMPORTS_WRITE,
             Permission.AUDIT_READ_OWN,
         }
     ),

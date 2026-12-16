@@ -1,0 +1,63 @@
+"""Public data types of the catalog import interface (SHOP-055, FR-IMP-005/006/008).
+
+The imports module builds `ProductUpsert` values from validated file rows and receives
+`RowOutcome` values back; it never sees catalog ORM objects. Text is plain data.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+
+from app.modules.catalog.domain import SpecValue
+
+
+class ImportAction(StrEnum):
+    CREATED = "created"
+    UPDATED = "updated"
+    UNCHANGED = "unchanged"
+    DUPLICATE = "duplicate"  # same GTIN or brand + MPN as another product: skipped
+    FAILED = "failed"  # a database conflict (for example a taken SKU): reported, not retried
+
+
+class DuplicateKind(StrEnum):
+    GTIN = "gtin"
+    BRAND_MPN = "brand_mpn"
+
+
+@dataclass(frozen=True, slots=True)
+class ImportImage:
+    url: str
+    license: str
+    attribution: str
+    alt_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ProductUpsert:
+    row_number: int
+    source: str
+    external_id: str
+    name: str
+    description: str | None  # None or empty: an existing description is kept
+    brand: str
+    category_slug: str
+    price_cents: int
+    sku: str | None
+    gtin: str | None
+    mpn: str | None
+    status: str  # "draft" or "active"; applies to new products only
+    specifications: Mapping[str, SpecValue]
+    image: ImportImage | None
+
+
+@dataclass(frozen=True, slots=True)
+class RowOutcome:
+    row_number: int
+    action: ImportAction
+    product_id: int | None = None
+    price_changed: bool = False
+    duplicate_kind: DuplicateKind | None = None
+    matched_sku: str | None = None
+    reason: str | None = None

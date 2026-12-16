@@ -3,7 +3,8 @@
 `app.platform` never imports modules; this file is where module handlers meet the runner.
 Payloads are empty for the cleanup jobs; each purge is described in its module:
 `app.modules.auth.maintenance` (dangling Redis session-index members) and
-`app.modules.cart.maintenance` (stale guest carts).
+`app.modules.cart.maintenance` (stale guest carts). `import_products` (SHOP-055) is enqueued by
+the admin import endpoints and runs `app.modules.imports.handler`.
 """
 
 from __future__ import annotations
@@ -13,9 +14,10 @@ from datetime import timedelta
 from app.core.settings import Settings
 from app.database.engine import Database
 from app.database.redis import RedisStore
-from app.integrations.registry import build_email_sender
+from app.integrations.registry import build_email_sender, build_product_data
 from app.modules.auth.maintenance import JOB_SESSION_CLEANUP, session_cleanup_handler
 from app.modules.cart.maintenance import JOB_GUEST_CART_CLEANUP, guest_cart_cleanup_handler
+from app.modules.imports.handler import JOB_IMPORT_PRODUCTS, import_products_handler
 from app.platform.jobs import JobRegistry, ScheduleSpec
 from app.platform.notifications import (
     JOB_SEND_NOTIFICATION,
@@ -31,6 +33,15 @@ def build_registry(settings: Settings, database: Database, redis: RedisStore) ->
         JOB_GUEST_CART_CLEANUP,
         guest_cart_cleanup_handler(
             database.sessions, timedelta(days=settings.guest_cart_max_age_days)
+        ),
+    )
+    registry.register(
+        JOB_IMPORT_PRODUCTS,
+        import_products_handler(
+            database.sessions,
+            build_product_data(settings),
+            batch_size=settings.import_batch_size,
+            image_hosts=settings.catalog_image_hosts,
         ),
     )
     registry.register(

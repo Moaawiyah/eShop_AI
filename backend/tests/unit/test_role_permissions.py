@@ -13,7 +13,15 @@ P = Permission
 PRD_INTENT: dict[Role, frozenset[str]] = {
     Role.ADMINISTRATOR: frozenset(p.value for p in Permission),
     Role.CATALOG_MANAGER: frozenset(
-        {"catalog.read", "catalog.write", "inventory.read", "inventory.write", "audit.read_own"}
+        {
+            "catalog.read",
+            "catalog.write",
+            "inventory.read",
+            "inventory.write",
+            "imports.read",  # PRD section 5: Catalog Manager writes imports (SHOP-055)
+            "imports.write",
+            "audit.read_own",
+        }
     ),
     Role.ORDER_MANAGER: frozenset(
         {

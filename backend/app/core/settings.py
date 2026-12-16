@@ -17,6 +17,7 @@ from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import NoDecode, SettingsConfigDict
 
 from app.core.settings_gatekeeper import GatekeeperSettings
+from app.core.settings_imports import ImportSettings
 from app.core.settings_jobs import JobSettings
 from app.core.settings_notifications import NotificationSettings
 
@@ -43,7 +44,7 @@ def _is_bare_origin(origin: str) -> bool:
     )
 
 
-class Settings(GatekeeperSettings, JobSettings, NotificationSettings):
+class Settings(GatekeeperSettings, JobSettings, NotificationSettings, ImportSettings):
     """Backend configuration; invalid values stop start-up with a validation error."""
 
     model_config = SettingsConfigDict(

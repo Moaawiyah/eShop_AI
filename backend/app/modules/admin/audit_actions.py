@@ -22,6 +22,9 @@ PRODUCTS = f"{ADMIN_PREFIX}/products"
 PRODUCT = f"{PRODUCTS}/{{product_id}}"
 CATEGORIES = f"{ADMIN_PREFIX}/categories"
 CATEGORY = f"{CATEGORIES}/{{category_id}}"
+IMPORTS = f"{ADMIN_PREFIX}/imports"
+IMPORT_DRY_RUN_PATH = f"{IMPORTS}/dry-runs"
+IMPORT_RETRY_PATH = f"{IMPORTS}/{{import_id}}/retry"
 
 
 class AuditAction(StrEnum):
@@ -42,6 +45,9 @@ class AuditAction(StrEnum):
     CATEGORY_ARCHIVE = "category.archive"
     CATEGORY_RESTORE = "category.restore"
     CATEGORY_ATTRIBUTES_UPDATE = "category.attributes_update"
+    IMPORT_REQUESTED = "import.requested"  # a file was uploaded and dry-run (SHOP-055)
+    IMPORT_CONFIRMED = "import.confirmed"
+    IMPORT_RETRIED = "import.retried"
 
 
 # (HTTP method, declared path) -> the action recorded by a successful call.
@@ -62,4 +68,7 @@ ADMIN_WRITE_AUDIT_ACTIONS: Mapping[tuple[str, str], AuditAction] = {
     ("PUT", f"{CATEGORY}/attributes"): AuditAction.CATEGORY_ATTRIBUTES_UPDATE,
     ("POST", INVENTORY_ADJUST_PATH): AuditAction.INVENTORY_ADJUST,
     ("PUT", INVENTORY_THRESHOLD_PATH): AuditAction.INVENTORY_THRESHOLD_UPDATE,
+    ("POST", IMPORT_DRY_RUN_PATH): AuditAction.IMPORT_REQUESTED,
+    ("POST", IMPORTS): AuditAction.IMPORT_CONFIRMED,
+    ("POST", IMPORT_RETRY_PATH): AuditAction.IMPORT_RETRIED,
 }

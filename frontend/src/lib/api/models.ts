@@ -101,3 +101,11 @@ export type AnalyticsPreset = Exclude<Analytics["window"]["preset"], "custom">;
 export type AnalyticsTrendPoint = Schemas["TrendPoint"];
 export type AnalyticsProduct = Schemas["TopProduct"];
 export type AnalyticsCategory = Schemas["CategoryPerformance"];
+
+export type ImportDryRun = Schemas["DryRunResponse"];
+export type ImportRowIssue = Schemas["RowIssueResponse"];
+export type ImportJob = Schemas["ImportResponse"];
+export type ImportDetail = Schemas["ImportDetailResponse"];
+export type ImportList = Schemas["ImportListResponse"];
+export type ImportErrorList = Schemas["ImportErrorListResponse"];
+export type ImportStatus = ImportJob["status"];
