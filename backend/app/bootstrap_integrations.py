@@ -18,9 +18,15 @@ from app.integrations.http.client import HttpClient, HttpLimits
 from app.integrations.http.retry import RetryPolicy
 from app.integrations.http.ssrf import SsrfGuard
 from app.integrations.http.transport import build_transport
+from app.integrations.llm.port import LlmPort
 from app.integrations.product_data.external import RedisResponseCache
 from app.integrations.product_data.port import ProductDataSource
-from app.integrations.registry import build_external_sources, build_product_data, build_storage
+from app.integrations.registry import (
+    build_external_sources,
+    build_llm,
+    build_product_data,
+    build_storage,
+)
 from app.integrations.storage.port import ObjectStorage
 from app.platform.gatekeeper import Gatekeeper, GatekeeperConfig, InboundLimits
 from app.platform.outbound_policy import OutboundPolicy
@@ -35,6 +41,8 @@ class Integrations:
     # External HTTP sources by provider name; every call is still Gatekeeper-checked (denied
     # by default). Empty unless a source is configured (SHOP-058: the local fixture only).
     external_sources: Mapping[str, ProductDataSource]
+    # The LLM port: the deterministic mock by default, always behind the Gatekeeper wrapper.
+    llm: LlmPort
 
 
 def loopback_ports(settings: Settings) -> frozenset[int]:
@@ -107,9 +115,11 @@ def wire_integrations(app: FastAPI, settings: Settings) -> None:
         product_data=build_product_data(settings),
         storage=build_storage(settings),
         external_sources=build_external_sources(settings, http, cache),
+        llm=build_llm(settings, gate=policy),
     )
 
 
 async def close_integrations(app: FastAPI) -> None:
     integrations: Integrations = app.state.integrations
     await integrations.http.aclose()
+    await integrations.llm.aclose()
