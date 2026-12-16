@@ -31,7 +31,7 @@ async def test_seeded_catalog_is_served_by_the_api(
             tree = (await client.get("/api/v1/categories")).json()
             assert len(tree["items"]) == 8
             listing = (await client.get("/api/v1/products", params={"page_size": 100})).json()
-            assert listing["pagination"]["total_items"] == 56
+            assert listing["pagination"]["total_items"] >= 500
             for top in tree["items"]:
                 params = {"category": top["slug"]}
                 body = (await client.get("/api/v1/products", params=params)).json()

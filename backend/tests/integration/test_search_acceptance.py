@@ -49,15 +49,14 @@ async def test_single_typo_in_a_product_name_finds_it_in_the_top_five(
 ) -> None:
     """AC-007 for every active demo product and three kinds of typo."""
     checked = 0
-    for product in load_demo_dataset().products:
-        if product.status is not ProductStatus.ACTIVE:
-            continue
+    active = [p for p in load_demo_dataset().products if p.status is ProductStatus.ACTIVE]
+    for product in active:
         for query in single_typos(product.name):
             body = (await client.get("/api/v1/search", params={"q": query})).json()
             top = [item["slug"] for item in body["items"][:5]]
             assert product.slug in top, (query, top)
             checked += 1
-    assert checked == 56 * 3
+    assert checked == len(active) * 3
 
 
 async def test_facet_counts_match_results_in_every_top_level_category(

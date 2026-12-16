@@ -616,7 +616,7 @@ Each milestone adds its own criteria below.
 | SHOP-060 | Circuit breaker for external sources (if failure data justifies it) | ADV | Low | 1 | SHOP-058 | To do |
 | SHOP-061 | Fuzzy duplicate review and failed-record retry | ADV | Low | 2 | SHOP-055 | Done (PR #93) |
 | SHOP-062 | Safe remote image ingestion (allow-lists, SSRF protection, re-encoding, license tracking) | ADV | Medium | 2 | SHOP-058 | Done (PR #95) |
-| SHOP-063 | Expand demo dataset to ≥ 500 products | ADV | Medium | 1.5 | SHOP-055 | To do |
+| SHOP-063 | Expand demo dataset to ≥ 500 products | ADV | Medium | 1.5 | SHOP-055 | Done (PR #94) |
 
 - **Deliverables:** `backend/app/integrations/`, `backend/app/platform/`
   components, import module, job administration UI.

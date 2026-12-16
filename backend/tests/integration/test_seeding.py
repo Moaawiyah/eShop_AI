@@ -52,10 +52,13 @@ def without_stock_times(data: Snapshot) -> Snapshot:
 @pytest.mark.anyio
 async def test_seed_counts_and_acceptance(session: AsyncSession) -> None:
     summary = await seed(session)
+    products = load_demo_dataset().products
     assert summary == SeedSummary(
         categories=45, attributes=summary.attributes, brands=summary.brands,
-        products=60, active_products=56, reviews=164,
+        products=len(products), active_products=summary.active_products,
+        reviews=sum(len(p.reviews) for p in products),
     )  # fmt: skip
+    assert summary.active_products >= 500  # AC-027
     parents = {
         row.id: row.parent_id
         for row in await session.execute(select(Category.id, Category.parent_id))
@@ -70,9 +73,9 @@ async def test_seed_counts_and_acceptance(session: AsyncSession) -> None:
         roots.add(category_id)
     assert len(roots) == 8
     for name, expected in (
-        ("products", 60),
-        ("product_reviews", 164),
-        ("inventory_items", 60),
+        ("products", summary.products),
+        ("product_reviews", summary.reviews),
+        ("inventory_items", summary.products),
     ):
         count = (
             await session.execute(select(func.count()).select_from(metadata.tables[name]))
@@ -127,14 +130,16 @@ async def test_product_removed_from_dataset_is_archived(session: AsyncSession) -
         dataset.schemas,
     )
     summary = await CatalogSeeder(session, smaller).seed()
-    assert summary.products == 59
+    assert summary.products == len(dataset.products) - 1
     status = (
         await session.execute(
             select(Product.status).where(Product.external_id == removed.external_id)
         )
     ).scalar_one()
     assert status == "archived"
-    assert (await session.execute(select(func.count()).select_from(Product))).scalar_one() == 60
+    assert (await session.execute(select(func.count()).select_from(Product))).scalar_one() == len(
+        dataset.products
+    )
 
 
 @pytest.mark.anyio
@@ -156,7 +161,7 @@ async def test_reviews_are_demo_and_aggregates_match(session: AsyncSession) -> N
             .group_by(Product.id)
         )
     ).all()
-    assert len(reviews) == 60
+    assert len(reviews) == len(load_demo_dataset().products)
     for count, average, actual_count, actual_average in reviews:
         assert count == actual_count
         if actual_count:
