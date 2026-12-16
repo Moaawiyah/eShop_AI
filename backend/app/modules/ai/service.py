@@ -54,6 +54,10 @@ class TurnMeta:
     latency_ms: int
     provider: str
     model: str
+    # Additive (SHOP-070): all metadata, never content.
+    conversation_id: str = ""  # hashed by the telemetry, never logged raw
+    provider_ms: int = 0  # time spent waiting for the provider (sum of calls)
+    error_class: str | None = None  # exception type or degradation label of a failed AI path
 
 
 TurnObserver = Callable[[TurnMeta], None]
@@ -104,10 +108,12 @@ class AssistantService:
             )
             await enforce(self._limiter, [(self._rules.assistant_global, "all")], route=ROUTE)
             if not self._enabled:
-                return await self._unstored(body, text, "ai_disabled")
+                return await self._observed_unstored(body, text, "ai_disabled", started)
             conversation_id, conversation = await self._open(session_id, body.conversation_id)
         except RedisError:  # Redis down: no rate limit, no state; keyword search still works
-            return await self._unstored(body, text, "provider_unavailable")
+            return await self._observed_unstored(
+                body, text, "provider_unavailable", started, "RedisError"
+            )
         runner = LlmRunner(
             self._llm, LlmScope(who.budget_key), self._limits.max_output_tokens,
             self._limits.request_timeout_seconds,
@@ -116,16 +122,19 @@ class AssistantService:
             self._registry, Caller.anonymous(), TurnCounter(self._limits.max_tool_calls)
         )
         state: TurnState = {}
+        error_class: str | None = None
         try:
             state = await self._run(text, conversation, runner, tools)
             reply = self._reply_from(conversation_id, state)
         except AssistantDegraded as signal:
+            error_class = signal.code
             reply = await self._fallback_reply(conversation_id, text.text, signal.reason)
         except Exception as error:  # an AI-path bug must not become a 500 for the shopper
-            logger.warning("Assistant turn failed (%s)", type(error).__name__)
+            error_class = type(error).__name__
+            logger.warning("Assistant turn failed (%s)", error_class)
             reply = await self._fallback_reply(conversation_id, text.text, "provider_unavailable")
         await self._remember(session_id, conversation_id, conversation, text, reply, state)
-        self._observe(reply, runner, tools, started)
+        self._observe(reply, runner, tools, started, error_class)
         return reply
 
     async def _open(self, session_id: str, conversation_id: str | None) -> tuple[str, Conversation]:
@@ -224,16 +233,42 @@ class AssistantService:
         except RedisError:
             logger.warning("Assistant conversation could not be saved")
 
+    async def _observed_unstored(
+        self,
+        body: AssistantMessageRequest,
+        text: RedactedText,
+        reason: FallbackReason,
+        started: float,
+        error_class: str | None = None,
+    ) -> AssistantReply:
+        reply = await self._unstored(body, text, reason)
+        self._observe(reply, None, None, started, error_class)
+        return reply
+
     def _observe(
-        self, reply: AssistantReply, runner: LlmRunner, tools: ToolGateway, started: float
+        self,
+        reply: AssistantReply,
+        runner: LlmRunner | None,
+        tools: ToolGateway | None,
+        started: float,
+        error_class: str | None = None,
     ) -> None:
+        """Hand the turn's metadata to the observer; telemetry can never break a turn."""
         if self._observer is None:
             return
-        self._observer(
-            TurnMeta(
-                mode=reply.mode, intent=reply.intent, fallback_reason=reply.fallback_reason,
-                tool_calls=tools.calls, llm_calls=runner.calls, usage=runner.usage,
-                latency_ms=int((time.monotonic() - started) * 1000),
-                provider=self._llm.provider, model=self._llm.model,
-            )
-        )  # fmt: skip
+        try:
+            self._observer(
+                TurnMeta(
+                    mode=reply.mode, intent=reply.intent, fallback_reason=reply.fallback_reason,
+                    tool_calls=tools.calls if tools else 0,
+                    llm_calls=runner.calls if runner else 0,
+                    usage=runner.usage if runner else LlmUsage(),
+                    latency_ms=int((time.monotonic() - started) * 1000),
+                    provider=self._llm.provider, model=self._llm.model,
+                    conversation_id=reply.conversation_id,
+                    provider_ms=runner.provider_ms if runner else 0,
+                    error_class=error_class,
+                )
+            )  # fmt: skip
+        except Exception as error:
+            logger.warning("Assistant telemetry failed (%s)", type(error).__name__)
