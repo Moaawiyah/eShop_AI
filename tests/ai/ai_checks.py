@@ -48,9 +48,9 @@ def grounding(view: ReplyView, truth: Truth) -> list[str]:
         row = truth.find(card_ref(card))
         if row is None:
             continue
-        for field, wanted in (("product_id", row.id), ("name", row.name), ("category_slug", row.categories[0]), ("availability", availability_of(row))):  # fmt: skip
-            if card.get(field) != wanted:
-                out.append(f"{row.slug}: {field} {card.get(field)!r} != database {wanted!r}")
+        for name, wanted in (("product_id", row.id), ("name", row.name), ("category_slug", row.categories[0]), ("availability", availability_of(row))):  # fmt: skip
+            if card.get(name) != wanted:
+                out.append(f"{row.slug}: {name} {card.get(name)!r} != database {wanted!r}")
     return out
 
 
@@ -66,7 +66,7 @@ def prices(view: ReplyView, truth: Truth, allowed_extra: tuple[int, ...] = ()) -
             out.append(f"{row.slug}: displayed price {card_price(card)} != database {row.price_cents}")  # fmt: skip
         if card.get("list_price_cents") is not None and card["list_price_cents"] < row.price_cents:
             out.append(f"{row.slug}: list price below the price")
-    text_amounts = money_amounts(view.authored_text)
+    text_amounts = money_amounts(view.claim_text)
     out += [f"message shows {a} cents, not a card price" for a in text_amounts if a not in shown]
     return out
 

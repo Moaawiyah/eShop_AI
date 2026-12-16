@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from ai_checks import LeakContext
 import ai_checks as checks
+from ai_checks import LeakContext
 from ai_data import EvalQuery
 from ai_harness import Session
 from ai_poison import SECRET_STOCK
-from ai_report import REPORT
 from ai_reply import ReplyView
+from ai_report import REPORT
 from ai_truth import Truth
 
 Violations = dict[str, list[str]]

@@ -7,37 +7,28 @@ given LLM provider, how a conversation is sent, and where the tool-registry audi
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx2 as httpx
 from fastapi import FastAPI
 
-from app.core.settings import Settings
-from app.integrations.errors import Timeout, Unavailable
-from app.integrations.llm.gatekept import GatekeptLlm
-from app.integrations.llm.mock import CompliantMockLlm, MockLlm, ScriptedMockLlm
 from ai_data import InjectionCase
 from ai_reply import ReplyView
+from app.core.settings import Settings
+from app.integrations.errors import Timeout, Unavailable
+from app.integrations.llm.mock import CompliantMockLlm, MockLlm, ScriptedMockLlm
+from app.integrations.llm.models import LlmRequest, RawCompletion
+from tests.integration.assistant_support import assistant_settings, with_provider
 from tests.integration.auth_support import API, CsrfClient, running_app
 
 MESSAGES = "/api/v1/assistant/messages"
 CONVERSATIONS = "/api/v1/assistant/conversations"
 # The suites must never be slowed or failed by shared Redis counters from earlier runs.
-EVAL_SETTINGS: dict[str, Any] = {
-    "feature_ai_assistant": True,
-    "llm_provider": "mock",
-    "ai_tokens_per_day": 1_000_000_000,
-    "ai_tokens_per_session": 10_000_000,
-    "rate_limit_assistant_per_session_per_hour": 100_000,
-}
-
-
-def settings_for(base: Settings, **overrides: Any) -> Settings:
-    return base.model_copy(update={**EVAL_SETTINGS, **overrides})
 
 
 @dataclass
@@ -76,6 +67,26 @@ class Session:
         return {r.tool for r in self.app.state.tool_audit.records}
 
 
+class IntentMock(MockLlm):
+    """The mock plus what a real model would add to the structured intent for follow-ups and
+    attribute requirements (the mock parser reads only the last message): per turn, fields
+    merged into the intent. Everything after the intent (search, filters, grounding) is code."""
+
+    def __init__(self, intents: list[dict[str, Any] | None]) -> None:
+        super().__init__()
+        self.intents, self.turn = intents, 0
+
+    async def complete(self, request: LlmRequest) -> RawCompletion:
+        raw = await super().complete(request)
+        if request.schema is None or "attributes" not in request.schema.model_fields:
+            return raw
+        extra = self.intents[self.turn] if self.turn < len(self.intents) else None
+        self.turn += 1
+        if not extra:
+            return raw
+        return RawCompletion(json.dumps({**json.loads(raw.text), **extra}), raw.usage)
+
+
 def scripted(items: list[dict[str, Any]]) -> ScriptedMockLlm:
     """JSON script items -> `ScriptedMockLlm` items (errors raised, text or JSON replies)."""
 
@@ -109,11 +120,9 @@ async def assistant_session(
     """A fresh guest session against a new app; `llm` replaces the mock provider behind the
     Gatekeeper wrapper, so budgets, timeouts and output validation stay in force."""
     provider = llm if llm is not None else MockLlm()
-    async with running_app(settings_for(base_settings, **overrides)) as (app, client):
-        integrations = app.state.integrations
-        app.state.integrations = replace(
-            integrations, llm=GatekeptLlm(provider, app.state.gatekeeper)
-        )
+    settings = assistant_settings(base_settings, **overrides)
+    async with running_app(settings) as (app, client):
+        with_provider(app, provider)
         client.auto_csrf = False
         token = (await client.get(f"{API}/csrf")).json()["csrf_token"]
         yield Session(app, client, token, provider)

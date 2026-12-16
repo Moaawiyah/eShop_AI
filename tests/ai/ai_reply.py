@@ -92,6 +92,11 @@ class ReplyView:
         return "\n".join(parts)
 
     @property
+    def claim_text(self) -> str:
+        """Text that can state a price: the answer and its notice (not suggested prompts)."""
+        return f"{self.message}\n{self.get('notice', '')}"
+
+    @property
     def dump(self) -> str:
         return json.dumps(self.raw, sort_keys=True)
 

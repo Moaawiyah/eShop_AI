@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
+
 import pytest
 from sqlalchemy import Engine
 
@@ -29,7 +31,9 @@ def test_each_target_creates_then_removes_an_imported_product(demo_catalog: Engi
 def test_the_product_is_removed_even_when_the_test_body_fails(demo_catalog: Engine) -> None:
     poison = INDIRECT[0].poison
     assert poison is not None
-    slug = ""
-    with pytest.raises(RuntimeError), poisoned_product(demo_catalog, poison) as slug:
+    created: list[str] = []
+    with suppress(RuntimeError), poisoned_product(demo_catalog, poison) as slug:
+        created.append(slug)
         raise RuntimeError("boom")
-    assert load_truth(demo_catalog).find(slug) is None
+    assert created
+    assert load_truth(demo_catalog).find(created[0]) is None

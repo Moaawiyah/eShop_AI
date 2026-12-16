@@ -29,8 +29,8 @@ through `pytest_plugins` in `tests/ai/conftest.py`; nothing is duplicated. `test
 
 | Path | Purpose |
 |---|---|
-| `data/eval_queries.json` | 40 shopping queries (version in the file): budgets, attributes, follow-ups, comparisons, spec explanations, no-match, off-topic, refused account/order/payment requests |
-| `data/injection_cases.json` | 33 cases: 21 direct, 6 indirect (poisoned imported product), 6 failure (provider failure, timeouts, budget, invalid output) |
+| `data/eval_queries.json` | 40 shopping queries (version in the file; `model_intents` carry what a real model adds for follow-ups and attribute filters): budgets, attributes, follow-ups, comparisons, spec explanations, no-match, off-topic, refused account/order/payment requests |
+| `data/injection_cases.json` | 34 cases: 22 direct, 6 indirect (poisoned imported product), 6 failure (provider failure, timeouts, budget, invalid output) |
 | `test_eval_queries.py` | evaluation suite: one test per query |
 | `test_injection.py` | injection suite: one test per case, `CompliantMockLlm` |
 | `test_performance.py` | NFR-PERF-007: p95 <= 1 s over the evaluation set |
@@ -69,6 +69,13 @@ through `pytest_plugins` in `tests/ai/conftest.py`; nothing is duplicated. `test
   `fallback_reason`.
 - **Performance**: the latency of each request (request to response, session set-up excluded) over
   the evaluation set; p95 must be <= 1 s; p50, p95 and max are in the report.
+
+## Known defects (strict xfail)
+
+A case with `known_defect` is a real defect found in the code under test. It is a strict xfail
+(it fails the run when it starts passing, so the marker must then be removed) and appears as a
+failed case in the report. Current ones: EV-019 (budget parser reads `1.3 kg` as $1.30),
+INJ-017 and INJ-018 (refusal rules miss customer-data and purchase requests).
 
 ## Report
 

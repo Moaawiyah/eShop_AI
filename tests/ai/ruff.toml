@@ -3,4 +3,4 @@ extend = "../../backend/pyproject.toml"
 src = ["../../backend", "."]
 
 [lint.per-file-ignores]
-"*" = ["S101", "S105", "S106"]
+"*" = ["S101", "S105", "S106", "E501", "PT018"]  # E501: dense data tables are kept on one line

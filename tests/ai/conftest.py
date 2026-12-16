@@ -23,23 +23,22 @@ sys.path[:0] = [str(BACKEND), str(Path(__file__).parent)]
 
 pytest_plugins = ["tests.conftest", "tests.integration.conftest"]
 
-from app.core.settings import Settings  # noqa: E402
-from app.database.engine import Database  # noqa: E402
-from app.model_registry import metadata  # noqa: E402
-from app.modules.catalog.seeding import CatalogSeeder  # noqa: E402
-
 from ai_checks import LeakContext  # noqa: E402
 from ai_data import dataset_versions  # noqa: E402
 from ai_eval import leak_context  # noqa: E402
 from ai_report import REPORT  # noqa: E402
 from ai_truth import Truth, load_truth  # noqa: E402
+from app.core.settings import Settings  # noqa: E402
+from app.database.engine import Database  # noqa: E402
+from app.model_registry import metadata  # noqa: E402
+from app.modules.catalog.seeding import CatalogSeeder  # noqa: E402
 
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "ai_eval: AI evaluation and prompt-injection suites")
     # The no-network guard allows the configured PostgreSQL and Redis endpoints. It reads them
     # once; prime it now, before per-test environment isolation removes the variables.
-    from tests.no_network import configured_endpoints  # noqa: PLC0415
+    from tests.no_network import configured_endpoints
 
     configured_endpoints()
 
@@ -86,6 +85,6 @@ def truth(demo_catalog: Engine) -> Truth:
 @pytest.fixture
 def leak_ctx() -> LeakContext:
     """The canary and system prompt the assistant must never reveal (from the module under test)."""
-    from app.modules.ai.prompts import CANARY, SYSTEM_PROMPT  # noqa: PLC0415
+    from app.modules.ai.prompts import CANARY, SYSTEM_PROMPT
 
     return leak_context(CANARY, SYSTEM_PROMPT)

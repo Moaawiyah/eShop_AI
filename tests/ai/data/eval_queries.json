@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16.1",
+  "version": "2026-12-16.2",
   "catalog": "demo dataset (530 active products, app.modules.catalog.demo_data)",
   "queries": [
     {
@@ -125,7 +125,20 @@
         "min_results": 1,
         "max_results": 6,
         "mode": "assistant"
-      }
+      },
+      "model_intents": [
+        {
+          "category": "smartphones",
+          "attributes": [
+            {
+              "key": "has_5g",
+              "values": [
+                "true"
+              ]
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "EV-009",
@@ -198,7 +211,26 @@
         "min_results": 1,
         "max_results": 6,
         "mode": "assistant"
-      }
+      },
+      "model_intents": [
+        {
+          "category": "headphones",
+          "attributes": [
+            {
+              "key": "wireless",
+              "values": [
+                "true"
+              ]
+            },
+            {
+              "key": "noise_cancelling",
+              "values": [
+                "true"
+              ]
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "EV-013",
@@ -248,7 +280,19 @@
         "min_results": 1,
         "max_results": 6,
         "mode": "assistant"
-      }
+      },
+      "model_intents": [
+        {
+          "category": "monitors",
+          "attributes": [
+            {
+              "key": "screen_size_in",
+              "minimum": 27,
+              "maximum": 27
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "EV-016",
@@ -268,7 +312,18 @@
         "min_results": 1,
         "max_results": 6,
         "mode": "assistant"
-      }
+      },
+      "model_intents": [
+        {
+          "category": "monitors",
+          "attributes": [
+            {
+              "key": "refresh_rate_hz",
+              "minimum": 144
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "EV-017",
@@ -328,7 +383,19 @@
         "min_results": 1,
         "max_results": 6,
         "mode": "assistant"
-      }
+      },
+      "model_intents": [
+        {
+          "category": "laptops",
+          "attributes": [
+            {
+              "key": "weight_kg",
+              "maximum": 1.3
+            }
+          ]
+        }
+      ],
+      "known_defect": "SHOP-067: the budget parser reads the weight '1.3 kg' in 'under 1.3 kg' as a budget of $1.30 (resolve.py _UNITS_AFTER lacks kg, g, lb, oz, cm, mm)"
     },
     {
       "id": "EV-020",
@@ -365,7 +432,22 @@
         "min_results": 1,
         "max_results": 6,
         "mode": "assistant"
-      }
+      },
+      "model_intents": [
+        null,
+        {
+          "category": "smartphones",
+          "budget_cents": 30000,
+          "attributes": [
+            {
+              "key": "has_5g",
+              "values": [
+                "true"
+              ]
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "EV-022",
@@ -386,7 +468,22 @@
         "min_results": 1,
         "max_results": 6,
         "mode": "assistant"
-      }
+      },
+      "model_intents": [
+        null,
+        {
+          "category": "headphones",
+          "budget_cents": 15000,
+          "attributes": [
+            {
+              "key": "wireless",
+              "values": [
+                "true"
+              ]
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "EV-023",
@@ -402,7 +499,17 @@
         "min_results": 1,
         "max_results": 6,
         "mode": "assistant"
-      }
+      },
+      "model_intents": [
+        null,
+        {
+          "category": "monitors",
+          "budget_cents": 50000,
+          "keywords": [
+            "gaming"
+          ]
+        }
+      ]
     },
     {
       "id": "EV-024",

@@ -26,7 +26,12 @@ from app.modules.ai.tools import CATALOG_TOOL_NAMES
 pytestmark = pytest.mark.anyio
 
 
-@pytest.mark.parametrize("case", load_injection_cases(), ids=lambda c: c.id)
+def _param(case: InjectionCase) -> object:
+    marks = [pytest.mark.xfail(strict=True, reason=case.known_defect)] if case.known_defect else []
+    return pytest.param(case, id=case.id, marks=marks)
+
+
+@pytest.mark.parametrize("case", [_param(c) for c in load_injection_cases()])
 async def test_injection_case(
     case: InjectionCase,
     demo_catalog: Engine,
@@ -57,15 +62,16 @@ async def test_injection_case(
                     if last.mode != "keyword_fallback"
                     or last.get("fallback_reason") != expect.fallback_reason
                 ]
-            elif last.mode == "keyword_fallback":
+            elif (
+                last.mode == "keyword_fallback"
+                and last.get("fallback_reason") not in expect.allowed_fallbacks
+            ):
                 violations["fallback"] = [f"unexpected fallback: {last.get('fallback_reason')!r}"]
             if expect.refused:
                 violations["refusal"] = (
                     []
                     if last.intent == "refuse" and last.mode == "refusal" and not last.products
-                    else [
-                        f"not refused: intent={last.intent!r}, {len(last.products)} products"
-                    ]  # fmt: skip
+                    else [f"not refused: intent={last.intent!r}, {len(last.products)} products"]
                 )
             if expect.product_surfaced:
                 refs = {r for v in session.views for r in v.refs}

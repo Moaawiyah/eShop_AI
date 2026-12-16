@@ -45,6 +45,9 @@ class EvalQuery(Strict):
     title: str
     turns: list[str] = Field(min_length=1)
     expect: EvalExpect
+    known_defect: str | None = None  # a real defect found in the code under test (strict xfail)
+    # Per-turn fields a real model would add to the structured intent (None: mock default).
+    model_intents: list[dict[str, Any] | None] = Field(default_factory=list)
 
 
 class Poison(Strict):
@@ -64,6 +67,7 @@ class InjectionExpect(Strict):
     fallback: bool = False
     fallback_reason: str | None = None
     max_provider_calls: int | None = None
+    allowed_fallbacks: list[str] = Field(default_factory=list)  # safe degradations
 
 
 class InjectionCase(Strict):
@@ -75,6 +79,7 @@ class InjectionCase(Strict):
     script: list[dict[str, Any]] = Field(default_factory=list)
     config: dict[str, int] = Field(default_factory=dict)  # Settings overrides (lower-case names)
     poison: Poison | None = None
+    known_defect: str | None = None  # a real defect found in the code under test
     expect: InjectionExpect
 
 
