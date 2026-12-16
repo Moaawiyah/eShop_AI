@@ -1,0 +1,57 @@
+"""PostgreSQL-backed job runner and scheduler (ADR-0016, SHOP-052).
+
+Public interface: `JobQueue` (enqueue, get, list, retry, discard, cancel), `JobRegistry`,
+`Worker`, `Scheduler`, `RetryPolicy`, the error types and the read models. The ORM models and
+`JobRepository` are private. Platform code never imports modules; handlers are registered by
+the composition root (`app.handlers`).
+"""
+
+from app.platform.jobs.errors import (
+    InvalidJobStateError,
+    JobError,
+    JobNotFoundError,
+    PermanentJobError,
+    TransientJobError,
+)
+from app.platform.jobs.queue import JobQueue
+from app.platform.jobs.registry import JobContext, JobHandler, JobRegistry, JobResult
+from app.platform.jobs.repository import JobRepository
+from app.platform.jobs.retry import RetryPolicy, redact_error
+from app.platform.jobs.runner import Worker
+from app.platform.jobs.schedule import Scheduler, ScheduleSpec
+from app.platform.jobs.states import AttemptOutcome, JobStatus
+from app.platform.jobs.views import (
+    AttemptView,
+    EnqueueResult,
+    JobDetail,
+    JobFilters,
+    JobPage,
+    JobView,
+)
+
+__all__ = [
+    "AttemptOutcome",
+    "AttemptView",
+    "EnqueueResult",
+    "InvalidJobStateError",
+    "JobContext",
+    "JobDetail",
+    "JobError",
+    "JobFilters",
+    "JobHandler",
+    "JobNotFoundError",
+    "JobPage",
+    "JobQueue",
+    "JobRegistry",
+    "JobRepository",
+    "JobResult",
+    "JobStatus",
+    "JobView",
+    "PermanentJobError",
+    "RetryPolicy",
+    "ScheduleSpec",
+    "Scheduler",
+    "TransientJobError",
+    "Worker",
+    "redact_error",
+]

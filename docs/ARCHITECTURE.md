@@ -505,7 +505,8 @@ backend/
   app/
     main.py            application factory and lifespan
     bootstrap.py       composition root: builds and wires shared components
-    worker.py          worker entry point (M5), same codebase
+    worker.py          worker entry point (implemented, SHOP-052): `python -m app.worker`
+    handlers.py        composition root for job handlers and schedules (SHOP-052)
     api/               router assembly (/api/v1), shared dependencies,
                        middleware, exception handlers, OpenAPI settings
     core/              settings, logging, error types, security primitives
@@ -596,8 +597,21 @@ The module call graph (section 2.3) is acyclic. Product imports live in
   stored on the application state and closed on shutdown.
 - **Request scope:** FastAPI `Depends` functions provide the database
   session, current user and permissions, CSRF validation and services.
-- **Worker:** `worker.py` uses the same bootstrap without FastAPI, so
-  business logic is identical in API and worker processes.
+- **Worker:** `app/worker.py` (`python -m app.worker`) builds the same database
+  and Redis components without FastAPI, so business logic is identical in API
+  and worker processes. It runs the claim loop and a schedule tick (every 15 s;
+  each worker ticks, the unique slot row lets exactly one fire). SIGTERM or
+  SIGINT stop new claims, let the current job finish for up to
+  `SHUTDOWN_TIMEOUT_SECONDS`, then release it back to the queue without
+  counting the attempt. Health: the loop touches a heartbeat file and
+  `python -m app.worker --healthcheck` (the Compose healthcheck) fails when it
+  is older than `WORKER_HEALTH_MAX_AGE_SECONDS`. Handlers are registered only
+  in `app/handlers.py`; `app.platform` never imports modules. Cleanup jobs:
+  `cleanup.sessions` removes dangling members of the Redis per-user session index
+  (`eshop:user-sessions:<id>`; the session records themselves expire by TTL and no
+  PostgreSQL session data exists), and `cleanup.guest_carts` deletes guest carts
+  untouched for `GUEST_CART_MAX_AGE_DAYS` (items cascade; customer carts and
+  wishlists are never touched). Both are idempotent.
 - No third-party DI container is used.
 
 ### 3.7 Transaction Management
@@ -769,13 +783,13 @@ infrastructure capability (FR-PLAT-016).
 |---|---|---|---|---|
 | Gatekeeper | Inbound rate limits, outbound provider quotas, AI token budgets, fallback decisions | `check(policy, key, cost)` returns allow or deny with retry time; `record(policy, key, usage)` | Redis counters; rate-limiting library for HTTP middleware | Implemented: inbound limits M3; outbound quotas, spending budgets, concurrency, AI token budgets and fallbacks M5 (SHOP-054, see below) |
 | Watchdog | Aggregates dependency health, queue and DLQ depth, schedule lag; exposes status and metrics | `register_check(name, check, critical)`; `status()` | Readiness endpoint, Prometheus metrics, Kubernetes probes, Alertmanager | Proposed, basic health M1, full M8 |
-| Background workers | Execute asynchronous jobs with persisted state | `enqueue(job_type, payload, idempotency_key)`; handler registry | PostgreSQL-backed runner ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)) | Approved, M5 |
-| Scheduler | Declarative schedules with single execution | schedule list in configuration; enable flag per schedule | Unique schedule-slot rows in PostgreSQL ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)) | Approved, M5 |
+| Background workers | Execute asynchronous jobs with persisted state | `JobQueue.enqueue(session, job_type, payload, idempotency_key, run_at, actor_id, retry_of)`, `get`, `list_jobs`, `list_dead_lettered`, `retry`, `discard`, `cancel`; `JobRegistry`; `Worker` | PostgreSQL-backed runner ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)); tables `jobs`, `job_attempts` (migration 0016); `SELECT ... FOR UPDATE SKIP LOCKED` claims with a lease and reclaim of expired leases | Implemented, SHOP-052 (`app/platform/jobs/`, `python -m app.worker`, Compose `worker`) |
+| Scheduler | Declarative schedules with single execution | `ScheduleSpec` list built in `app/handlers.py`; `SCHEDULE_*_ENABLED` flag per schedule | Unique schedule-slot rows (`job_schedule_slots`, unique `(schedule_name, slot_start)`) inserted together with the enqueued job in one transaction ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)) | Implemented, SHOP-052; first schedules: `session-cleanup` and `guest-cart-cleanup` |
 | Notification manager | Channel-independent notifications with templates and delivery status | `notify(recipient, template, data, channels)`; channel interface | In-app store plus local mail catcher (UD-15) | Proposed, ADV M5 |
 | Audit logging | Append-only record of back-office writes, security events and AI approvals | `record(actor, action, target, changes, context)`; `query(filters, cursor)` | PostgreSQL table, same transaction as the change | Implemented, SHOP-041 (`app/platform/audit/`; append-only through privileges and a trigger) |
 | Feature flags | Typed, safe-by-default switches; public subset for the frontend | `is_enabled(flag)`; `public_flags()` (`context` added with targeting) | Typed `FEATURE_*` settings; `GET /api/v1/config/public-flags` (ADR-0009) | Implemented (SHOP-016, ADR-0009) |
-| Retry management | Shared bounded retry policies | policy: attempts, total duration, back-off, retryable errors | Job framework retries or a retry library | Approved, M5 |
-| Dead-letter handling | Hold exhausted jobs; inspect, retry or discard with audit | `list()`, `retry(id)`, `discard(id)` | Job framework failure handling plus a table if required | Approved, M5 |
+| Retry management | Shared bounded retry policies | `RetryPolicy`: attempts (default 5), total duration, full-jitter exponential back-off; `TransientJobError` retries, `PermanentJobError` dead-letters | `app/platform/jobs/retry.py` (injectable clock and random source) | Implemented for jobs, SHOP-052; HTTP retry is SHOP-053 |
+| Dead-letter handling | Hold exhausted jobs; inspect, retry or discard with audit | `list_dead_lettered()`, `retry(job_id, actor_id)` (new job linked by `retry_of`), `discard(job_id, actor_id)`; both audited | A dead-lettered job is `failed` with `dead_lettered_at`; `discarded_at` hides it from the DLQ view | Data model and API implemented, SHOP-052; admin UI is SHOP-056 |
 | Circuit breakers | Stop calling failing providers temporarily | per-provider state: closed, open, half-open | Library, only when justified | Proposed, ADV M5 |
 
 **Gatekeeper (SHOP-054, `backend/app/platform/gatekeeper/`).** `Gatekeeper`
@@ -1590,7 +1604,7 @@ write access). Both reach data only through backend services.
 | Capability | Introduced | Matured | Status |
 |---|---|---|---|
 | Docker | Basic Dockerfiles, M1 (SHOP-122, implemented) | Production-optimized images, M7 (SHOP-075) | Approved |
-| Docker Compose | Backend and frontend, M1 (SHOP-122, implemented); PostgreSQL and a migration step, M2 (SHOP-022, implemented); Redis M3; worker M5 | Profiles and full-stack verification, M7 (SHOP-076) | Approved |
+| Docker Compose | Backend and frontend, M1 (SHOP-122, implemented); PostgreSQL and a migration step, M2 (SHOP-022, implemented); Redis M3; worker M5 (SHOP-052, implemented) | Profiles and full-stack verification, M7 (SHOP-076) | Approved |
 | GitHub Actions | Lint, type checks, tests, M1 | E2E, gates, publishing, M7; Terraform checks, M9; promotion, M10 | Approved |
 | Automated testing | Unit M1; integration M2; E2E (Playwright and axe-core, `tests/e2e/`) locally and in CI from M3 (SHOP-039, ADR-0013) | E2E in CI, coverage gate, performance baseline, M7 | Approved |
 | Security scanning | Gitleaks, Dependabot, pip-audit, npm audit, M1 | Trivy images and IaC, blocking thresholds, SBOM, M7 | Approved |
