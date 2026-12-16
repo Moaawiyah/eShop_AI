@@ -12,12 +12,17 @@ from app.core.settings import Settings
 from app.platform.flags import PUBLIC_FLAGS, FeatureFlags, Flag
 
 MakeSettings = Callable[..., Settings]
-FIELDS = ("feature_ai_assistant", "feature_external_product_sources", "feature_notifications")
+FIELDS = (
+    "feature_ai_assistant",
+    "feature_external_product_sources",
+    "feature_external_llm",
+    "feature_notifications",
+)
 
 
 def test_all_flags_default_to_off(make_settings: MakeSettings) -> None:
     settings = make_settings()
-    assert [getattr(settings, name) for name in FIELDS] == [False, False, False]
+    assert [getattr(settings, name) for name in FIELDS] == [False] * len(FIELDS)
     flags = FeatureFlags(settings)
     assert not any(flags.is_enabled(flag) for flag in Flag)
 

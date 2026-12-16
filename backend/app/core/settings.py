@@ -20,6 +20,7 @@ from app.core.settings_gatekeeper import GatekeeperSettings
 from app.core.settings_images import ImageSettings
 from app.core.settings_imports import ImportSettings
 from app.core.settings_jobs import JobSettings
+from app.core.settings_llm import REAL_PROVIDER, LlmSettings, real_provider_problems
 from app.core.settings_notifications import NotificationSettings
 from app.core.settings_price_sync import PriceSyncSettings
 
@@ -54,6 +55,7 @@ class Settings(
     ImportSettings,
     PriceSyncSettings,
     ImageSettings,
+    LlmSettings,
 ):
     """Backend configuration; invalid values stop start-up with a validation error."""
 
@@ -81,6 +83,7 @@ class Settings(
     # Feature flags (FR-PLAT-013, ADR-0009): read from FEATURE_<NAME>, off by default.
     feature_ai_assistant: bool = False
     feature_external_product_sources: bool = False
+    feature_external_llm: bool = False  # real LLM providers only (ADR-0020); not a product flag
     feature_notifications: bool = False
 
     @field_validator("log_level", "log_format", mode="before")
@@ -142,6 +145,31 @@ class Settings(
         hosts = [*self.integration_allowed_hosts, *self.image_ingest_allowed_hosts]
         if any(host not in LOOPBACK_HOSTS for host in hosts):
             raise ValueError("INTEGRATION_ALLOW_LOOPBACK_HTTP allows only loopback allowed hosts")
+        return self
+
+    @model_validator(mode="after")
+    def _real_llm_provider_needs_every_switch(self) -> Settings:
+        """NFR-AI-017, ADR-0020: refuse to start with a half-enabled paid provider."""
+        policy = self.gatekeeper_providers.get(REAL_PROVIDER)
+        missing = real_provider_problems(
+            provider=self.llm_provider,
+            external_llm_enabled=self.feature_external_llm,
+            api_key=self.llm_api_key,
+            listed_providers=self.integration_enabled_providers,
+            policy_enabled=policy is not None and policy.enabled,
+            real_tokens_per_day=self.ai_real_provider_tokens_per_day,
+            real_cents_per_day=self.ai_real_provider_cents_per_day,
+            price_input_cents=self.llm_price_input_cents_per_mtok,
+            price_output_cents=self.llm_price_output_cents_per_mtok,
+        )
+        if missing:
+            raise ValueError("LLM_PROVIDER=anthropic requires: " + "; ".join(missing))
+        return self
+
+    @model_validator(mode="after")
+    def _output_cap_fits_the_request_budget(self) -> Settings:
+        if self.ai_max_output_tokens > self.ai_tokens_per_request:
+            raise ValueError("AI_MAX_OUTPUT_TOKENS must not exceed AI_TOKENS_PER_REQUEST")
         return self
 
     @model_validator(mode="after")

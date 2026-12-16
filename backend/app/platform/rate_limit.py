@@ -90,6 +90,7 @@ class RateRules:
     password_reset_account: RateRule
     password_reset_ip: RateRule
     password_reset_confirm: RateRule
+    assistant: RateRule  # per assistant session (SHOP-065; the router follows in SHOP-067)
 
     @classmethod
     def from_settings(cls, settings: LimitSettings) -> RateRules:
@@ -115,6 +116,9 @@ class RateRules:
                 "pwreset-ip", settings.rate_limit_password_reset_ip_per_hour, 3600
             ),
             password_reset_confirm=RateRule("pwreset-confirm", per_minute, 60, cap),
+            assistant=RateRule(
+                "assistant", settings.rate_limit_assistant_per_session_per_hour, 3600
+            ),
             session_write=RateRule(
                 "session-write", settings.rate_limit_session_write_per_minute, 60
             ),

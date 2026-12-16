@@ -94,6 +94,12 @@ def seconds_until(verdict: Verdict, now: float) -> float:
     return CONCURRENCY_RETRY_SECONDS
 
 
+def spend_day_key(provider: str, now: float) -> str:
+    """The provider's daily spending counter (cents), shared with the AI token budget."""
+    day = datetime.fromtimestamp(now, UTC).strftime("%Y%m%d")
+    return redis_key("gk", "out", provider, "spend", "d", day)
+
+
 class OutboundLimiter:
     def __init__(self, client: Redis) -> None:
         self._check = client.register_script(SCRIPT)

@@ -27,6 +27,14 @@ class InvalidFilterError(AppError):
     title = "Invalid filter"
 
 
+class InvalidComparisonError(AppError):
+    """A comparison needs one to four distinct products (FR-CMP-001)."""
+
+    status_code = 422
+    code = "invalid_comparison"
+    title = "Invalid comparison"
+
+
 class MediaNotFoundError(AppError):
     """Unknown or malformed media key; the two are deliberately indistinguishable."""
 

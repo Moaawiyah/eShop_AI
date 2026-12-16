@@ -15,9 +15,15 @@ import uuid
 from redis.exceptions import RedisError
 
 from app.core.security_events import security_event
-from app.core.settings_gatekeeper import FallbackKind
+from app.core.settings_gatekeeper import FallbackKind, ProviderKind
 from app.database.redis import RedisStore
-from app.platform.gatekeeper.budget import TokenBudget, TokenScope
+from app.platform.gatekeeper.budget import (
+    NO_RETRY_REASONS,
+    PRICE_UNKNOWN,
+    TokenBudget,
+    TokenScope,
+    is_mock_provider,
+)
 from app.platform.gatekeeper.policy import Clock, GatekeeperConfig
 from app.platform.gatekeeper.quota import (
     REASONS,
@@ -25,6 +31,7 @@ from app.platform.gatekeeper.quota import (
     Verdict,
     seconds_until,
 )
+from app.platform.gatekeeper.reservation import TokenReservation
 from app.platform.outbound_policy import Decision
 
 logger = logging.getLogger(__name__)
@@ -52,7 +59,11 @@ class Gatekeeper:
         name, op = provider.strip().lower(), operation.strip().lower()
         policy = self._config.registry.get(name)
         fallback = (policy.fallback if policy else FallbackKind.SKIP).value
-        if not self._config.external_sources_enabled and (policy is None or policy.external):
+        if policy is not None and policy.kind is ProviderKind.LLM:
+            # LLM providers have their own switch; the product-source flag never enables them.
+            if policy.external and not self._config.external_llm_enabled:
+                return self._deny(name, op, "external_llm_disabled", None, fallback)
+        elif not self._config.external_sources_enabled and (policy is None or policy.external):
             return self._deny(name, op, "external_sources_disabled", None, fallback)
         if policy is None:
             return self._deny(name, op, "provider_unknown", None, fallback)
@@ -99,30 +110,96 @@ class Gatekeeper:
             extra={"provider": name, "operation": operation, "success": success},
         )
 
-    async def check_tokens(self, scope: TokenScope, estimated: int) -> Decision:
-        """Reserve `estimated` tokens against the request, session and daily budgets."""
+    def cost_cents(self, input_tokens: int, output_tokens: int) -> int:
+        """Token-priced cost in whole cents, rounded up (prices from `LLM_PRICE_*`)."""
+        return self._config.prices.cost_cents(input_tokens, output_tokens)
+
+    def reserved_cents(self, scope: TokenScope, estimated: int, cents: int = 0) -> int | None:
+        """Cents the Gatekeeper reserves with `estimated` tokens: for a real provider at least
+        the priced ceiling of the estimate (a caller cannot skip the cap by passing 0);
+        `None` when its prices are unknown. The mock spends no money (0)."""
+        if is_mock_provider(scope.provider):
+            return 0
+        prices = self._config.prices
+        if not prices.known:
+            return None
+        return max(max(0, cents), prices.ceiling_cents(estimated))
+
+    async def check_tokens(self, scope: TokenScope, estimated: int, *, cents: int = 0) -> Decision:
+        """Reserve `estimated` tokens and, for a real provider, at least their priced cost in
+        cents, atomically against the request, session and daily budgets and the daily
+        spending cap. Pair with `record_tokens(..., reserved_cents=reserved_cents(...))`, or
+        use `reserve_tokens`, which does it for you."""
+        return (await self._reserve(scope, estimated, cents))[0]
+
+    async def _reserve(self, scope: TokenScope, estimated: int, cents: int) -> tuple[Decision, int]:
         fallback = self._config.tokens.fallback.value
+        effective = self.reserved_cents(scope, estimated, cents)
+        if effective is None:  # real provider without prices: fail closed
+            return self._deny(scope.provider, "tokens", PRICE_UNKNOWN, None, fallback), 0
+        policy = self._config.registry.get(scope.provider)
         try:
-            reason = await self._tokens.reserve(scope, estimated, self._clock())
+            reason = await self._tokens.reserve(
+                scope,
+                estimated,
+                self._clock(),
+                cents=effective,
+                policy_cents_cap=policy.budget_cents_per_day if policy else None,
+            )
         except (RedisError, OSError, TimeoutError):  # fail closed
             logger.warning("Gatekeeper unavailable: AI call denied")
-            return self._deny(
+            denied = self._deny(
                 scope.provider,
                 "tokens",
                 "gatekeeper_unavailable",
                 UNAVAILABLE_RETRY_SECONDS,
                 fallback,
             )
+            return denied, 0
         if reason is None:
-            return Decision.allow()
-        retry = (
-            None if reason == "token_budget_request" else seconds_until(Verdict.DAY, self._clock())
-        )
-        return self._deny(scope.provider, "tokens", reason, retry, fallback)
+            return Decision.allow(), effective
+        retry = None if reason in NO_RETRY_REASONS else seconds_until(Verdict.DAY, self._clock())
+        return self._deny(scope.provider, "tokens", reason, retry, fallback), 0
 
-    async def record_tokens(self, scope: TokenScope, actual: int, *, reserved: int = 0) -> None:
+    async def record_tokens(
+        self,
+        scope: TokenScope,
+        actual: int,
+        *,
+        reserved: int = 0,
+        actual_cents: int = 0,
+        reserved_cents: int = 0,
+    ) -> None:
         """Settle a reservation with the actual usage (`actual=0` releases it)."""
+        await self.settle_at(scope, actual, reserved, actual_cents, reserved_cents, self._clock())
+
+    async def settle_at(
+        self,
+        scope: TokenScope,
+        actual: int,
+        reserved: int,
+        actual_cents: int,
+        reserved_cents: int,
+        now: float,
+    ) -> None:
+        """Settle against the period of the reservation (`now` = time it was made)."""
         try:
-            await self._tokens.settle(scope, actual, reserved, self._clock())
+            await self._tokens.settle(
+                scope,
+                actual,
+                reserved,
+                now,
+                actual_cents=actual_cents,
+                reserved_cents=reserved_cents,
+            )
         except (RedisError, OSError, TimeoutError):
             logger.warning("Gatekeeper could not record token usage")
+
+    async def reserve_tokens(
+        self, scope: TokenScope, estimated: int, *, cents: int = 0
+    ) -> TokenReservation:
+        """Reserve and return a guard: use `async with`, call `settle(...)` after the call;
+        leaving the block any other way (error, cancellation) releases both reservations."""
+        now = self._clock()
+        decision, effective = await self._reserve(scope, estimated, cents)
+        return TokenReservation(self, scope, decision, estimated, effective, now)
