@@ -65,21 +65,3 @@ export function LowStockList({
     </section>
   );
 }
-
-/** Import jobs arrive in M5; this card says so instead of showing invented jobs. */
-export function ImportsCard({ imports }: { imports: Dashboard["imports"] }) {
-  return (
-    <section
-      aria-labelledby="imports-heading"
-      className="rounded-2xl border border-dashed bg-card p-5"
-    >
-      <h2 id="imports-heading" className="text-lg font-semibold">
-        Imports
-      </h2>
-      <p className="mt-2 text-sm text-muted-foreground">
-        Available in {imports.available_from}. Product import jobs and their
-        status will appear here once the import pipeline exists.
-      </p>
-    </section>
-  );
-}

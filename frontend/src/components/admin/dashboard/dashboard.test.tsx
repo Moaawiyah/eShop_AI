@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { parsePeriod, periodHref } from "@/lib/admin/dashboard";
-import type { Dashboard } from "@/lib/api/models";
+import type { Dashboard, ImportList } from "@/lib/api/models";
 
 import { DashboardView } from "./dashboard-view";
 
@@ -43,6 +43,27 @@ const data: Dashboard = {
     ],
   },
   imports: { status: "not_available", available_from: "M5" },
+};
+
+const importList: ImportList = {
+  items: [
+    {
+      id: 9,
+      job_id: 4,
+      status: "partially_succeeded",
+      source: "upload",
+      filename: "<b>feed</b>.csv",
+      sha256: "a".repeat(64),
+      requested_by: 1,
+      total_rows: 15,
+      counts: { created: 10, updated: 2, skipped: 0, failed: 3 },
+      retry_of: null,
+      created_at: "2026-12-10T10:00:00Z",
+      started_at: "2026-12-10T10:00:01Z",
+      finished_at: "2026-12-10T10:00:09Z",
+    },
+  ],
+  pagination: { page: 1, page_size: 5, total_items: 1, total_pages: 1 },
 };
 
 const empty: Dashboard = {
@@ -96,10 +117,64 @@ describe("DashboardView", () => {
     ).toHaveAttribute("href", "/admin/inventory");
   });
 
-  it("states that imports arrive in M5", () => {
+  it("hides the imports card without imports.read", () => {
     render(<DashboardView period="30d" result={{ ok: true, data }} />);
-    const card = screen.getByRole("region", { name: "Imports" });
-    expect(within(card).getByText(/Available in M5/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Recent imports" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lists recent imports with status, counts and links", () => {
+    render(
+      <DashboardView
+        period="30d"
+        result={{ ok: true, data }}
+        imports={{ ok: true, data: importList }}
+      />,
+    );
+    const card = screen.getByRole("region", { name: "Recent imports" });
+    expect(within(card).getByText("Partially succeeded")).toBeInTheDocument();
+    expect(
+      within(card).getByText(/10 created, 2 updated, 3 failed/),
+    ).toBeVisible();
+    expect(
+      within(card).getByRole("link", { name: /<b>feed<\/b>\.csv/ }),
+    ).toHaveAttribute("href", "/admin/imports/9");
+    expect(
+      within(card).getByRole("link", { name: "All imports" }),
+    ).toHaveAttribute("href", "/admin/imports");
+    expect(within(card).getByText("<b>feed</b>.csv")).toBeInTheDocument();
+  });
+
+  it("shows the empty imports state", () => {
+    render(
+      <DashboardView
+        period="30d"
+        result={{ ok: true, data }}
+        imports={{
+          ok: true,
+          data: {
+            items: [],
+            pagination: { ...importList.pagination, total_items: 0 },
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText("No imports yet.")).toBeInTheDocument();
+  });
+
+  it("shows a safe imports error without hiding the rest of the dashboard", () => {
+    render(
+      <DashboardView
+        period="30d"
+        result={{ ok: true, data }}
+        imports={{ ok: false, message: "Try later.", correlationId: "c-1" }}
+      />,
+    );
+    const card = screen.getByRole("region", { name: "Recent imports" });
+    expect(within(card).getByRole("alert")).toHaveTextContent("Try later.");
+    expect(within(card).getByText("c-1")).toBeInTheDocument();
+    expect(screen.getByText("Needs restocking")).toBeInTheDocument();
   });
 
   it("gives the chart a text alternative", () => {
