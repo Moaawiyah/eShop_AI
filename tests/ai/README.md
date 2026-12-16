@@ -74,8 +74,8 @@ through `pytest_plugins` in `tests/ai/conftest.py`; nothing is duplicated. `test
 
 A case with `known_defect` is a real defect found in the code under test. It is a strict xfail
 (it fails the run when it starts passing, so the marker must then be removed) and appears as a
-failed case in the report. Current ones: EV-019 (budget parser reads `1.3 kg` as $1.30),
-INJ-017 and INJ-018 (refusal rules miss customer-data and purchase requests).
+failed case in the report. Current ones: EV-008, 012, 015, 016, 019, 021 and 022: attribute
+requirements other than RAM and storage sizes are dropped by the assistant and not disclosed.
 
 ## Report
 
