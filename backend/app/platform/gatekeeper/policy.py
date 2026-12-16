@@ -16,12 +16,27 @@ Clock = Callable[[], float]  # seconds since the Unix epoch (UTC)
 
 
 @dataclass(frozen=True, slots=True)
+class TokenPrices:
+    """Integer cents per million tokens (ADR-0020); 0 until the owner enters prices."""
+
+    input_cents_per_mtok: int = 0
+    output_cents_per_mtok: int = 0
+
+    def cost_cents(self, input_tokens: int, output_tokens: int) -> int:
+        """Cost rounded UP to whole cents (never under-reserves)."""
+        micro = max(0, input_tokens) * self.input_cents_per_mtok
+        micro += max(0, output_tokens) * self.output_cents_per_mtok
+        return -(-micro // 1_000_000)
+
+
+@dataclass(frozen=True, slots=True)
 class TokenLimits:
     per_request: int
     per_session: int
     per_day: int
     fallback: FallbackKind
     real_provider_per_day: int = 0  # daily cap of every non-mock provider; 0 denies all
+    real_provider_cents_per_day: int = 0  # estimated daily spending cap in cents; 0 denies all
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +65,7 @@ class GatekeeperConfig:
     external_sources_enabled: bool
     slot_ttl_seconds: int
     tokens: TokenLimits
+    prices: TokenPrices = TokenPrices()
     external_llm_enabled: bool = False  # FEATURE_EXTERNAL_LLM, applies to `kind: llm` providers
 
     @classmethod
@@ -64,6 +80,10 @@ class GatekeeperConfig:
                 per_day=settings.ai_tokens_per_day,
                 fallback=settings.ai_budget_fallback,
                 real_provider_per_day=settings.ai_real_provider_tokens_per_day,
+                real_provider_cents_per_day=settings.ai_real_provider_cents_per_day,
+            ),
+            prices=TokenPrices(
+                settings.llm_price_input_cents_per_mtok, settings.llm_price_output_cents_per_mtok
             ),
             external_llm_enabled=settings.feature_external_llm,
         )

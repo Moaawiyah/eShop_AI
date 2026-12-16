@@ -9,7 +9,7 @@ import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.core.settings import Settings
-from app.core.settings_gatekeeper import FallbackKind, ProviderKind
+from app.core.settings_gatekeeper import FallbackKind, ProviderKind, ProviderPolicy
 from app.database.redis import RedisStore
 from app.platform.gatekeeper import (
     FallbackUnavailableError,
@@ -17,6 +17,7 @@ from app.platform.gatekeeper import (
     GatekeeperConfig,
     PolicyRegistry,
     TokenLimits,
+    TokenPrices,
     TokenScope,
     apply_fallback,
 )
@@ -134,7 +135,7 @@ def test_registry_needs_both_policy_and_provider_list(
     )
 
 
-def llm_policy(**values: object) -> object:
+def llm_policy(**values: object) -> ProviderPolicy:
     return make_policy(kind=ProviderKind.LLM, **values)
 
 
@@ -185,7 +186,7 @@ async def test_real_provider_with_a_zero_daily_budget_is_denied_without_redis() 
 
 
 async def test_real_provider_with_a_budget_and_the_mock_still_fail_closed_without_redis() -> None:
-    limits = TokenLimits(100, 300, 1000, FallbackKind.DEGRADED_MESSAGE, 500)
+    limits = TokenLimits(100, 300, 1000, FallbackKind.DEGRADED_MESSAGE, 500, 900)
     gate = make_gatekeeper(broken_store(), {}, tokens=limits)
     for provider in ("anthropic", "mock"):
         decision = await gate.check_tokens(TokenScope(provider, "s"), 10)
@@ -196,3 +197,33 @@ def test_config_defaults_deny_real_providers_and_the_llm_flag() -> None:
     limits = TokenLimits(1, 2, 3, FallbackKind.SKIP)
     config = GatekeeperConfig(PolicyRegistry({}), False, 60, limits)
     assert (limits.real_provider_per_day, config.external_llm_enabled) == (0, False)
+    assert (limits.real_provider_cents_per_day, config.prices.output_cents_per_mtok) == (0, 0)
+
+
+async def test_real_provider_with_tokens_but_no_spending_cap_is_denied_without_redis() -> None:
+    limits = TokenLimits(100, 300, 1000, FallbackKind.DEGRADED_MESSAGE, 500, 0)
+    gate = make_gatekeeper(broken_store(), {}, tokens=limits)
+    decision = await gate.check_tokens(TokenScope("anthropic", "s"), 10, cents=1)
+    assert (decision.allowed, decision.reason) == (False, "spend_budget_real_provider_off")
+    assert decision.retry_after_seconds is None
+
+
+def test_token_prices_round_up_to_whole_cents_and_never_go_negative() -> None:
+    prices = TokenPrices(input_cents_per_mtok=500, output_cents_per_mtok=2500)
+    assert prices.cost_cents(0, 0) == 0
+    assert prices.cost_cents(1, 0) == 1  # a fraction of a cent reserves one cent
+    assert prices.cost_cents(2000, 800) == 3  # 1.0 + 2.0 cents
+    assert prices.cost_cents(1_000_000, 1_000_000) == 3000
+    assert prices.cost_cents(-5, -5) == 0
+    assert TokenPrices().cost_cents(10_000, 10_000) == 0
+
+
+def test_the_gatekeeper_prices_calls_from_its_configuration() -> None:
+    config = GatekeeperConfig(
+        PolicyRegistry({}),
+        False,
+        60,
+        TokenLimits(1, 2, 3, FallbackKind.SKIP),
+        TokenPrices(500, 2500),
+    )
+    assert Gatekeeper(broken_store(), config).cost_cents(4000, 800) == 4

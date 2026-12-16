@@ -23,6 +23,9 @@ def real_provider(**overrides: Any) -> dict[str, Any]:
         "integration_enabled_providers": ["anthropic"],
         "gatekeeper_providers": {"anthropic": {"enabled": True, "kind": "llm"}},
         "ai_real_provider_tokens_per_day": 100_000,
+        "ai_real_provider_cents_per_day": 500,
+        "llm_price_input_cents_per_mtok": 500,
+        "llm_price_output_cents_per_mtok": 2500,
     }
     values.update(overrides)
     return values
@@ -36,6 +39,11 @@ def test_defaults_use_the_mock_and_keep_everything_real_off(make_settings: MakeS
     assert settings.llm_api_key.get_secret_value() == ""
     assert settings.feature_external_llm is False
     assert settings.ai_real_provider_tokens_per_day == 0
+    assert settings.ai_real_provider_cents_per_day == 0
+    assert (settings.llm_price_input_cents_per_mtok, settings.llm_price_output_cents_per_mtok) == (
+        0,
+        0,
+    )
     assert settings.rate_limit_assistant_per_session_per_hour == 30
 
 
@@ -92,6 +100,9 @@ def test_model_ids_with_date_suffix_alias_or_bad_shape_are_rejected(
         {"ai_tokens_per_request": 5000, "ai_tokens_per_session": 4000},
         {"ai_tokens_per_session": 300_000},  # above the daily budget
         {"ai_real_provider_tokens_per_day": -1},
+        {"ai_real_provider_cents_per_day": -1},
+        {"llm_price_input_cents_per_mtok": -1},
+        {"llm_price_output_cents_per_mtok": 1.5},
         {"ai_real_provider_tokens_per_day": 200_001},  # above AI_TOKENS_PER_DAY
     ],
 )
@@ -120,6 +131,9 @@ def test_a_fully_enabled_real_provider_is_accepted(make_settings: MakeSettings) 
             "GATEKEEPER_PROVIDERS",
         ),
         ({"ai_real_provider_tokens_per_day": 0}, "AI_REAL_PROVIDER_TOKENS_PER_DAY"),
+        ({"ai_real_provider_cents_per_day": 0}, "AI_REAL_PROVIDER_CENTS_PER_DAY"),
+        ({"llm_price_input_cents_per_mtok": 0}, "LLM_PRICE_INPUT_CENTS_PER_MTOK"),
+        ({"llm_price_output_cents_per_mtok": 0}, "LLM_PRICE_OUTPUT_CENTS_PER_MTOK"),
     ],
 )
 def test_real_provider_without_every_switch_stops_start_up_without_printing_the_key(

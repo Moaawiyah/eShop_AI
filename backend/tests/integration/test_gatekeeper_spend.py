@@ -1,0 +1,161 @@
+"""Atomic token and cents reservations for real providers (ADR-0020, SHOP-065)."""
+
+from __future__ import annotations
+
+import asyncio
+import secrets
+from collections.abc import AsyncIterator
+
+import pytest
+
+from app.core.settings import Settings
+from app.database.redis import RedisStore
+from app.platform.gatekeeper import Gatekeeper, TokenLimits, TokenPrices, TokenScope
+from app.platform.gatekeeper.fallback import FallbackKind
+from tests.integration.gatekeeper_support import make_gatekeeper, make_policy, unique_provider
+
+pytestmark = pytest.mark.anyio
+# request 100, session 1000, day 1000 tokens; real cap 400 tokens and 50 cents a day.
+LIMITS = TokenLimits(100, 1000, 1000, FallbackKind.DEGRADED_MESSAGE, 400, 50)
+
+
+@pytest.fixture
+async def redis(database_settings: Settings, live_redis: None) -> AsyncIterator[RedisStore]:
+    store = RedisStore(database_settings)
+    yield store
+    await store.close()
+
+
+def gate_for(redis: RedisStore) -> Gatekeeper:
+    return make_gatekeeper(redis, {}, tokens=LIMITS)
+
+
+async def test_parallel_reservations_never_exceed_the_cents_cap(redis: RedisStore) -> None:
+    gate, provider = gate_for(redis), unique_provider()
+    decisions = await asyncio.gather(
+        *(gate.check_tokens(TokenScope(provider, f"s{i}"), 10, cents=7) for i in range(60))
+    )
+    assert sum(d.allowed for d in decisions) == 7  # 7 x 7 = 49 <= 50 cents < 56
+    assert {d.reason for d in decisions if not d.allowed} == {"spend_budget_day"}
+
+
+async def test_parallel_reservations_never_exceed_the_token_cap_with_cents_to_spare(
+    redis: RedisStore,
+) -> None:
+    gate, provider = gate_for(redis), unique_provider()
+    decisions = await asyncio.gather(
+        *(gate.check_tokens(TokenScope(provider, f"s{i}"), 100, cents=1) for i in range(60))
+    )
+    assert sum(d.allowed for d in decisions) == 4  # 400 token cap, 4 cents spent
+    assert {d.reason for d in decisions if not d.allowed} == {"token_budget_day"}
+
+
+async def test_a_denial_on_either_budget_consumes_neither(redis: RedisStore) -> None:
+    gate, provider = gate_for(redis), unique_provider()
+    scope = TokenScope(provider, "s")
+    assert (await gate.check_tokens(scope, 100, cents=45)).allowed
+    assert (await gate.check_tokens(scope, 10, cents=10)).reason == "spend_budget_day"
+    assert (await gate.check_tokens(scope, 10, cents=5)).allowed  # tokens untouched by denial
+    # 110 tokens are held; had the denied call taken its 10 tokens, 290 would not fit below.
+    assert (await gate.check_tokens(TokenScope(provider, "t"), 100, cents=0)).allowed
+    assert (await gate.check_tokens(TokenScope(provider, "u"), 100, cents=0)).allowed
+    assert (await gate.check_tokens(TokenScope(provider, "v"), 90, cents=0)).allowed  # 400
+    assert not (await gate.check_tokens(TokenScope(provider, "w"), 1, cents=0)).allowed
+
+
+async def test_settlement_charges_the_actual_tokens_and_cents(redis: RedisStore) -> None:
+    gate, provider = gate_for(redis), unique_provider()
+    scope = TokenScope(provider, "s")
+    assert (await gate.check_tokens(scope, 100, cents=40)).allowed
+    await gate.record_tokens(scope, 20, reserved=100, actual_cents=3, reserved_cents=40)
+    # 3 of 50 cents and 20 of 400 tokens are used: 47 cents and 380 tokens remain.
+    assert (await gate.check_tokens(TokenScope(provider, "t"), 100, cents=47)).allowed
+    assert (await gate.check_tokens(TokenScope(provider, "u"), 100, cents=1)).reason == (
+        "spend_budget_day"
+    )
+
+
+async def test_the_policy_daily_budget_lowers_the_cents_cap(redis: RedisStore) -> None:
+    provider = unique_provider()
+    gate = make_gatekeeper(redis, {provider: make_policy(budget_cents_per_day=10)}, tokens=LIMITS)
+    assert (await gate.check_tokens(TokenScope(provider, "s"), 10, cents=10)).allowed
+    assert (await gate.check_tokens(TokenScope(provider, "t"), 10, cents=1)).reason == (
+        "spend_budget_day"
+    )
+
+
+async def test_the_mock_provider_spends_no_cents(redis: RedisStore) -> None:
+    gate = make_gatekeeper(redis, {}, tokens=TokenLimits(100, 1000, 1000, FallbackKind.SKIP))
+    tag = secrets.token_hex(4)
+    for i in range(3):  # the mock has no cents cap: the cents argument is ignored
+        assert (await gate.check_tokens(TokenScope("mock", f"{tag}{i}"), 1, cents=999)).allowed
+
+
+async def test_the_reservation_guard_releases_after_an_error(redis: RedisStore) -> None:
+    gate, provider = gate_for(redis), unique_provider()
+    scope = TokenScope(provider, "s")
+
+    async def failing_call() -> None:
+        async with await gate.reserve_tokens(scope, 100, cents=50) as reservation:
+            assert reservation.decision.allowed
+            raise RuntimeError("provider failed")
+
+    with pytest.raises(RuntimeError):
+        await failing_call()
+    async with await gate.reserve_tokens(scope, 100, cents=50) as again:
+        assert again.decision.allowed  # the full budgets were handed back
+        await again.settle(30, 2)
+    assert (await gate.check_tokens(scope, 100, cents=48)).allowed
+    assert not (await gate.check_tokens(scope, 100, cents=1)).allowed
+
+
+async def test_the_reservation_guard_releases_after_cancellation(redis: RedisStore) -> None:
+    gate, provider = gate_for(redis), unique_provider()
+    scope = TokenScope(provider, "s")
+    entered = asyncio.Event()
+
+    async def call() -> None:
+        async with await gate.reserve_tokens(scope, 100, cents=50):
+            entered.set()
+            await asyncio.sleep(60)  # the provider call
+
+    task = asyncio.create_task(call())
+    await asyncio.wait_for(entered.wait(), 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    async with await gate.reserve_tokens(scope, 100, cents=50) as again:
+        assert again.decision.allowed
+
+
+async def test_a_denied_reservation_holds_nothing_and_settle_is_a_no_op(
+    redis: RedisStore,
+) -> None:
+    gate, provider = gate_for(redis), unique_provider()
+    scope = TokenScope(provider, "s")
+    assert (await gate.check_tokens(scope, 100, cents=50)).allowed
+    async with await gate.reserve_tokens(scope, 100, cents=1) as denied:
+        assert not denied.decision.allowed
+        await denied.settle(0, 0)  # must not credit anything back
+    assert (await gate.check_tokens(TokenScope(provider, "t"), 10, cents=1)).reason == (
+        "spend_budget_day"
+    )
+
+
+async def test_settling_twice_counts_once(redis: RedisStore) -> None:
+    gate, provider = gate_for(redis), unique_provider()
+    scope = TokenScope(provider, "s")
+    async with await gate.reserve_tokens(scope, 100, cents=50) as reservation:
+        await reservation.settle(100, 50)
+        await reservation.settle(0, 0)
+    assert not (await gate.check_tokens(scope, 10, cents=1)).allowed
+
+
+async def test_token_priced_estimate_feeds_the_reservation(redis: RedisStore) -> None:
+    prices = TokenPrices(500, 2500)
+    cents = prices.cost_cents(2000, 800)  # 3 cents
+    gate, provider = gate_for(redis), unique_provider()
+    decisions = await asyncio.gather(
+        *(gate.check_tokens(TokenScope(provider, f"s{i}"), 10, cents=cents) for i in range(40))
+    )
+    assert sum(d.allowed for d in decisions) == 16  # 16 x 3 = 48 <= 50

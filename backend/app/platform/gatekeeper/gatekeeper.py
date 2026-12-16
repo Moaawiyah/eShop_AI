@@ -25,6 +25,7 @@ from app.platform.gatekeeper.quota import (
     Verdict,
     seconds_until,
 )
+from app.platform.gatekeeper.reservation import TokenReservation
 from app.platform.outbound_policy import Decision
 
 logger = logging.getLogger(__name__)
@@ -103,11 +104,23 @@ class Gatekeeper:
             extra={"provider": name, "operation": operation, "success": success},
         )
 
-    async def check_tokens(self, scope: TokenScope, estimated: int) -> Decision:
-        """Reserve `estimated` tokens against the request, session and daily budgets."""
+    def cost_cents(self, input_tokens: int, output_tokens: int) -> int:
+        """Token-priced cost in whole cents, rounded up (prices from `LLM_PRICE_*`)."""
+        return self._config.prices.cost_cents(input_tokens, output_tokens)
+
+    async def check_tokens(self, scope: TokenScope, estimated: int, *, cents: int = 0) -> Decision:
+        """Reserve `estimated` tokens (and `cents` for a real provider) atomically against
+        the request, session and daily budgets and the daily spending cap."""
         fallback = self._config.tokens.fallback.value
+        policy = self._config.registry.get(scope.provider)
         try:
-            reason = await self._tokens.reserve(scope, estimated, self._clock())
+            reason = await self._tokens.reserve(
+                scope,
+                estimated,
+                self._clock(),
+                cents=cents,
+                policy_cents_cap=policy.budget_cents_per_day if policy else None,
+            )
         except (RedisError, OSError, TimeoutError):  # fail closed
             logger.warning("Gatekeeper unavailable: AI call denied")
             return self._deny(
@@ -122,9 +135,45 @@ class Gatekeeper:
         retry = None if reason in NO_RETRY_REASONS else seconds_until(Verdict.DAY, self._clock())
         return self._deny(scope.provider, "tokens", reason, retry, fallback)
 
-    async def record_tokens(self, scope: TokenScope, actual: int, *, reserved: int = 0) -> None:
+    async def record_tokens(
+        self,
+        scope: TokenScope,
+        actual: int,
+        *,
+        reserved: int = 0,
+        actual_cents: int = 0,
+        reserved_cents: int = 0,
+    ) -> None:
         """Settle a reservation with the actual usage (`actual=0` releases it)."""
+        await self.settle_at(scope, actual, reserved, actual_cents, reserved_cents, self._clock())
+
+    async def settle_at(
+        self,
+        scope: TokenScope,
+        actual: int,
+        reserved: int,
+        actual_cents: int,
+        reserved_cents: int,
+        now: float,
+    ) -> None:
+        """Settle against the period of the reservation (`now` = time it was made)."""
         try:
-            await self._tokens.settle(scope, actual, reserved, self._clock())
+            await self._tokens.settle(
+                scope,
+                actual,
+                reserved,
+                now,
+                actual_cents=actual_cents,
+                reserved_cents=reserved_cents,
+            )
         except (RedisError, OSError, TimeoutError):
             logger.warning("Gatekeeper could not record token usage")
+
+    async def reserve_tokens(
+        self, scope: TokenScope, estimated: int, *, cents: int = 0
+    ) -> TokenReservation:
+        """Reserve and return a guard: use `async with`, call `settle(...)` after the call;
+        leaving the block any other way (error, cancellation) releases both reservations."""
+        now = self._clock()
+        decision = await self.check_tokens(scope, estimated, cents=cents)
+        return TokenReservation(self, scope, decision, estimated, cents, now)

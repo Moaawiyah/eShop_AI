@@ -27,6 +27,10 @@ class LlmSettings(AiSettings, BaseSettings):
     llm_effort: Literal["low", "medium", "high"] = "low"
     ai_request_timeout_seconds: int = Field(default=30, ge=1, le=120)
     ai_max_output_tokens: int = Field(default=800, ge=1, le=64_000)
+    # Integer USD cents per million tokens (cache tokens priced as input). 0 until the owner
+    # enters the current prices; none are assumed (ADR-0020).
+    llm_price_input_cents_per_mtok: int = Field(default=0, ge=0, le=10_000_000)
+    llm_price_output_cents_per_mtok: int = Field(default=0, ge=0, le=10_000_000)
 
     @field_validator("llm_provider", "llm_effort", mode="before")
     @classmethod
@@ -50,6 +54,9 @@ def real_provider_problems(
     listed_providers: list[str],
     policy_enabled: bool,
     real_tokens_per_day: int,
+    real_cents_per_day: int,
+    price_input_cents: int,
+    price_output_cents: int,
 ) -> list[str]:
     """Missing switches for a real provider (empty for the mock). Never includes values."""
     if provider != REAL_PROVIDER:
@@ -60,5 +67,8 @@ def real_provider_problems(
         (REAL_PROVIDER in listed_providers, f"{REAL_PROVIDER} in INTEGRATION_ENABLED_PROVIDERS"),
         (policy_enabled, f"an enabled {REAL_PROVIDER} entry in GATEKEEPER_PROVIDERS"),
         (real_tokens_per_day > 0, "AI_REAL_PROVIDER_TOKENS_PER_DAY > 0"),
+        (real_cents_per_day > 0, "AI_REAL_PROVIDER_CENTS_PER_DAY > 0"),
+        (price_input_cents > 0, "LLM_PRICE_INPUT_CENTS_PER_MTOK > 0"),
+        (price_output_cents > 0, "LLM_PRICE_OUTPUT_CENTS_PER_MTOK > 0"),
     )
     return [name for ok, name in checks if not ok]

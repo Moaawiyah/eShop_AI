@@ -44,6 +44,6 @@ def make_gatekeeper(
         external_sources_enabled=external,
         external_llm_enabled=external_llm,
         slot_ttl_seconds=slot_ttl,
-        tokens=tokens or TokenLimits(100, 300, 1000, FallbackKind.DEGRADED_MESSAGE, 1000),
+        tokens=tokens or TokenLimits(100, 300, 1000, FallbackKind.DEGRADED_MESSAGE, 1000, 100_000),
     )
     return Gatekeeper(redis, config, clock=clock or Clock())
