@@ -74,10 +74,24 @@ async def test_the_demo_scenario_gives_cards_whose_prices_match_the_catalog(
         body = (await ask(client, "I need a laptop for video editing under $1,500")).json()
         follow = (await ask(client, "compare them", body["conversation_id"])).json()
     assert body["mode"] == "assistant"
-    assert body["products"]
+    assert len(body["products"]) >= 2  # CW-08: "Compare these" needs comparable products
+    assert {p["category_slug"] for p in body["products"]} == {body["products"][0]["category_slug"]}
+    assert all(p["price_cents"] <= 150_000 for p in body["products"])
     assert body["message"]
     assert follow["mode"] == "assistant"
     assert follow["comparison"]["slugs"] == [p["slug"] for p in follow["products"]]
+    async with assistant_app(database_settings) as (_, client, _llm):
+        first = (await ask(client, "I need a laptop for video editing under $1,500")).json()
+        cid = first["conversation_id"]
+        cheaper = (await ask(client, "show me cheaper ones", cid)).json()
+        ram = (await ask(client, "which has more RAM?", cid)).json()
+    assert cheaper["conversation_id"] == ram["conversation_id"] == cid  # the conversation is kept
+    assert cheaper["mode"] in {"assistant", "no_match"}
+    assert ram["mode"] in {"assistant", "no_match", "refusal"}
+    assert all(
+        p["price_cents"] < max(q["price_cents"] for q in first["products"])
+        for p in cheaper["products"]
+    )
 
 
 async def test_the_tool_call_cap_is_a_hard_stop(session: AsyncSession) -> None:

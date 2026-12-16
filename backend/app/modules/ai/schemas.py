@@ -42,7 +42,12 @@ class AssistantMessageRequest(AssistantModel):
     conversation_id: ConversationId | None = Field(
         default=None, description="Opaque ID from an earlier reply; omit to start a conversation."
     )
-    message: str = Field(min_length=1, max_length=ABSOLUTE_MESSAGE_CEILING)
+    message: str = Field(
+        min_length=1,
+        max_length=ABSOLUTE_MESSAGE_CEILING,
+        description="1 to `AI_MAX_MESSAGE_CHARS` characters (default 2000, enforced by the "
+        "server with a 422 `message_too_long`); the schema carries the setting's hard ceiling.",
+    )
 
 
 class AssistantProduct(AssistantModel):
