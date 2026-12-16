@@ -667,15 +667,18 @@ Each milestone adds its own criteria below.
   The real LLM provider (M6, disabled by default) is assessed against the
   same conditions before it is ever enabled.
 - **Closeout fixes completed before M6:** shared button hover contrast and
-  job type column wrapping (admin UI); a Playwright password-reset test;
-  synchronous rejection of sessions issued before a password reset while
-  the asynchronous revocation job is pending, with regression tests; job
-  side-effect idempotency verified under worker crashes, lease expiry and
-  retries; automated price synchronization limited to active products by
-  default (`PRICE_SYNC_PRODUCT_STATUSES`); backend CI runtime headroom
-  improved without reducing coverage or security checks; leftover test
-  containers removed after verifying ownership; shared images rebuilt from
-  `main`.
+  job type column wrapping (PR #103); synchronous rejection of sessions
+  whose credential version predates a password change, so no session stays
+  usable while the asynchronous revocation job is pending, with regression
+  tests and a Playwright password-reset test (PR #102, migration 0022); job
+  side-effect fencing and idempotency verified under worker crashes, lease
+  expiry and retries (PR #105); automated price synchronization limited to
+  active products by default, other statuses through
+  `PRICE_SYNC_PRODUCT_STATUSES` (PR #101); backend CI split into a lint job,
+  four test shards and a coverage job with a test-count completeness check
+  (about 5 instead of 12 minutes, PR #104); the two leftover test
+  containers removed after verifying their ownership; shared images rebuilt
+  from `main`.
 - **Approved decisions:** external providers stay disabled; local image
   storage and Mailpit stay until their infrastructure milestones; staff
   password reset restrictions stay; current DevOps Operator permissions
@@ -710,19 +713,19 @@ Each milestone adds its own criteria below.
   tools, assistant, UI, evaluation, AI telemetry. ADV: streaming,
   semantic retrieval, external MCP access, real-provider evaluation.
 
-| ID | Task | Track | Priority | Effort | Depends on |
-|---|---|---|---|---|---|
-| SHOP-064 | ADRs: LLM provider strategy and token budget (UD-06), MCP transport (UD-10) | MVP | Highest | 1 | SHOP-054 |
-| SHOP-065 | LLM provider abstraction, deterministic mock provider, structured output validation; first real adapter disabled by default | MVP | Highest | 3 | SHOP-064, SHOP-053 |
-| SHOP-066 | MCP catalog tools (search, get, compare, categories, availability) with server-side authorization | MVP | Highest | 3 | SHOP-064 |
-| SHOP-067 | LangGraph shopping assistant: intent parsing, deterministic recommendations, grounding validation, refusals, session state, configurable limits | MVP | Highest | 5 | SHOP-065, SHOP-066 |
-| SHOP-068 | Assistant UI with product cards rendered from live data; keyword-search fallback | MVP | High | 3 | SHOP-067 |
-| SHOP-069 | AI evaluation suite (≥ 30 queries) and prompt-injection suite (≥ 20 cases) in CI | MVP | Highest | 3 | SHOP-067 |
-| SHOP-070 | AI telemetry: provider, model, tokens, latency, outcome (no content) | MVP | High | 1 | SHOP-067 |
-| SHOP-071 | Streaming assistant responses | ADV | Medium | 1.5 | SHOP-068 |
-| SHOP-072 | Semantic retrieval with embeddings (ADR required) | ADV | Low | 4 | SHOP-067 |
-| SHOP-073 | External MCP client access to public catalog tools | ADV | Low | 2 | SHOP-066 |
-| SHOP-074 | Real-provider evaluation run (requires paid API approval) | ADV | Low | 1 | SHOP-069 |
+| ID | Task | Track | Priority | Effort | Depends on | Status |
+|---|---|---|---|---|---|---|
+| SHOP-064 | ADRs: LLM provider strategy and token budget (UD-06), MCP transport (UD-10) | MVP | Highest | 1 | SHOP-054 | In review (PR #100) |
+| SHOP-065 | LLM provider abstraction, deterministic mock provider, structured output validation; first real adapter disabled by default | MVP | Highest | 3 | SHOP-064, SHOP-053 | Not started |
+| SHOP-066 | MCP catalog tools (search, get, compare, categories, availability) with server-side authorization | MVP | Highest | 3 | SHOP-064 | Not started |
+| SHOP-067 | LangGraph shopping assistant: intent parsing, deterministic recommendations, grounding validation, refusals, session state, configurable limits | MVP | Highest | 5 | SHOP-065, SHOP-066 | Not started |
+| SHOP-068 | Assistant UI with product cards rendered from live data; keyword-search fallback | MVP | High | 3 | SHOP-067 | Not started |
+| SHOP-069 | AI evaluation suite (≥ 30 queries) and prompt-injection suite (≥ 20 cases) in CI | MVP | Highest | 3 | SHOP-067 | Not started |
+| SHOP-070 | AI telemetry: provider, model, tokens, latency, outcome (no content) | MVP | High | 1 | SHOP-067 | Not started |
+| SHOP-071 | Streaming assistant responses | ADV | Medium | 1.5 | SHOP-068 | Not started |
+| SHOP-072 | Semantic retrieval with embeddings (ADR required) | ADV | Low | 4 | SHOP-067 | Not started |
+| SHOP-073 | External MCP client access to public catalog tools | ADV | Low | 2 | SHOP-066 | Not started |
+| SHOP-074 | Real-provider evaluation run (requires paid API approval) | ADV | Low | 1 | SHOP-069 | Out of scope (requires paid API approval) |
 
 - **Deliverables:** `backend/app/modules/ai/`, MCP tools, assistant UI,
   `tests/ai/` evaluation suites, AI ADRs.
