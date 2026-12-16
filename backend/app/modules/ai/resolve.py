@@ -52,14 +52,18 @@ ALL_REF = re.compile(r"\b(?:all|both|these|those|them|each)\b", re.IGNORECASE)
 
 def money_cents(text: str) -> int | None:
     """The first budget amount the shopper wrote, in integer cents (None when there is none)."""
+    first: int | None = None
     for match in MONEY.finditer(text):
         raw = match.group("a") or match.group("b") or match.group("c")
         scale = 1000 if (match.group("ka") or match.group("kc")) else 1
         dollars, _, fraction = raw.replace(",", "").partition(".")
         cents = (int(dollars) * 100 + int((fraction or "0").ljust(2, "0")[:2])) * scale
-        if 0 < cents <= MAX_BUDGET_CENTS:
+        if not 0 < cents <= MAX_BUDGET_CENTS:
+            continue
+        if match.group("c"):  # attached to "under", "up to", "budget": the shopper's limit
             return cents
-    return None
+        first = first if first is not None else cents
+    return first
 
 
 def attribute_hints(text: str) -> list[AttributeConstraint]:

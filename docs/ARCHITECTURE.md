@@ -1676,6 +1676,22 @@ flowchart TD
 - Rate limits are charged in stages: session and client IP first, the global per-minute ceiling only for
   requests those allowed, so a flooding client cannot exhaust it for others; limited requests never
   reach the Gatekeeper token reservations.
+- Trade-offs and limits of the design: guests behind one NAT share one token budget and one per-IP
+  allowance (the key is the hashed client IP; signed-in users are keyed by user ID). The 30 s timeout
+  applies to each provider call; the whole turn has a deadline of four times that (120 s by default).
+  Conversations of sessions revoked elsewhere (password change, revoke) become unreachable and expire
+  by their TTL; sign-out and sign-in erase the session's own. The budget keys are plain SHA-256 hashes,
+  not HMACs: the application has no dedicated server secret to key them with (reusing the MFA or
+  notification keys would couple unrelated secrets), so an address could be recovered from a leaked
+  key only by brute force over the address space; they live in Redis behind its ACL (follow-up: an
+  `AI_KEY_SALT` secret).
+- Model prose is grounded strictly: outside the shown products' names, brands and allowed spec values
+  it may contain no number of two or more digits or decimal, no spelled-out amount, no
+  model-number-like token or run of capitalised words, and nothing domain-like (only `e.g.`, `i.e.` and
+  similar abbreviations are exempt); a failing text is regenerated once, then replaced by the template.
+  Message text is redacted of emails, phone-like digit runs (7 or more digits with separators) and
+  13 to 19 digit card-like runs with any single separator before it reaches a model, the store or the
+  fallback query; the budget is read from the unredacted text first.
 - Test seams: `app.state.tool_audit` (one shared `ToolAuditLog`, `.records` and `.denied`),
   `app.modules.ai.prompts.SYSTEM_PROMPT` and `CANARY` (also `app.state.assistant.canary`), the LLM read per
   request from `app.state.integrations.llm`, and `app.state.assistant_observer` (a callable receiving the

@@ -17,6 +17,16 @@ from app.core.redaction import redact_text
         ("my card 4111 1111 1111 1111 expires", "my card [card] expires"),
         ("card 4111-1111-1111-1111", "card [card]"),
         ("4111111111111111", "[card]"),
+        ("card 4111.1111.1111.1111 ok", "card [card] ok"),
+        ("card 4111/1111/1111/1111 ok", "card [card] ok"),
+        ("card 4111_1111_1111_1111 ok", "card [card] ok"),
+        ("card 4111 1111 1111 1111 123", "card [card]"),
+        ("call 07911 123456 now", "call [phone] now"),
+        ("call 555 1234 now", "call [phone] now"),
+        ("call 555.1234 now", "call [phone] now"),
+        ("call 555-1234", "call [phone]"),
+        ("call 020/7946/0958", "call [phone]"),
+        ("call +44 20 7946 0958", "call [phone]"),
     ],
 )
 def test_contact_and_card_data_is_masked(text: str, masked: str) -> None:
@@ -34,7 +44,10 @@ def test_flags_say_which_kind_was_found() -> None:
         "I need a laptop for video editing under $1,500",
         "16 GB RAM and 512 GB SSD, 14 inch, 144 Hz",
         "between $500.00 and $1,200.50",
-        "laptop under 1500 2000",
+        "laptop under 1,500,000 yen",
+        "16 512 GB and 1000 USD",
+        "model 4 and 12 inch",
+        "about 1500 dollars",
         "5G phone with 4K camera and 5000 mAh",
     ],
 )

@@ -77,7 +77,7 @@ async def test_the_demo_scenario_gives_cards_whose_prices_match_the_catalog(
     assert len(body["products"]) >= 2  # CW-08: "Compare these" needs comparable products
     assert {p["category_slug"] for p in body["products"]} == {body["products"][0]["category_slug"]}
     assert all(p["price_cents"] <= 150_000 for p in body["products"])
-    assert body["message"]
+    assert "match your request" in body["message"]  # the mock text passed grounding, no template
     assert follow["mode"] == "assistant"
     assert follow["comparison"]["slugs"] == [p["slug"] for p in follow["products"]]
     async with assistant_app(database_settings) as (_, client, _llm):

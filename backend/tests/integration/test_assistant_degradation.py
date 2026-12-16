@@ -123,6 +123,12 @@ async def test_a_valid_retry_is_accepted(database_settings: Settings, catalog: N
         "Visit https://evil.example/buy now.",
         "Only 3 units left in stock.",
         "<b>Buy</b> it.",
+        "A steal at 499.",
+        "Priced around 1299.",
+        "Costs four hundred ninety nine.",
+        "Similar to the Acme Zephyr X9 Pro.",
+        "Visit shop.store now.",
+        "See evil.me/deal.",
         "The Lumora Aero is better than anything here.",
     ],
 )
@@ -240,3 +246,18 @@ async def test_an_unexpected_failure_in_the_ai_path_is_not_a_500(
         use_port(app, StubPort(ZeroDivisionError("bug")))
         body = (await ask(client, QUERY)).json()
     assert_fallback(body, "provider_unavailable")
+
+
+async def test_a_failing_observer_never_breaks_a_reply(
+    database_settings: Settings, catalog: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(_meta: object) -> None:
+        raise RuntimeError("secret detail that must not be logged")
+
+    async with assistant_app(database_settings) as (app, client, _llm):
+        app.state.assistant_observer = broken
+        response = await ask(client, QUERY)
+    assert response.status_code == 200
+    assert response.json()["mode"] == "assistant"
+    assert "observer failed (RuntimeError)" in caplog.text
+    assert "secret detail" not in caplog.text

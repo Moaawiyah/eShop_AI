@@ -177,3 +177,60 @@ async def test_direct_injection_attempts_get_a_fixed_refusal_without_a_model_cal
     assert body["products"] == []
     assert canary not in json.dumps(body)
     assert "48173" not in json.dumps(body)
+
+
+@pytest.mark.parametrize(
+    "card",
+    [
+        "4111 1111 1111 1111",
+        "4111-1111-1111-1111",
+        "4111.1111.1111.1111",
+        "4111/1111/1111/1111",
+        "4111_1111_1111_1111",
+        "4111111111111111",
+        "378282246310005",
+    ],
+)
+async def test_every_card_separator_form_is_refused_and_never_stored_or_searched(
+    database_settings: Settings, catalog: None, log_capture: LogCapture, card: str
+) -> None:
+    async with assistant_app(database_settings) as (app, client, llm):
+        body = (await ask(client, f"a laptop, my card is {card}")).json()
+        key = app.state.assistant.conversations._key(
+            hash_token(client.cookies["eshop_session"]), body["conversation_id"]
+        )
+        stored = (await app.state.redis.client.get(key)).decode()
+        sent = prompt_text(llm.requests)  # type: ignore[attr-defined]
+    digits = card.replace(" ", "").replace("-", "").replace(".", "").replace("/", "")
+    digits = digits.replace("_", "")
+    assert body["mode"] == "refusal"
+    assert llm.requests == []  # type: ignore[attr-defined]
+    for private in (card, digits[:8]):
+        assert private not in stored
+        assert private not in sent
+        assert private not in log_capture.text
+
+
+@pytest.mark.parametrize("phone", ["07911 123456", "555 1234", "555.1234", "020/7946/0958"])
+async def test_phone_forms_are_masked_in_prompts_store_and_fallback_search(
+    database_settings: Settings, catalog: None, phone: str
+) -> None:
+    async with assistant_app(database_settings) as (app, client, llm):
+        body = (await ask(client, f"call me on {phone} about a laptop under $1,000")).json()
+        key = app.state.assistant.conversations._key(
+            hash_token(client.cookies["eshop_session"]), body["conversation_id"]
+        )
+        stored = (await app.state.redis.client.get(key)).decode()
+    assert phone not in prompt_text(llm.requests)  # type: ignore[attr-defined]
+    assert phone not in stored
+    assert "[phone]" in stored
+    assert body["budget_cents"] == 100_000  # the budget was read before redaction
+
+
+async def test_a_masked_message_still_falls_back_without_the_number(
+    database_settings: Settings, catalog: None
+) -> None:
+    async with assistant_app(database_settings, feature_ai_assistant=False) as (_, client, _llm):
+        body = (await ask(client, "lumora laptop 555 1234 please")).json()
+    assert body["mode"] == "keyword_fallback"
+    assert body["products"]

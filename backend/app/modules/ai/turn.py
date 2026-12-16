@@ -30,6 +30,7 @@ class TurnState(TypedDict, total=False):
     # input
     text: str  # redacted, sanitized
     card_detected: bool
+    budget_hint: int | None  # read from the unredacted text, before redaction
     conversation: Conversation
     # understanding
     refusal: RefusalReason | None

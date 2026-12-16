@@ -25,6 +25,9 @@ from app.modules.ai.state import ShownRef
         ("under 16 gb", None),
         ("no numbers here", None),
         ("$0", None),
+        ("I have $5000 but want under $1000", 100_000),
+        ("maybe $2,000 but max $1,500", 150_000),
+        ("between $500 and $900", 50_000),
     ],
 )
 def test_budget_is_read_from_the_shoppers_words(text: str, cents: int | None) -> None:
