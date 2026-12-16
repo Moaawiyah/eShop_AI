@@ -1,12 +1,16 @@
-"""Assistant endpoints under `/api/v1/assistant` (SHOP-067)."""
+"""Assistant endpoints under `/api/v1/assistant` (SHOP-067): thin handlers over the service.
+
+Mounted under the CSRF-protected `api_router`; both routes are unsafe methods, so a session
+(guest sessions included) always exists. Replies are never cached.
+"""
 
 from __future__ import annotations
 
-import secrets
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path, Response
 
+from app.modules.ai.dependencies import AssistantServiceDep, RequesterDep
 from app.modules.ai.schemas import AssistantMessageRequest, AssistantReply
 
 PROBLEMS: dict[int | str, dict[str, Any]] = {
@@ -17,11 +21,12 @@ PROBLEMS: dict[int | str, dict[str, Any]] = {
 }
 ConversationPath = Annotated[str, Path(min_length=8, max_length=64, pattern=r"^[\w-]+$")]
 
-router = APIRouter(prefix="/assistant", tags=["assistant"])
-
 
 def no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
+
+
+router = APIRouter(prefix="/assistant", tags=["assistant"], dependencies=[Depends(no_store)])
 
 
 @router.post(
@@ -30,21 +35,11 @@ def no_store(response: Response) -> None:
     summary="Send a message to the shopping assistant",
     response_model=AssistantReply,
     responses={code: PROBLEMS[code] for code in (403, 404, 422, 429)},
-    dependencies=[Depends(no_store)],
 )
-async def send_message(body: AssistantMessageRequest) -> AssistantReply:
-    return AssistantReply(
-        conversation_id=body.conversation_id or secrets.token_urlsafe(16),
-        mode="keyword_fallback",
-        intent=None,
-        message="The assistant is not available right now. You can still search the catalog.",
-        products=[],
-        comparison=None,
-        notice="Showing keyword search instead of the assistant.",
-        fallback_reason="ai_disabled",
-        budget_cents=None,
-        suggestions=[],
-    )
+async def send_message(
+    body: AssistantMessageRequest, who: RequesterDep, service: AssistantServiceDep
+) -> AssistantReply:
+    return await service.send(body, who)
 
 
 @router.delete(
@@ -53,7 +48,9 @@ async def send_message(body: AssistantMessageRequest) -> AssistantReply:
     summary="Forget a conversation",
     status_code=204,
     responses={code: PROBLEMS[code] for code in (403, 404)},
-    dependencies=[Depends(no_store)],
 )
-async def reset_conversation(conversation_id: ConversationPath) -> Response:
+async def reset_conversation(
+    conversation_id: ConversationPath, who: RequesterDep, service: AssistantServiceDep
+) -> Response:
+    await service.reset(who.session_id, conversation_id)
     return Response(status_code=204)

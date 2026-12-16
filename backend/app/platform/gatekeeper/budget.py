@@ -15,11 +15,11 @@ from redis.asyncio import Redis
 
 from app.database.redis import redis_key
 from app.platform.gatekeeper.policy import TokenLimits
-from app.platform.gatekeeper.quota import spend_day_key
+from app.platform.gatekeeper.quota import NO_LIMIT, spend_day_key, spend_month_key
 
 # Reserves tokens and (for real providers) cents in one script, so parallel reservations
-# cannot exceed either budget and a denial consumes nothing. KEYS: day tokens, daily spend
-# (the Gatekeeper spending counter), optional session tokens.
+# cannot exceed any budget and a denial consumes nothing. KEYS: day tokens, daily spend and
+# monthly spend (the Gatekeeper spending counters), optional session tokens.
 RESERVE_SCRIPT = """
 local est, cents = tonumber(ARGV[1]), tonumber(ARGV[5])
 local day = tonumber(redis.call('GET', KEYS[1]) or '0')
@@ -27,18 +27,25 @@ if day + est > tonumber(ARGV[3]) then return 2 end
 if cents > 0 then
   local spent = tonumber(redis.call('GET', KEYS[2]) or '0')
   if spent + cents > tonumber(ARGV[6]) then return 3 end
+  local month_cap = tonumber(ARGV[7])
+  if month_cap >= 0 then
+    local month = tonumber(redis.call('GET', KEYS[3]) or '0')
+    if month + cents > month_cap then return 4 end
+  end
 end
-if #KEYS > 2 then
-  local sess = tonumber(redis.call('GET', KEYS[3]) or '0')
+if #KEYS > 3 then
+  local sess = tonumber(redis.call('GET', KEYS[4]) or '0')
   if sess + est > tonumber(ARGV[2]) then return 1 end
-  redis.call('INCRBY', KEYS[3], est)
-  if redis.call('TTL', KEYS[3]) < 0 then redis.call('EXPIRE', KEYS[3], tonumber(ARGV[4])) end
+  redis.call('INCRBY', KEYS[4], est)
+  if redis.call('TTL', KEYS[4]) < 0 then redis.call('EXPIRE', KEYS[4], tonumber(ARGV[4])) end
 end
 redis.call('INCRBY', KEYS[1], est)
 if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], 172800) end
 if cents > 0 then
   redis.call('INCRBY', KEYS[2], cents)
   if redis.call('TTL', KEYS[2]) < 0 then redis.call('EXPIRE', KEYS[2], 172800) end
+  redis.call('INCRBY', KEYS[3], cents)
+  if redis.call('TTL', KEYS[3]) < 0 then redis.call('EXPIRE', KEYS[3], 3456000) end
 end
 return 0
 """
@@ -52,8 +59,8 @@ local function add(key, delta)
   redis.call('SET', key, value, 'KEEPTTL')
 end
 add(KEYS[1], tokens)
-if cents ~= 0 then add(KEYS[2], cents) end
-for i = 3, #KEYS do add(KEYS[i], tokens) end
+if cents ~= 0 then add(KEYS[2], cents) add(KEYS[3], cents) end
+for i = 4, #KEYS do add(KEYS[i], tokens) end
 return 0
 """
 
@@ -64,6 +71,7 @@ REQUEST_OVER, SESSION_OVER, DAY_OVER = (
     "token_budget_day",
 )
 SPEND_OVER = "spend_budget_day"
+SPEND_MONTH_OVER = "spend_budget_month"
 REAL_PROVIDER_OFF = "token_budget_real_provider_off"  # AI_REAL_PROVIDER_TOKENS_PER_DAY=0
 REAL_SPEND_OFF = "spend_budget_real_provider_off"  # AI_REAL_PROVIDER_CENTS_PER_DAY=0
 PRICE_UNKNOWN = "spend_price_unknown"  # LLM_PRICE_* not set for a real provider
@@ -97,6 +105,7 @@ class TokenBudget:
         keys = [
             redis_key("gk", "ai", scope.provider, "day", day),
             spend_day_key(scope.provider, now),
+            spend_month_key(scope.provider, now),
         ]
         if scope.session_id is not None:
             digest = hashlib.sha256(scope.session_id.encode()).hexdigest()[:32]
@@ -111,13 +120,15 @@ class TokenBudget:
         *,
         cents: int = 0,
         policy_cents_cap: int | None = None,
+        policy_month_cents_cap: int | None = None,
     ) -> str | None:
         """None when tokens (and `cents` for a real provider) are reserved, else the denial
-        reason. `policy_cents_cap` is the provider policy's `budget_cents_per_day`. Redis
-        errors propagate."""
+        reason. `policy_cents_cap` and `policy_month_cents_cap` are the provider policy's
+        `budget_cents_per_day` and `budget_cents_per_month` (the counters `check` charges).
+        Redis errors propagate."""
         if estimated < 0 or cents < 0 or estimated > self.limits.per_request:
             return REQUEST_OVER
-        per_day, cents_cap = self.limits.per_day, 0
+        per_day, cents_cap, month_cap = self.limits.per_day, 0, NO_LIMIT
         if is_mock_provider(scope.provider):
             cents = 0  # the mock spends no money
         else:
@@ -129,14 +140,16 @@ class TokenBudget:
             cents_cap = self.limits.real_provider_cents_per_day
             if policy_cents_cap is not None:
                 cents_cap = min(cents_cap, policy_cents_cap)
+            if policy_month_cents_cap is not None:
+                month_cap = policy_month_cents_cap
         result = int(
             await self._reserve(
                 keys=self._keys(scope, now),
                 args=[estimated, self.limits.per_session, per_day, SESSION_TTL_SECONDS, cents,
-                      cents_cap],
+                      cents_cap, month_cap],
             )
         )  # fmt: skip
-        return {0: None, 1: SESSION_OVER, 2: DAY_OVER, 3: SPEND_OVER}[result]
+        return {0: None, 1: SESSION_OVER, 2: DAY_OVER, 3: SPEND_OVER, 4: SPEND_MONTH_OVER}[result]
 
     async def settle(
         self,

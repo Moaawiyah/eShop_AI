@@ -267,7 +267,9 @@ denies with a reason, a retry time and the fallback hint. `AI_TOKENS_PER_REQUEST
 bound AI usage for M6; every non-mock provider scope is also capped by
 `AI_REAL_PROVIDER_TOKENS_PER_DAY` (default `0` = no real-provider spend, at most
 `AI_TOKENS_PER_DAY`) and by `AI_REAL_PROVIDER_CENTS_PER_DAY` (default `0`, estimated spend in
-cents on the provider's daily spending counter; `budget_cents_per_day` of the policy can lower it).
+cents on the provider's daily spending counter; `budget_cents_per_day` of the policy can lower it, and
+`budget_cents_per_month` caps the shared monthly counter that `check` also charges). Request quotas and
+concurrency slots are charged only by `check`, which the adapter calls separately.
 Tokens and cents are reserved in one atomic Redis script before a call (`reserve_tokens`, priced with
 `LLM_PRICE_INPUT_CENTS_PER_MTOK`/`LLM_PRICE_OUTPUT_CENTS_PER_MTOK`, rounded up) and settled to the
 actual usage afterwards; an error or cancellation releases both. The Gatekeeper itself reserves at least
@@ -281,7 +283,11 @@ AI settings (SHOP-065, ADR-0020; all validated at start-up, defaults are safe): 
 `LLM_API_KEY` (optional secret, never logged), `LLM_EFFORT` (`low` default), `AI_REQUEST_TIMEOUT_SECONDS`
 (30), `AI_MAX_OUTPUT_TOKENS` (800, at most `AI_TOKENS_PER_REQUEST`), `AI_MAX_MESSAGE_CHARS` (2000),
 `AI_MAX_TOOL_CALLS_PER_TURN` (5), `AI_HISTORY_TURNS` (10) and
-`RATE_LIMIT_ASSISTANT_PER_SESSION_PER_HOUR` (30; the `assistant` rule of `RateRules`).
+`RATE_LIMIT_ASSISTANT_PER_SESSION_PER_HOUR` (30; the `assistant` rule of `RateRules`),
+`RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR` (120), `RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE` (600) and, for the
+conversation store (SHOP-067), `AI_CONVERSATION_IDLE_TTL_SECONDS` (1800) and
+`AI_CONVERSATION_MAX_AGE_SECONDS` (86400, at least the idle value). The assistant endpoint is
+`/api/v1/assistant/messages`; with `FEATURE_AI_ASSISTANT=false` it answers with the keyword fallback.
 `LLM_PROVIDER=anthropic` stops start-up unless `FEATURE_EXTERNAL_LLM=true`, a key,
 `anthropic` in `INTEGRATION_ENABLED_PROVIDERS`, an enabled
 `{"kind":"llm"}` `anthropic` entry in `GATEKEEPER_PROVIDERS` and

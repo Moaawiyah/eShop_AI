@@ -1,0 +1,69 @@
+"""Graph nodes that understand the request: guard and parse_intent."""
+
+from __future__ import annotations
+
+from app.modules.ai import prompts, resolve
+from app.modules.ai.intent import Intent, IntentKind
+from app.modules.ai.refusal import RefusalReason, classify
+from app.modules.ai.state import Conversation
+from app.modules.ai.turn import TurnDeps, TurnState
+
+
+async def guard(state: TurnState, deps: TurnDeps) -> TurnState:
+    """Deterministic refusal before any model call (account, order, payment, admin, stock
+    counts, instruction override, off-topic, card numbers)."""
+    if state.get("card_detected"):
+        return {"refusal": RefusalReason.CARD_NUMBER}
+    return {"refusal": classify(state["text"])}
+
+
+def merge_with_history(intent: Intent, text: str, conversation: Conversation) -> TurnState:
+    """Combine the model's proposal with the shopper's own words and the stored state.
+
+    * the budget is only what the shopper wrote (or a "cheaper" refinement of the previous one);
+    * brands must be named by the shopper; attribute hints come from the text;
+    * a follow-up ("cheaper", "more RAM", "with 16 GB") inherits category, budget, brands and
+      attributes from the previous turn."""
+    previous = conversation.last_intent
+    refinement = previous is not None and resolve.is_refinement(text)
+    budget = resolve.money_cents(text)
+    exclude: list[str] = []
+    if budget is None and refinement and previous is not None:
+        budget = previous.budget_cents
+    if refinement and resolve.wants_cheaper(text) and conversation.shown:
+        cheaper_than = max(s.price_cents for s in conversation.shown) - 1
+        budget = min(budget, cheaper_than) if budget else cheaper_than
+        exclude = [s.slug for s in conversation.shown]
+    inherited = previous.attributes if refinement and previous else []
+    attributes = resolve.merge_attributes(
+        inherited,
+        intent.attributes,
+        resolve.attribute_hints(text),
+        resolve.raise_minimum(text, inherited),
+    )
+    brands = resolve.brands_in_text(intent.brands, text) or (
+        previous.brands if refinement and previous else []
+    )
+    category = intent.category or (previous.category if refinement and previous else None)
+    return {
+        "intent": intent,
+        "kind": intent.kind,
+        "category": category,
+        "budget_cents": budget,
+        "brands": brands,
+        "attributes": attributes,
+        "exclude": exclude,
+        "prefer_low_price": resolve.wants_cheaper(text),
+    }
+
+
+async def parse_intent(state: TurnState, deps: TurnDeps) -> TurnState:
+    """One structured model call (validated, one retry in the port, then degraded)."""
+    conversation = state["conversation"]
+    system = prompts.INTENT_SYSTEM.format(canary=deps.canary)
+    messages = prompts.history_messages(conversation.exchanges, state["text"])
+    intent = await deps.llm.structured(Intent, system, messages)
+    update = merge_with_history(intent, state["text"], conversation)
+    if intent.kind is IntentKind.REFUSE:
+        update["refusal"] = RefusalReason.UNSUPPORTED
+    return update

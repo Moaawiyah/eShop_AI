@@ -20,6 +20,7 @@ from app.database.redis import RedisStore
 from app.platform.gatekeeper.budget import (
     NO_RETRY_REASONS,
     PRICE_UNKNOWN,
+    SPEND_MONTH_OVER,
     TokenBudget,
     TokenScope,
     is_mock_provider,
@@ -145,6 +146,7 @@ class Gatekeeper:
                 self._clock(),
                 cents=effective,
                 policy_cents_cap=policy.budget_cents_per_day if policy else None,
+                policy_month_cents_cap=policy.budget_cents_per_month if policy else None,
             )
         except (RedisError, OSError, TimeoutError):  # fail closed
             logger.warning("Gatekeeper unavailable: AI call denied")
@@ -158,7 +160,8 @@ class Gatekeeper:
             return denied, 0
         if reason is None:
             return Decision.allow(), effective
-        retry = None if reason in NO_RETRY_REASONS else seconds_until(Verdict.DAY, self._clock())
+        verdict = Verdict.BUDGET_MONTH if reason == SPEND_MONTH_OVER else Verdict.DAY
+        retry = None if reason in NO_RETRY_REASONS else seconds_until(verdict, self._clock())
         return self._deny(scope.provider, "tokens", reason, retry, fallback), 0
 
     async def record_tokens(

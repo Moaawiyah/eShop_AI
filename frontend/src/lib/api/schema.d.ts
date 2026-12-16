@@ -2021,7 +2021,10 @@ export interface components {
              * @description Opaque ID from an earlier reply; omit to start a conversation.
              */
             conversation_id?: string | null;
-            /** Message */
+            /**
+             * Message
+             * @description 1 to `AI_MAX_MESSAGE_CHARS` characters (default 2000, enforced by the server with a 422 `message_too_long`); the schema carries the setting's hard ceiling.
+             */
             message: string;
         };
         /** AssistantProduct */
