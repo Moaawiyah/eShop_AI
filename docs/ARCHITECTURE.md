@@ -699,7 +699,7 @@ Status: **Approved** ([ADR-0003](adr/0003-internal-sdk-and-provider-abstraction.
 | Capability (`integrations/…`) | Interface operations (illustrative) | Adapters | Mock | Official SDK use | Status |
 |---|---|---|---|---|---|
 | `http` | shared client, request with policy | one client per application | transport stub | HTTP client library (`httpx2`) | Implemented (SHOP-053) |
-| `product_data` | `fetch_products`, `fetch_prices`, `parse_file` | CSV/JSON files, demo dataset, external sources | fixture-backed | provider SDK where official | CSV/JSON and simulator approved; external sources off by default ([ADR-0017](adr/0017-product-data-sources.md)) |
+| `product_data` | `fetch_products`, `fetch_prices`, `parse_file` | CSV/JSON files, demo dataset, external sources | fixture-backed | provider SDK where official | CSV/JSON and simulator approved; external sources off by default ([ADR-0017](adr/0017-product-data-sources.md)). `external/` HTTP source base (Redis cache, strict validation, `Retry-After`) and the local `fixture_source` adapter implemented (SHOP-058, [page](integrations/fixture-source.md)); no real provider registered |
 | `storage` | `put_object`, `get_url`, `delete_object` | local filesystem, S3-compatible | in-memory | AWS SDK for Python for S3 | Local filesystem approved ([ADR-0018](adr/0018-product-image-storage.md)); S3 deferred (UD-09, SHOP-093) |
 | `llm` | `generate_structured`, `generate_text`, token accounting | provider adapters | deterministic mock | provider SDKs or framework chat-model integrations (UD-06) | Approved interface; provider deferred |
 | `aws` | narrow helpers only when deployed | S3, optional metrics | stubs | AWS SDK for Python | Deferred (M9/M10) |

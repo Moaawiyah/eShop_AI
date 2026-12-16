@@ -532,6 +532,16 @@ Implementation notes (SHOP-033):
   for idempotent methods; the backend test suite blocks outbound sockets.
 - Responses are untrusted: validated with Pydantic, size-limited, and
   output-encoded when displayed.
+- **External product sources (SHOP-058, implemented for the local fixture only):** the
+  `fixture_source` adapter is off by default; enabling it needs the feature flag, the provider list,
+  an enabled Gatekeeper policy, the host allow-list and the explicit
+  `INTEGRATION_ALLOW_LOOPBACK_HTTP` opt-in (loopback http; start-up refuses it in staging/production
+  or next to a non-loopback allowed host). Pages are cached in Redis (`eshop:cache:`, TTL) only after
+  strict validation (`application/json`, size cap, unknown fields/floats/oversized pages/duplicate
+  ids/repeating cursors rejected, bounded page count); a cache hit sends no request and charges no
+  quota; quota or flag denials send nothing; `Retry-After` is honoured within the retry budget and
+  surfaced clamped. The fixture server binds `127.0.0.1` only. No real provider is registered
+  (ADR-0017 needs owner approval first). Page: [fixture-source](integrations/fixture-source.md).
 - Provider credentials have the narrowest scope offered, are read from
   configuration or managed secrets, and are never logged.
 - External data sources must be authorized (NFR-COST-007, UD-03); terms,

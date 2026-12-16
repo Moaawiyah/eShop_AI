@@ -1,0 +1,22 @@
+{
+  "items": [
+    {
+      "id": "fx-1003",
+      "name": "Fixture Earbuds",
+      "brand": "Soundfix",
+      "category": "Audio",
+      "price_cents": 7900,
+      "description": "Synthetic earbuds"
+    },
+    {
+      "id": "fx-1004",
+      "name": "Fixture Monitor 27",
+      "brand": "Viewfix",
+      "category": "Monitors",
+      "price_cents": 24900,
+      "description": "Synthetic monitor",
+      "mpn": "VM-27"
+    }
+  ],
+  "next_cursor": "p4"
+}
