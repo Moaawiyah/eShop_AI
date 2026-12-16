@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.catalog import presenters
 from app.modules.catalog.categories import CategoryTree, effective_attributes
-from app.modules.catalog.errors import CategoryNotFoundError, ProductNotFoundError
+from app.modules.catalog.comparison import MAX_COMPARE, ProductComparison, align
+from app.modules.catalog.errors import (
+    CategoryNotFoundError,
+    InvalidComparisonError,
+    ProductNotFoundError,
+)
 from app.modules.catalog.repository import CatalogRepository
 from app.modules.catalog.schemas import (
     AttributeSchema,
@@ -14,6 +21,7 @@ from app.modules.catalog.schemas import (
     CategoryNode,
     CategoryTreeResponse,
     ProductDetailResponse,
+    Specification,
 )
 
 
@@ -60,28 +68,48 @@ class CatalogService:
         product = row.product
         tree = await self.tree()
         images = await self._repository.images(product.id)
-        order = {
-            a.id: i
-            for i, a in enumerate(
-                effective_attributes(
-                    tree,
-                    product.category_id,
-                    await self._repository.attributes(
-                        [c.id for c in tree.path(product.category_id)]
-                    ),
-                )
-            )
-        }
-        specs = sorted(
-            await self._repository.specs(product.id), key=lambda s: order.get(s.attribute.id, 0)
-        )
+        specs = await self._specifications(tree, product.id, product.category_id)
         summary = presenters.summary(row, images[0] if images else None)
         return ProductDetailResponse(
             **summary.model_dump(),
             sku=product.sku,
             description=product.description,
             category_path=[presenters.category_ref(c) for c in tree.path(product.category_id)],
-            specifications=[presenters.specification(s.spec, s.attribute) for s in specs],
+            specifications=specs,
             images=[presenters.image(i) for i in images],
             reviews=[presenters.review(r) for r in await self._repository.reviews(product.id)],
         )
+
+    async def compare(self, slugs: Sequence[str]) -> ProductComparison:
+        """Aligned specification rows for one to four distinct active products.
+
+        Public interface for the AI tools. Raises `InvalidComparisonError` for an empty list
+        or more than four distinct slugs, `ProductNotFoundError` when any slug is unknown or
+        not active. Availability stays a category; no stock number is read or returned.
+        """
+        unique = list(dict.fromkeys(slugs))
+        if not 1 <= len(unique) <= MAX_COMPARE:
+            raise InvalidComparisonError(f"Compare one to {MAX_COMPARE} products.")
+        found = [await self._repository.active_by_slug(slug) for slug in unique]
+        rows = [row for row in found if row is not None]
+        if len(rows) != len(unique):
+            raise ProductNotFoundError
+        tree = await self.tree()
+        primary = await self._repository.primary_images([row.product.id for row in rows])
+        summaries = [presenters.summary(row, primary.get(row.product.id)) for row in rows]
+        specs = [
+            await self._specifications(tree, row.product.id, row.product.category_id)
+            for row in rows
+        ]
+        return align(summaries, specs)
+
+    async def _specifications(
+        self, tree: CategoryTree, product_id: int, category_id: int
+    ) -> list[Specification]:
+        """A product's specifications in category attribute order."""
+        attributes = await self._repository.attributes([c.id for c in tree.path(category_id)])
+        order = {a.id: i for i, a in enumerate(effective_attributes(tree, category_id, attributes))}
+        specs = sorted(
+            await self._repository.specs(product_id), key=lambda s: order.get(s.attribute.id, 0)
+        )
+        return [presenters.specification(s.spec, s.attribute) for s in specs]

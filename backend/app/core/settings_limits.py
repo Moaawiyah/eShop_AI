@@ -25,6 +25,8 @@ class LimitSettings(AuthSettings, BaseSettings):
     # Password reset requests (SHOP-057): per account address and per client IP.
     rate_limit_password_reset_account_per_hour: int = Field(default=5, ge=1, le=100_000)
     rate_limit_password_reset_ip_per_hour: int = Field(default=20, ge=1, le=100_000)
+    # AI assistant messages (SHOP-065), per assistant session; the router comes with SHOP-067.
+    rate_limit_assistant_per_session_per_hour: int = Field(default=30, ge=1, le=100_000)
     # Sign-in lockouts double on every repeated limit hit up to this cap.
     rate_limit_backoff_max_seconds: int = Field(default=900, ge=60, le=86_400)
     # Peers whose X-Forwarded-For is believed (read by Uvicorn, see app.__main__).

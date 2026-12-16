@@ -9,10 +9,14 @@ with the types in `import_models` and `ImportDirectory` (category and specificat
 price synchronization (SHOP-059) uses `CatalogPriceSync`.
 `ProductImageIngest` records a worker-ingested remote image with its provenance (SHOP-062).
 `PriceHistoryReader` (SHOP-056) reads `price_history` for the back office.
+`CatalogService.compare` (SHOP-065) returns a `ProductComparison` for the AI tools (availability
+categories only; read-only; sessions are never committed).
 """
 
 from app.modules.catalog.admin_categories import CategoryAdministration
 from app.modules.catalog.admin_products import ProductAdministration
+from app.modules.catalog.comparison import MAX_COMPARE, ComparisonRow, ProductComparison
+from app.modules.catalog.errors import InvalidComparisonError, ProductNotFoundError
 from app.modules.catalog.image_ingest import (
     IngestedImageRecord,
     ProductImageIngest,
@@ -37,25 +41,32 @@ from app.modules.catalog.price_sync import (
     PriceChangedError,
     SyncPrice,
 )
+from app.modules.catalog.service import CatalogService
 
 __all__ = [
+    "MAX_COMPARE",
     "SYNCABLE_STATUSES",
     "CatalogImportWriter",
     "CatalogLookup",
     "CatalogPriceSync",
+    "CatalogService",
     "CatalogValidationError",
     "CategoryAdministration",
+    "ComparisonRow",
     "ImportCategory",
     "ImportDirectory",
     "IngestedImageRecord",
+    "InvalidComparisonError",
     "PriceChange",
     "PriceChangePage",
     "PriceChangedError",
     "PriceHistoryFilters",
     "PriceHistoryReader",
     "ProductAdministration",
+    "ProductComparison",
     "ProductImageIngest",
     "ProductInfo",
+    "ProductNotFoundError",
     "SyncPrice",
     "source_url_hash",
 ]

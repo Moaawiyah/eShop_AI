@@ -35,13 +35,15 @@ def make_gatekeeper(
     *,
     clock: Clock | None = None,
     external: bool = True,
+    external_llm: bool = False,
     tokens: TokenLimits | None = None,
     slot_ttl: int = 60,
 ) -> Gatekeeper:
     config = GatekeeperConfig(
         registry=PolicyRegistry(providers),
         external_sources_enabled=external,
+        external_llm_enabled=external_llm,
         slot_ttl_seconds=slot_ttl,
-        tokens=tokens or TokenLimits(100, 300, 1000, FallbackKind.DEGRADED_MESSAGE),
+        tokens=tokens or TokenLimits(100, 300, 1000, FallbackKind.DEGRADED_MESSAGE, 1000),
     )
     return Gatekeeper(redis, config, clock=clock or Clock())

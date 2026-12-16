@@ -222,7 +222,7 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
   paid APIs are disabled.
 
 Feature flags (SHOP-016, ADR-0009) are read from `FEATURE_AI_ASSISTANT`,
-`FEATURE_EXTERNAL_PRODUCT_SOURCES` and `FEATURE_NOTIFICATIONS`; all default
+`FEATURE_EXTERNAL_PRODUCT_SOURCES`, `FEATURE_EXTERNAL_LLM` (SHOP-065) and `FEATURE_NOTIFICATIONS`; all default
 to `false` and an invalid value stops start-up. Only `ai_assistant` is
 public; read it with
 `curl -s http://127.0.0.1:8000/api/v1/config/public-flags`
@@ -260,12 +260,27 @@ object of per-provider policies (`enabled` defaults to false; requests per
 minute/hour/day, `max_concurrency`, `cost_per_request_cents`, daily and monthly
 `budget_cents_*`, `allowed_operations`, `fallback`). A provider is called only
 when its policy is enabled, it is in `INTEGRATION_ENABLED_PROVIDERS` and (for
-external providers) the external-sources flag is on; otherwise the Gatekeeper
+external providers) the flag of its policy `kind` is on (`FEATURE_EXTERNAL_PRODUCT_SOURCES`
+for `product_source`, the default; `FEATURE_EXTERNAL_LLM` for `llm`); otherwise the Gatekeeper
 denies with a reason, a retry time and the fallback hint. `AI_TOKENS_PER_REQUEST`,
 `AI_TOKENS_PER_SESSION` and `AI_TOKENS_PER_DAY` (ordered, validated at start-up)
-bound AI usage for M6. Counters live in Redis under `eshop:gk:`; if Redis is down
+bound AI usage for M6; every non-mock provider scope is also capped by
+`AI_REAL_PROVIDER_TOKENS_PER_DAY` (default `0` = no real-provider spend, at most
+`AI_TOKENS_PER_DAY`). Counters live in Redis under `eshop:gk:`; if Redis is down
 outbound and AI calls are denied (fail closed). Callers handle a denial with
 `apply_fallback(denied.fallback, {FallbackKind.CACHED: ...})`.
+
+AI settings (SHOP-065, ADR-0020; all validated at start-up, defaults are safe): `LLM_PROVIDER`
+(`mock` default | `anthropic`), `LLM_MODEL` (exact ID, default `claude-opus-5-5`, no date suffix),
+`LLM_API_KEY` (optional secret, never logged), `LLM_EFFORT` (`low` default), `AI_REQUEST_TIMEOUT_SECONDS`
+(30), `AI_MAX_OUTPUT_TOKENS` (800, at most `AI_TOKENS_PER_REQUEST`), `AI_MAX_MESSAGE_CHARS` (2000),
+`AI_MAX_TOOL_CALLS_PER_TURN` (5), `AI_HISTORY_TURNS` (10) and
+`RATE_LIMIT_ASSISTANT_PER_SESSION_PER_HOUR` (30; the `assistant` rule of `RateRules`).
+`LLM_PROVIDER=anthropic` stops start-up unless `FEATURE_EXTERNAL_LLM=true`, a key,
+`anthropic` in `INTEGRATION_ENABLED_PROVIDERS`, an enabled
+`{"kind":"llm"}` `anthropic` entry in `GATEKEEPER_PROVIDERS` and
+`AI_REAL_PROVIDER_TOKENS_PER_DAY > 0` are all set (the message names what is missing, never the key).
+Tests force LangSmith tracing off; no test or default configuration calls a real provider.
 
 Accounts and sessions (SHOP-031) need PostgreSQL (migration `0005`) and Redis.
 Try them locally; the session cookie is kept in a cookie jar (`-c`/`-b`):

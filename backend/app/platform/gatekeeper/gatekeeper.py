@@ -15,9 +15,9 @@ import uuid
 from redis.exceptions import RedisError
 
 from app.core.security_events import security_event
-from app.core.settings_gatekeeper import FallbackKind
+from app.core.settings_gatekeeper import FallbackKind, ProviderKind
 from app.database.redis import RedisStore
-from app.platform.gatekeeper.budget import TokenBudget, TokenScope
+from app.platform.gatekeeper.budget import NO_RETRY_REASONS, TokenBudget, TokenScope
 from app.platform.gatekeeper.policy import Clock, GatekeeperConfig
 from app.platform.gatekeeper.quota import (
     REASONS,
@@ -52,7 +52,11 @@ class Gatekeeper:
         name, op = provider.strip().lower(), operation.strip().lower()
         policy = self._config.registry.get(name)
         fallback = (policy.fallback if policy else FallbackKind.SKIP).value
-        if not self._config.external_sources_enabled and (policy is None or policy.external):
+        if policy is not None and policy.kind is ProviderKind.LLM:
+            # LLM providers have their own switch; the product-source flag never enables them.
+            if policy.external and not self._config.external_llm_enabled:
+                return self._deny(name, op, "external_llm_disabled", None, fallback)
+        elif not self._config.external_sources_enabled and (policy is None or policy.external):
             return self._deny(name, op, "external_sources_disabled", None, fallback)
         if policy is None:
             return self._deny(name, op, "provider_unknown", None, fallback)
@@ -115,9 +119,7 @@ class Gatekeeper:
             )
         if reason is None:
             return Decision.allow()
-        retry = (
-            None if reason == "token_budget_request" else seconds_until(Verdict.DAY, self._clock())
-        )
+        retry = None if reason in NO_RETRY_REASONS else seconds_until(Verdict.DAY, self._clock())
         return self._deny(scope.provider, "tokens", reason, retry, fallback)
 
     async def record_tokens(self, scope: TokenScope, actual: int, *, reserved: int = 0) -> None:

@@ -33,6 +33,7 @@ SETTING_VARIABLES = (
     "LOG_FORMAT",
     "FEATURE_AI_ASSISTANT",
     "FEATURE_EXTERNAL_PRODUCT_SOURCES",
+    "FEATURE_EXTERNAL_LLM",
     "FEATURE_NOTIFICATIONS",
     "POSTGRES_HOST",
     "POSTGRES_PORT",
@@ -147,6 +148,17 @@ SETTING_VARIABLES = (
     "AI_TOKENS_PER_SESSION",
     "AI_TOKENS_PER_DAY",
     "AI_BUDGET_FALLBACK",
+    "AI_REAL_PROVIDER_TOKENS_PER_DAY",
+    "RATE_LIMIT_ASSISTANT_PER_SESSION_PER_HOUR",
+    "LLM_PROVIDER",
+    "LLM_MODEL",
+    "LLM_API_KEY",
+    "LLM_EFFORT",
+    "AI_REQUEST_TIMEOUT_SECONDS",
+    "AI_MAX_OUTPUT_TOKENS",
+    "AI_MAX_MESSAGE_CHARS",
+    "AI_MAX_TOOL_CALLS_PER_TURN",
+    "AI_HISTORY_TURNS",
 )
 
 
@@ -162,6 +174,19 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
+
+
+TRACING_OFF = ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2", "LANGCHAIN_TRACING")
+TRACING_KEYS = ("LANGSMITH_API_KEY", "LANGCHAIN_API_KEY", "LANGSMITH_ENDPOINT")
+
+
+@pytest.fixture(autouse=True)
+def langsmith_tracing_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """LangGraph must never trace to LangSmith (ADR-0020): force it off in every test."""
+    for name in TRACING_OFF:
+        monkeypatch.setenv(name, "false")
+    for name in TRACING_KEYS:
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture(autouse=True)

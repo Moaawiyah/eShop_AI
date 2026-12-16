@@ -28,6 +28,18 @@ class FallbackKind(StrEnum):
     DEGRADED_MESSAGE = "degraded_message"  # answer without the provider, with a notice
 
 
+class ProviderKind(StrEnum):
+    """Which feature flag gates an external provider (ADR-0020)."""
+
+    PRODUCT_SOURCE = "product_source"  # FEATURE_EXTERNAL_PRODUCT_SOURCES
+    LLM = "llm"  # FEATURE_EXTERNAL_LLM
+
+
+# Real LLM providers: their policy must say `"kind": "llm"` so the product-source flag can
+# never enable a paid AI call.
+LLM_PROVIDER_NAMES = frozenset({"anthropic"})
+
+
 class ProviderPolicy(BaseModel):
     """Limits for one outbound provider. A limit of `None` means unlimited."""
 
@@ -35,6 +47,7 @@ class ProviderPolicy(BaseModel):
 
     enabled: bool = False
     external: bool = True  # False only for in-process or mock providers (no external flag needed)
+    kind: ProviderKind = ProviderKind.PRODUCT_SOURCE
     requests_per_minute: int | None = Field(default=30, ge=1, le=1_000_000)
     requests_per_hour: int | None = Field(default=500, ge=1, le=10_000_000)
     requests_per_day: int | None = Field(default=5000, ge=1, le=100_000_000)
@@ -64,6 +77,9 @@ class GatekeeperSettings(IntegrationSettings, BaseSettings):
     ai_tokens_per_session: int = Field(default=20_000, ge=1, le=10_000_000)
     ai_tokens_per_day: int = Field(default=200_000, ge=1, le=1_000_000_000)
     ai_budget_fallback: FallbackKind = FallbackKind.DEGRADED_MESSAGE
+    # Daily cap for every non-mock provider; 0 (default) denies all real-provider spend and
+    # may not exceed AI_TOKENS_PER_DAY (ADR-0020).
+    ai_real_provider_tokens_per_day: int = Field(default=0, ge=0, le=1_000_000_000)
 
     @field_validator("gatekeeper_providers", mode="before")
     @classmethod
@@ -82,4 +98,20 @@ class GatekeeperSettings(IntegrationSettings, BaseSettings):
     def _token_budgets_are_ordered(self) -> GatekeeperSettings:
         if not self.ai_tokens_per_request <= self.ai_tokens_per_session <= self.ai_tokens_per_day:
             raise ValueError("AI token budgets must satisfy request <= session <= day")
+        return self
+
+    @model_validator(mode="after")
+    def _real_budget_within_daily_budget(self) -> GatekeeperSettings:
+        if self.ai_real_provider_tokens_per_day > self.ai_tokens_per_day:
+            raise ValueError("AI_REAL_PROVIDER_TOKENS_PER_DAY must not exceed AI_TOKENS_PER_DAY")
+        return self
+
+    @model_validator(mode="after")
+    def _llm_providers_have_llm_kind(self) -> GatekeeperSettings:
+        for name in LLM_PROVIDER_NAMES & self.gatekeeper_providers.keys():
+            policy = self.gatekeeper_providers[name]
+            if policy.kind is not ProviderKind.LLM or not policy.external:
+                raise ValueError(
+                    f'GATEKEEPER_PROVIDERS "{name}" must have "kind": "llm" and "external": true'
+                )
         return self

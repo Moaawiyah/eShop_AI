@@ -21,6 +21,7 @@ class TokenLimits:
     per_session: int
     per_day: int
     fallback: FallbackKind
+    real_provider_per_day: int = 0  # daily cap of every non-mock provider; 0 denies all
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +50,7 @@ class GatekeeperConfig:
     external_sources_enabled: bool
     slot_ttl_seconds: int
     tokens: TokenLimits
+    external_llm_enabled: bool = False  # FEATURE_EXTERNAL_LLM, applies to `kind: llm` providers
 
     @classmethod
     def from_settings(cls, settings: Settings) -> GatekeeperConfig:
@@ -61,5 +63,7 @@ class GatekeeperConfig:
                 per_session=settings.ai_tokens_per_session,
                 per_day=settings.ai_tokens_per_day,
                 fallback=settings.ai_budget_fallback,
+                real_provider_per_day=settings.ai_real_provider_tokens_per_day,
             ),
+            external_llm_enabled=settings.feature_external_llm,
         )

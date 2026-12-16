@@ -1,6 +1,6 @@
 """AI token budgets: per request, per session and per UTC day (NFR-AI-013..015, SHOP-054).
 
-Interface for the M6 assistant; no LLM is called in M5. `check` RESERVES the estimate
+Interface for the M6 assistant. `check` RESERVES the estimate
 atomically (so parallel requests cannot overshoot a budget); `record` settles the
 reservation with the actual usage. Session identifiers are hashed in Redis keys.
 """
@@ -47,6 +47,11 @@ REQUEST_OVER, SESSION_OVER, DAY_OVER = (
     "token_budget_session",
     "token_budget_day",
 )
+REAL_PROVIDER_OFF = "token_budget_real_provider_off"  # AI_REAL_PROVIDER_TOKENS_PER_DAY=0
+NO_RETRY_REASONS = frozenset({REQUEST_OVER, REAL_PROVIDER_OFF})
+# Providers on the normal AI budgets; every other provider name is a real provider and is
+# also capped by `real_provider_per_day` (ADR-0020). "llm" is the default scope label.
+MOCK_PROVIDERS = frozenset({"mock", "llm"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,10 +81,15 @@ class TokenBudget:
         """None when reserved, else the denial reason. Redis errors propagate."""
         if estimated < 0 or estimated > self.limits.per_request:
             return REQUEST_OVER
+        per_day = self.limits.per_day
+        if scope.provider.strip().lower() not in MOCK_PROVIDERS:
+            if self.limits.real_provider_per_day <= 0:
+                return REAL_PROVIDER_OFF
+            per_day = min(per_day, self.limits.real_provider_per_day)
         result = int(
             await self._reserve(
                 keys=self._keys(scope, now),
-                args=[estimated, self.limits.per_session, self.limits.per_day, SESSION_TTL_SECONDS],
+                args=[estimated, self.limits.per_session, per_day, SESSION_TTL_SECONDS],
             )
         )
         return {0: None, 1: SESSION_OVER, 2: DAY_OVER}[result]

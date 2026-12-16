@@ -9,13 +9,14 @@ import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.core.settings import Settings
-from app.core.settings_gatekeeper import FallbackKind
+from app.core.settings_gatekeeper import FallbackKind, ProviderKind
 from app.database.redis import RedisStore
 from app.platform.gatekeeper import (
     FallbackUnavailableError,
     Gatekeeper,
     GatekeeperConfig,
     PolicyRegistry,
+    TokenLimits,
     TokenScope,
     apply_fallback,
 )
@@ -131,3 +132,67 @@ def test_registry_needs_both_policy_and_provider_list(
     assert isinstance(
         Gatekeeper(broken_store(), GatekeeperConfig.from_settings(settings)), Gatekeeper
     )
+
+
+def llm_policy(**values: object) -> object:
+    return make_policy(kind=ProviderKind.LLM, **values)
+
+
+async def test_llm_provider_needs_its_own_flag_not_the_product_source_flag() -> None:
+    providers = {"anthropic": llm_policy()}
+    gate = make_gatekeeper(broken_store(), providers, external=True, external_llm=False)
+    decision = await gate.check("anthropic", "generate")
+    assert (decision.allowed, decision.reason) == (False, "external_llm_disabled")
+
+
+async def test_llm_flag_alone_passes_the_flag_check_and_reaches_the_limiter() -> None:
+    providers = {"anthropic": llm_policy()}
+    gate = make_gatekeeper(broken_store(), providers, external=False, external_llm=True)
+    # Past the flag check; the (broken) limiter then fails closed.
+    assert (await gate.check("anthropic", "generate")).reason == "gatekeeper_unavailable"
+
+
+async def test_llm_flag_does_not_enable_product_sources_or_unknown_providers() -> None:
+    providers = {"acme": make_policy()}
+    gate = make_gatekeeper(broken_store(), providers, external=False, external_llm=True)
+    assert (await gate.check("acme", "list")).reason == "external_sources_disabled"
+    assert (await gate.check("nobody", "list")).reason == "external_sources_disabled"
+
+
+async def test_disabled_and_unlisted_llm_provider_stays_denied_with_the_flag_on() -> None:
+    gate = make_gatekeeper(
+        broken_store(), {"anthropic": llm_policy(enabled=False)}, external_llm=True
+    )
+    assert (await gate.check("anthropic", "generate")).reason == "provider_disabled"
+    assert (await gate.check("other", "generate")).reason == "provider_unknown"
+
+
+async def test_local_llm_policy_with_external_false_needs_no_llm_flag() -> None:
+    providers = {"local-llm": llm_policy(external=False)}
+    gate = make_gatekeeper(broken_store(), providers, external=False, external_llm=False)
+    assert (await gate.check("local-llm", "generate")).reason == "gatekeeper_unavailable"
+
+
+async def test_real_provider_with_a_zero_daily_budget_is_denied_without_redis() -> None:
+    gate = make_gatekeeper(
+        broken_store(), {}, tokens=TokenLimits(100, 300, 1000, FallbackKind.DEGRADED_MESSAGE)
+    )
+    for provider in ("anthropic", "Anthropic "):
+        decision = await gate.check_tokens(TokenScope(provider, "s"), 10)
+        assert (decision.allowed, decision.reason) == (False, "token_budget_real_provider_off")
+        assert decision.retry_after_seconds is None
+        assert decision.fallback == "degraded_message"
+
+
+async def test_real_provider_with_a_budget_and_the_mock_still_fail_closed_without_redis() -> None:
+    limits = TokenLimits(100, 300, 1000, FallbackKind.DEGRADED_MESSAGE, 500)
+    gate = make_gatekeeper(broken_store(), {}, tokens=limits)
+    for provider in ("anthropic", "mock"):
+        decision = await gate.check_tokens(TokenScope(provider, "s"), 10)
+        assert decision.reason == "gatekeeper_unavailable"
+
+
+def test_config_defaults_deny_real_providers_and_the_llm_flag() -> None:
+    limits = TokenLimits(1, 2, 3, FallbackKind.SKIP)
+    config = GatekeeperConfig(PolicyRegistry({}), False, 60, limits)
+    assert (limits.real_provider_per_day, config.external_llm_enabled) == (0, False)

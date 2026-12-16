@@ -168,3 +168,18 @@ async def test_counters_live_under_the_acl_prefix(redis: RedisStore) -> None:
     keys = [key.decode() async for key in redis.client.scan_iter(f"*{name}*")]
     assert keys
     assert all(key.startswith("eshop:gk:") for key in keys)
+
+
+async def test_parallel_checks_never_exceed_the_daily_spending_budget(redis: RedisStore) -> None:
+    name = unique_provider()
+    policy = make_policy(
+        cost_per_request_cents=40,
+        budget_cents_per_day=200,
+        max_concurrency=100,
+        requests_per_minute=None,
+        requests_per_hour=None,
+        requests_per_day=None,
+    )
+    gate = make_gatekeeper(redis, {name: policy})
+    decisions = await asyncio.gather(*(gate.check(name, "x") for _ in range(40)))
+    assert sum(d.allowed for d in decisions) == 5  # 5 x 40 cents = the 200 cent budget

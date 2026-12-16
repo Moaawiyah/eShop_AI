@@ -20,6 +20,7 @@ class Flag(StrEnum):
 
     AI_ASSISTANT = "ai_assistant"
     EXTERNAL_PRODUCT_SOURCES = "external_product_sources"
+    EXTERNAL_LLM = "external_llm"
     NOTIFICATIONS = "notifications"
 
 
