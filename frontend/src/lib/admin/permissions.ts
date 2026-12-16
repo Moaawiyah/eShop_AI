@@ -16,6 +16,8 @@ export type Permission =
   | "dashboard.read"
   | "imports.read"
   | "imports.write"
+  | "jobs.read"
+  | "jobs.write"
   | "ops.read"
   | "ops.ai";
 

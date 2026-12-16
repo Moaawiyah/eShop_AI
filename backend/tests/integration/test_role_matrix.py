@@ -20,6 +20,7 @@ from tests.integration.test_admin_matrix import call, operations
 
 pytestmark = pytest.mark.anyio
 A, C, OM = Role.ADMINISTRATOR, Role.CATALOG_MANAGER, Role.ORDER_MANAGER
+DO = Role.DEVOPS_OPERATOR
 # (path prefix, writes?) -> roles the PRD allows. `writes` is any non-GET method.
 PRD_ROUTE_ACCESS: dict[tuple[str, bool], frozenset[Role]] = {
     ("products", False): frozenset({A, C, OM}),
@@ -29,6 +30,9 @@ PRD_ROUTE_ACCESS: dict[tuple[str, bool], frozenset[Role]] = {
     ("categories", True): frozenset({A, C}),
     ("imports", False): frozenset({A, C}),  # PRD: DevOps read access is deferred to M7
     ("imports", True): frozenset({A, C}),
+    ("price-history", False): frozenset({A, C}),  # PRD 5: imports and price sync
+    ("jobs", False): frozenset({A, DO}),  # PRD 5: DevOps reads, only the administrator writes
+    ("jobs", True): frozenset({A}),
     ("inventory", False): frozenset({A, C, OM}),
     ("inventory", True): frozenset({A, C}),
     ("orders", False): frozenset({A, OM}),
