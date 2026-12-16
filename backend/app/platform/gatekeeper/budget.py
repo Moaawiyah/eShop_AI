@@ -66,10 +66,15 @@ REQUEST_OVER, SESSION_OVER, DAY_OVER = (
 SPEND_OVER = "spend_budget_day"
 REAL_PROVIDER_OFF = "token_budget_real_provider_off"  # AI_REAL_PROVIDER_TOKENS_PER_DAY=0
 REAL_SPEND_OFF = "spend_budget_real_provider_off"  # AI_REAL_PROVIDER_CENTS_PER_DAY=0
-NO_RETRY_REASONS = frozenset({REQUEST_OVER, REAL_PROVIDER_OFF, REAL_SPEND_OFF})
+PRICE_UNKNOWN = "spend_price_unknown"  # LLM_PRICE_* not set for a real provider
+NO_RETRY_REASONS = frozenset({REQUEST_OVER, REAL_PROVIDER_OFF, REAL_SPEND_OFF, PRICE_UNKNOWN})
 # Providers on the normal AI budgets; every other provider name is a real provider and is
 # also capped by `real_provider_per_day` (ADR-0020). "llm" is the default scope label.
 MOCK_PROVIDERS = frozenset({"mock", "llm"})
+
+
+def is_mock_provider(provider: str) -> bool:
+    return provider.strip().lower() in MOCK_PROVIDERS
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +118,7 @@ class TokenBudget:
         if estimated < 0 or cents < 0 or estimated > self.limits.per_request:
             return REQUEST_OVER
         per_day, cents_cap = self.limits.per_day, 0
-        if scope.provider.strip().lower() in MOCK_PROVIDERS:
+        if is_mock_provider(scope.provider):
             cents = 0  # the mock spends no money
         else:
             if self.limits.real_provider_per_day <= 0:
@@ -143,11 +148,12 @@ class TokenBudget:
         actual_cents: int = 0,
         reserved_cents: int = 0,
     ) -> None:
-        mock = scope.provider.strip().lower() in MOCK_PROVIDERS
-        cents = 0 if mock else max(0, actual_cents) - max(0, reserved_cents)
+        cents = (
+            0 if is_mock_provider(scope.provider) else max(0, actual_cents) - max(0, reserved_cents)
+        )
         await self._settle(
             keys=self._keys(scope, now), args=[max(0, actual) - max(0, reserved), cents]
         )
 
 
-__all__ = ["TokenBudget", "TokenScope"]
+__all__ = ["PRICE_UNKNOWN", "TokenBudget", "TokenScope", "is_mock_provider"]

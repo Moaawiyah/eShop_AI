@@ -17,7 +17,13 @@ from redis.exceptions import RedisError
 from app.core.security_events import security_event
 from app.core.settings_gatekeeper import FallbackKind, ProviderKind
 from app.database.redis import RedisStore
-from app.platform.gatekeeper.budget import NO_RETRY_REASONS, TokenBudget, TokenScope
+from app.platform.gatekeeper.budget import (
+    NO_RETRY_REASONS,
+    PRICE_UNKNOWN,
+    TokenBudget,
+    TokenScope,
+    is_mock_provider,
+)
 from app.platform.gatekeeper.policy import Clock, GatekeeperConfig
 from app.platform.gatekeeper.quota import (
     REASONS,
@@ -108,32 +114,52 @@ class Gatekeeper:
         """Token-priced cost in whole cents, rounded up (prices from `LLM_PRICE_*`)."""
         return self._config.prices.cost_cents(input_tokens, output_tokens)
 
+    def reserved_cents(self, scope: TokenScope, estimated: int, cents: int = 0) -> int | None:
+        """Cents the Gatekeeper reserves with `estimated` tokens: for a real provider at least
+        the priced ceiling of the estimate (a caller cannot skip the cap by passing 0);
+        `None` when its prices are unknown. The mock spends no money (0)."""
+        if is_mock_provider(scope.provider):
+            return 0
+        prices = self._config.prices
+        if not prices.known:
+            return None
+        return max(max(0, cents), prices.ceiling_cents(estimated))
+
     async def check_tokens(self, scope: TokenScope, estimated: int, *, cents: int = 0) -> Decision:
-        """Reserve `estimated` tokens (and `cents` for a real provider) atomically against
-        the request, session and daily budgets and the daily spending cap."""
+        """Reserve `estimated` tokens and, for a real provider, at least their priced cost in
+        cents, atomically against the request, session and daily budgets and the daily
+        spending cap. Pair with `record_tokens(..., reserved_cents=reserved_cents(...))`, or
+        use `reserve_tokens`, which does it for you."""
+        return (await self._reserve(scope, estimated, cents))[0]
+
+    async def _reserve(self, scope: TokenScope, estimated: int, cents: int) -> tuple[Decision, int]:
         fallback = self._config.tokens.fallback.value
+        effective = self.reserved_cents(scope, estimated, cents)
+        if effective is None:  # real provider without prices: fail closed
+            return self._deny(scope.provider, "tokens", PRICE_UNKNOWN, None, fallback), 0
         policy = self._config.registry.get(scope.provider)
         try:
             reason = await self._tokens.reserve(
                 scope,
                 estimated,
                 self._clock(),
-                cents=cents,
+                cents=effective,
                 policy_cents_cap=policy.budget_cents_per_day if policy else None,
             )
         except (RedisError, OSError, TimeoutError):  # fail closed
             logger.warning("Gatekeeper unavailable: AI call denied")
-            return self._deny(
+            denied = self._deny(
                 scope.provider,
                 "tokens",
                 "gatekeeper_unavailable",
                 UNAVAILABLE_RETRY_SECONDS,
                 fallback,
             )
+            return denied, 0
         if reason is None:
-            return Decision.allow()
+            return Decision.allow(), effective
         retry = None if reason in NO_RETRY_REASONS else seconds_until(Verdict.DAY, self._clock())
-        return self._deny(scope.provider, "tokens", reason, retry, fallback)
+        return self._deny(scope.provider, "tokens", reason, retry, fallback), 0
 
     async def record_tokens(
         self,
@@ -175,5 +201,5 @@ class Gatekeeper:
         """Reserve and return a guard: use `async with`, call `settle(...)` after the call;
         leaving the block any other way (error, cancellation) releases both reservations."""
         now = self._clock()
-        decision = await self.check_tokens(scope, estimated, cents=cents)
-        return TokenReservation(self, scope, decision, estimated, cents, now)
+        decision, effective = await self._reserve(scope, estimated, cents)
+        return TokenReservation(self, scope, decision, estimated, effective, now)
