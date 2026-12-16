@@ -1,7 +1,12 @@
 // AW-03 (retry a failed job), AC-024 (linked retry) and AC-047 (dead-letter retry and discard are
 // audited), through the jobs UI. Failed jobs come from the real import path (see `failingCsv`), so
 // no production handler has a test-only branch. The worker of the stack runs the jobs.
-import { expectNoSeriousViolations } from "../support/a11y";
+import AxeBuilder from "@axe-core/playwright";
+import {
+  expectNoSeriousViolations,
+  useTheme,
+  type Theme,
+} from "../support/a11y";
 import {
   failingCsv,
   importCsv,
@@ -10,6 +15,7 @@ import {
 } from "../support/admin-jobs";
 import { tag } from "../support/admin-data";
 import { expect, test } from "../support/admin-fixtures";
+import type { Page } from "@playwright/test";
 
 const jobLink = (id: number) => ({ name: new RegExp(`^#${id}\\b`) });
 
@@ -128,4 +134,64 @@ test("a job that does not exist shows the not-found page", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Page not found", level: 1 }),
   ).toBeVisible();
+});
+
+async function expectNoContrastViolations(page: Page): Promise<void> {
+  const { violations } = await new AxeBuilder({ page })
+    .withRules(["color-contrast"])
+    .analyze();
+  expect(
+    violations.map((v) => v.nodes.map((n) => n.target.join(" "))),
+    "colour-contrast violations",
+  ).toEqual([]);
+}
+
+for (const theme of ["light", "dark"] as Theme[]) {
+  test(`${theme}: hovered primary, destructive and outline buttons keep AA contrast`, async ({
+    page,
+    api,
+  }) => {
+    const { jobId } = await failedJob(api, tag());
+    await useTheme(page, theme);
+    await page.goto(`/admin/jobs/${jobId}`);
+    const retry = page.getByRole("button", { name: "Retry job" });
+    await retry.hover();
+    await expectNoContrastViolations(page);
+    await page.getByRole("button", { name: "Discard job" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toBeVisible();
+    for (const name of ["Discard job", "Cancel"]) {
+      const button = dialog.getByRole("button", { name });
+      await button.hover();
+      await expectNoContrastViolations(page);
+      await button.focus();
+      await expectNoContrastViolations(page);
+    }
+  });
+}
+
+test("job types stay on one line in the history and the dead-letter queue", async ({
+  page,
+  api,
+}) => {
+  const { jobId } = await failedJob(api, tag());
+  for (const path of [
+    "/admin/jobs?status=failed&job_type=import_products",
+    "/admin/jobs/dead-letter",
+  ]) {
+    await page.goto(path);
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.getByRole("link", jobLink(jobId)) });
+    const cell = row.getByTestId("job-type");
+    await expect(cell).toHaveText("import_products");
+    const lines = await cell.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set(
+        Array.from(range.getClientRects()).map((r) => Math.round(r.top)),
+      ).size;
+    });
+    expect(lines, `${path}: type label wraps`).toBe(1);
+  }
 });
