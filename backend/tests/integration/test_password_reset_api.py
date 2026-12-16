@@ -331,3 +331,31 @@ async def test_unknown_fields_and_bad_emails_are_rejected(
     async with running_app(reset_settings(database_settings)) as (_, client):
         assert (await client.post(REQUEST, json={"email": "not-an-email"})).status_code == 422
         assert (await client.post(REQUEST, json={"email": EMAIL, "x": 1})).status_code == 422
+
+
+async def test_a_session_store_outage_fails_the_reset_without_consuming_the_token(
+    database_settings: Settings, clean_tables: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from app.modules.auth.sessions import SessionStore
+
+    settings, clock = reset_settings(database_settings), FakeClock()
+    async with running_app(settings, clock) as (app, client):
+        await register(client)
+        token = await issue_token(settings, client, app, clock)
+        real = SessionStore.revoke_user
+
+        async def broken(self: SessionStore, user_id: int) -> int:
+            raise RedisConnectionError("down")
+
+        monkeypatch.setattr(SessionStore, "revoke_user", broken)
+        body = {"token": token, "new_password": NEW_PASSWORD}
+        failed = await client.post(CONFIRM, json=body)
+        assert failed.status_code == 503
+        with clean_tables.connect() as conn:
+            used = conn.execute(text("SELECT used_at FROM password_reset_tokens")).scalars().all()
+        assert used == [None]  # token not consumed
+        monkeypatch.setattr(SessionStore, "revoke_user", real)
+        assert (await sign_in(client, password=GOOD_PASSWORD)).status_code == 200  # unchanged
+        assert (await client.post(CONFIRM, json=body)).status_code == 204  # token still valid

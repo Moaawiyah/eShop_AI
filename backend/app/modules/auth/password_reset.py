@@ -8,7 +8,8 @@ sets their credentials instead (documented in SECURITY).
 
 Confirm: the token is single use (atomic consume), time limited and stored hashed. The policy is
 checked before the token is consumed, so a weak password can be corrected. After the change every
-session of the user is revoked and an in-app and email notice is queued.
+session of the user is revoked (before the commit, so a session
+store outage fails the request without consuming the token) and an in-app and email notice is queued.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import logging
 import secrets
 from datetime import datetime, timedelta
 
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security_events import account_ref, security_event
@@ -117,8 +119,18 @@ class PasswordResetService:
             channels=[Channel.IN_APP, Channel.EMAIL],
             recipient_email=user.email,
         )
+        # Revoke before the commit: if the session store is down the error propagates (central
+        # 503), nothing is committed, the token is not consumed and the password is unchanged.
+        try:
+            revoked = await self._sessions.revoke_user(user.id)
+        except Exception:
+            await self._session.rollback()
+            raise
         await self._users.update_password_hash(user.id, new_hash)  # commits everything above
-        revoked = await self._sessions.revoke_user(user.id)
+        try:  # closes sign-ins that raced the commit; the first revocation already succeeded
+            await self._sessions.revoke_user(user.id)
+        except (RedisError, OSError):
+            security_event("sessions_revoke_retry_failed", account=account_ref(user.email))
         ref = account_ref(user.email)
         security_event("password_reset_completed", level=logging.INFO, account=ref)
         security_event("sessions_revoked", account=ref, count=revoked)
