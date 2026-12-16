@@ -875,8 +875,13 @@ Projects: `desktop` (Chromium, 1280 px), `mobile` (Chromium, 360 px, touch) and 
 alone, because exhausting the sign-in limit locks the client address for a minute).
 
 ```bash
-# 1. A stack with the demo catalog. The override raises only the registration and search limits
-#    (the suite creates synthetic accounts such as e2e-<random>@example.test) and caps the back-off at 60 s.
+# 1. A stack with the demo catalog. The override raises only the registration, search and password reset
+#    limits (the suite creates synthetic accounts such as e2e-<random>@example.test), caps the back-off at 60 s
+#    and enables notifications for the password reset spec: the worker mails the Mailpit service. The override
+#    needs a throwaway sealing key in the env file the stack starts with (generate one per run, never commit it):
+cp .env.example /tmp/e2e.env   # then set the passwords as in section 7, plus:
+sed -i "s|^NOTIFICATION_ENCRYPTION_KEY=.*|NOTIFICATION_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')|" /tmp/e2e.env
+export COMPOSE_ENV_FILES=/tmp/e2e.env
 docker compose -f compose.yaml -f tests/e2e/compose.e2e.yaml up -d --build --wait
 docker compose -f compose.yaml -f tests/e2e/compose.e2e.yaml run --rm backend python -m app.seed demo
 # Next to another Compose project: use `-p eshop_e2e`, other *_PORT values, FRONTEND_PROXY_SUBNET and
@@ -884,7 +889,7 @@ docker compose -f compose.yaml -f tests/e2e/compose.e2e.yaml run --rm backend py
 
 # 2. The suite (from tests/e2e/)
 cd tests/e2e && npm ci && npx playwright install chromium
-BASE_URL=http://127.0.0.1:3000 npm test                       # all projects
+BASE_URL=http://127.0.0.1:3000 npm test                       # all projects (E2E_MAILPIT_URL, default http://127.0.0.1:8025)
 BASE_URL=http://127.0.0.1:3000 npx playwright test --project=desktop specs/a11y.spec.ts
 npm run typecheck && npm run report                           # type check; open the HTML report
 ```
@@ -904,6 +909,12 @@ npm run typecheck && npm run report                           # type check; open
   create-admin` (section 8.0), so the Compose variables `COMPOSE_PROJECT_NAME`, `COMPOSE_FILE` and
   `COMPOSE_ENV_FILES` must select the stack under test (the CI job sets them). Passwords are random per run and
   never committed; each spec creates and archives its own category and product. Details: `tests/e2e/README.md`.
+- `password-reset` (CW password reset, SHOP-057): registers a synthetic customer, signs in a second browser context,
+  requests a reset (the same generic message for an unknown address), reads the email through Mailpit's HTTP API
+  (`E2E_MAILPIT_URL`, default `http://127.0.0.1:8025`, published on 127.0.0.1 only), opens the link (the token is in
+  the fragment and leaves the address bar), sets a new password, then checks that the old password fails, the new one
+  works, the other context is signed out on its next request and the link cannot be used twice. It needs the
+  override above (`FEATURE_NOTIFICATIONS`, `MAIL_CATCHER_HOST`, the sealing key) and the `worker` service.
 - Against a stack with the default limits registrations are capped at 10 per hour per address, and the
   rate-limit spec needs the 60 s back-off cap; use the override.
 

@@ -27,6 +27,7 @@ class UserAccount:
     password_hash: str
     is_active: bool
     password_changed_at: datetime
+    credential_version: int = 0
 
 
 def _account(user: User) -> UserAccount:
@@ -37,6 +38,7 @@ def _account(user: User) -> UserAccount:
         password_hash=user.password_hash,
         is_active=user.is_active,
         password_changed_at=user.password_changed_at,
+        credential_version=user.credential_version,
     )
 
 
@@ -72,6 +74,10 @@ class UsersService:
     async def get_by_id(self, user_id: int) -> UserAccount | None:
         user = await self._repository.by_id(user_id)
         return _account(user) if user else None
+
+    async def credential_version(self, user_id: int) -> int | None:
+        """The user's current credential version (None when unknown): one indexed read."""
+        return await self._repository.credential_version_of(user_id)
 
     async def get_many(self, user_ids: Collection[int]) -> dict[int, UserAccount]:
         """Accounts by ID (unknown IDs are absent); used to label audit actors."""
