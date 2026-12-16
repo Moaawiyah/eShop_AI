@@ -1280,6 +1280,9 @@
           "404": {
             "description": "Unknown media key (problem details)."
           },
+          "429": {
+            "description": "Too many requests (problem details)."
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -4521,6 +4524,9 @@
           },
           "404": {
             "description": "Unknown import or upload (problem details)."
+          },
+          "409": {
+            "description": "The import cannot be retried in its state (problem details)."
           },
           "422": {
             "description": "Invalid request or unreadable file (problem details)."
