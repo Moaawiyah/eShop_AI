@@ -51,6 +51,7 @@ def build_registry(settings: Settings, database: Database, redis: RedisStore) ->
             build_product_data(settings),
             batch_size=settings.import_batch_size,
             image_hosts=settings.catalog_image_hosts,
+            fuzzy_threshold=settings.import_fuzzy_threshold,
         ),
     )
     runner = PriceSyncRunner(

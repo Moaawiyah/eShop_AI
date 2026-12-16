@@ -4792,6 +4792,216 @@
         }
       }
     },
+    "/api/v1/admin/imports/{import_id}/duplicates": {
+      "get": {
+        "tags": [
+          "admin-imports"
+        ],
+        "summary": "Probable duplicates held for review (`imports.read`)",
+        "operationId": "admin_imports_duplicates",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Import Id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "confirmed_duplicate",
+                    "not_duplicate"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown import or candidate (problem details)."
+          },
+          "422": {
+            "description": "Invalid request (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/imports/{import_id}/duplicates/{candidate_id}/decision": {
+      "post": {
+        "tags": [
+          "admin-imports"
+        ],
+        "summary": "Decide a probable duplicate: confirmed or not a duplicate (`imports.write`)",
+        "operationId": "admin_imports_duplicate_decide",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Import Id"
+            }
+          },
+          {
+            "name": "candidate_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Candidate Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateCandidateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown import or candidate (problem details)."
+          },
+          "409": {
+            "description": "Not finished, nothing to retry or decision final (problem details)."
+          },
+          "422": {
+            "description": "Invalid request (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/imports/{import_id}/retry-records": {
+      "post": {
+        "tags": [
+          "admin-imports"
+        ],
+        "summary": "Retry only the failed and released records as a new linked job (`imports.write`)",
+        "operationId": "admin_imports_retry_records",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Import Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetryRecordsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown import or candidate (problem details)."
+          },
+          "409": {
+            "description": "Not finished, nothing to retry or decision final (problem details)."
+          },
+          "422": {
+            "description": "Invalid request (problem details)."
+          }
+        }
+      }
+    },
     "/api/v1/admin/price-sync/runs": {
       "get": {
         "tags": [
@@ -7999,6 +8209,14 @@
             "type": "array",
             "title": "Issues"
           },
+          "probable_duplicates": {
+            "items": {
+              "$ref": "#/components/schemas/ProbableDuplicateResponse"
+            },
+            "type": "array",
+            "title": "Probable Duplicates",
+            "description": "Rows an import would hold for review; listed up to the report limit."
+          },
           "issues_truncated": {
             "type": "boolean",
             "title": "Issues Truncated",
@@ -8023,6 +8241,7 @@
           "sha256",
           "summary",
           "issues",
+          "probable_duplicates",
           "issues_truncated",
           "unknown_columns"
         ],
@@ -8060,6 +8279,11 @@
           "invalid_rows": {
             "type": "integer",
             "title": "Invalid Rows"
+          },
+          "probable_duplicate_rows": {
+            "type": "integer",
+            "title": "Probable Duplicate Rows",
+            "description": "New rows held for review at import time: a similar title exists (FR-IMP-009)."
           }
         },
         "additionalProperties": false,
@@ -8071,9 +8295,142 @@
           "would_update",
           "would_skip",
           "duplicate_rows",
-          "invalid_rows"
+          "invalid_rows",
+          "probable_duplicate_rows"
         ],
         "title": "DryRunSummary"
+      },
+      "DuplicateCandidateResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "row": {
+            "type": "integer",
+            "title": "Row"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed_duplicate",
+              "not_duplicate"
+            ],
+            "title": "Status"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score",
+            "description": "Title similarity, 0 to 1."
+          },
+          "incoming": {
+            "$ref": "#/components/schemas/IncomingRow"
+          },
+          "existing": {
+            "$ref": "#/components/schemas/ExistingProduct"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "retried_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retried By",
+            "description": "Import that took the released record over."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "row",
+          "status",
+          "score",
+          "incoming",
+          "existing",
+          "decided_by",
+          "decided_at",
+          "retried_by"
+        ],
+        "title": "DuplicateCandidateResponse"
+      },
+      "DuplicateDecision": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "confirmed_duplicate",
+              "not_duplicate"
+            ],
+            "title": "Decision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "title": "DuplicateDecision"
+      },
+      "DuplicateListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicateCandidateResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending",
+            "description": "Candidates of this import still waiting for a decision."
+          },
+          "releasable": {
+            "type": "integer",
+            "title": "Releasable",
+            "description": "Released rows (not a duplicate) awaiting a record retry."
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/ImportPagination"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "pending",
+          "releasable",
+          "pagination"
+        ],
+        "title": "DuplicateListResponse"
       },
       "ExcludedOrders": {
         "properties": {
@@ -8104,6 +8461,35 @@
         ],
         "title": "ExcludedOrders",
         "description": "Orders in the period that are NOT revenue, by status (visible, never summed)."
+      },
+      "ExistingProduct": {
+        "properties": {
+          "product_id": {
+            "type": "integer",
+            "title": "Product Id"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "price_cents": {
+            "type": "integer",
+            "title": "Price Cents"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product_id",
+          "sku",
+          "name",
+          "price_cents"
+        ],
+        "title": "ExistingProduct"
       },
       "FacetValue": {
         "properties": {
@@ -8713,6 +9099,35 @@
         "type": "object",
         "title": "ImportsStatus",
         "description": "Placeholder until the import pipeline ships in M5; never fabricated jobs."
+      },
+      "IncomingRow": {
+        "properties": {
+          "external_id": {
+            "type": "string",
+            "title": "External Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "brand": {
+            "type": "string",
+            "title": "Brand"
+          },
+          "price_cents": {
+            "type": "integer",
+            "title": "Price Cents"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "external_id",
+          "name",
+          "brand",
+          "price_cents"
+        ],
+        "title": "IncomingRow"
       },
       "InventoryAttention": {
         "properties": {
@@ -10584,6 +10999,41 @@
         ],
         "title": "PriceSyncRunResponse"
       },
+      "ProbableDuplicateResponse": {
+        "properties": {
+          "row": {
+            "type": "integer",
+            "title": "Row"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "candidate_sku": {
+            "type": "string",
+            "title": "Candidate Sku"
+          },
+          "candidate_name": {
+            "type": "string",
+            "title": "Candidate Name"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score",
+            "description": "Title similarity, 0 to 1."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "row",
+          "name",
+          "candidate_sku",
+          "candidate_name",
+          "score"
+        ],
+        "title": "ProbableDuplicateResponse"
+      },
       "ProductCreate": {
         "properties": {
           "sku": {
@@ -11310,6 +11760,24 @@
           "message"
         ],
         "title": "RegisterResponse"
+      },
+      "RetryRecordsResponse": {
+        "properties": {
+          "retry": {
+            "$ref": "#/components/schemas/ImportResponse"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "retry",
+          "created"
+        ],
+        "title": "RetryRecordsResponse"
       },
       "Review": {
         "properties": {

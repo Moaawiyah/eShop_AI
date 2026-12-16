@@ -109,6 +109,11 @@ export type ImportDetail = Schemas["ImportDetailResponse"];
 export type ImportList = Schemas["ImportListResponse"];
 export type ImportErrorList = Schemas["ImportErrorListResponse"];
 export type ImportStatus = ImportJob["status"];
+export type DuplicateCandidate = Schemas["DuplicateCandidateResponse"];
+export type DuplicateList = Schemas["DuplicateListResponse"];
+export type DuplicateDecision = Schemas["DuplicateDecision"]["decision"];
+export type RetryRecords = Schemas["RetryRecordsResponse"];
+export type ProbableDuplicate = Schemas["ProbableDuplicateResponse"];
 
 export type PriceSyncRuns = Schemas["PriceSyncRunListResponse"];
 export type PriceSyncRun = Schemas["PriceSyncRunResponse"];

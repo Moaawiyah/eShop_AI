@@ -6,7 +6,9 @@ AC-021); `apply` performs it. Both use the same decision rules, in this order pe
 1. a product with the same `(source, external_id)` is the one to update (idempotent upsert);
 2. another product with the same GTIN, then the same brand + MPN, makes the row a duplicate:
    it is skipped and reported, never merged (FR-IMP-008);
-3. otherwise a product is created (draft or active as asked; a new product gets a zero-stock row).
+3. a new product whose title is similar to an existing one (same brand and category, another
+   source) is held as a probable duplicate for review when a `SimilarityPolicy` is given (SHOP-061);
+4. otherwise a product is created (draft or active as asked; a new product gets a zero-stock row).
 
 `apply` never commits: the caller owns the transaction, one per batch. Each row runs in a
 savepoint, so a database conflict fails that row only. A price change inserts exactly one
@@ -29,16 +31,21 @@ from app.modules.catalog.import_models import (
     ImportAction,
     ProductUpsert,
     RowOutcome,
+    SimilarityPolicy,
 )
 from app.modules.catalog.import_rows import RowWriter, brand_key
+from app.modules.catalog.import_similarity import most_similar
 from app.modules.catalog.import_state import Lookups, load_lookups
 from app.modules.catalog.models import Product
 
 
 class CatalogImportWriter:
-    def __init__(self, session: AsyncSession, source: str) -> None:
+    def __init__(
+        self, session: AsyncSession, source: str, similarity: SimilarityPolicy | None = None
+    ) -> None:
         self._session = session
         self._source = source
+        self._similarity = similarity
         self._repository = AdminCatalogRepository(session)
 
     async def directory(self) -> ImportDirectory:
@@ -97,6 +104,8 @@ class CatalogImportWriter:
         sku = row.sku or derive_sku(row.source, row.external_id)
         if existing is None and (owner := lookups.sku_owner.get(sku)) is not None:
             return _failed(row, "The SKU is already used by another product.", owner.sku)
+        if existing is None and (held := await self._similar(row, category.id, lookups)):
+            return held
         if not apply:
             return writer.preview(row, category, existing)
         try:
@@ -104,6 +113,33 @@ class CatalogImportWriter:
                 return await writer.write(row, category, existing, sku)
         except IntegrityError:
             return _failed(row, "The row conflicts with an existing product.")
+
+    async def _similar(
+        self, row: ProductUpsert, category_id: int, lookups: Lookups
+    ) -> RowOutcome | None:
+        """Hold a new product that looks like an existing one; reviewed rows are let through."""
+        policy = self._similarity
+        brand_id = lookups.brand_ids.get(brand_key(row))
+        if policy is None or brand_id is None or row.row_number in policy.released:
+            return None
+        found = await most_similar(
+            self._session,
+            title=row.name,
+            brand_id=brand_id,
+            category_id=category_id,
+            source=self._source,
+            threshold=policy.threshold,
+        )
+        if found is None:
+            return None
+        reason = f"Similar title to existing product {found.sku} ({found.score:.2f})."
+        return RowOutcome(
+            row.row_number,
+            ImportAction.PROBABLE_DUPLICATE,
+            matched_sku=found.sku,
+            reason=reason,
+            similar=found,
+        )
 
 
 def _failed(row: ProductUpsert, reason: str, matched_sku: str | None = None) -> RowOutcome:

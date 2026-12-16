@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
@@ -14,6 +15,7 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
+    Numeric,
     Text,
     UniqueConstraint,
     func,
@@ -95,3 +97,44 @@ class ImportJobError(Base):
     kind: Mapped[str] = mapped_column(Text)
     field: Mapped[str | None] = mapped_column(Text)
     reason: Mapped[str] = mapped_column(Text)
+
+
+class DuplicateCandidate(Base):
+    """An imported row held because its title resembles an existing product (SHOP-061)."""
+
+    __tablename__ = "import_duplicate_candidates"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending','confirmed_duplicate','not_duplicate')", name="status"
+        ),
+        CheckConstraint(
+            "score >= 0 AND score <= 1 AND incoming_price_cents >= 0"
+            " AND candidate_price_cents >= 0",
+            name="values",
+        ),
+        CheckConstraint(
+            "(status = 'pending') = (decided_at IS NULL AND decided_by IS NULL)", name="decided"
+        ),
+        UniqueConstraint("import_job_id", "row_number"),
+        Index("ix_import_duplicate_candidates_job_status", "import_job_id", "status", "row_number"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    import_job_id: Mapped[int] = mapped_column(ForeignKey("import_jobs.id", ondelete="CASCADE"))
+    row_number: Mapped[int] = mapped_column(Integer)
+    incoming_external_id: Mapped[str] = mapped_column(Text)
+    incoming_name: Mapped[str] = mapped_column(Text)
+    incoming_brand: Mapped[str] = mapped_column(Text)
+    incoming_price_cents: Mapped[int] = mapped_column(Integer)
+    candidate_product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"))
+    candidate_sku: Mapped[str] = mapped_column(Text)
+    candidate_name: Mapped[str] = mapped_column(Text)
+    candidate_price_cents: Mapped[int] = mapped_column(Integer)
+    score: Mapped[Decimal] = mapped_column(Numeric(5, 4))
+    status: Mapped[str] = mapped_column(Text, server_default="pending")
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retry_job_id: Mapped[int | None] = mapped_column(
+        ForeignKey("import_jobs.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

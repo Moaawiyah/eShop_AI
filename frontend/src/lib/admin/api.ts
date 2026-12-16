@@ -11,6 +11,8 @@ import type {
   CategoryUpdate,
   CategoryVersion,
   CustomerDetail,
+  DuplicateCandidate,
+  DuplicateDecision,
   ImportDryRun,
   ImportJob,
   PriceApproval,
@@ -20,6 +22,7 @@ import type {
   ProductStatusChange,
   ProductUpdate,
   StockItem,
+  RetryRecords,
 } from "@/lib/api/models";
 
 const USERS = "/api/v1/admin/users";
@@ -136,6 +139,23 @@ export const importsApi = {
     }),
   retry: (importId: number) =>
     browserApi.request<ImportJob>("POST", `${ADMIN}/imports/${importId}/retry`),
+  /** Records a person's decision on a probable duplicate; nothing is merged. */
+  decide: (
+    importId: number,
+    candidateId: number,
+    decision: DuplicateDecision,
+  ) =>
+    browserApi.request<DuplicateCandidate>(
+      "POST",
+      `${ADMIN}/imports/${importId}/duplicates/${candidateId}/decision`,
+      { body: { decision } },
+    ),
+  /** Retries only the failed and released records as a new linked import. */
+  retryRecords: (importId: number) =>
+    browserApi.request<RetryRecords>(
+      "POST",
+      `${ADMIN}/imports/${importId}/retry-records`,
+    ),
 };
 
 const PRICE_SYNC = `${ADMIN}/price-sync`;
