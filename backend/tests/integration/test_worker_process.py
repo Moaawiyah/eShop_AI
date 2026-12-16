@@ -53,8 +53,9 @@ async def test_worker_runs_scheduled_and_queued_jobs_then_stops_on_request(
         assert beat_file.exists()
         async with database.session() as session:
             scheduled = await queue.list_jobs(session)
-        # both enabled cleanup schedules fired once for the current slot
-        assert sum(1 for job in scheduled.items if job.idempotency_key) == 2
+        # the three enabled cleanup schedules (sessions, guest carts, staged import files)
+        # fired once for the current slot
+        assert sum(1 for job in scheduled.items if job.idempotency_key) == 3
         stop.set()
         await asyncio.wait_for(task, timeout=10)
     finally:
