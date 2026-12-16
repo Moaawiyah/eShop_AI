@@ -1676,6 +1676,11 @@ flowchart TD
 - Rate limits are charged in stages: session and client IP first, the global per-minute ceiling only for
   requests those allowed, so a flooding client cannot exhaust it for others; limited requests never
   reach the Gatekeeper token reservations.
+- The deterministic refusal classifier (before any model call) covers account, order, payment, admin
+  and stock-count requests, information about customers or other people's orders and addresses, and any
+  action (place an order, check out, add to cart, pay, use a saved card, cancel or return an order);
+  the assistant performs no actions. Budgets exclude amounts followed by a physical unit ("under 1.3 kg")
+  and prefer currency-marked amounts attached to a budget word.
 - Token budgets: the Gatekeeper reserves, atomically in one script, the request, the session, the
   per-address hourly and the daily token budgets (`AI_TOKENS_PER_REQUEST`, `_PER_SESSION`,
   `_PER_IP_PER_HOUR` default 100,000, `_PER_DAY`); a denial by any budget consumes none of the others.

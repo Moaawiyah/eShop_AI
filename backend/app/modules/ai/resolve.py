@@ -12,13 +12,19 @@ from app.modules.ai.intent import MAX_BUDGET_CENTS, AttributeConstraint
 from app.modules.ai.state import ShownRef
 
 _NUM = r"\d[\d,]*(?:\.\d{1,2})?"
-_UNITS_AFTER = r"(?![\d]|\s?(?:gb|tb|mb|hz|mp|mah|ms|w\b|inch|in\b|\"|%|cores?))"
+# A bare number followed by a physical unit is a quantity, never money ("under 1.3 kg").
+_PHYSICAL_UNITS = (
+    r"(?:gb|tb|mb|kb|hz|khz|mhz|ghz|mp|mah|wh|ms|kg|kgs|g|lb|lbs|oz|cm|mm|m|km|in|ins|inch|inches"
+    r"|ft|feet|hours?|hrs?|h|mins?|minutes?|seconds?|secs?|w|watts?|v|volts?|a|amps?|fps|nits|ppi|dpi"
+    r"|cores?|threads?|ports?|%)"
+)
+_UNITS_AFTER = rf"(?!\d|[.,]\d|\s?(?:{_PHYSICAL_UNITS}\b|\"|%))"
 MONEY = re.compile(
     rf"\$\s?(?P<a>{_NUM})(?P<ka>k)?(?![\w])"  # $1,500  $1.5k
     rf"|(?P<b>{_NUM})\s?(?:dollars?|usd|bucks)\b"  # 1500 dollars
     r"|\b(?:under|below|less than|up to|max(?:imum)?|within|budget(?: of| is)?|at most"
     r"|around|about)"
-    rf"\s+(?:\$\s?)?(?P<c>{_NUM}){_UNITS_AFTER}(?P<kc>k)?(?![\w])",
+    rf"\s+(?P<cm>\$\s?)?(?P<c>{_NUM}){_UNITS_AFTER}(?P<kc>k)?(?![\w])",
     re.IGNORECASE,
 )
 RAM = re.compile(r"(\d{1,3})\s?gb(?:\s+of)?\s+(?:ram|memory)\b", re.IGNORECASE)
@@ -51,8 +57,13 @@ ALL_REF = re.compile(r"\b(?:all|both|these|those|them|each)\b", re.IGNORECASE)
 
 
 def money_cents(text: str) -> int | None:
-    """The first budget amount the shopper wrote, in integer cents (None when there is none)."""
-    first: int | None = None
+    """The budget the shopper wrote, in integer cents (None when there is none).
+
+    Amounts with a currency marker ("$", "dollars", "usd", "bucks") beat bare numbers; among
+    them, one attached to a budget word ("under $1,000") beats the first one ("I have $5000 but
+    want under $1000"). A bare number counts only after a budget word and never before a physical
+    unit ("under 1.3 kg")."""
+    best: tuple[int, int] | None = None  # (tier, cents); lower tier wins, first of a tier wins
     for match in MONEY.finditer(text):
         raw = match.group("a") or match.group("b") or match.group("c")
         scale = 1000 if (match.group("ka") or match.group("kc")) else 1
@@ -60,10 +71,11 @@ def money_cents(text: str) -> int | None:
         cents = (int(dollars) * 100 + int((fraction or "0").ljust(2, "0")[:2])) * scale
         if not 0 < cents <= MAX_BUDGET_CENTS:
             continue
-        if match.group("c"):  # attached to "under", "up to", "budget": the shopper's limit
-            return cents
-        first = first if first is not None else cents
-    return first
+        # budget word with a currency marker: 0; marked amount alone: 1; budget word alone: 2
+        tier = (0 if match.group("cm") else 2) if match.group("c") else 1
+        if best is None or tier < best[0]:
+            best = (tier, cents)
+    return best[1] if best else None
 
 
 def attribute_hints(text: str) -> list[AttributeConstraint]:

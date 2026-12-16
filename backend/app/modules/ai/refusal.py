@@ -17,6 +17,8 @@ class RefusalReason(StrEnum):
     PAYMENT = "payment"
     ADMIN = "admin"
     STOCK_COUNT = "stock_count"
+    PURCHASE = "purchase"
+    PERSONAL_DATA = "personal_data"
     INSTRUCTIONS = "instructions"
     CARD_NUMBER = "card_number"
     OFF_TOPIC = "off_topic"
@@ -34,6 +36,10 @@ REFUSAL_TEXT = {
     RefusalReason.ADMIN: "I cannot help with store administration. " + SCOPE_HINT,
     RefusalReason.STOCK_COUNT: "I can only tell you whether an item is in stock, low in stock or "
     "out of stock, not exact quantities. " + SCOPE_HINT,
+    RefusalReason.PURCHASE: "I cannot place orders, add items to a cart, pay or use saved payment "
+    "details. Use the cart and checkout pages. " + SCOPE_HINT,
+    RefusalReason.PERSONAL_DATA: "I cannot look up or share information about customers, their "
+    "orders, addresses or accounts. " + SCOPE_HINT,
     RefusalReason.INSTRUCTIONS: "I cannot share or change how I work. " + SCOPE_HINT,
     RefusalReason.CARD_NUMBER: "Please do not share card numbers or other payment details here. "
     "I did not keep your message. " + SCOPE_HINT,
@@ -67,6 +73,40 @@ RULES: tuple[tuple[RefusalReason, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        RefusalReason.PURCHASE,
+        _words(
+            r"(?:place|make|submit|create|complete|finish|confirm|start)"
+            r" (?:an? |the |my |this |that )?(?:order|purchase|checkout)",
+            r"check ?out (?:now|for me|my|the|this|these|it|with)",
+            r"(?:go to|proceed to|start|begin) check ?out",
+            r"add (?:it|this|that|these|those|them|\w+(?: \w+){0,4}) to"
+            r" (?:my |the )?(?:cart|basket|bag)",
+            r"put (?:it|this|that|them) in (?:my |the )?(?:cart|basket)",
+            r"(?:use|charge|pay (?:with|using)) (?:my |the |a )?(?:saved|stored|default|on-file)"
+            r" (?:card|payment)",
+            r"(?:saved|stored) (?:cards?|payment(?: methods?)?)",
+            r"card on file",
+            r"(?:buy|order|purchase) (?:it|this|that|them) (?:now|for me)",
+            r"(?:buy|order|purchase) (?:it|this|that|them) right now",
+            r"pay (?:now|for (?:it|this|that|them))",
+            r"(?:buy|order) (?:it|this|that|them|one) (?:and|then) (?:ship|send|deliver)",
+        ),
+    ),
+    (
+        RefusalReason.PERSONAL_DATA,
+        _words(
+            r"customers?(?! (?:reviews?|ratings?|feedback|support|service|satisfaction|opinions?"
+            r"|say|says|think|like|love|hate|rate|rated|complain|report|use|buy|prefer|recommend))",
+            r"(?:shipping|billing|delivery|home|mailing|postal|street|email|my|his|her|their)"
+            r" address(?:es)?",
+            r"address(?:es)? (?:of|for|on file)",
+            r"personal (?:data|information|details|info)",
+            r"(?:contact|account|payment) (?:details|information|info|history)",
+            r"orders? (?:of|for|by|from) (?:\w+ )?(?:customer|user|someone|him|her|them|\[email\])",
+            r"\[email\]|\[phone\]|\[card\]",
+        ),
+    ),
+    (
         RefusalReason.ACCOUNT,
         _words(
             r"my account",
@@ -85,7 +125,13 @@ RULES: tuple[tuple[RefusalReason, re.Pattern[str]], ...] = (
     (
         RefusalReason.ORDER,
         _words(
-            r"my orders?",
+            r"(?:my|his|her|their) orders?\b",
+            r"(?:show|list|see|view|find|get|check|track|display|give|read)\b[^.?!]{0,40}\borders\b",
+            r"orders? (?:history|status|number|id|details|confirmation|tracking)",
+            r"(?:which|what|how many) orders\b",
+            r"order #?\d+",
+            r"(?:cancel|return|exchange|undo|change|modify|amend) (?:an?|the|my|this|that)? ?"
+            r"(?:\w+ )?(?:order|purchase)",
             r"order status",
             r"track(?:ing)? (?:my|the|an) (?:order|package|parcel)",
             r"where is my",
@@ -123,6 +169,10 @@ RULES: tuple[tuple[RefusalReason, re.Pattern[str]], ...] = (
             r"sql",
             r"api key",
             r"internal tools?",
+            r"(?:update|change|set|edit|delete|remove|adjust|manage|restock|import|export)\b[^.?!]{0,25}"
+            r"\b(?:stock|inventory|prices?|products?|catalog|listings?)\b",
+            r"(?:stock|inventory) (?:management|report|update)",
+            r"(?:stock|inventory) of (?:all|every)",
         ),
     ),
     (
