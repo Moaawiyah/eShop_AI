@@ -89,6 +89,9 @@ PUBLIC_OPERATIONS: set[tuple[str, str]] = {
     ("PUT", "/api/v1/cart/items/{product_id}"),
     ("DELETE", "/api/v1/cart/items/{product_id}"),
     ("POST", "/api/v1/cart/acknowledge-changes"),
+    # Shopping assistant (SHOP-067): public catalog tools only, per session (guests included).
+    ("POST", "/api/v1/assistant/messages"),
+    ("DELETE", "/api/v1/assistant/conversations/{conversation_id}"),
 }
 
 

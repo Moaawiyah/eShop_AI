@@ -283,7 +283,11 @@ AI settings (SHOP-065, ADR-0020; all validated at start-up, defaults are safe): 
 `LLM_API_KEY` (optional secret, never logged), `LLM_EFFORT` (`low` default), `AI_REQUEST_TIMEOUT_SECONDS`
 (30), `AI_MAX_OUTPUT_TOKENS` (800, at most `AI_TOKENS_PER_REQUEST`), `AI_MAX_MESSAGE_CHARS` (2000),
 `AI_MAX_TOOL_CALLS_PER_TURN` (5), `AI_HISTORY_TURNS` (10) and
-`RATE_LIMIT_ASSISTANT_PER_SESSION_PER_HOUR` (30; the `assistant` rule of `RateRules`).
+`RATE_LIMIT_ASSISTANT_PER_SESSION_PER_HOUR` (30; the `assistant` rule of `RateRules`),
+`RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR` (120), `AI_TOKENS_PER_IP_PER_HOUR` (100000, at least `AI_TOKENS_PER_REQUEST`), `RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE` (600) and, for the
+conversation store (SHOP-067), `AI_CONVERSATION_IDLE_TTL_SECONDS` (1800) and
+`AI_CONVERSATION_MAX_AGE_SECONDS` (86400, at least the idle value). The assistant endpoint is
+`/api/v1/assistant/messages`; with `FEATURE_AI_ASSISTANT=false` it answers with the keyword fallback.
 `LLM_PROVIDER=anthropic` stops start-up unless `FEATURE_EXTERNAL_LLM=true`, a key,
 `anthropic` in `INTEGRATION_ENABLED_PROVIDERS`, an enabled
 `{"kind":"llm"}` `anthropic` entry in `GATEKEEPER_PROVIDERS` and

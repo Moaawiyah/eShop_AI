@@ -1,0 +1,59 @@
+"""Explicit state and dependencies of one assistant turn (LangGraph state, no checkpointer)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TypedDict
+
+from app.modules.ai.gateway import CatalogReference, ToolGateway
+from app.modules.ai.intent import AttributeConstraint, Intent, IntentKind
+from app.modules.ai.llm_runner import LlmRunner
+from app.modules.ai.refusal import RefusalReason
+from app.modules.ai.schemas import AssistantIntent, AssistantMode
+from app.modules.ai.state import Conversation
+from app.modules.ai.tools.schemas import CompareProductsOutput, ProductCard
+
+
+@dataclass(frozen=True, slots=True)
+class TurnDeps:
+    """Everything a node may use. The model is reachable only through `llm`; catalog data
+    only through `tools` (the registry); `reference` is read-only category metadata."""
+
+    tools: ToolGateway
+    llm: LlmRunner
+    reference: CatalogReference
+    canary: str
+    max_message_chars: int
+
+
+class TurnState(TypedDict, total=False):
+    # input
+    text: str  # redacted, sanitized
+    card_detected: bool
+    budget_hint: int | None  # read from the unredacted text, before redaction
+    conversation: Conversation
+    # understanding
+    refusal: RefusalReason | None
+    intent: Intent | None
+    kind: IntentKind | None
+    category: str | None
+    budget_cents: int | None
+    brands: list[str]
+    attributes: list[AttributeConstraint]
+    prefer_low_price: bool
+    exclude: list[str]
+    # catalog results (live tool output only)
+    categories: list[tuple[str, str]]
+    candidates: dict[str, ProductCard]
+    shown: list[ProductCard]
+    comparison: CompareProductsOutput | None
+    # text
+    explanation: str | None
+    model_text: bool  # the explanation came from the model and must be validated
+    reasons: dict[str, str]
+    notices: list[str]
+    # result
+    mode: AssistantMode
+    intent_label: AssistantIntent
+    message: str
+    suggestions: list[str]

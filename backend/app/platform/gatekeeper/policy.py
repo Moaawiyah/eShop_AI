@@ -48,6 +48,7 @@ class TokenLimits:
     fallback: FallbackKind
     real_provider_per_day: int = 0  # daily cap of every non-mock provider; 0 denies all
     real_provider_cents_per_day: int = 0  # estimated daily spending cap in cents; 0 denies all
+    per_ip_per_hour: int = 0  # tokens per client address per hour (SHOP-067); 0 = no address cap
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +93,7 @@ class GatekeeperConfig:
                 fallback=settings.ai_budget_fallback,
                 real_provider_per_day=settings.ai_real_provider_tokens_per_day,
                 real_provider_cents_per_day=settings.ai_real_provider_cents_per_day,
+                per_ip_per_hour=settings.ai_tokens_per_ip_per_hour,
             ),
             prices=TokenPrices(
                 settings.llm_price_input_cents_per_mtok, settings.llm_price_output_cents_per_mtok

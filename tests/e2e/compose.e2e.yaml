@@ -21,6 +21,12 @@ x-notifications: &notifications
   MAIL_CATCHER_HOST: mailpit
   NOTIFICATION_ENCRYPTION_KEY: ${NOTIFICATION_ENCRYPTION_KEY:?generate a throwaway key into the env file (docs/DEVELOPMENT.md 10.4)}
 
+# AI assistant (SHOP-067, CW-08): on in this stack only, deterministic mock provider; the raised
+# assistant limits (backend) keep repeated runs from one address from locking themselves out.
+x-assistant: &assistant
+  FEATURE_AI_ASSISTANT: "true"
+  LLM_PROVIDER: mock
+
 services:
   backend:
     environment:
@@ -34,16 +40,22 @@ services:
       # is active only). The source scope above still keeps the demo catalog untouched.
       PRICE_SYNC_PRODUCT_STATUSES: draft,active
       PRICE_SYNC_MANUAL_WINDOW_SECONDS: "60"
-      <<: *notifications
+      <<: [*notifications, *assistant]
       APP_PUBLIC_URL: ${E2E_FRONTEND_ORIGIN:-http://127.0.0.1:3000}
       RATE_LIMIT_PASSWORD_RESET_ACCOUNT_PER_HOUR: "100000"
       RATE_LIMIT_PASSWORD_RESET_IP_PER_HOUR: "100000"
+      RATE_LIMIT_ASSISTANT_PER_SESSION_PER_HOUR: "1000"
+      RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR: "100000"
+      RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE: "100000"
+      AI_TOKENS_PER_IP_PER_HOUR: "100000000"  # every browser context shares one address
+      AI_TOKENS_PER_SESSION: "1000000"
+      AI_TOKENS_PER_DAY: "1000000000"
   worker:
     environment:
       PRICE_SYNC_SOURCES: e2e-price-sync
       PRICE_SYNC_PRODUCT_STATUSES: draft,active
       PRICE_SYNC_MANUAL_WINDOW_SECONDS: "60"
-      <<: *notifications
+      <<: [*notifications, *assistant]
 
 networks:
   default:

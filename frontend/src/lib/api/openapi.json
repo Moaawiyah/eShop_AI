@@ -5798,6 +5798,99 @@
         }
       }
     },
+    "/api/v1/assistant/messages": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Send a message to the shopping assistant",
+        "operationId": "assistant_send_message",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantReply"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown, expired or foreign conversation (problem details)."
+          },
+          "422": {
+            "description": "Empty or too long message (problem details)."
+          },
+          "429": {
+            "description": "Assistant rate limit; see `Retry-After` (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/assistant/conversations/{conversation_id}": {
+      "delete": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Forget a conversation",
+        "operationId": "assistant_reset_conversation",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 64,
+              "pattern": "^[\\w-]+$",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown, expired or foreign conversation (problem details)."
+          },
+          "429": {
+            "description": "Assistant rate limit; see `Retry-After` (problem details)."
+          },
+          "503": {
+            "description": "Conversation store unavailable; retry (problem details)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health/live": {
       "get": {
         "tags": [
@@ -7054,6 +7147,343 @@
           "days"
         ],
         "title": "AnalyticsWindow"
+      },
+      "AssistantComparison": {
+        "properties": {
+          "slugs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Slugs"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantComparisonRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "slugs",
+          "rows"
+        ],
+        "title": "AssistantComparison"
+      },
+      "AssistantComparisonRow": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "cells": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Cells"
+          },
+          "differs": {
+            "type": "boolean",
+            "title": "Differs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "unit",
+          "cells",
+          "differs"
+        ],
+        "title": "AssistantComparisonRow"
+      },
+      "AssistantMessageRequest": {
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 8,
+                "pattern": "^[\\w-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id",
+            "description": "Opaque ID from an earlier reply; omit to start a conversation."
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Message",
+            "description": "1 to `AI_MAX_MESSAGE_CHARS` characters (default 2000, enforced by the server with a 422 `message_too_long`); the schema carries the setting's hard ceiling."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "AssistantMessageRequest",
+        "description": "The configured `AI_MAX_MESSAGE_CHARS` (default 2000) is enforced by the service (422)."
+      },
+      "AssistantProduct": {
+        "properties": {
+          "product_id": {
+            "type": "integer",
+            "title": "Product Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "brand": {
+            "type": "string",
+            "title": "Brand"
+          },
+          "category_slug": {
+            "type": "string",
+            "title": "Category Slug"
+          },
+          "price_cents": {
+            "type": "integer",
+            "title": "Price Cents",
+            "description": "USD cents, from the live catalog."
+          },
+          "list_price_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "List Price Cents"
+          },
+          "availability": {
+            "type": "string",
+            "enum": [
+              "in_stock",
+              "low_stock",
+              "out_of_stock"
+            ],
+            "title": "Availability"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "rating_average": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Average"
+          },
+          "rating_count": {
+            "type": "integer",
+            "title": "Rating Count"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Why it fits (validated plain text, never contains prices)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "product_id",
+          "slug",
+          "name",
+          "brand",
+          "category_slug",
+          "price_cents",
+          "list_price_cents",
+          "availability",
+          "image_url",
+          "rating_average",
+          "rating_count"
+        ],
+        "title": "AssistantProduct"
+      },
+      "AssistantReply": {
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "title": "Conversation Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "assistant",
+              "keyword_fallback",
+              "refusal",
+              "no_match"
+            ],
+            "title": "Mode"
+          },
+          "intent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "recommend",
+                  "compare",
+                  "explain_spec",
+                  "refuse",
+                  "unknown"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intent"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Message",
+            "description": "Plain text."
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantProduct"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Products"
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssistantComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice",
+            "description": "Plain text shown with the answer."
+          },
+          "fallback_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ai_disabled",
+                  "provider_unavailable",
+                  "budget_exhausted",
+                  "timeout",
+                  "invalid_output",
+                  "rate_limited"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Reason"
+          },
+          "budget_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Cents",
+            "description": "The budget the assistant applied (USD cents), when one was understood."
+          },
+          "suggestions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Suggestions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "conversation_id",
+          "mode",
+          "intent",
+          "message",
+          "products",
+          "comparison",
+          "fallback_reason",
+          "budget_cents",
+          "suggestions"
+        ],
+        "title": "AssistantReply"
       },
       "AttemptResponse": {
         "properties": {

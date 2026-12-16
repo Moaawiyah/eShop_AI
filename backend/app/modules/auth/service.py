@@ -20,7 +20,7 @@ from app.modules.auth.errors import (
     NotAuthenticatedError,
     PasswordPolicyError,
 )
-from app.modules.auth.hooks import SignInHook
+from app.modules.auth.hooks import SessionEndHook, SignInHook
 from app.modules.auth.mfa_pending import PendingSignIn, PendingSignInStore
 from app.modules.auth.mfa_service import MfaService
 from app.modules.auth.password_policy import check_password
@@ -68,6 +68,7 @@ class AuthService:
         sessions: SessionStore,
         sign_in_hooks: Sequence[SignInHook] = (),
         *,
+        session_end_hooks: Sequence[SessionEndHook] = (),
         mfa: MfaService | None = None,
         pending: PendingSignInStore | None = None,
     ) -> None:
@@ -75,6 +76,7 @@ class AuthService:
         self._passwords = passwords
         self._sessions = sessions
         self._sign_in_hooks = sign_in_hooks
+        self._session_end_hooks = session_end_hooks
         self._mfa = mfa
         self._pending = pending
 
@@ -144,6 +146,8 @@ class AuthService:
         guest_hash: str | None = None
         if previous is not None:
             await self._sessions.delete_hash(previous.id_hash)
+            for end_hook in self._session_end_hooks:  # data bound to the replaced session
+                await end_hook(previous.id_hash)
             guest_hash = None if previous.is_authenticated else previous.id_hash
         if guest_hash is not None and kind == CUSTOMER_ROLE:  # staff have no cart to merge into
             for hook in self._sign_in_hooks:  # hooks handle their own failures
@@ -157,6 +161,8 @@ class AuthService:
     async def sign_out(self, record: SessionRecord | None) -> None:
         if record is not None:
             await self._sessions.delete_hash(record.id_hash)
+            for hook in self._session_end_hooks:  # hooks handle their own failures
+                await hook(record.id_hash)
 
     async def change_password(
         self,
