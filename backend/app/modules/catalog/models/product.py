@@ -23,6 +23,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
@@ -127,7 +128,19 @@ class ProductImage(Base):
     __tablename__ = "product_images"
     __table_args__ = (
         CheckConstraint("position >= 0", name="position_non_negative"),
+        CheckConstraint(
+            "(sha256 IS NULL OR sha256 ~ '^[0-9a-f]{64}$')"
+            " AND (source_url_hash IS NULL OR source_url_hash ~ '^[0-9a-f]{64}$')",
+            name="hashes_are_sha256",
+        ),
         UniqueConstraint("product_id", "position"),
+        Index(
+            "uq_product_images_product_id_source_url_hash",
+            "product_id",
+            "source_url_hash",
+            unique=True,
+            postgresql_where=text("source_url_hash IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -138,3 +151,7 @@ class ProductImage(Base):
     attribution: Mapped[str] = mapped_column(Text)
     alt_text: Mapped[str] = mapped_column(Text)
     position: Mapped[int] = mapped_column(SmallInteger)
+    # Remote ingestion provenance (SHOP-062); NULL for demo and referenced images.
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sha256: Mapped[str | None] = mapped_column(Text)
+    source_url_hash: Mapped[str | None] = mapped_column(Text)

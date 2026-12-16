@@ -25,3 +25,11 @@ class InvalidFilterError(AppError):
     status_code = 422
     code = "invalid_filter"
     title = "Invalid filter"
+
+
+class MediaNotFoundError(AppError):
+    """Unknown or malformed media key; the two are deliberately indistinguishable."""
+
+    status_code = 404
+    code = "media_not_found"
+    title = "Media not found"

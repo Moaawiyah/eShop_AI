@@ -240,6 +240,21 @@ configured PostgreSQL and Redis endpoints are reachable, loopback needs
 `@pytest.mark.loopback`, and `ALLOW_TEST_NETWORK=1` disables the block for
 a local debugging session only (never in CI).
 
+Remote image ingestion (SHOP-062, off by default, worker-only): settings
+`FEATURE_IMAGE_INGEST`, `IMAGE_INGEST_ALLOWED_HOSTS`, `IMAGE_MAX_BYTES`,
+`IMAGE_MAX_PIXELS`, `IMAGE_MAX_DIMENSION` and `IMAGE_PERMITTED_LICENSES` (see
+`.env.example`; it needs `STORAGE_ADAPTER=local`). To demo against the local
+fixture server (never a real host): run `cd tests && python3 -m fixture_server
+--port 8765`; set `FEATURE_IMAGE_INGEST=true`, `STORAGE_ADAPTER=local`,
+`FEATURE_EXTERNAL_PRODUCT_SOURCES=true`, `INTEGRATION_ENABLED_PROVIDERS=image_ingest`,
+`IMAGE_INGEST_ALLOWED_HOSTS=127.0.0.1`, `INTEGRATION_ALLOW_LOOPBACK_HTTP=true`
+and `GATEKEEPER_PROVIDERS={"image_ingest":{"enabled":true}}`; enqueue an
+`ingest_image` job (payload `product_id`, `source_url` such as
+`http://127.0.0.1:8765/img/jpeg`, `license`, `attribution`, optional `alt_text`)
+with `JobQueue.enqueue`. There is no admin endpoint yet. Scenarios under
+`/img/`: `png`, `jpeg`, `webp`, `exif-jpeg`, `wrong-magic`, `oversized`,
+`oversized-stream`, `bomb`, `redirect-metadata`, `redirect-ok`, `slow`.
+
 Gatekeeper settings (SHOP-054, FR-PLAT-004): `GATEKEEPER_PROVIDERS` is a JSON
 object of per-provider policies (`enabled` defaults to false; requests per
 minute/hour/day, `max_concurrency`, `cost_per_request_cents`, daily and monthly

@@ -99,6 +99,12 @@ class StorageContract:
         assert not await adapter.exists(key)
         assert await adapter.delete_object(key) is False
 
+    async def test_read_object_returns_stored_bytes_or_none(self, adapter: ObjectStorage) -> None:
+        key = make_object_key("products", OWNER, PNG, "image/png")
+        assert await adapter.read_object(key) is None
+        await adapter.put_object(key, PNG, "image/png")
+        assert await adapter.read_object(key) == PNG
+
     async def test_put_is_idempotent(self, adapter: ObjectStorage) -> None:
         key = make_object_key("products", OWNER, PNG, "image/png")
         assert await adapter.put_object(key, PNG, "image/png") == await adapter.put_object(
@@ -132,6 +138,8 @@ class StorageContract:
             adapter.get_url(key)
         with pytest.raises(InvalidRequest):
             await adapter.delete_object(key)
+        with pytest.raises(InvalidRequest):
+            await adapter.read_object(key)
 
     async def test_content_type_must_match_the_key_extension(self, adapter: ObjectStorage) -> None:
         key = make_object_key("products", OWNER, PNG, "image/png")

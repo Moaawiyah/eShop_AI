@@ -4,7 +4,9 @@
 Payloads are empty for the cleanup jobs; each purge is described in its module:
 `app.modules.auth.maintenance` (dangling Redis session-index members) and
 `app.modules.cart.maintenance` (stale guest carts). `import_products` (SHOP-055) is enqueued by
-the admin import endpoints and runs `app.modules.imports.handler`.
+the admin import endpoints and runs `app.modules.imports.handler`. `ingest_image` (SHOP-062) runs
+`app.modules.imports.images` with the ingestor the worker builds only when
+`FEATURE_IMAGE_INGEST` is on.
 """
 
 from __future__ import annotations
@@ -15,9 +17,11 @@ from app.core.settings import Settings
 from app.database.engine import Database
 from app.database.redis import RedisStore
 from app.integrations.registry import build_email_sender, build_product_data
+from app.integrations.storage.ingest import ImageIngestor
 from app.modules.auth.maintenance import JOB_SESSION_CLEANUP, session_cleanup_handler
 from app.modules.cart.maintenance import JOB_GUEST_CART_CLEANUP, guest_cart_cleanup_handler
 from app.modules.imports.handler import JOB_IMPORT_PRODUCTS, import_products_handler
+from app.modules.imports.images import JOB_INGEST_IMAGE, ingest_image_handler
 from app.platform.jobs import JobRegistry, ScheduleSpec
 from app.platform.notifications import (
     JOB_SEND_NOTIFICATION,
@@ -26,7 +30,12 @@ from app.platform.notifications import (
 )
 
 
-def build_registry(settings: Settings, database: Database, redis: RedisStore) -> JobRegistry:
+def build_registry(
+    settings: Settings,
+    database: Database,
+    redis: RedisStore,
+    image_ingestor: ImageIngestor | None = None,
+) -> JobRegistry:
     registry = JobRegistry()
     registry.register(JOB_SESSION_CLEANUP, session_cleanup_handler(redis))
     registry.register(
@@ -42,6 +51,14 @@ def build_registry(settings: Settings, database: Database, redis: RedisStore) ->
             build_product_data(settings),
             batch_size=settings.import_batch_size,
             image_hosts=settings.catalog_image_hosts,
+        ),
+    )
+    registry.register(
+        JOB_INGEST_IMAGE,
+        ingest_image_handler(
+            database.sessions,
+            image_ingestor,  # None unless FEATURE_IMAGE_INGEST: then the job fails, no fetch
+            permitted_licenses=settings.image_permitted_licenses,
         ),
     )
     registry.register(

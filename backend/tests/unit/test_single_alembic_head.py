@@ -18,3 +18,4 @@ def test_single_head_is_the_jobs_migration_or_later() -> None:
     assert revisions["0016"] == "0015"  # the jobs migration is chained onto MFA
     assert revisions["0017"] == "0016"  # notifications and password reset (SHOP-057)
     assert revisions["0018"] == "0017"  # product imports and price history (SHOP-055)
+    assert revisions["0019"] == "0018"  # image provenance (SHOP-062)

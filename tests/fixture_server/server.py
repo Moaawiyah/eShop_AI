@@ -1,5 +1,6 @@
 """Threaded loopback HTTP server with selectable failure scenarios.
 
+Image scenarios (SHOP-062) are under `/img/<scenario>`, see `fixture_server.images`.
 Paths: `/v1/products` and `/v1/prices` (optional `?cursor=`), optionally prefixed with
 `/s/<scenario>` to inject a failure. `/_stats` returns request counts per scenario and
 `/_reset` clears them. Counters make "once" scenarios and the deterministic `flaky` cycle
@@ -17,6 +18,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from fixture_server.dataset import page
+from fixture_server.images import body_for, png
 
 LOOPBACK = "127.0.0.1"
 OVERSIZED_BYTES = 1_500_000
@@ -45,6 +47,8 @@ class _Handler(BaseHTTPRequestHandler):
         if parts.path == "/_reset":
             self.server.counts.clear()
             return self._send(200, b"{}")
+        if parts.path.startswith("/img/"):
+            return self._image(parts.path.removeprefix("/img/").strip("/"))
         scenario, path = "ok", parts.path
         if path.startswith("/s/"):
             scenario, _, path = path.removeprefix("/s/").partition("/")
@@ -55,6 +59,35 @@ class _Handler(BaseHTTPRequestHandler):
         count = self.server.hit(scenario)
         cursor = (parse_qs(parts.query).get("cursor") or [""])[0] or None
         return self._scenario(scenario, count, kind, cursor)
+
+    def _image(self, scenario: str) -> None:
+        self.server.hit(f"img/{scenario}")
+        if scenario == "redirect-metadata":
+            return self._send(302, b"", Location="http://169.254.169.254/latest/meta-data/")
+        if scenario == "redirect-ok":
+            return self._send(302, b"", Location="/img/png")
+        if scenario == "oversized-stream":
+            return self._stream_forever()
+        if scenario == "slow":
+            time.sleep(self.server.slow_seconds)
+            return self._send(200, png(), "image/png")
+        found = body_for(scenario)
+        if found is None:
+            return self._send(404, b'{"error":"not_found"}')
+        return self._send(200, found[0], found[1])
+
+    def _stream_forever(self) -> None:
+        """Chunked body without Content-Length that never ends; the client must abort."""
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        chunk = b"\x00" * 65536
+        try:
+            for _ in range(1000):  # 64 MB at most, far above any cap
+                self.wfile.write(f"{len(chunk):x}\r\n".encode() + chunk + b"\r\n")
+        except OSError:
+            return  # the client hung up: expected
 
     def _scenario(self, scenario: str, count: int, kind: str, cursor: str | None) -> None:
         body = page(kind, cursor)
