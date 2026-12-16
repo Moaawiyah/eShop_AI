@@ -57,12 +57,12 @@ def test_shipped_dataset_loads() -> None:
     dataset = load_demo_dataset()
     top = [c for c in dataset.categories if c.depth == 0]
     active = [p for p in dataset.products if p.status is ProductStatus.ACTIVE]
-    assert len(dataset.products) == 60
-    assert len(active) >= 50
+    assert len(dataset.products) >= 60
+    assert len(active) >= 500  # AC-027
     assert len(top) == 8
     assert {p.category.split("/")[0] for p in active} == {c.slug for c in top}
     assert max(c.depth for c in dataset.categories) >= 2
-    assert sum(len(p.reviews) for p in dataset.products) == 164
+    assert sum(len(p.reviews) for p in dataset.products[:60]) == 164  # hand-written part
 
 
 def test_shipped_specs_match_attribute_types() -> None:

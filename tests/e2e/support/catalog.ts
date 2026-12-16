@@ -8,6 +8,7 @@ export type Item = {
   brand: { slug: string; name: string };
   price_cents: number;
   availability: string;
+  rating: { count: number };
 };
 type Listing = {
   items: Item[];
@@ -73,7 +74,9 @@ export async function discoverCatalog(api: APIRequestContext): Promise<CatalogFa
   const inTop = await listing(api, `category=${top.value}&page_size=60`);
   const brand = inTop.facets.brands.find((b) => b.count < inTop.pagination.total_items);
   if (!brand) throw new Error("demo catalog has no brand subset in the category");
-  const first = inTop.items.find((i) => i.availability === "in_stock") ?? inTop.items[0];
+  // Prefer an in-stock product with reviews: the product spec checks the labelled demo reviews.
+  const inStock = inTop.items.filter((i) => i.availability === "in_stock");
+  const first = inStock.find((i) => i.rating.count > 0) ?? inStock[0] ?? inTop.items[0];
   if (!first || inTop.items.length < 3) throw new Error("not enough products");
 
   const bulk = await findBulkTerm(api, all.items.map((i) => i.name));
