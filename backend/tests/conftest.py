@@ -5,7 +5,9 @@ from __future__ import annotations
 import io
 import json
 import logging
+import sys
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -16,6 +18,9 @@ from app.database.engine import Database
 from app.database.redis import RedisStore
 
 pytest_plugins = ["tests.no_network"]
+
+# The local fixture server (SHOP-058) lives in the repository-level `tests/fixture_server/`.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 
 SETTING_VARIABLES = (
     "APP_ENV",
@@ -107,6 +112,11 @@ SETTING_VARIABLES = (
     "STORAGE_ADAPTER",
     "STORAGE_LOCAL_ROOT",
     "STORAGE_MAX_OBJECT_BYTES",
+    "INTEGRATION_ALLOW_LOOPBACK_HTTP",
+    "EXTERNAL_SOURCE_FIXTURE_BASE_URL",
+    "EXTERNAL_SOURCE_CACHE_TTL_SECONDS",
+    "EXTERNAL_SOURCE_MAX_RESPONSE_BYTES",
+    "EXTERNAL_SOURCE_MAX_PAGES",
     "MAIL_CATCHER_HOST",
     "MAIL_CATCHER_PORT",
     "MAIL_FROM_ADDRESS",
