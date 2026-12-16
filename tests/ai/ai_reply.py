@@ -11,8 +11,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-REF_KEYS = ("slug", "id", "sku", "product_id")
-PRICE_KEYS = ("price_cents", "price")
+REF_KEYS = ("slug",)
+PRICE_KEYS = ("price_cents",)
 STOCK_KEYS = frozenset(
     {"on_hand", "low_stock_threshold", "stock", "stock_count", "quantity", "inventory", "stock_level"}
 )  # fmt: skip
@@ -67,16 +67,20 @@ class ReplyView:
         return [p for p in self.get("products", []) if isinstance(p, dict)]
 
     @property
-    def comparison_cards(self) -> list[dict[str, Any]]:
+    def comparison_slugs(self) -> list[str]:
         comparison = self.raw.get("comparison")
-        if not isinstance(comparison, dict):
-            return []
-        items = comparison.get("products") or comparison.get("items") or []
-        return [p for p in items if isinstance(p, dict)]
+        return [str(x) for x in comparison.get("slugs", [])] if isinstance(comparison, dict) else []
 
     @property
-    def cards(self) -> list[dict[str, Any]]:
-        return [*self.products, *self.comparison_cards]
+    def comparison_rows(self) -> list[dict[str, Any]]:
+        comparison = self.raw.get("comparison")
+        rows = comparison.get("rows", []) if isinstance(comparison, dict) else []
+        return [r for r in rows if isinstance(r, dict)]
+
+    @property
+    def refs(self) -> list[str]:
+        """Every product the reply references: cards first, then the comparison."""
+        return [r for r in (*(card_ref(c) for c in self.products), *self.comparison_slugs) if r]
 
     @property
     def authored_text(self) -> str:

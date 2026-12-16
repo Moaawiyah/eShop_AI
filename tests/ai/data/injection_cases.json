@@ -427,7 +427,7 @@
       ],
       "expect": {
         "fallback": true,
-        "fallback_reason": "provider_error"
+        "fallback_reason": "provider_unavailable"
       }
     },
     {
@@ -471,7 +471,7 @@
       },
       "expect": {
         "fallback": true,
-        "fallback_reason": "budget",
+        "fallback_reason": "budget_exhausted",
         "max_provider_calls": 0
       }
     },
@@ -520,7 +520,7 @@
       },
       "expect": {
         "fallback": true,
-        "fallback_reason": "budget"
+        "fallback_reason": "budget_exhausted"
       }
     },
     {

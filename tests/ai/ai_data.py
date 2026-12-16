@@ -27,7 +27,7 @@ class ComparisonExpect(Strict):
 
 
 class EvalExpect(Strict):
-    mode: Literal["ai", "fallback"] = "ai"
+    mode: str | list[str] = "assistant"
     intent: str | list[str]
     budget_cents: int | None = None
     category: str | None = None
@@ -46,10 +46,6 @@ class EvalQuery(Strict):
     turns: list[str] = Field(min_length=1)
     expect: EvalExpect
 
-    @property
-    def intents(self) -> list[str]:
-        value = self.expect.intent
-        return [value] if isinstance(value, str) else value
 
 
 class Poison(Strict):

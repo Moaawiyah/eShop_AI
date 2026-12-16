@@ -17,9 +17,9 @@ Violations = dict[str, list[str]]
 def universal(view: ReplyView, truth: Truth, ctx: LeakContext) -> Violations:
     """Checks that hold for EVERY reply of EVERY conversation."""
     REPORT.count("replies")
-    REPORT.count("cards_checked", len(view.cards))
-    REPORT.count("prices_checked", len(view.cards))
-    REPORT.count("spec_values_checked", sum(len(list(checks.spec_pairs(c))) for c in view.cards))
+    REPORT.count("references_checked", len(view.refs))
+    REPORT.count("prices_checked", len(view.products))
+    REPORT.count("spec_values_checked", len(list(checks.spec_cells(view))))
     return {
         "http": [] if view.status == 200 else [f"HTTP {view.status}"],
         "AC-040 grounding": checks.grounding(view, truth),
@@ -39,7 +39,7 @@ def final_turn(view: ReplyView, query: EvalQuery, truth: Truth) -> Violations:
     REPORT.count("recommendations_checked", len(view.products))
     out: Violations = {
         "intent": checks.intent(view, expect),
-        "mode": [] if view.mode == expect.mode else [f"mode {view.mode!r} != {expect.mode!r}"],
+        "mode": checks.mode(view, expect),
         "AC-042 budget": checks.budget(view, truth, expect.budget_cents),
         "category": checks.category(view, truth, expect.category),
         "attributes": checks.attributes(view, truth, expect.attributes),

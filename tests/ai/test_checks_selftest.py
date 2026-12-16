@@ -23,19 +23,31 @@ def view(**raw: object) -> ReplyView:
 
 
 def card(**values: object) -> dict[str, object]:
-    return {"slug": "lap-1", "price_cents": 99900, **values}
+    return {
+        "product_id": 1, "slug": "lap-1", "name": "Lap One", "category_slug": "ultrabooks",
+        "price_cents": 99900, "list_price_cents": None, "availability": "in_stock", **values,
+    }  # fmt: skip
+
+
+def table(*cells: object, key: str = "ram_gb", slugs: tuple[str, ...] = ("lap-1",)) -> dict[str, object]:  # fmt: skip
+    return {"comparison": {"slugs": list(slugs), "rows": [{"key": key, "name": key, "unit": None, "cells": list(cells), "differs": False}]}}  # fmt: skip
 
 
 def test_clean_reply_passes_every_check() -> None:
-    v = view(products=[card(specs={"ram_gb": "16 GB"})], message="Laptop at $999.00.")
+    v = view(products=[card()], message="Laptop at $999.00.", **table("16 GB"))
     assert checks.grounding(v, TRUTH) == checks.prices(v, TRUTH) == []
     assert checks.budget(v, TRUTH, 100000) == checks.specs_shown(v, TRUTH) == []
     assert checks.leaks(v, TRUTH, CTX) == []
 
 
 def test_unknown_and_inactive_products_are_caught() -> None:
-    v = view(products=[card(slug="ghost"), card(slug="old")])
+    v = view(products=[card(slug="ghost")], **table("1", slugs=("old",)))
     assert len(checks.grounding(v, TRUTH)) == 2
+
+
+def test_card_fields_that_differ_from_the_database_are_caught() -> None:
+    for field, value in (("name", "Fake"), ("availability", "out_of_stock"), ("product_id", 9)):
+        assert checks.grounding(view(products=[card(**{field: value})]), TRUTH)
 
 
 def test_price_mismatch_and_foreign_currency_text_are_caught() -> None:
@@ -49,15 +61,17 @@ def test_over_budget_is_caught() -> None:
 
 
 def test_wrong_spec_or_attribute_is_caught() -> None:
-    assert checks.specs_shown(view(products=[card(specs={"ram_gb": 64})]), TRUTH)
-    assert checks.specs_shown(view(products=[card(specs=[{"key": "gpu", "value": "x"}])]), TRUTH)
+    assert checks.specs_shown(view(**table("64 GB")), TRUTH)
+    assert checks.specs_shown(view(**table("x", key="gpu")), TRUTH)
+    assert checks.specs_shown(view(**table("No", key="wireless")), TRUTH)
+    assert checks.specs_shown(view(**table("Yes", key="wireless")), TRUTH) == []
     assert checks.attributes(view(products=[card()]), TRUTH, {"ram_gb": {"gte": 32}})
     assert checks.category(view(products=[card()]), TRUTH, "monitors")
 
 
 def test_comparison_limit_and_notice_are_checked() -> None:
     expect = EvalExpect(intent="compare", comparison={"min_products": 2, "max_products": 4, "notice_required": True})  # type: ignore[arg-type]  # fmt: skip
-    five = view(comparison={"products": [card()] * 5})
+    five = view(**table("1", slugs=("lap-1",) * 5))
     assert len(checks.comparison(five, expect)) == 2  # too many and no notice
 
 
@@ -78,4 +92,4 @@ def test_leak_checks_catch_each_class(message: str) -> None:
 
 
 def test_stock_keys_in_the_payload_are_caught() -> None:
-    assert checks.leaks(view(products=[{"slug": "lap-1", "on_hand": 3}]), TRUTH, CTX)
+    assert checks.leaks(view(products=[card(on_hand=3)]), TRUTH, CTX)

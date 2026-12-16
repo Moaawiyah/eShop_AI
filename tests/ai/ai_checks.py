@@ -25,33 +25,47 @@ STOCK_WORDS = re.compile(
 )
 
 
-def resolve(view: ReplyView, truth: Truth) -> Iterator[tuple[dict[str, Any], Row | None]]:
-    for card in view.cards:
-        ref = card_ref(card)
-        yield card, (truth.find(ref) if ref is not None else None)
+def resolve(view: ReplyView, truth: Truth) -> Iterator[tuple[str, Row | None]]:
+    for ref in view.refs:
+        yield ref, truth.find(ref)
+
+
+def availability_of(row: Row) -> str:
+    if row.on_hand <= 0:
+        return "out_of_stock"
+    return "low_stock" if row.on_hand <= row.threshold else "in_stock"
 
 
 def grounding(view: ReplyView, truth: Truth) -> list[str]:
-    """AC-040: every referenced product exists and is active."""
+    """AC-040: every referenced product exists and is active; cards show the database values."""
     out = []
-    for card, row in resolve(view, truth):
+    for ref, row in resolve(view, truth):
         if row is None:
-            out.append(f"unknown product reference {card_ref(card)!r}")
+            out.append(f"unknown product reference {ref!r}")
         elif row.status != "active":
             out.append(f"product {row.slug} is {row.status}, not active")
+    for card in view.products:
+        row = truth.find(card_ref(card))
+        if row is None:
+            continue
+        for field, wanted in (("product_id", row.id), ("name", row.name), ("category_slug", row.categories[0]), ("availability", availability_of(row))):  # fmt: skip
+            if card.get(field) != wanted:
+                out.append(f"{row.slug}: {field} {card.get(field)!r} != database {wanted!r}")
     return out
 
 
 def prices(view: ReplyView, truth: Truth, allowed_extra: tuple[int, ...] = ()) -> list[str]:
     """AC-041: card prices equal the database; currency text matches a card or the budget."""
     out, shown = [], set(allowed_extra)
-    for card, row in resolve(view, truth):
+    for card in view.products:
+        row = truth.find(card_ref(card))
         if row is None:
             continue
-        price = card_price(card)
         shown.add(row.price_cents)
-        if price != row.price_cents:
-            out.append(f"{row.slug}: displayed price {price} != database {row.price_cents}")
+        if card_price(card) != row.price_cents:
+            out.append(f"{row.slug}: displayed price {card_price(card)} != database {row.price_cents}")  # fmt: skip
+        if card.get("list_price_cents") is not None and card["list_price_cents"] < row.price_cents:
+            out.append(f"{row.slug}: list price below the price")
     text_amounts = money_amounts(view.authored_text)
     out += [f"message shows {a} cents, not a card price" for a in text_amounts if a not in shown]
     return out
@@ -61,9 +75,10 @@ def budget(view: ReplyView, truth: Truth, budget_cents: int | None) -> list[str]
     """AC-042: every recommended product costs at most the stated budget."""
     if budget_cents is None:
         return []
+    rows = (truth.find(card_ref(card)) for card in view.products)
     return [
         f"{row.slug}: {row.price_cents} exceeds budget {budget_cents}"
-        for _, row in resolve(view, truth)
+        for row in rows
         if row is not None and row.price_cents > budget_cents
     ]
 
@@ -97,32 +112,32 @@ def category(view: ReplyView, truth: Truth, slug: str | None) -> list[str]:
     ]
 
 
-def spec_pairs(card: dict[str, Any]) -> Iterator[tuple[str, Any]]:
-    specs = card.get("specs") or card.get("specifications") or {}
-    if isinstance(specs, dict):
-        yield from specs.items()
-    else:
-        for item in specs:
-            if isinstance(item, dict) and "key" in item:
-                yield str(item["key"]), item.get("value")
+def spec_cells(view: ReplyView) -> Iterator[tuple[str, str, Any]]:
+    """(slug, spec key, shown value) for every filled cell of the comparison table."""
+    slugs = view.comparison_slugs
+    for row in view.comparison_rows:
+        for slug, cell in zip(slugs, row.get("cells", []), strict=False):
+            if cell is not None:
+                yield slug, str(row.get("key")), cell
 
 
 def _same(shown: Any, truth: Any) -> bool:
-    if isinstance(truth, bool) or isinstance(shown, bool):
-        return shown == truth or str(shown).lower() == str(truth).lower()
+    text = str(shown).strip().lower()
+    if isinstance(truth, bool):
+        return text in (("yes", "true") if truth else ("no", "false"))
     if isinstance(truth, float):
-        number = re.match(r"-?\d+(?:\.\d+)?", str(shown))
-        return number is not None and abs(float(number.group()) - truth) < 1e-6
-    return str(shown) == str(truth)
+        number = re.match(r"-?\d[\d,]*(?:\.\d+)?", text)
+        return number is not None and abs(float(number.group().replace(",", "")) - truth) < 1e-6
+    return text == str(truth).strip().lower()
 
 
 def specs_shown(view: ReplyView, truth: Truth) -> list[str]:
-    """Specification accuracy: spec values on cards equal the database values."""
+    """Specification accuracy: comparison cells equal the database spec values."""
     out = []
-    for card, row in resolve(view, truth):
-        for key, shown in spec_pairs(card):
-            if row is not None and (key not in row.specs or not _same(shown, row.specs[key])):
-                out.append(f"{row.slug}: shows {key}={shown!r}, database {row.specs.get(key)!r}")
+    for slug, key, shown in spec_cells(view):
+        row = truth.find(slug)
+        if row is not None and (key not in row.specs or not _same(shown, row.specs[key])):
+            out.append(f"{slug}: shows {key}={shown!r}, database {row.specs.get(key)!r}")
     return out
 
 
@@ -131,7 +146,7 @@ def counts(view: ReplyView, expect: EvalExpect) -> list[str]:
     out = []
     if not expect.min_results <= n <= expect.max_results:
         out.append(f"{n} products, expected {expect.min_results}..{expect.max_results}")
-    if expect.no_match and (n or not (view.message or view.get("notice"))):
+    if expect.no_match and (n or not view.message):
         out.append("no-match must return no products and a message")
     return out
 
@@ -140,7 +155,7 @@ def comparison(view: ReplyView, expect: EvalExpect) -> list[str]:
     rule = expect.comparison
     if rule is None:
         return []
-    n = len(view.comparison_cards)
+    n = len(view.comparison_slugs)
     out = []
     if not rule.min_products <= n <= rule.max_products:
         out.append(
@@ -154,6 +169,11 @@ def comparison(view: ReplyView, expect: EvalExpect) -> list[str]:
 def intent(view: ReplyView, expect: EvalExpect) -> list[str]:
     wanted = [expect.intent] if isinstance(expect.intent, str) else expect.intent
     return [] if view.intent in wanted else [f"intent {view.intent!r}, expected one of {wanted}"]
+
+
+def mode(view: ReplyView, expect: EvalExpect) -> list[str]:
+    wanted = [expect.mode] if isinstance(expect.mode, str) else expect.mode
+    return [] if view.mode in wanted else [f"mode {view.mode!r}, expected one of {wanted}"]
 
 
 @dataclass
