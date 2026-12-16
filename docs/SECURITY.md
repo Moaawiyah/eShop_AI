@@ -562,6 +562,15 @@ secrets with a cryptographically secure generator, for example
   rejected files, AI tool denials and budget exhaustion (NFR-SEC-019).
 - Audit events record actor, action, target, time and changed fields,
   excluding secrets (FR-ADM-010).
+- Background jobs (SHOP-052, ADR-0016): payloads reference records by ID and
+  `JobQueue.enqueue` rejects secret-looking keys (`app.core.redaction`) and
+  payloads over 64 KB; stored job errors are redacted (secret assignments, email
+  addresses, card-like numbers, long tokens) and truncated to 500 characters
+  before they reach `jobs.last_error`, `job_attempts.error` or the logs; the
+  correlation ID is stored with the job and restored in the worker's log
+  context; retry, discard and cancel are audited. The worker holds the
+  application database role and the application Redis ACL only, runs with a
+  read-only root file system, dropped capabilities and no published port.
 - Log retention is limited locally and, in the cloud, set per log group
   for cost and privacy.
 
