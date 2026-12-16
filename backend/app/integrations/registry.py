@@ -5,8 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+import httpx2
+
 from app.core.settings import Settings
 from app.integrations.http.client import HttpClient
+from app.integrations.llm.gatekept import GatekeptLlm, LlmGate
+from app.integrations.llm.mock import MockLlm
+from app.integrations.llm.port import LlmPort
 from app.integrations.mail.memory import DisabledEmailSender
 from app.integrations.mail.port import EmailSender
 from app.integrations.mail.smtp import SmtpEmailSender
@@ -69,4 +74,30 @@ def build_email_sender(settings: Settings) -> EmailSender:
         settings.mail_catcher_port,
         settings.mail_from_address,
         settings.mail_timeout_seconds,
+    )
+
+
+def build_llm(
+    settings: Settings,
+    *,
+    gate: LlmGate,
+    inner_transport: httpx2.AsyncBaseTransport | None = None,
+) -> LlmPort:
+    """The configured LLM behind the Gatekeeper wrapper. The mock is the default and never
+    imports `anthropic`. The real adapter is imported and built only when `LLM_PROVIDER` is
+    `anthropic`, which `Settings` accepts only with every activation switch set (ADR-0020).
+    `inner_transport` is for tests (a mock transport); production uses the guarded one."""
+    if settings.llm_provider != "anthropic":
+        return GatekeptLlm(MockLlm(), gate)
+    from app.integrations.llm.anthropic_adapter import build_anthropic_provider  # lazy: SDK
+
+    return GatekeptLlm(
+        build_anthropic_provider(
+            api_key=settings.llm_api_key,
+            model=settings.llm_model,
+            effort=settings.llm_effort,
+            user_agent=settings.integration_user_agent,
+            inner_transport=inner_transport,
+        ),
+        gate,
     )
