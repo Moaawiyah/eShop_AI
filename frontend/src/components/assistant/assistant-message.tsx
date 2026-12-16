@@ -12,9 +12,9 @@ import { ReplyComparison } from "./reply-comparison";
 const BUBBLE = "max-w-prose rounded-2xl px-4 py-3 text-sm leading-relaxed";
 
 /** Message text is rendered as plain text: React escapes it, no markup is parsed. */
-function Text({ children }: { children: string }) {
+function Text({ children, testId }: { children: string; testId?: string }) {
   return (
-    <p data-testid="assistant-text" className="break-words whitespace-pre-wrap">
+    <p data-testid={testId} className="break-words whitespace-pre-wrap">
       {children}
     </p>
   );
@@ -57,7 +57,7 @@ function Bubble({ reply }: { reply: AssistantReply }) {
         {tone ? (
           <tone.Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         ) : null}
-        <Text>{reply.message}</Text>
+        <Text testId="assistant-text">{reply.message}</Text>
       </div>
     </div>
   );
