@@ -55,7 +55,7 @@ describe("MobileNav", () => {
     ).toHaveAttribute("href", "/c/headphones");
   });
 
-  it("renders planned routes as text, not links", async () => {
+  it("hides the AI assistant item while the flag is off", async () => {
     const user = userEvent.setup();
     render(<MobileNav />);
     await user.click(screen.getByRole("button", { name: "Open menu" }));
@@ -66,8 +66,18 @@ describe("MobileNav", () => {
         .getAllByRole("link")
         .map((link) => link.textContent),
     ).toEqual(["Home", "System status"]);
-    expect(within(nav).getByText("AI assistant")).toBeInTheDocument();
-    expect(within(nav).getAllByText("Coming soon")).toHaveLength(1);
+    expect(within(nav).queryByText("AI assistant")).not.toBeInTheDocument();
+  });
+
+  it("links the AI assistant when the flag is on", async () => {
+    const user = userEvent.setup();
+    render(<MobileNav assistantEnabled />);
+    await user.click(screen.getByRole("button", { name: "Open menu" }));
+
+    const nav = await screen.findByRole("navigation", { name: "Mobile" });
+    expect(
+      within(nav).getByRole("link", { name: "AI assistant" }),
+    ).toHaveAttribute("href", "/assistant");
   });
 
   it("closes with Escape", async () => {

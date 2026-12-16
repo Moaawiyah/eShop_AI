@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 
+import { loadAssistantFlag } from "@/lib/assistant/flag";
 import { fetchCategoryTree } from "@/lib/catalog/server";
 
 import { CartLink } from "@/components/cart/cart-link";
@@ -17,9 +18,14 @@ async function loadCategories() {
 }
 
 async function CategoryHeader() {
+  const [categories, assistantEnabled] = await Promise.all([
+    loadCategories(),
+    loadAssistantFlag(),
+  ]);
   return (
     <SiteHeader
-      categories={await loadCategories()}
+      categories={categories}
+      assistantEnabled={assistantEnabled === true}
       account={<AccountArea />}
       cart={<CartLink />}
     />

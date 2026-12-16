@@ -1,0 +1,106 @@
+import { InfoIcon, SearchXIcon, ShieldAlertIcon } from "lucide-react";
+import type { ReactNode, Ref } from "react";
+
+import type { AssistantReply } from "@/lib/assistant/models";
+import { formatUsd } from "@/lib/format/money";
+import { cn } from "@/lib/utils";
+
+import { FallbackBanner } from "./fallback-banner";
+import { ProductRecommendations } from "./product-recommendations";
+import { ReplyComparison } from "./reply-comparison";
+
+const BUBBLE = "max-w-prose rounded-2xl px-4 py-3 text-sm leading-relaxed";
+
+/** Message text is rendered as plain text: React escapes it, no markup is parsed. */
+function Text({ children }: { children: string }) {
+  return <p className="break-words whitespace-pre-wrap">{children}</p>;
+}
+
+export function UserMessage({ text }: { text: string }) {
+  return (
+    <li className="flex justify-end">
+      <div className={cn(BUBBLE, "bg-primary text-primary-foreground")}>
+        <span className="sr-only">You: </span>
+        <Text>{text}</Text>
+      </div>
+    </li>
+  );
+}
+
+export function NoticeMessage({ text }: { text: string }) {
+  return (
+    <li className="flex items-start gap-2 text-sm text-muted-foreground">
+      <InfoIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <p>{text}</p>
+    </li>
+  );
+}
+
+function Bubble({ reply }: { reply: AssistantReply }) {
+  const tone =
+    reply.mode === "refusal"
+      ? {
+          Icon: ShieldAlertIcon,
+          cls: "border border-warning-text/30 bg-warning-surface text-warning-text",
+        }
+      : reply.mode === "no_match"
+        ? { Icon: SearchXIcon, cls: "border border-dashed bg-card" }
+        : null;
+  return (
+    <div className={cn(BUBBLE, tone?.cls ?? "bg-muted")}>
+      <span className="sr-only">Assistant: </span>
+      <div className="flex items-start gap-2">
+        {tone ? (
+          <tone.Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        ) : null}
+        <Text>{reply.message}</Text>
+      </div>
+    </div>
+  );
+}
+
+/** One assistant turn: text, notices, live product cards and comparison. */
+export function AssistantMessage({
+  reply,
+  query,
+  children,
+  itemRef,
+}: {
+  reply: AssistantReply;
+  query: string;
+  /** Lets the chat scroll the newest turn into view. */
+  itemRef?: Ref<HTMLLIElement>;
+  /** Rendered last, e.g. follow-up suggestions of the newest turn. */
+  children?: ReactNode;
+}) {
+  return (
+    <li ref={itemRef} className="flex flex-col items-start gap-3">
+      <Bubble reply={reply} />
+      {reply.mode === "keyword_fallback" ? (
+        <FallbackBanner notice={reply.notice} query={query} />
+      ) : reply.notice ? (
+        <p className="text-sm text-muted-foreground">{reply.notice}</p>
+      ) : null}
+      {reply.budget_cents !== null ? (
+        <p className="rounded-full bg-secondary px-3 py-1 text-xs font-medium text-secondary-foreground">
+          Budget: up to {formatUsd(reply.budget_cents)}
+        </p>
+      ) : null}
+      <div className="w-full">
+        <ProductRecommendations
+          products={reply.products}
+          compareSlugs={reply.comparison?.slugs}
+        />
+      </div>
+      {reply.comparison ? (
+        <div className="w-full">
+          <ReplyComparison
+            comparison={reply.comparison}
+            products={reply.products}
+          />
+        </div>
+      ) : null}
+      {children}
+    </li>
+  );
+}
