@@ -100,6 +100,12 @@ def spend_day_key(provider: str, now: float) -> str:
     return redis_key("gk", "out", provider, "spend", "d", day)
 
 
+def spend_month_key(provider: str, now: float) -> str:
+    """The provider's monthly spending counter (cents), shared with the AI token budget."""
+    month = datetime.fromtimestamp(now, UTC).strftime("%Y%m")
+    return redis_key("gk", "out", provider, "spend", "M", month)
+
+
 class OutboundLimiter:
     def __init__(self, client: Redis) -> None:
         self._check = client.register_script(SCRIPT)

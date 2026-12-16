@@ -12,7 +12,13 @@ from app.core.settings import Settings
 from app.database.redis import RedisStore
 from app.platform.gatekeeper import Gatekeeper, TokenLimits, TokenPrices, TokenScope
 from app.platform.gatekeeper.fallback import FallbackKind
-from tests.integration.gatekeeper_support import make_gatekeeper, make_policy, unique_provider
+from tests.integration.gatekeeper_support import (
+    START,
+    Clock,
+    make_gatekeeper,
+    make_policy,
+    unique_provider,
+)
 
 pytestmark = pytest.mark.anyio
 # request 100, session 1000, day 1000 tokens; real cap 400 tokens and 50 cents a day.
@@ -213,3 +219,99 @@ async def test_zero_prices_deny_a_real_provider_but_not_the_mock(redis: RedisSto
         assert denied.retry_after_seconds is None
     tag = secrets.token_hex(4)
     assert (await gate.check_tokens(TokenScope("mock", f"{tag}a"), 10)).allowed
+
+
+def monthly_gate(
+    redis: RedisStore, provider: str, month_cap: int, clock: Clock | None = None
+) -> Gatekeeper:
+    policy = make_policy(budget_cents_per_month=month_cap)
+    return make_gatekeeper(redis, {provider: policy}, tokens=LIMITS, clock=clock)
+
+
+async def test_the_monthly_cap_denies_a_token_priced_reservation(redis: RedisStore) -> None:
+    provider = unique_provider()
+    gate = monthly_gate(redis, provider, 20)
+    assert (await gate.check_tokens(TokenScope(provider, "a"), 10, cents=15)).allowed
+    denied = await gate.check_tokens(TokenScope(provider, "b"), 10, cents=6)  # 21 > 20
+    assert (denied.allowed, denied.reason) == (False, "spend_budget_month")
+    assert denied.retry_after_seconds is not None
+    assert denied.retry_after_seconds > 86400 * 27  # to the start of next month, not tomorrow
+    assert (await gate.check_tokens(TokenScope(provider, "c"), 10, cents=5)).allowed  # exactly 20
+
+
+async def test_a_flat_cost_check_and_token_reservations_share_the_monthly_counter(
+    redis: RedisStore,
+) -> None:
+    provider = unique_provider()
+    policy = make_policy(cost_per_request_cents=12, budget_cents_per_month=20, max_concurrency=9)
+    gate = make_gatekeeper(redis, {provider: policy}, tokens=LIMITS)
+    assert (await gate.check(provider, "generate")).allowed  # 12 of 20 cents this month
+    denied = await gate.check_tokens(TokenScope(provider, "s"), 10, cents=9)
+    assert denied.reason == "spend_budget_month"
+    assert (await gate.check_tokens(TokenScope(provider, "s"), 10, cents=8)).allowed
+    assert (await gate.check(provider, "generate")).reason == "budget_month_exhausted"
+
+
+async def test_settlement_and_release_adjust_the_monthly_counter(redis: RedisStore) -> None:
+    provider = unique_provider()
+    gate = monthly_gate(redis, provider, 20)
+    scope = TokenScope(provider, "s")
+    assert (await gate.check_tokens(scope, 10, cents=18)).allowed
+    assert (await gate.check_tokens(scope, 10, cents=5)).reason == "spend_budget_month"
+    await gate.record_tokens(scope, 10, reserved=10, actual_cents=4, reserved_cents=18)  # settle
+    assert (await gate.check_tokens(scope, 10, cents=16)).allowed  # 4 + 16 = 20
+    assert (await gate.check_tokens(scope, 10, cents=1)).reason == "spend_budget_month"
+    await gate.record_tokens(scope, 0, reserved=10, actual_cents=0, reserved_cents=16)  # release
+    assert (await gate.check_tokens(scope, 10, cents=16)).allowed  # freed again
+
+
+async def test_the_guard_releases_the_monthly_counter_after_an_error(redis: RedisStore) -> None:
+    provider = unique_provider()
+    gate = monthly_gate(redis, provider, 20)
+    scope = TokenScope(provider, "s")
+
+    async def failing_call() -> None:
+        async with await gate.reserve_tokens(scope, 10, cents=20):
+            raise RuntimeError("provider failed")
+
+    with pytest.raises(RuntimeError):
+        await failing_call()
+    assert (await gate.check_tokens(scope, 10, cents=20)).allowed
+
+
+async def test_parallel_reservations_never_exceed_the_monthly_cap(redis: RedisStore) -> None:
+    provider = unique_provider()
+    gate = monthly_gate(redis, provider, 23)  # below the 50 cent daily cap
+    decisions = await asyncio.gather(
+        *(gate.check_tokens(TokenScope(provider, f"s{i}"), 10, cents=4) for i in range(60))
+    )
+    assert sum(d.allowed for d in decisions) == 5  # 5 x 4 = 20 <= 23 < 24
+    assert {d.reason for d in decisions if not d.allowed} == {"spend_budget_month"}
+
+
+async def test_the_day_boundary_keeps_the_month_and_the_month_boundary_resets_it(
+    redis: RedisStore,
+) -> None:
+    provider, clock = unique_provider(), Clock(START)  # 2030-01-01 00:00 UTC
+    gate = monthly_gate(redis, provider, 30, clock)
+    assert (await gate.check_tokens(TokenScope(provider, "a"), 10, cents=30)).allowed
+    assert (await gate.check_tokens(TokenScope(provider, "b"), 10, cents=1)).reason == (
+        "spend_budget_month"
+    )
+    clock.now += 86400  # Jan 2: the daily counters are fresh, the month is not
+    assert (await gate.check_tokens(TokenScope(provider, "c"), 10, cents=1)).reason == (
+        "spend_budget_month"
+    )
+    clock.now += 30 * 86400  # Feb 1
+    assert (await gate.check_tokens(TokenScope(provider, "d"), 10, cents=30)).allowed
+
+
+async def test_a_month_cap_on_another_provider_is_not_shared(redis: RedisStore) -> None:
+    first, second = unique_provider(), unique_provider()
+    gate = make_gatekeeper(
+        redis,
+        {first: make_policy(budget_cents_per_month=5), second: make_policy()},
+        tokens=LIMITS,
+    )
+    assert (await gate.check_tokens(TokenScope(first, "a"), 10, cents=5)).allowed
+    assert (await gate.check_tokens(TokenScope(second, "a"), 10, cents=20)).allowed
