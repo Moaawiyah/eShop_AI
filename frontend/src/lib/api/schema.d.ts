@@ -1255,6 +1255,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/imports/{import_id}/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Probable duplicates held for review (`imports.read`) */
+        get: operations["admin_imports_duplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/{import_id}/duplicates/{candidate_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide a probable duplicate: confirmed or not a duplicate (`imports.write`) */
+        post: operations["admin_imports_duplicate_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/{import_id}/retry-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry only the failed and released records as a new linked job (`imports.write`) */
+        post: operations["admin_imports_retry_records"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -2217,6 +2268,11 @@ export interface components {
             /** Issues */
             issues: components["schemas"]["RowIssueResponse"][];
             /**
+             * Probable Duplicates
+             * @description Rows an import would hold for review; listed up to the report limit.
+             */
+            probable_duplicates: components["schemas"]["ProbableDuplicateResponse"][];
+            /**
              * Issues Truncated
              * @description True when more issues exist than were listed.
              */
@@ -2252,6 +2308,63 @@ export interface components {
             duplicate_rows: number;
             /** Invalid Rows */
             invalid_rows: number;
+            /**
+             * Probable Duplicate Rows
+             * @description New rows held for review at import time: a similar title exists (FR-IMP-009).
+             */
+            probable_duplicate_rows: number;
+        };
+        /** DuplicateCandidateResponse */
+        DuplicateCandidateResponse: {
+            /** Id */
+            id: number;
+            /** Row */
+            row: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "confirmed_duplicate" | "not_duplicate";
+            /**
+             * Score
+             * @description Title similarity, 0 to 1.
+             */
+            score: number;
+            incoming: components["schemas"]["IncomingRow"];
+            existing: components["schemas"]["ExistingProduct"];
+            /** Decided By */
+            decided_by: number | null;
+            /** Decided At */
+            decided_at: string | null;
+            /**
+             * Retried By
+             * @description Import that took the released record over.
+             */
+            retried_by: number | null;
+        };
+        /** DuplicateDecision */
+        DuplicateDecision: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "confirmed_duplicate" | "not_duplicate";
+        };
+        /** DuplicateListResponse */
+        DuplicateListResponse: {
+            /** Items */
+            items: components["schemas"]["DuplicateCandidateResponse"][];
+            /**
+             * Pending
+             * @description Candidates of this import still waiting for a decision.
+             */
+            pending: number;
+            /**
+             * Releasable
+             * @description Released rows (not a duplicate) awaiting a record retry.
+             */
+            releasable: number;
+            pagination: components["schemas"]["ImportPagination"];
         };
         /**
          * ExcludedOrders
@@ -2266,6 +2379,17 @@ export interface components {
             cancelled: number;
             /** Refunded */
             refunded: number;
+        };
+        /** ExistingProduct */
+        ExistingProduct: {
+            /** Product Id */
+            product_id: number;
+            /** Sku */
+            sku: string;
+            /** Name */
+            name: string;
+            /** Price Cents */
+            price_cents: number;
         };
         /** FacetValue */
         FacetValue: {
@@ -2500,6 +2624,17 @@ export interface components {
              * @constant
              */
             available_from: "M5";
+        };
+        /** IncomingRow */
+        IncomingRow: {
+            /** External Id */
+            external_id: string;
+            /** Name */
+            name: string;
+            /** Brand */
+            brand: string;
+            /** Price Cents */
+            price_cents: number;
         };
         /** InventoryAttention */
         InventoryAttention: {
@@ -2887,6 +3022,22 @@ export interface components {
             /** Max Cents */
             max_cents: number | null;
         };
+        /** ProbableDuplicateResponse */
+        ProbableDuplicateResponse: {
+            /** Row */
+            row: number;
+            /** Name */
+            name: string;
+            /** Candidate Sku */
+            candidate_sku: string;
+            /** Candidate Name */
+            candidate_name: string;
+            /**
+             * Score
+             * @description Title similarity, 0 to 1.
+             */
+            score: number;
+        };
         /** ProductCreate */
         ProductCreate: {
             /** Sku */
@@ -3128,6 +3279,12 @@ export interface components {
         RegisterResponse: {
             /** Message */
             message: string;
+        };
+        /** RetryRecordsResponse */
+        RetryRecordsResponse: {
+            retry: components["schemas"]["ImportResponse"];
+            /** Created */
+            created: boolean;
         };
         /** Review */
         Review: {
@@ -7479,6 +7636,179 @@ export interface operations {
                 content?: never;
             };
             /** @description Invalid request or unreadable file (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_imports_duplicates: {
+        parameters: {
+            query?: {
+                status?: ("pending" | "confirmed_duplicate" | "not_duplicate") | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                import_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown import or candidate (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_imports_duplicate_decide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: number;
+                candidate_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DuplicateDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateCandidateResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown import or candidate (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not finished, nothing to retry or decision final (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_imports_retry_records: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetryRecordsResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown import or candidate (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not finished, nothing to retry or decision final (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
             422: {
                 headers: {
                     [name: string]: unknown;

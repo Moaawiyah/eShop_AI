@@ -63,14 +63,49 @@ export function DryRunReport({ report }: { report: ImportDryRun }) {
       <p className="text-sm text-muted-foreground">
         Nothing has been imported yet. Source: {report.source}.
       </p>
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
         <Figure label="Rows" value={summary.total_rows} />
         <Figure label="Would create" value={summary.would_create} />
         <Figure label="Would update" value={summary.would_update} />
         <Figure label="Unchanged" value={summary.would_skip} />
         <Figure label="Duplicates" value={summary.duplicate_rows} />
         <Figure label="Invalid" value={summary.invalid_rows} />
+        <Figure
+          label="Held for review"
+          value={summary.probable_duplicate_rows}
+        />
       </dl>
+      {report.probable_duplicates.length > 0 ? (
+        <section aria-labelledby="probable-title" className="space-y-2">
+          <h3 id="probable-title" className="font-semibold">
+            Probable duplicates
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            These new rows look like existing products. An import holds them for
+            your review; nothing is merged automatically.
+          </p>
+          <TableRegion label="Rows held for review">
+            <TableHead
+              columns={["Row", "Imported title", "Existing product", "Match"]}
+            />
+            <tbody className="divide-y align-top">
+              {report.probable_duplicates.map((item) => (
+                <tr key={item.row}>
+                  <td className="px-4 py-3 whitespace-nowrap">{item.row}</td>
+                  <td className="px-4 py-3 break-words">{item.name}</td>
+                  <td className="px-4 py-3 break-words">
+                    {item.candidate_name}{" "}
+                    <span className="font-mono">({item.candidate_sku})</span>
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    {Math.round(item.score * 100)}%
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </TableRegion>
+        </section>
+      ) : null}
       {report.unknown_columns.length > 0 ? (
         <p role="note" className="text-sm">
           Ignored columns: {report.unknown_columns.join(", ")}.

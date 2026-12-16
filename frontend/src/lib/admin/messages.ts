@@ -52,6 +52,12 @@ const MESSAGES: Readonly<Record<string, string>> = {
     "That import or upload no longer exists. Upload the file again.",
   import_not_retryable:
     "Only a failed or partially succeeded import can be retried.",
+  import_not_finished:
+    "The import is still queued or running. Review it once it has finished.",
+  nothing_to_retry:
+    "No failed or released records are left to retry for this import.",
+  duplicate_decision_locked:
+    "A retry already took over this record, so its decision can no longer change.",
   csrf_failed: "Your session expired. Reload the page and try again.",
 };
 
