@@ -13,6 +13,8 @@ import { redirect } from "next/navigation";
 import { parsePeriod } from "@/lib/admin/dashboard";
 import { loadResult } from "@/lib/admin/load";
 import { fetchDashboard } from "@/lib/admin/server";
+import { fetchImports } from "@/lib/admin/imports-server";
+import { RECENT_IMPORTS_COUNT } from "@/components/admin/dashboard/recent-imports-card";
 
 export const metadata: Metadata = { title: "Dashboard · Admin" };
 
@@ -31,6 +33,9 @@ async function DashboardContent({
     if (href === null) return <NoSections />;
     redirect(href);
   }
+  const imports = hasPermission(permissions, "imports.read")
+    ? await loadResult(() => fetchImports({ page: 1 }, RECENT_IMPORTS_COUNT))
+    : null;
   return (
     <AdminPage permission="dashboard.read">
       <PageHeader title="Dashboard">
@@ -39,6 +44,7 @@ async function DashboardContent({
       <DashboardView
         period={period}
         result={await loadResult(() => fetchDashboard(period))}
+        imports={imports}
       />
     </AdminPage>
   );

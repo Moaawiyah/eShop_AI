@@ -1484,7 +1484,7 @@ is loaded to be summed. Anything else in `period` is `422`.
 | Daily series (`daily`) | Revenue and order count of revenue orders per UTC day, zero-filled; for `all` limited to the last 90 days. |
 | Low stock / out of stock | The inventory rule (`availability_case`, the SQL form of `availability_of`): out of stock at 0 on hand (or no inventory row), low stock at or below the product's threshold. Active products only. |
 | Urgent list (`inventory.urgent`) | Up to 5 active low-stock or out-of-stock products, fewest on hand first (out of stock first), then by name. Exact counts are back-office only. |
-| Imports (`imports`) | Typed placeholder `{"status": "not_available", "available_from": "M5"}`; no jobs are fabricated before the import pipeline exists. |
+| Imports (`imports`) | Legacy typed placeholder `{"status": "not_available", "available_from": "M5"}`, kept for API compatibility and no longer rendered: `app.modules.admin` must not depend on `app.modules.imports` (import-linter). The dashboard page shows a "Recent imports" card instead (SHOP-056): when the user holds `imports.read` it reads the newest 5 jobs from `GET /api/v1/admin/imports?page_size=5` (a failure shows an error inside the card only); without the permission the card is hidden and no request is made. |
 
 Implementation: `app/modules/orders/metrics.py` and `app/modules/inventory/low_stock.py` are the
 public interfaces; `app/modules/admin/dashboard.py` composes them. No migration was added. Migration 0013 provides the indexes: the daily series (status in the

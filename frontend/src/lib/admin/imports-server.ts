@@ -10,9 +10,12 @@ import {
 } from "./imports-query";
 
 /** Authenticated import reads (the request's cookie is forwarded). */
-export async function fetchImports(query: ImportsQuery) {
+export async function fetchImports(query: ImportsQuery, pageSize?: number) {
   return (await serverApiForRequest()).get("/api/v1/admin/imports", {
-    query: toImportsApiQuery(query),
+    query: {
+      ...toImportsApiQuery(query),
+      ...(pageSize ? { page_size: pageSize } : {}),
+    },
   });
 }
 

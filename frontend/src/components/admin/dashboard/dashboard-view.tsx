@@ -1,19 +1,23 @@
 import { LoadError } from "@/components/admin/load-error";
 import type { Loaded } from "@/lib/admin/load";
-import type { Dashboard, DashboardPeriod } from "@/lib/api/models";
+import type { Dashboard, DashboardPeriod, ImportList } from "@/lib/api/models";
 
-import { ImportsCard, LowStockList } from "./attention-cards";
+import { LowStockList } from "./attention-cards";
 import { KpiCards } from "./kpi-cards";
 import { PeriodSelector } from "./period-selector";
+import { RecentImportsCard } from "./recent-imports-card";
 import { RevenueChartCard } from "./revenue-chart-card";
 
 /** Pure view of the dashboard: period selector plus KPIs, or the error state. */
 export function DashboardView({
   period,
   result,
+  imports = null,
 }: {
   period: DashboardPeriod;
   result: Loaded<Dashboard>;
+  /** Recent imports; `null` when the user lacks `imports.read` (the card is hidden). */
+  imports?: Loaded<ImportList> | null;
 }) {
   return (
     <>
@@ -34,7 +38,7 @@ export function DashboardView({
             <div className="lg:col-span-2">
               <LowStockList inventory={result.data.inventory} />
             </div>
-            <ImportsCard imports={result.data.imports} />
+            {imports ? <RecentImportsCard result={imports} /> : null}
           </div>
         </div>
       ) : (
