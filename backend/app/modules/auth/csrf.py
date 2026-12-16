@@ -19,6 +19,7 @@ from fastapi import Request
 from app.core.errors import AppError
 from app.core.http import UNSAFE_METHODS
 from app.core.security_events import security_event
+from app.database.session import SessionDep
 from app.modules.auth.dependencies import Components, get_current_session
 from app.modules.auth.sessions import SessionRecord
 
@@ -51,11 +52,11 @@ def csrf_rejection_reason(supplied: str | None, record: SessionRecord | None) ->
     return None if tokens_match(supplied, record.csrf_token) else "invalid_token"
 
 
-async def verify_csrf(request: Request, components: Components) -> None:
+async def verify_csrf(request: Request, components: Components, db: SessionDep) -> None:
     """Reject unsafe requests whose `X-CSRF-Token` does not match the session's token."""
     if request.method not in UNSAFE_METHODS:
         return
-    current = await get_current_session(request, components)
+    current = await get_current_session(request, components, db)
     reason = csrf_rejection_reason(request.headers.get(CSRF_HEADER), current)
     if reason is not None:
         route = getattr(request.scope.get("route"), "path", "<unmatched>")

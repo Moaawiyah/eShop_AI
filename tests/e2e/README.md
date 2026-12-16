@@ -14,15 +14,29 @@ BASE_URL=http://127.0.0.1:3000 npm test
 
 | Path | Content |
 |---|---|
-| `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `browse`, `filters`, `product`, `compare`, `a11y`, `responsive`, `cart`, `wishlist`, `checkout`, `idempotency`, `concurrency`, `orders`, `account`, `commerce-pages`; back office (SHOP-046): `admin-products`, `admin-inventory`, `admin-orders`, `admin-audit`, `admin-accounts`, `admin-security`, `admin-a11y`, `admin-responsive` |
+| `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `browse`, `filters`, `product`, `compare`, `a11y`, `responsive`, `cart`, `wishlist`, `checkout`, `idempotency`, `concurrency`, `orders`, `account`, `commerce-pages`, `password-reset`; back office (SHOP-046): `admin-products`, `admin-inventory`, `admin-orders`, `admin-audit`, `admin-accounts`, `admin-security`, `admin-a11y`, `admin-responsive` |
 | `support/` | Fixtures (synthetic customer, discovered catalog facts), API helpers, axe scan, overflow, stock and card-field checks (`expectNoCardFields` is reused by the checkout specs) |
-| `compose.e2e.yaml` | Raises only registration and search limits; caps the back-off at 60 s |
+| `compose.e2e.yaml` | Raises the registration, search and password reset limits; caps the back-off at 60 s; enables notifications and the Mailpit catcher for `password-reset` (needs `NOTIFICATION_ENCRYPTION_KEY` in the env file, see below) |
 
 `support/commerce.ts` (API shoppers, cart and order helpers) and `support/checkout-ui.ts` (checkout form
 helpers) serve the commerce specs. They use only the eight cheapest in-stock products (random per test; re-seed a long-lived stack); `concurrency` drains one
 low-stock product per run and skips when none is left (re-run `python -m app.seed demo` to restore stock).
 Sign in through the API (`signedInPage`) unless sign-in is the subject: sign-ins are charged to a per-address
 limit up front, so never sign in many clients in parallel (`apiShoppers` signs in sequentially).
+
+## Password reset (SHOP-057)
+
+`password-reset` reads the reset email from Mailpit's HTTP API (`E2E_MAILPIT_URL`, default
+`http://127.0.0.1:8025`, the `MAIL_UI_PORT` of the stack; loopback only). The override turns notifications on for
+the backend and the worker and points the link at `E2E_FRONTEND_ORIGIN`; the Fernet sealing key is never in the
+repository: generate a throwaway one into the env file before starting the stack (Compose refuses to start
+without it):
+
+```bash
+sed -i "s|^NOTIFICATION_ENCRYPTION_KEY=.*|NOTIFICATION_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')|" "$E2E_ENV_FILE"
+```
+
+CI does the same in the "Create the environment file" step of the End-to-end job.
 
 ## Back-office specs (SHOP-046)
 

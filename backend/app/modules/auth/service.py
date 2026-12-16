@@ -131,11 +131,15 @@ class AuthService:
             and self._pending is not None
             and await self._mfa.repository.is_active(user.id)
         ):
-            pending = PendingSignIn(user.id, generation or 0, device)
+            pending = PendingSignIn(user.id, generation or 0, device, user.credential_version)
             security_event("mfa_challenge_issued", level=logging.INFO, user_id=user.id)
             return MfaChallenge(await self._pending.create(pending))
         session = await self._sessions.create(  # rotation
-            user_id=user.id, role=kind, generation=generation, device=device
+            user_id=user.id,
+            role=kind,
+            generation=generation,
+            credential_version=user.credential_version,  # of the row the password was verified on
+            device=device,
         )
         guest_hash: str | None = None
         if previous is not None:
@@ -176,8 +180,14 @@ class AuthService:
         revoked = await self._sessions.revoke_user(user.id)
         security_event("password_changed", account=account_ref(user.email))
         security_event("sessions_revoked", account=account_ref(user.email), count=revoked)
+        changed = await self._users.get_by_id(user.id)  # the committed credential version
+        if changed is None:
+            raise NotAuthenticatedError
         return await self._sessions.create(
-            user_id=user.id, role=await self._session_kind(user.id), device=device
+            user_id=user.id,
+            role=await self._session_kind(user.id),
+            credential_version=changed.credential_version,
+            device=device,
         )
 
     async def roles_of(self, user_id: int) -> frozenset[Role]:
