@@ -352,8 +352,8 @@ jobs:
             -v app_user="$POSTGRES_USER" -f - < database.sql
       - name: Lint the suites
         run: |
-          uv run ruff check --config pyproject.toml ../tests/ai
-          uv run ruff format --config pyproject.toml --check ../tests/ai
+          uv run ruff check ../tests/ai
+          uv run ruff format --check ../tests/ai
       - name: AI evaluation suites
         run: uv run pytest ../tests/ai -m ai_eval --durations=10
       - name: Upload the AI evaluation report
