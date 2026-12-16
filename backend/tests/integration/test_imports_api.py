@@ -81,6 +81,13 @@ async def test_catalog_managers_and_administrators_can_import(
         ("products.json", "application/json", GOOD, 415, "import_file_type_unsupported"),
         ("products.csv", "text/csv", b"", 415, "import_file_type_unsupported"),
         ("products.json", "application/json", b"[1, 2", 422, "invalid_import_file"),
+        (
+            "products.json",
+            "application/json",
+            b'[{"sku": ' + b"9" * 5000 + b"}]",
+            422,
+            "invalid_import_file",
+        ),
         ("products.csv", "text/csv", b"a,b\n\xff\xfe,1\n", 422, "invalid_import_file"),
         (
             "products.csv",
