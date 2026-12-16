@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "id": "fx-1005",
+      "name": "Fixture Keyboard",
+      "brand": "Typefix",
+      "category": "Accessories",
+      "price_cents": 5900,
+      "description": "Synthetic keyboard"
+    }
+  ],
+  "next_cursor": null
+}

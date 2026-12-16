@@ -1,0 +1,10 @@
+{
+  "items": [
+    {
+      "id": "fx-1005",
+      "price_cents": 5900,
+      "observed_at": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "next_cursor": null
+}

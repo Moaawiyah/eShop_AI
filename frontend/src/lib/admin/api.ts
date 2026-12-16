@@ -13,6 +13,7 @@ import type {
   CustomerDetail,
   ImportDryRun,
   ImportJob,
+  Job,
   ProductCreate,
   ProductStatusChange,
   ProductUpdate,
@@ -133,4 +134,13 @@ export const importsApi = {
     }),
   retry: (importId: number) =>
     browserApi.request<ImportJob>("POST", `${ADMIN}/imports/${importId}/retry`),
+};
+
+export const jobsApi = {
+  /** A new job linked to this one; the original stays in the history. */
+  retry: (jobId: number) =>
+    browserApi.request<Job>("POST", `${ADMIN}/jobs/${jobId}/retry`),
+  /** Removes a dead-lettered job from the queue view; the record is kept. */
+  discard: (jobId: number) =>
+    browserApi.request<Job>("POST", `${ADMIN}/jobs/${jobId}/discard`),
 };

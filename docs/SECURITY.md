@@ -233,8 +233,10 @@ fine-grained roles Catalog Manager, Order Manager and DevOps Operator (SHOP-049)
 | `orders.write` | Administrator, Order Manager | `POST /admin/orders/{order_number}/transitions` |
 | `customers.read` | Administrator, Order Manager (masked list and detail) | `GET /admin/customers`, `GET /admin/customers/{user_id}` |
 | `customers.write` | Administrator | `POST /admin/customers/{user_id}/disable` and `/enable` (a back-office target also needs `roles.manage`) |
-| `imports.read` | Administrator, Catalog Manager (PRD section 5 also gives DevOps Operator read access; deferred to the M7 operations pages) | `GET /admin/imports`, `/imports/{id}`, `/imports/{id}/errors`, `/imports/{id}/errors.csv` (SHOP-055) |
+| `imports.read` | Administrator, Catalog Manager (PRD section 5 also gives DevOps Operator read access; deferred to the M7 operations pages) | `GET /admin/imports`, `/imports/{id}`, `/imports/{id}/errors`, `/imports/{id}/errors.csv` (SHOP-055), `GET /admin/price-history` (SHOP-056; old and new price in cents, source, simulated flag) |
 | `imports.write` | Administrator, Catalog Manager | `POST /admin/imports/dry-runs`, `POST /admin/imports`, `POST /admin/imports/{id}/retry`; audited as `import.requested`, `import.confirmed`, `import.retried`, one entry each (a replay records none) |
+| `jobs.read` | Administrator, DevOps Operator (PRD section 5: DevOps reads job state) | `GET /admin/jobs`, `/jobs/dead-letter`, `/jobs/{id}` (SHOP-056): payloads, results and errors are shown redacted (secret-looking keys replaced, errors scrubbed again on output) |
+| `jobs.write` | Administrator | `POST /admin/jobs/{id}/retry`, `POST /admin/jobs/{id}/discard`; audited as `job.retry` and `job.discard`, one entry each (a replay or refusal records none); retrying an import job records `import.retried` instead (it creates the linked import record) |
 | `dashboard.read` | Administrator, Order Manager | `GET /admin/dashboard`, `GET /admin/analytics` (read-only, not audited) |
 | `ops.read`, `ops.ai` | DevOps Operator | none yet: reserved for M7 (operational dashboards) and M8 (DevOps AI) |
 
@@ -259,7 +261,7 @@ deleted; no hard-delete endpoint exists.
 | Administrator | all (`roles.manage`, `audit.read`, `customers.write` and everything below) | Full back office |
 | Catalog Manager | `catalog.read/write`, `inventory.read/write`, `imports.read/write`, `audit.read_own` | Products, categories, stock, product imports. Price tools arrive in M5 |
 | Order Manager | `orders.read/write`, `customers.read`, `catalog.read`, `inventory.read`, `dashboard.read`, `audit.read_own` | Order processing and support; no catalog or stock changes, cannot disable accounts |
-| DevOps Operator | `ops.read`, `ops.ai` | Operational dashboards (M7) and the DevOps AI (M8); both reserved, no route uses them yet |
+| DevOps Operator | `ops.read`, `ops.ai`, `jobs.read` | Read-only job history and dead-letter queue (SHOP-056); operational dashboards (M7) and the DevOps AI (M8) are reserved, no route uses `ops.*` yet |
 
 A user may hold several roles and gets the union. The administrator-only rules
 (role grants and revokes, `/admin/users`, disabling any account, the full audit
@@ -521,6 +523,16 @@ Implementation notes (SHOP-033):
   for idempotent methods; the backend test suite blocks outbound sockets.
 - Responses are untrusted: validated with Pydantic, size-limited, and
   output-encoded when displayed.
+- **External product sources (SHOP-058, implemented for the local fixture only):** the
+  `fixture_source` adapter is off by default; enabling it needs the feature flag, the provider list,
+  an enabled Gatekeeper policy, the host allow-list and the explicit
+  `INTEGRATION_ALLOW_LOOPBACK_HTTP` opt-in (loopback http; start-up refuses it in staging/production
+  or next to a non-loopback allowed host). Pages are cached in Redis (`eshop:cache:`, TTL) only after
+  strict validation (`application/json`, size cap, unknown fields/floats/oversized pages/duplicate
+  ids/repeating cursors rejected, bounded page count); a cache hit sends no request and charges no
+  quota; quota or flag denials send nothing; `Retry-After` is honoured within the retry budget and
+  surfaced clamped. The fixture server binds `127.0.0.1` only. No real provider is registered
+  (ADR-0017 needs owner approval first). Page: [fixture-source](integrations/fixture-source.md).
 - Provider credentials have the narrowest scope offered, are read from
   configuration or managed secrets, and are never logged.
 - External data sources must be authorized (NFR-COST-007, UD-03); terms,

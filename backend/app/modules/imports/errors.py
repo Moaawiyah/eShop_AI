@@ -57,3 +57,30 @@ class ImportNotRetryableError(AppError):
 
     def __init__(self) -> None:
         super().__init__("Only a failed or partially succeeded import can be retried.")
+
+
+class JobNotFoundError(AppError):
+    status_code = 404
+    code = "job_not_found"
+    title = "Job not found"
+
+    def __init__(self) -> None:
+        super().__init__("The job does not exist.")
+
+
+class JobNotRetryableError(AppError):
+    status_code = 409
+    code = "job_not_retryable"
+    title = "Job cannot be retried"
+
+    def __init__(self) -> None:
+        super().__init__("Only a failed or partially succeeded job can be retried.")
+
+
+class JobNotDiscardableError(AppError):
+    status_code = 409
+    code = "job_not_discardable"
+    title = "Job cannot be discarded"
+
+    def __init__(self) -> None:
+        super().__init__("Only a job in the dead-letter queue can be discarded.")
