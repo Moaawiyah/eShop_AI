@@ -26,6 +26,9 @@ Architecture Decision Records (ADRs) live in [`docs/adr/`](adr/). Use the
 | [ADR-0017](adr/0017-product-data-sources.md) | Product data sources for import and synchronization | Accepted | 2026-12-16 |
 | [ADR-0018](adr/0018-product-image-storage.md) | Product image storage and safe image ingestion | Accepted | 2026-12-16 |
 | [ADR-0019](adr/0019-local-mail-catcher.md) | Local mail catcher (Mailpit) | Accepted | 2026-12-16 |
+| [ADR-0020](adr/0020-llm-provider-strategy-and-token-budget.md) | LLM provider strategy, SDK choice and token budget (UD-06) | Accepted (deciders: Project owner, M6 scope pre-authorized; confirmation at M6 acceptance) | 2026-12-16 |
+| [ADR-0021](adr/0021-mcp-transport-and-exposure.md) | MCP transport and exposure (UD-10) | Accepted (deciders: Project owner, M6 scope pre-authorized; confirmation at M6 acceptance) | 2026-12-16 |
+| [ADR-0022](adr/0022-ai-assistant-runtime-safety.md) | AI assistant runtime: conversation state, privacy, prompt-injection defences and streaming | Accepted (deciders: Project owner, M6 scope pre-authorized; confirmation at M6 acceptance) | 2026-12-16 |
 
 The project owner accepted ADR-0016 to ADR-0019 with the conditional M5
 acceptance on 2026-12-16.
@@ -33,16 +36,14 @@ acceptance on 2026-12-16.
 ## Pending Decisions
 
 Unresolved decisions are tracked in PRD section 20.3 and become ADRs when
-they are made.
+they are made. Decided: UD-06 (ADR-0020) and UD-10 (ADR-0021), SHOP-064.
 
 | PRD ID | Decision | Decided in |
 |---|---|---|
 | UD-01 | AWS container platform | SHOP-093 |
 | UD-02 | Frontend hosting model | SHOP-093 |
 | UD-05 | Monthly AWS budget ceiling | Before cloud deployment |
-| UD-06 | LLM providers and daily token budget | SHOP-064 |
 | UD-09 | Cloud object storage for images (local storage decided in ADR-0018) | SHOP-093 |
-| UD-10 | MCP transport and external exposure | SHOP-064 |
 | UD-11 | Repository visibility | Public, verified 2026-11-25 (SHOP-006); recorded in SHOP-008 |
 | UD-12 | Load-testing tool (end-to-end tool decided in ADR-0013) | SHOP-081 |
 

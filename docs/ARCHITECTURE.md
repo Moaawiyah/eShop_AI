@@ -729,10 +729,10 @@ Status: **Approved** ([ADR-0003](adr/0003-internal-sdk-and-provider-abstraction.
 | `http` | shared client, request with policy | one client per application | transport stub | HTTP client library (`httpx2`) | Implemented (SHOP-053) |
 | `product_data` | `fetch_products`, `fetch_prices`, `parse_file` | CSV/JSON files, demo dataset, external sources | fixture-backed | provider SDK where official | CSV/JSON and simulator approved; external sources off by default ([ADR-0017](adr/0017-product-data-sources.md)). `external/` HTTP source base (Redis cache, strict validation, `Retry-After`) and the local `fixture_source` adapter implemented (SHOP-058, [page](integrations/fixture-source.md)); no real provider registered |
 | `storage` | `put_object`, `get_url`, `delete_object`, `exists`, `read_object` | local filesystem, S3-compatible | in-memory | AWS SDK for Python for S3 | Local filesystem approved ([ADR-0018](adr/0018-product-image-storage.md)); S3 deferred (UD-09, SHOP-093). Remote image ingestion (SHOP-062, implemented, off by default): `storage/ingest.py` fetches through a dedicated `HttpClient` (own `IMAGE_INGEST_ALLOWED_HOSTS` SSRF list, Gatekeeper provider `image_ingest`, response cap = `IMAGE_MAX_BYTES`), checks magic bytes, `storage/images.py` re-encodes with Pillow under a pixel cap (metadata dropped) and stores under `products/<id>/<sha256>.<ext>`; the worker-only `ingest_image` job (`modules/imports/images.py`) records licence, attribution, source URL, fetch time and hashes on `product_images` (migration 0021) and is idempotent per (product, source URL hash); `GET /api/v1/media/{key}` serves stored files read-only with `nosniff` and immutable caching (the `media-data` Compose volume is read-write in the worker, read-only in the backend) |
-| `llm` | `generate_structured`, `generate_text`, token accounting | provider adapters | deterministic mock | provider SDKs or framework chat-model integrations (UD-06) | Approved interface; provider deferred |
+| `llm` | `generate_structured`, `generate_text`, token accounting | provider adapters | deterministic mock | official `anthropic` SDK on the guarded `httpx2` transport, one adapter module (ADR-0020) | Approved interface; mock default; Anthropic adapter planned (SHOP-065), disabled by default |
 | `aws` | narrow helpers only when deployed | S3, optional metrics | stubs | AWS SDK for Python | Deferred (M9/M10) |
 | `jira` | `create_issue_draft`, `submit_issue` (approval) | Jira REST API via shared client | recorder | REST API unless an official SDK is confirmed | Proposed, M11 |
-| `mcp` | tool registry, invoke tool with caller context | in-process tool server | in-process | official MCP Python SDK | Approved, M6; transport deferred (UD-10) |
+| `mcp` | tool registry, invoke tool with caller context | in-process tool server | in-process | official MCP Python SDK | Approved, M6; in-process, stdio local-only for public tools, HTTP deferred (ADR-0021) |
 
 ### 4.2 Cross-Cutting Behaviour
 
@@ -1566,8 +1566,10 @@ asserts that an orders index is used.
 
 ## 9. AI and MCP Architecture
 
-Status: **Approved** approach ([ADR-0002](adr/0002-ai-inside-backend.md)); provider and
-transport choices **Deferred** (UD-06, UD-10, SHOP-064).
+Status: **Approved** approach ([ADR-0002](adr/0002-ai-inside-backend.md)); provider strategy
+and budget decided in [ADR-0020](adr/0020-llm-provider-strategy-and-token-budget.md) (UD-06),
+MCP transport in [ADR-0021](adr/0021-mcp-transport-and-exposure.md) (UD-10); implementation
+is M6 (SHOP-065 onwards).
 
 ### 9.1 Components
 
@@ -1601,7 +1603,7 @@ transport choices **Deferred** (UD-06, UD-10, SHOP-064).
 | Request timeout | LLM port | 30 seconds (NFR-AI-012) |
 | Output tokens | LLM port | 800 (NFR-AI-013) |
 | Requests per session per hour | Gatekeeper | 30 (NFR-AI-014) |
-| Daily token budget | Gatekeeper | Owner-defined (UD-06) |
+| Daily token budget | Gatekeeper | `AI_TOKENS_PER_DAY` (200,000); real providers: `AI_REAL_PROVIDER_TOKENS_PER_DAY`, default 0 (ADR-0020) |
 
 All limits are configurable and validated at start-up (NFR-AI-017).
 
@@ -1639,7 +1641,7 @@ write access). Both reach data only through backend services.
   pipeline (validation, grounding, tool authorization, fallbacks), not
   model quality.
 - Real-provider evaluation runs manually and only with approved budgets
-  (SHOP-074).
+  (SHOP-074, excluded until the owner approves paid usage, ADR-0020).
 
 ## 10. DevOps Architecture
 
