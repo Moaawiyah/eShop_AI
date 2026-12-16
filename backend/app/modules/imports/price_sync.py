@@ -1,6 +1,7 @@
 """The `price_sync` job (SHOP-059, FR-IMP-010..013, FR-PLAT-008, AW-04).
 
-One run reprices the draft and active (not archived) products of one slot from the price source
+One run reprices the products of one slot in the configured statuses
+(`PRICE_SYNC_PRODUCT_STATUSES`, active only by default; archived never) from the price source
 (the seeded simulator: internal, deterministic, labelled simulated, no network call, so no
 Gatekeeper check).
 
@@ -68,12 +69,14 @@ class PriceSyncRunner:
         *,
         threshold_percent: int,
         sources: Sequence[str],
+        statuses: Sequence[str] = ("active",),
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._sessions = sessions
         self._factory = factory
         self._threshold = threshold_percent
         self._sources = sources
+        self._statuses = statuses
         self._clock = clock
 
     async def run(
@@ -97,7 +100,7 @@ class PriceSyncRunner:
             ).scalar_one_or_none()
             if run_id is None:
                 return JobResult(summary={"already_ran": True})
-            catalog = CatalogPriceSync(session)
+            catalog = CatalogPriceSync(session, self._statuses)
             current = await catalog.prices(self._sources)
             source = self._factory(
                 slot, [PriceRecord(external_id=p.sku, price_cents=p.price_cents) for p in current]

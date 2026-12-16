@@ -81,6 +81,7 @@ def build_registry(
         lambda slot, baseline: SimulatedPriceSource(settings.price_simulator_seed, slot, baseline),
         threshold_percent=settings.price_sync_threshold_percent,
         sources=settings.price_sync_source_list,
+        statuses=settings.price_sync_status_list,
     )
     registry.register(JOB_PRICE_SYNC, price_sync_handler(runner, database.sessions))
     registry.register(
