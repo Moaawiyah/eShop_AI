@@ -1,0 +1,42 @@
+"""In-memory storage mock: the default adapter for tests and local development."""
+
+from __future__ import annotations
+
+import hashlib
+
+from app.integrations.errors import InvalidRequest
+from app.integrations.storage.keys import content_type_matches, validate_key
+from app.integrations.storage.port import StoredObject
+
+
+class MemoryStorage:
+    name = "storage_memory"
+
+    def __init__(
+        self, *, max_object_bytes: int = 5 * 1024 * 1024, url_prefix: str = "/media"
+    ) -> None:
+        self._max = max_object_bytes
+        self._prefix = url_prefix.rstrip("/")
+        self.objects: dict[str, tuple[bytes, str]] = {}
+
+    async def put_object(self, key: str, data: bytes, content_type: str) -> StoredObject:
+        validate_key(key)
+        if not content_type_matches(key, content_type):
+            raise InvalidRequest(
+                "content type does not match key", provider=self.name, operation="put_object"
+            )
+        if not data or len(data) > self._max:
+            raise InvalidRequest(
+                "object is empty or too large", provider=self.name, operation="put_object"
+            )
+        self.objects[key] = (data, content_type)
+        return StoredObject(key, len(data), content_type, hashlib.sha256(data).hexdigest())
+
+    def get_url(self, key: str) -> str:
+        return f"{self._prefix}/{validate_key(key)}"
+
+    async def delete_object(self, key: str) -> bool:
+        return self.objects.pop(validate_key(key), None) is not None
+
+    async def exists(self, key: str) -> bool:
+        return validate_key(key) in self.objects

@@ -1,0 +1,4 @@
+external_id,name,brand,category,price_cents
+ok-1,Good,Brand,Cat,100
+bad-1,Bad price,Brand,Cat,not-a-number
+short-row,Only,two

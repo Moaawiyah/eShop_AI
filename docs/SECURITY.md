@@ -86,7 +86,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-06 | Overselling through concurrent checkouts | TB-3 | Medium | Medium | Single-transaction stock decrement with rows locked `FOR UPDATE` in ascending product order (FR-CHK-007) | Implemented, SHOP-037 (AC-015: 50 concurrent buyers, 10 units, 10 paid orders) |
 | T-07 | SQL injection | TB-3 | Low | High | SQLAlchemy parameterized queries only | Planned, SHOP-023 |
 | T-08 | Stored XSS through imported product data or reviews | TB-1, TB-4 | Medium | High | Validation, output encoding, no raw HTML | Planned, SHOP-026, SHOP-055 |
-| T-09 | SSRF through external source URLs or image fetching | TB-4 | Low | High | Host allow-list, private range blocking (NFR-SEC-017) | Planned, SHOP-053, SHOP-062 |
+| T-09 | SSRF through external source URLs or image fetching | TB-4 | Low | High | Host allow-list, private range blocking (NFR-SEC-017) | SDK guard implemented (SHOP-053): https only, exact host allow-list (empty by default), public addresses only, connect pinned to the validated IP, per-hop redirect checks, response size cap, external calls denied by default; image fetching planned, SHOP-062 |
 | T-10 | Direct or indirect prompt injection | TB-5 | High | Medium | Instruction/data separation, tool allow-list, output validation | Planned, SHOP-066 to SHOP-069 |
 | T-11 | Personal data or secrets sent to an LLM | TB-5 | Medium | High | No personal data in prompts; redaction for DevOps AI | Planned, SHOP-065, M11 |
 | T-12 | AI cost abuse | TB-5 | Medium | Medium | Gatekeeper budgets, per-session limits, mock default | Planned, SHOP-054 |
@@ -471,13 +471,19 @@ Implementation notes (SHOP-033):
 
 ## 10. External Integrations and the Internal SDK
 
-**Status: Planned** (SHOP-053; [ADR-0003](adr/0003-internal-sdk-and-provider-abstraction.md)).
+**Status: Implemented** (SHOP-053; [ADR-0003](adr/0003-internal-sdk-and-provider-abstraction.md)).
 
 - All outbound calls go through `backend/app/integrations/` and the shared
   HTTP client with explicit timeouts and connection limits.
 - **SSRF:** destination hosts come from a configured allow-list; resolved
   addresses in private, loopback, link-local and metadata ranges are
   blocked; redirects are re-validated; response sizes are limited.
+- **Implemented controls (SHOP-053):** external calls are denied by default
+  (flag, provider list and host allow-list must all be set); https only, no
+  URL credentials, exact host match, public addresses only, connect pinned to
+  the validated IP, at most 3 redirects each re-validated, response size cap
+  streamed, no proxy from the environment, generic `User-Agent`, retries only
+  for idempotent methods; the backend test suite blocks outbound sockets.
 - Responses are untrusted: validated with Pydantic, size-limited, and
   output-encoded when displayed.
 - Provider credentials have the narrowest scope offered, are read from

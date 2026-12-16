@@ -1,0 +1,7 @@
+{
+  "products": [
+    {"external_id": "fx-1", "name": "Fixture Laptop 15", "brand": "Fixbrand", "category": "Laptops", "price_cents": 129900, "description": "Synthetic laptop", "sku": "FXL-15", "gtin": "4006381333931", "mpn": "FL-15"},
+    {"external_id": "fx-2", "name": "Fixture Phone, Pro", "brand": "Fixbrand", "category": "Phones", "price_cents": 69900, "description": "Line one\nline two", "mpn": "FP-PRO"},
+    {"external_id": "fx-3", "name": "Fixture Cable", "brand": "Cablemock", "category": "Accessories", "price_cents": 1299}
+  ]
+}
