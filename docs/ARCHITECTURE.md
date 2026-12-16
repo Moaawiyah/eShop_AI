@@ -1569,7 +1569,7 @@ asserts that an orders index is used.
 Status: **Approved** approach ([ADR-0002](adr/0002-ai-inside-backend.md)); provider strategy
 and budget decided in [ADR-0020](adr/0020-llm-provider-strategy-and-token-budget.md) (UD-06),
 MCP transport in [ADR-0021](adr/0021-mcp-transport-and-exposure.md) (UD-10); implementation
-is M6 (SHOP-065 onwards).
+is M6 (SHOP-065 onwards; SHOP-065 to SHOP-067 implemented).
 
 ### 9.1 Components
 
@@ -1590,7 +1590,9 @@ execution or stock words cannot be registered), `ToolRegistry` (`register`, `all
 call cap), `ToolAuditLog` (outcome per attempt, no arguments), the output sanitizer and bounds,
 and `server.py` (the only importer of the `mcp` SDK; builds a low-level server from a registry).
 `modules/ai/tools/` defines the five tools and `modules/ai/bootstrap.py` builds a registry per
-session; the application router and bootstrap do not use it yet (SHOP-067).
+session; the assistant graph calls it deterministically (9.1.2). `search_products` also accepts up to
+three mandatory attribute filters (`attributes`: key with minimum, maximum or values), checked by the
+catalog against the category schema.
 
 | Tool | Data source (public interface only) | Output bounds |
 |---|---|---|
@@ -1608,6 +1610,76 @@ re-validated against the output model; availability is a three-value `Literal` a
 model has a stock field. Product text carries `untrusted_text: true` because the public
 catalog interfaces do not expose the `source` column. `inventory.get_stock_levels` and `ops.*`
 are not registered.
+
+#### 9.1.2 Shopping assistant graph (SHOP-067, implemented)
+
+`POST /api/v1/assistant/messages` (`assistant_send_message`) and `DELETE
+/api/v1/assistant/conversations/{id}` (`assistant_reset_conversation`) sit under the CSRF-protected
+`api_router`. `AssistantService` (`modules/ai/service.py`) runs one turn: configured length (422),
+rate limits (429 with `Retry-After`: per session, per client IP through the trusted-proxy-aware
+resolution, and a global per-minute ceiling), the feature flag, the conversation (404 when unknown,
+expired or another session's), then the LangGraph `StateGraph` (core only, no chat models, no
+checkpointer, `recursion_limit` 25):
+
+```mermaid
+flowchart TD
+  START([start]) --> guard
+  guard -->|refusal classifier hit| refuse
+  guard --> parse_intent
+  parse_intent --> route
+  route -->|recommend| search --> rank
+  rank -->|candidates| explain
+  rank -->|none| no_match
+  route -->|compare| compare
+  compare -->|2 to 4 products| validate_grounding
+  compare -->|fewer| no_match
+  route -->|explain_spec| explain_spec
+  route -->|refuse| refuse
+  explain --> validate_grounding
+  explain_spec --> validate_grounding
+  refuse --> validate_grounding
+  no_match --> validate_grounding
+  validate_grounding --> compose --> END([end])
+```
+
+- The model returns only `Intent` and `Explanation` (Pydantic, validated by the port, one retry).
+  It never chooses tools, arguments or products. Budgets must be written by the shopper; brands must
+  be named by the shopper; categories and attribute keys must exist; follow-ups ("cheaper", "more
+  RAM", "compare the first two") use the stored state.
+- Catalog data comes only from registry tool calls (`list_categories`, `search_products`,
+  `compare_products`) under a `TurnCounter`; ranking is code (`ranking.py`): budget and attributes
+  are hard filters, out-of-stock products are never recommended, ties break by rating, count, price
+  and product ID. Specification questions use the static glossary before the model. Comparisons
+  are limited to four products with a notice.
+- `validate_grounding`: cards are re-read from this turn's live tool results (unknown, inactive or
+  over-budget products dropped); model text containing currency amounts, stock quantities, URLs,
+  markup, identifiers, the canary or the name of a product that is not shown is regenerated once, then
+  replaced by a template. Reasons are validated per product with template fallback.
+- State: Redis `eshop:ai:conv:<sha256(session:id)>`, redacted text only, last `AI_HISTORY_TURNS`
+  exchanges, idle TTL 30 min and absolute 24 h (injected clock), reset endpoint, erased on sign-out
+  and when a guest session is replaced at sign-in. Redis down: keyword fallback.
+- Degradation (`mode=keyword_fallback`, `fallback_reason`, notice): flag off (`ai_disabled`),
+  provider denied or down (`provider_unavailable`), Gatekeeper token or spend budget (`budget_exhausted`),
+  provider or whole-turn timeout (`timeout`; whole turn is four times `AI_REQUEST_TIMEOUT_SECONDS`),
+  invalid output after the retry (`invalid_output`), provider 429 (`rate_limited`), tool-call cap
+  (`budget_exhausted`). Cards then come from the keyword search; storefront browsing is unaffected.
+- Limits at defaults: 2,000 characters, 5 tool calls per turn, 30 s per provider call, 800 output
+  tokens, 10 history turns, 30 messages per session and 120 per IP per hour, 600 per minute overall.
+
+- Token estimate per provider call (reserved before the call, settled to actual usage): input
+  `bytes / 3 + 1 + 64 + 8 * messages + schema JSON bytes / 3`, plus `AI_MAX_OUTPUT_TOKENS`. With the
+  mock and defaults an intent call reserves about 1,800 tokens (1,000 input + 800 output), an
+  explanation call about 1,550; the worst case (2,000-character message plus 2,400 characters of
+  history) is about 3,300, below the default `AI_TOKENS_PER_REQUEST` of 4,000. A normal turn makes
+  at most three provider calls (intent, explanation, one regeneration); each structured call retries
+  invalid output at most once (two attempts) inside the port and then degrades to the fallback.
+- Rate limits are charged in stages: session and client IP first, the global per-minute ceiling only for
+  requests those allowed, so a flooding client cannot exhaust it for others; limited requests never
+  reach the Gatekeeper token reservations.
+- Test seams: `app.state.tool_audit` (one shared `ToolAuditLog`, `.records` and `.denied`),
+  `app.modules.ai.prompts.SYSTEM_PROMPT` and `CANARY` (also `app.state.assistant.canary`), the LLM read per
+  request from `app.state.integrations.llm`, and `app.state.assistant_observer` (a callable receiving the
+  metadata-only `TurnMeta` of each turn).
 
 ### 9.2 Grounding and Recommendations
 
@@ -1630,7 +1702,9 @@ are not registered.
 | Tool calls per turn | Graph runtime | 5 (NFR-AI-011) |
 | Request timeout | LLM port | 30 seconds (NFR-AI-012) |
 | Output tokens | LLM port | 800 (NFR-AI-013) |
-| Requests per session per hour | Gatekeeper | 30 (NFR-AI-014) |
+| Requests per session per hour | Inbound rate limiter | 30 (NFR-AI-014) |
+| Requests per client IP per hour; all clients per minute | Inbound rate limiter | 120; 600 (SHOP-067: guests cannot rotate sessions around the limit) |
+| Conversation lifetime | Conversation store | 30 minutes idle, 24 hours absolute (`AI_CONVERSATION_*`) |
 | Daily token budget | Gatekeeper | `AI_TOKENS_PER_DAY` (200,000); real providers: `AI_REAL_PROVIDER_TOKENS_PER_DAY`, default 0 (ADR-0020) |
 
 All limits are configurable and validated at start-up (NFR-AI-017).

@@ -12,6 +12,7 @@ from app.core.errors import AppError
 from app.integrations.mcp import ToolFailedError
 from app.modules.ai.tools import mapping
 from app.modules.ai.tools.schemas import (
+    AttributeFilterInput,
     AvailabilityItem,
     CategoryEntry,
     CompareProductsInput,
@@ -52,6 +53,23 @@ def safe[I, O](handler: Callable[[I], Awaitable[O]]) -> Callable[[I], Awaitable[
     return wrapper
 
 
+def _number(value: float) -> str:
+    return f"{value:.6f}".rstrip("0").rstrip(".")
+
+
+def attribute_params(filters: list[AttributeFilterInput]) -> dict[str, str | list[str]]:
+    """The catalog's `attr.<key>`, `attr.<key>.min` and `.max` parameters (values stay strings)."""
+    params: dict[str, str | list[str]] = {}
+    for item in filters:
+        if item.values:
+            params[f"attr.{item.key}"] = list(item.values)
+        if item.minimum is not None:
+            params[f"attr.{item.key}.min"] = _number(item.minimum)
+        if item.maximum is not None:
+            params[f"attr.{item.key}.max"] = _number(item.maximum)
+    return params
+
+
 class CatalogTools:
     def __init__(
         self, catalog: CatalogService, inventory: InventoryService, search: ProductSearch
@@ -59,16 +77,19 @@ class CatalogTools:
         self._catalog, self._inventory, self._search = catalog, inventory, search
 
     async def search_products(self, args: SearchProductsInput) -> SearchProductsOutput:
-        params = ProductListParams(
-            q=args.query,
-            category=args.category,
-            brand=args.brands,
-            price_min_cents=args.price_min_cents,
-            price_max_cents=args.price_max_cents,
-            availability=args.availability,
-            sort=args.sort,
-            page=args.page,
-            page_size=args.page_size,
+        params = ProductListParams.model_validate(
+            {
+                "q": args.query,
+                "category": args.category,
+                "brand": args.brands,
+                "price_min_cents": args.price_min_cents,
+                "price_max_cents": args.price_max_cents,
+                "availability": args.availability,
+                "sort": args.sort,
+                "page": args.page,
+                "page_size": args.page_size,
+                **attribute_params(args.attributes),
+            }
         )
         result = await self._search.run(params)
         page = result.pagination
