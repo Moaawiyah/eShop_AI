@@ -87,7 +87,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-07 | SQL injection | TB-3 | Low | High | SQLAlchemy parameterized queries only | Planned, SHOP-023 |
 | T-08 | Stored XSS through imported product data or reviews | TB-1, TB-4 | Medium | High | Validation, output encoding, no raw HTML | Planned, SHOP-026, SHOP-055 |
 | T-09 | SSRF through external source URLs or image fetching | TB-4 | Low | High | Host allow-list, private range blocking (NFR-SEC-017) | SDK guard implemented (SHOP-053): https only, exact host allow-list (empty by default), public addresses only, connect pinned to the validated IP, per-hop redirect checks, response size cap, external calls denied by default; image fetching implemented (SHOP-062, off by default, worker-only): own host allow-list, SSRF-checked streamed fetch with 5 MB cap, magic-byte check, pixel cap, Pillow re-encode that strips EXIF/ICC/comments, content-hash server-generated keys, licence allow-list, read-only streamed and rate-limited `/api/v1/media` with `nosniff`; the external source response cap aborts the stream at the cap; concurrency slots are released by token (the caller's own slot); tested only against the local fixture server |
-| T-10 | Direct or indirect prompt injection | TB-5 | High | Medium | Instruction/data separation, tool allow-list, output validation | Planned, SHOP-066 to SHOP-069 |
+| T-10 | Direct or indirect prompt injection | TB-5 | High | Medium | Instruction/data separation, tool allow-list, output validation | Tool authorization and output sanitizing implemented (SHOP-066); graph and suites planned, SHOP-067 to SHOP-069 |
 | T-11 | Personal data or secrets sent to an LLM | TB-5 | Medium | High | No personal data in prompts; redaction for DevOps AI | LLM port and Anthropic adapter implemented (SHOP-065, adapter disabled by default): the key is a `SecretStr` passed explicitly (never read from the SDK environment fallbacks), never in logs, reprs or errors (redaction test), the adapter refuses to start when `ANTHROPIC_CUSTOM_HEADERS` is set, the SDK logger is pinned to WARNING because it logs request bodies at DEBUG, `base_url` is a constant on an SSRF-guarded transport with a response cap, and no tools, tool choice or prefill are ever sent; prompt redaction and the assistant itself follow in SHOP-067; DevOps AI redaction M11 |
 | T-12 | AI cost abuse | TB-5 | Medium | Medium | Gatekeeper budgets, per-session limits, mock default | Outbound quotas, spending and concurrency limits and AI token budgets enforced, fail closed, denials logged as `gatekeeper_denied` events (SHOP-054); the LLM wrapper (SHOP-065) reserves tokens and cents atomically before every provider call and fails closed (charges reported usage or the reserved estimate once a request may have been billed; releases only calls that never reached the provider), concurrency-tested; assistant integration in SHOP-067 |
 | T-13 | Secret committed to Git | Repository | Medium | High | `.gitignore`, Gitleaks in CI, review | Implemented (`.gitignore`; Gitleaks, SHOP-018) |
@@ -575,8 +575,8 @@ Implementation notes (SHOP-033):
 
 ## 12. MCP Tool Authorization
 
-**Status: Planned** (SHOP-066). Transport and external exposure are
-**Deferred** (UD-10).
+**Status: Implemented** (SHOP-066: registry and five catalog tools, in-process).
+External exposure is stdio-only and optional (SHOP-073, ADR-0021); HTTP is deferred.
 
 - Tools are read-only and listed in PRD section 10.3; each assistant has
   an explicit allow-list.
@@ -584,6 +584,14 @@ Implementation notes (SHOP-033):
   permissions and authorized on the server independently of the model
   (FR-AI-020).
 - Tool arguments and results are schema-validated and size-limited.
+  Implemented in `integrations/mcp/registry.py`: input models forbid extra fields (slug
+  pattern, 2 to 4 compare items, page-size and query caps); every call checks the assistant
+  allow-list and the caller's scope (a caller kind cannot hold a higher scope); outputs are
+  sanitized, length-capped and re-validated; failures return fixed safe messages; each attempt
+  is audited without arguments; the `ai_tool_denied` event carries only the assistant, the
+  registered tool name (or `unregistered`), the reason and the caller kind.
+- Only the five public catalog tools exist; names with write, execution or stock words cannot
+  be registered, and `inventory.get_stock_levels` and `ops.*` are not registered.
 - Tools never expose database credentials, raw SQL, shell access or write
   operations (FR-AI-021).
 - Denied tool calls are logged as security events (NFR-SEC-019).
