@@ -60,6 +60,14 @@ export function SignInForm({ next }: { next: string }) {
         autoComplete="current-password"
         error={failure?.fields.password}
       />
+      <p className="text-sm">
+        <Link
+          href="/forgot-password"
+          className="font-medium text-primary underline underline-offset-4"
+        >
+          Forgot your password?
+        </Link>
+      </p>
       <Button
         type="submit"
         size="lg"
