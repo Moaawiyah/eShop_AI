@@ -12,7 +12,7 @@ export function FallbackBanner({
   notice,
   query,
 }: {
-  notice: string | null;
+  notice?: string | null;
   query: string;
 }) {
   const term = query.trim().slice(0, MAX_QUERY);

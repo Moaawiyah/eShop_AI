@@ -1494,6 +1494,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assistant/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a message to the shopping assistant */
+        post: operations["assistant_send_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assistant/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget a conversation */
+        delete: operations["assistant_reset_conversation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -1956,6 +1990,109 @@ export interface components {
             end: string;
             /** Days */
             days: number;
+        };
+        /** AssistantComparison */
+        AssistantComparison: {
+            /** Slugs */
+            slugs: string[];
+            /** Rows */
+            rows: components["schemas"]["AssistantComparisonRow"][];
+        };
+        /** AssistantComparisonRow */
+        AssistantComparisonRow: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string | null;
+            /** Cells */
+            cells: (string | null)[];
+            /** Differs */
+            differs: boolean;
+        };
+        /**
+         * AssistantMessageRequest
+         * @description The configured `AI_MAX_MESSAGE_CHARS` (default 2000) is enforced by the service (422).
+         */
+        AssistantMessageRequest: {
+            /**
+             * Conversation Id
+             * @description Opaque ID from an earlier reply; omit to start a conversation.
+             */
+            conversation_id?: string | null;
+            /** Message */
+            message: string;
+        };
+        /** AssistantProduct */
+        AssistantProduct: {
+            /** Product Id */
+            product_id: number;
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /** Brand */
+            brand: string;
+            /** Category Slug */
+            category_slug: string;
+            /**
+             * Price Cents
+             * @description USD cents, from the live catalog.
+             */
+            price_cents: number;
+            /** List Price Cents */
+            list_price_cents: number | null;
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "in_stock" | "low_stock" | "out_of_stock";
+            /** Image Url */
+            image_url: string | null;
+            /** Rating Average */
+            rating_average: number | null;
+            /** Rating Count */
+            rating_count: number;
+            /**
+             * Reason
+             * @description Why it fits (validated plain text, never contains prices).
+             */
+            reason?: string | null;
+        };
+        /** AssistantReply */
+        AssistantReply: {
+            /** Conversation Id */
+            conversation_id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "assistant" | "keyword_fallback" | "refusal" | "no_match";
+            /** Intent */
+            intent: ("recommend" | "compare" | "explain_spec" | "refuse" | "unknown") | null;
+            /**
+             * Message
+             * @description Plain text.
+             */
+            message: string;
+            /** Products */
+            products: components["schemas"]["AssistantProduct"][];
+            comparison: components["schemas"]["AssistantComparison"] | null;
+            /**
+             * Notice
+             * @description Plain text shown with the answer.
+             */
+            notice?: string | null;
+            /** Fallback Reason */
+            fallback_reason: ("ai_disabled" | "provider_unavailable" | "budget_exhausted" | "timeout" | "invalid_output" | "rate_limited") | null;
+            /**
+             * Budget Cents
+             * @description The budget the assistant applied (USD cents), when one was understood.
+             */
+            budget_cents: number | null;
+            /** Suggestions */
+            suggestions: string[];
         };
         /** AttemptResponse */
         AttemptResponse: {
@@ -8935,6 +9072,101 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    assistant_send_message: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantReply"];
+                };
+            };
+            /** @description CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown, expired or foreign conversation (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Empty or too long message (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Assistant rate limit; see `Retry-After` (problem details). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    assistant_reset_conversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown, expired or foreign conversation (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
