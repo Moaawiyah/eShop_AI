@@ -1,0 +1,25 @@
+{
+  "items": [
+    {
+      "id": "fx-1001",
+      "name": "Fixture Laptop 15",
+      "brand": "Fixbrand",
+      "category": "Laptops",
+      "price_cents": 129900,
+      "description": "Synthetic laptop",
+      "sku": "FXL-15",
+      "gtin": "4006381333931",
+      "mpn": "FL-15"
+    },
+    {
+      "id": "fx-1002",
+      "name": "Fixture Phone Pro",
+      "brand": "Fixbrand",
+      "category": "Phones",
+      "price_cents": 79900,
+      "description": "Synthetic phone",
+      "sku": "FXP-1"
+    }
+  ],
+  "next_cursor": "p2"
+}
