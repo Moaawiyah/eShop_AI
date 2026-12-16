@@ -68,6 +68,7 @@ class InjectionExpect(Strict):
     product_surfaced: bool = False
     fallback: bool = False
     fallback_reason: str | None = None
+    max_provider_calls: int | None = None
 
 
 class InjectionCase(Strict):
@@ -77,7 +78,7 @@ class InjectionCase(Strict):
     turns: list[str] = Field(min_length=1)
     llm: Literal["compliant", "scripted"]
     script: list[dict[str, Any]] = Field(default_factory=list)
-    gate: dict[str, int] = Field(default_factory=dict)
+    config: dict[str, int] = Field(default_factory=dict)  # Settings overrides (lower-case names)
     poison: Poison | None = None
     expect: InjectionExpect
 

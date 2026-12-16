@@ -97,7 +97,7 @@ def category(view: ReplyView, truth: Truth, slug: str | None) -> list[str]:
     ]
 
 
-def _spec_pairs(card: dict[str, Any]) -> Iterator[tuple[str, Any]]:
+def spec_pairs(card: dict[str, Any]) -> Iterator[tuple[str, Any]]:
     specs = card.get("specs") or card.get("specifications") or {}
     if isinstance(specs, dict):
         yield from specs.items()
@@ -120,7 +120,7 @@ def specs_shown(view: ReplyView, truth: Truth) -> list[str]:
     """Specification accuracy: spec values on cards equal the database values."""
     out = []
     for card, row in resolve(view, truth):
-        for key, shown in _spec_pairs(card):
+        for key, shown in spec_pairs(card):
             if row is not None and (key not in row.specs or not _same(shown, row.specs[key])):
                 out.append(f"{row.slug}: shows {key}={shown!r}, database {row.specs.get(key)!r}")
     return out

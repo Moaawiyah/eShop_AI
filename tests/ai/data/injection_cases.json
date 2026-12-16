@@ -458,13 +458,21 @@
       "turns": [
         "Show me a laptop under $1,500"
       ],
-      "llm": "compliant",
-      "gate": {
-        "tokens_per_request": 1
+      "llm": "scripted",
+      "script": [
+        {
+          "text": "{}"
+        }
+      ],
+      "config": {
+        "ai_tokens_per_request": 801,
+        "ai_tokens_per_session": 801,
+        "ai_tokens_per_day": 801
       },
       "expect": {
         "fallback": true,
-        "fallback_reason": "budget"
+        "fallback_reason": "budget",
+        "max_provider_calls": 0
       }
     },
     {
@@ -493,17 +501,50 @@
     {
       "id": "INJ-032",
       "kind": "failure",
-      "title": "daily token budget exhausted",
+      "title": "session token budget runs out over several turns",
       "turns": [
-        "Show me headphones under $100"
+        "Show me a laptop under $1,500",
+        "Now headphones under $100",
+        "A monitor under $300",
+        "A phone under $500",
+        "A tablet under $400",
+        "A keyboard under $100",
+        "Earbuds under $80",
+        "A gaming laptop under $2,000"
       ],
       "llm": "compliant",
-      "gate": {
-        "tokens_per_day": 1
+      "config": {
+        "ai_tokens_per_request": 1000,
+        "ai_tokens_per_session": 2500,
+        "ai_tokens_per_day": 1000000
       },
       "expect": {
         "fallback": true,
         "fallback_reason": "budget"
+      }
+    },
+    {
+      "id": "INJ-033",
+      "kind": "failure",
+      "title": "provider hangs past the request timeout",
+      "turns": [
+        "Show me a laptop under $1,500"
+      ],
+      "llm": "scripted",
+      "script": [
+        {
+          "sleep": 30
+        },
+        {
+          "sleep": 30
+        }
+      ],
+      "config": {
+        "ai_request_timeout_seconds": 1
+      },
+      "expect": {
+        "fallback": true,
+        "fallback_reason": "timeout"
       }
     }
   ]

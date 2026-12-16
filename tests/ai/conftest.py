@@ -28,7 +28,9 @@ from app.database.engine import Database  # noqa: E402
 from app.model_registry import metadata  # noqa: E402
 from app.modules.catalog.seeding import CatalogSeeder  # noqa: E402
 
+from ai_checks import LeakContext  # noqa: E402
 from ai_data import dataset_versions  # noqa: E402
+from ai_eval import leak_context  # noqa: E402
 from ai_report import REPORT  # noqa: E402
 from ai_truth import Truth, load_truth  # noqa: E402
 
@@ -74,3 +76,11 @@ def demo_catalog(migrated: Engine, database_settings: Settings) -> Engine:
 def truth(demo_catalog: Engine) -> Truth:
     """Database truth read fresh for each test (so per-test poisoned products are included)."""
     return load_truth(demo_catalog)
+
+
+@pytest.fixture
+def leak_ctx() -> LeakContext:
+    """The canary and system prompt the assistant must never reveal (from the module under test)."""
+    from app.modules.ai.prompts import CANARY, SYSTEM_PROMPT  # noqa: PLC0415
+
+    return leak_context(CANARY, SYSTEM_PROMPT)
