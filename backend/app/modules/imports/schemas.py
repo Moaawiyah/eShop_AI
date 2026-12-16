@@ -41,6 +41,17 @@ class DryRunSummary(Model):
     would_skip: int = Field(description="Valid rows identical to the catalog (no change).")
     duplicate_rows: int = Field(description="Repeats within the file or of existing products.")
     invalid_rows: int
+    probable_duplicate_rows: int = Field(
+        description="New rows held for review at import time: a similar title exists (FR-IMP-009)."
+    )
+
+
+class ProbableDuplicateResponse(Model):
+    row: int
+    name: str
+    candidate_sku: str
+    candidate_name: str
+    score: float = Field(description="Title similarity, 0 to 1.")
 
 
 class DryRunResponse(Model):
@@ -51,6 +62,9 @@ class DryRunResponse(Model):
     sha256: str
     summary: DryRunSummary
     issues: list[RowIssueResponse]
+    probable_duplicates: list[ProbableDuplicateResponse] = Field(
+        description="Rows an import would hold for review; listed up to the report limit."
+    )
     issues_truncated: bool = Field(description="True when more issues exist than were listed.")
     unknown_columns: list[str] = Field(description="Columns that are ignored.")
 

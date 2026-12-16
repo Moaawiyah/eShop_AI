@@ -19,6 +19,7 @@ class ImportAction(StrEnum):
     UNCHANGED = "unchanged"
     DUPLICATE = "duplicate"  # same GTIN or brand + MPN as another product: skipped
     FAILED = "failed"  # a database conflict (for example a taken SKU): reported, not retried
+    PROBABLE_DUPLICATE = "probable_duplicate"  # similar title (SHOP-061): held, never merged
 
 
 class DuplicateKind(StrEnum):
@@ -53,6 +54,26 @@ class ProductUpsert:
 
 
 @dataclass(frozen=True, slots=True)
+class SimilarProduct:
+    """The existing product whose title is most similar to an imported row (FR-IMP-009)."""
+
+    product_id: int
+    sku: str
+    name: str
+    price_cents: int
+    score: float
+
+
+@dataclass(frozen=True, slots=True)
+class SimilarityPolicy:
+    """Fuzzy duplicate detection: titles scoring at least `threshold` (0..1) are held for
+    review. Rows in `released` were reviewed as "not a duplicate" and are not checked again."""
+
+    threshold: float
+    released: frozenset[int] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
 class RowOutcome:
     row_number: int
     action: ImportAction
@@ -61,3 +82,4 @@ class RowOutcome:
     duplicate_kind: DuplicateKind | None = None
     matched_sku: str | None = None
     reason: str | None = None
+    similar: SimilarProduct | None = None

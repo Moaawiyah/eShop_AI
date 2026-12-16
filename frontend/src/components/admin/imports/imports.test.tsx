@@ -2,8 +2,10 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Loaded } from "@/lib/admin/load";
 import { ApiError } from "@/lib/api/errors";
 import type {
+  DuplicateList,
   ImportDetail,
   ImportDryRun,
   ImportErrorList,
@@ -40,7 +42,9 @@ const report: ImportDryRun = {
     would_skip: 0,
     duplicate_rows: 1,
     invalid_rows: 1,
+    probable_duplicate_rows: 0,
   },
+  probable_duplicates: [],
   issues: [
     {
       row: 3,
@@ -251,6 +255,16 @@ const errors: ImportErrorList = {
   pagination,
 };
 
+const none: Loaded<DuplicateList> = {
+  ok: true,
+  data: {
+    items: [],
+    pending: 0,
+    releasable: 0,
+    pagination: { ...pagination, total_items: 0, total_pages: 0 },
+  },
+};
+
 describe("ImportDetailView", () => {
   it("shows counts, attempts, errors and a retry that calls the API", async () => {
     api.retry.mockResolvedValue({ ...job, id: 6, retry_of: 3 });
@@ -259,6 +273,7 @@ describe("ImportDetailView", () => {
       <ImportDetailView
         job={detail}
         errors={{ ok: true, data: errors }}
+        duplicates={none}
         canWrite
       />,
     );
@@ -284,6 +299,7 @@ describe("ImportDetailView", () => {
       <ImportDetailView
         job={detail}
         errors={{ ok: true, data: errors }}
+        duplicates={none}
         canWrite={false}
       />,
     );
@@ -292,6 +308,7 @@ describe("ImportDetailView", () => {
       <ImportDetailView
         job={{ ...detail, can_retry: false }}
         errors={{ ok: true, data: errors }}
+        duplicates={none}
         canWrite
       />,
     );
@@ -309,6 +326,7 @@ describe("ImportDetailView", () => {
             pagination: { ...pagination, total_items: 0, total_pages: 0 },
           },
         }}
+        duplicates={none}
         canWrite
       />,
     );

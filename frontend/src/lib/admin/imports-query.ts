@@ -30,6 +30,7 @@ export const IMPORT_STATUS_LABELS: Readonly<
 
 export const IMPORTS_PAGE_SIZE = 20;
 export const ERRORS_PAGE_SIZE = 50;
+export const DUPLICATES_PAGE_SIZE = 10;
 
 export type ImportsQuery = { status?: ImportStatusFilter; page: number };
 
