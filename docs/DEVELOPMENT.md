@@ -797,13 +797,14 @@ This block mirrors the CI jobs (**available now**). Run it from the repository
 root; each group stops at the first failure.
 
 ```bash
-# Backend (CI job "Backend")
+# Backend (CI jobs "Backend lint and types", "Backend tests (...)" and "Backend coverage";
+# locally one unsharded run covers the same tests and the same total coverage)
 (cd backend && unset VIRTUAL_ENV && uv sync --locked \
   && uv run ruff check . \
   && uv run ruff format --check . \
-  && uv run mypy app \
+  && uv run mypy app perf \
   && uv run lint-imports \
-  && uv run pytest --cov=app --cov-branch --cov-report=term-missing)
+  && REQUIRE_DATABASE_TESTS=1 uv run pytest --cov=app --cov=perf --cov-branch --cov-report=term-missing)
 
 # Frontend (CI job "Frontend")
 (cd frontend && npm ci \
@@ -844,18 +845,26 @@ Actions (`.github/dependabot.yml`); review them like any other change.
 
 | Workflow | Job | Blocks merge | Runs |
 |---|---|---|---|
-| `ci.yml` | `Backend`, `Frontend`, `API types drift`, `End-to-end`, `Repository` | Through the aggregate `CI result` (required) | Pull requests and pushes to `main` |
+| `ci.yml` | `Backend lint and types`, `Backend tests (...)` (four shards), `Backend coverage`, `Frontend`, `API types drift`, `End-to-end`, `Repository` | Through the aggregate `CI result` (required) | Pull requests and pushes to `main` |
 | `security.yml` | `Gitleaks` | Yes (required) | Pull requests, pushes to `main`, weekly (Monday 06:00 UTC) and manual |
 | `security.yml` | `pip-audit (report)`, `npm audit (report)` | No; reporting only until M7 adds gates | Same as Gitleaks |
 
 - Branch protection on `main` requires `CI result` and `Gitleaks`.
 - Results: the pull request's *Checks* tab, or the repository's *Actions*
   tab. Rerun a failed job with *Re-run failed jobs*, or push a new commit.
-- `Backend` starts a PostgreSQL 18 service container, creates the roles
-  and `eshop_test` with the same SQL files as Compose, and runs unit, API
-  and integration tests together (`REQUIRE_DATABASE_TESTS=1`). `Repository`
-  also validates `compose.yaml`.
-- On pull requests a job runs only when its paths changed: `Backend` for
+- The backend is checked by three job kinds that run in parallel where possible (SHOP-063 closeout):
+  `Backend lint and types` (Ruff, format check, mypy with a cached `.mypy_cache`, import contracts; no
+  database), four `Backend tests (...)` shards and `Backend coverage`. Each shard starts its own
+  PostgreSQL 18 service container and ACL-protected Redis, creates the roles and `eshop_test` with the same
+  SQL files as Compose and runs its slice with `REQUIRE_DATABASE_TESTS=1` and branch coverage
+  (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration i-z`). The slices
+  are listed in the `matrix` of `ci.yml` and are separate databases, so the TRUNCATE-based isolation of the
+  integration tests is unaffected. `Backend coverage` downloads the per-shard coverage data and JUnit files,
+  fails unless the number of tests that ran equals `pytest --collect-only` with none skipped or failed,
+  then runs `coverage combine` and reports the combined line and branch total in the job summary. A new
+  integration test file is picked up automatically (by file-name range); a new top-level test directory must
+  be added to a shard, otherwise the completeness check fails. `Repository` also validates `compose.yaml`.
+- On pull requests a job runs only when its paths changed: the three backend jobs for
   `backend/**` and `deployment/docker/postgres/**`, `Frontend` for `frontend/**`, `API types drift` for either,
   and all three when `ci.yml` itself changes; `Repository` always runs.
   `CI result` always reports and treats skipped jobs as passed, failed or
@@ -864,8 +873,9 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   `tests/e2e/**` (and `ci.yml`). It builds the Compose stack with throwaway random passwords, seeds the
   demo catalog, runs the Chromium projects, uploads the HTML report and traces on failure and always runs
   `docker compose down -v` (CI only). Timeout 20 minutes; the rate-limit spec alone waits about two minutes.
-- The CI target is under 10 minutes for the other jobs; dependency caches are used for uv and
-  npm.
+- Timeouts keep typical durations at or below about 60% of the limit: lint and types 10 minutes, each test
+  shard 12, coverage 8, Frontend 10, End-to-end 20. The CI target for the backend is under 8 minutes of
+  wall-clock time; dependency caches are used for uv, npm and mypy.
 - Reproduce a failure locally with the matching command in section 10.1.
 
 ### 10.4 End-to-End and Accessibility Tests (SHOP-039, SHOP-046, ADR-0013)

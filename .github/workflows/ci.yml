@@ -56,12 +56,76 @@ jobs:
               - 'tests/e2e/**'
               - '.github/workflows/ci.yml'
 
-  backend:
-    name: Backend
+  # The backend suite is split in three jobs so they run in parallel (SHOP-063 closeout):
+  # static checks, the test shards (each with its own PostgreSQL and Redis, so the shared
+  # TRUNCATE-based isolation of the integration tests stays valid) and a combine step that
+  # merges the coverage data and proves that no test was dropped or skipped.
+  backend-lint:
+    name: Backend lint and types
     needs: changes
     if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Cache mypy
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: backend/.mypy_cache
+          key: mypy-${{ runner.os }}-${{ hashFiles('backend/uv.lock') }}-${{ github.sha }}
+          restore-keys: |
+            mypy-${{ runner.os }}-${{ hashFiles('backend/uv.lock') }}-
+      - name: Ruff lint
+        run: uv run ruff check --output-format=github .
+      - name: Ruff format check
+        run: uv run ruff format --check .
+      - name: Mypy
+        run: uv run mypy app perf
+      - name: Import contracts
+        run: uv run lint-imports
+
+  backend-tests:
+    name: Backend tests (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        # Together the shards cover every test exactly once; `Backend coverage` verifies
+        # the total against `pytest --collect-only`.
+        include:
+          - name: imports-perf and seeding
+            id: heavy-data
+            args: tests/integration/test_imports_perf.py tests/integration/test_seeding.py
+          - name: unit, API and search
+            id: unit-api-search
+            args: tests/unit tests/api tests/integrations tests/integration/test_search_acceptance.py
+          - name: integration a-h
+            id: int-a-h
+            args: tests/integration --ignore-glob='*/test_[i-z]*.py'
+          - name: integration i-z
+            id: int-i-z
+            args: >-
+              tests/integration --ignore-glob='*/test_[a-h]*.py'
+              --ignore=tests/integration/test_imports_perf.py
+              --ignore=tests/integration/test_seeding.py
+              --ignore=tests/integration/test_search_acceptance.py
     defaults:
       run:
         working-directory: backend
@@ -92,6 +156,8 @@ jobs:
       REDIS_PASSWORD: ci-redis-not-secret
       # Integration tests fail instead of skipping when PostgreSQL or Redis is missing.
       REQUIRE_DATABASE_TESTS: "1"
+      # One coverage data file per shard; merged by `Backend coverage`.
+      COVERAGE_FILE: coverage-data-${{ matrix.id }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -131,20 +197,77 @@ jobs:
             -v app_user="$POSTGRES_USER" -v app_password="$POSTGRES_PASSWORD" -f - < roles.sql
           psql_in -v db="${POSTGRES_DB}_test" -v migrator_user="$POSTGRES_MIGRATION_USER" \
             -v app_user="$POSTGRES_USER" -f - < database.sql
-      - name: Ruff lint
-        run: uv run ruff check --output-format=github .
-      - name: Ruff format check
-        run: uv run ruff format --check .
-      - name: Mypy
-        run: uv run mypy app perf
-      - name: Import contracts
-        run: uv run lint-imports
-      - name: Tests with coverage (unit, API and PostgreSQL integration)
-        run: uv run pytest --cov=app --cov=perf --cov-branch --cov-report=term-missing --cov-report=xml
-      - name: Coverage summary
+      - name: Tests with coverage (${{ matrix.name }})
+        # shellcheck disable=SC2086 -- word splitting and globbing of the shard paths is intended
+        run: >-
+          uv run pytest ${{ matrix.args }}
+          --durations=15 --junitxml=junit-${{ matrix.id }}.xml
+          --cov=app --cov=perf --cov-branch --cov-report=
+      - name: Upload coverage data and results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-shard-${{ matrix.id }}
+          path: |
+            backend/coverage-data-${{ matrix.id }}
+            backend/junit-${{ matrix.id }}.xml
+          retention-days: 3
+          if-no-files-found: ignore
+
+  backend-coverage:
+    name: Backend coverage
+    needs: [changes, backend-tests]
+    if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Download shard results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: backend-shard-*
+          path: backend/shards
+          merge-multiple: true
+      - name: Verify that every test ran once and none was skipped
         run: |
+          collected=$(uv run pytest --collect-only -q -p no:cacheprovider | sed -n 's/^\([0-9][0-9]*\) tests\? collected.*/\1/p')
+          python3 - "$collected" shards/junit-*.xml <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          expected = int(sys.argv[1])
+          total = skipped = bad = 0
+          for path in sys.argv[2:]:
+              suite = ET.parse(path).getroot().find("testsuite")
+              total += int(suite.get("tests"))
+              skipped += int(suite.get("skipped"))
+              bad += int(suite.get("failures")) + int(suite.get("errors"))
+          print(f"collected={expected} ran={total} skipped={skipped} failed={bad} shards={len(sys.argv) - 2}")
+          if total != expected or skipped or bad:
+              sys.exit("The shards do not match the collected tests, or tests were skipped or failed.")
+          PY
+      - name: Combine coverage and report
+        run: |
+          uv run coverage combine shards/coverage-data-*
+          uv run coverage report --skip-empty > coverage-report.txt
+          cat coverage-report.txt
+          uv run coverage xml
           {
-            echo "### Backend coverage"
+            echo "### Backend coverage (combined from all test shards)"
             uv run coverage report --format=total | sed 's/^/Total line+branch coverage: /; s/$/%/'
             echo "(report only; no gate until SHOP-080)"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -332,7 +455,15 @@ jobs:
 
   ci-result:
     name: CI result
-    needs: [changes, backend, frontend, api-types, e2e, repository]
+    needs:
+      - changes
+      - backend-lint
+      - backend-tests
+      - backend-coverage
+      - frontend
+      - api-types
+      - e2e
+      - repository
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
