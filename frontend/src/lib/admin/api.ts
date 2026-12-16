@@ -13,6 +13,8 @@ import type {
   CustomerDetail,
   ImportDryRun,
   ImportJob,
+  PriceApproval,
+  PriceSyncRequest,
   ProductCreate,
   ProductStatusChange,
   ProductUpdate,
@@ -133,4 +135,22 @@ export const importsApi = {
     }),
   retry: (importId: number) =>
     browserApi.request<ImportJob>("POST", `${ADMIN}/imports/${importId}/retry`),
+};
+
+const PRICE_SYNC = `${ADMIN}/price-sync`;
+
+export const priceSyncApi = {
+  /** Requests in one window share a run; the server answers 202 either way. */
+  runNow: () =>
+    browserApi.request<PriceSyncRequest>("POST", `${PRICE_SYNC}/runs`),
+  approve: (approvalId: number) =>
+    browserApi.request<PriceApproval>(
+      "POST",
+      `${PRICE_SYNC}/approvals/${approvalId}/approve`,
+    ),
+  reject: (approvalId: number) =>
+    browserApi.request<PriceApproval>(
+      "POST",
+      `${PRICE_SYNC}/approvals/${approvalId}/reject`,
+    ),
 };

@@ -20,6 +20,7 @@ from app.core.settings_gatekeeper import GatekeeperSettings
 from app.core.settings_imports import ImportSettings
 from app.core.settings_jobs import JobSettings
 from app.core.settings_notifications import NotificationSettings
+from app.core.settings_price_sync import PriceSyncSettings
 
 REPOSITORY_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 HOST_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{1,63})+")
@@ -44,7 +45,9 @@ def _is_bare_origin(origin: str) -> bool:
     )
 
 
-class Settings(GatekeeperSettings, JobSettings, NotificationSettings, ImportSettings):
+class Settings(
+    GatekeeperSettings, JobSettings, NotificationSettings, ImportSettings, PriceSyncSettings
+):
     """Backend configuration; invalid values stop start-up with a validation error."""
 
     model_config = SettingsConfigDict(

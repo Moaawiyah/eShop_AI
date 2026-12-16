@@ -532,6 +532,25 @@ test services like the other integration tests.
   data. Placeholder images (`frontend/public/demo/placeholders/<category>.svg`)
   are self-authored and licensed CC0-1.0.
 
+### 8.1.0 Price synchronization (SHOP-059)
+
+Back-office route `/admin/price-sync` (`imports.read` to view, `imports.write` to run and decide).
+The `price_sync` job reprices draft and active products from a **seeded price simulator** (simulated prices,
+never market data; no network call). Small changes apply at once and write one `price_history` row
+(source `simulator`, simulated); changes above the threshold are held as pending approvals until a
+Catalog Manager or Administrator approves or rejects them. Settings (all in `.env.example`):
+`SCHEDULE_PRICE_SYNC_ENABLED` (default `false`), `SCHEDULE_PRICE_SYNC_INTERVAL_SECONDS` (3600),
+`PRICE_SYNC_THRESHOLD_PERCENT` (30; a change of exactly this share applies), `PRICE_SYNC_SOURCES`
+(comma-separated product sources to reprice; empty = all non-archived products), `PRICE_SIMULATOR_SEED`
+(same seed and slot give the same prices), `PRICE_SYNC_MANUAL_WINDOW_SECONDS` (300).
+
+Run it: start the stack with the worker, sign in as a Catalog Manager or Administrator, open
+`/admin/price-sync` and choose **Run sync now** (requests inside one window share one run), or set
+`SCHEDULE_PRICE_SYNC_ENABLED=true` on the worker. The simulator moves each product by at most 5%,
+and makes at least one large move (31 to 50%) per slot so held changes can be demonstrated.
+Without a worker the request stays `queued`. The end-to-end stack limits the sync to the source
+`e2e-price-sync` (`tests/e2e/compose.e2e.yaml`) so the demo catalog keeps its prices.
+
 ### 8.1.1 Product import (SHOP-055)
 
 Back-office route `/admin/imports` (permissions `imports.read`, `imports.write`: Catalog Manager

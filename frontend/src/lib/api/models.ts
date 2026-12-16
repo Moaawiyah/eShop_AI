@@ -109,3 +109,10 @@ export type ImportDetail = Schemas["ImportDetailResponse"];
 export type ImportList = Schemas["ImportListResponse"];
 export type ImportErrorList = Schemas["ImportErrorListResponse"];
 export type ImportStatus = ImportJob["status"];
+
+export type PriceSyncRuns = Schemas["PriceSyncRunListResponse"];
+export type PriceSyncRun = Schemas["PriceSyncRunResponse"];
+export type PriceApproval = Schemas["PriceApprovalResponse"];
+export type PriceApprovalList = Schemas["PriceApprovalListResponse"];
+export type PriceApprovalStatus = PriceApproval["status"];
+export type PriceSyncRequest = Schemas["PriceSyncRequestResponse"];

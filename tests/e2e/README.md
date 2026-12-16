@@ -35,6 +35,7 @@ limit up front, so never sign in many clients in parallel (`apiShoppers` signs i
 | `admin-accounts` | Role grant and revocation (the grant revokes the old session), account disable and re-enable |
 | `admin-security` | AC-019: 403 for a customer on admin reads and CSRF-valid writes, 401 anonymous, the not-authorized view, redirect to sign-in |
 | `admin-imports` | AW-02/AW-03 (SHOP-055): CSV upload with an invalid row and a duplicate, dry run lists them and writes nothing, confirm, the worker's job ends `partially_succeeded`, the same file again creates 0; a failed import is retried as a linked attempt. Needs the `worker` service (part of the default stack) |
+| `admin-price-sync` | AW-04 (SHOP-059): import 60 products into the source `e2e-price-sync`, run the sync now (the worker runs it with the seeded simulator), the latest run is listed, held changes above 30% show simulated prices; one is approved (price changes once, one simulated history row) and one is rejected (price and history unchanged). Reads `price_history` with `docker compose exec postgres psql` |
 | `admin-a11y` | axe on the admin pages (including imports) in the light and dark theme |
 | `admin-responsive` | No page overflow at 360 px and 1280 px (tables scroll in their own region), collapsible sidebar (desktop), keyboard drawer (mobile) |
 

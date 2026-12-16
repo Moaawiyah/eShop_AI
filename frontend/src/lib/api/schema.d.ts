@@ -1255,6 +1255,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/price-sync/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Latest price sync runs and the pending count (`imports.read`) */
+        get: operations["admin_price_sync_runs"];
+        put?: never;
+        /** Run the price sync now; requests in one window share one run (`imports.write`) */
+        post: operations["admin_price_sync_run_now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/price-sync/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Price changes held for approval, newest first (`imports.read`) */
+        get: operations["admin_price_sync_approvals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/price-sync/approvals/{approval_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a held change: applies the price once (`imports.write`) */
+        post: operations["admin_price_sync_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/price-sync/approvals/{approval_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a held change: the price stays (`imports.write`) */
+        post: operations["admin_price_sync_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -2880,12 +2949,127 @@ export interface components {
              */
             country_code: string;
         };
+        /** PriceApprovalListResponse */
+        PriceApprovalListResponse: {
+            /** Items */
+            items: components["schemas"]["PriceApprovalResponse"][];
+            pagination: components["schemas"]["ImportPagination"];
+        };
+        /** PriceApprovalResponse */
+        PriceApprovalResponse: {
+            /** Id */
+            id: number;
+            /** Run Id */
+            run_id: number;
+            /** Product Id */
+            product_id: number;
+            /** Product Sku */
+            product_sku: string | null;
+            /** Product Name */
+            product_name: string | null;
+            /** Old Cents */
+            old_cents: number;
+            /** Proposed Cents */
+            proposed_cents: number;
+            /**
+             * Change Pct
+             * @description Signed percent change (a display value, not money).
+             */
+            change_pct: number;
+            /** Source */
+            source: string;
+            /** Simulated */
+            simulated: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "approved" | "rejected" | "superseded";
+            /** Decided By */
+            decided_by: number | null;
+            /** Decided At */
+            decided_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** PriceRange */
         PriceRange: {
             /** Min Cents */
             min_cents: number | null;
             /** Max Cents */
             max_cents: number | null;
+        };
+        /** PriceSyncRequestResponse */
+        PriceSyncRequestResponse: {
+            /** Job Id */
+            job_id: number;
+            /**
+             * Slot Start
+             * Format: date-time
+             */
+            slot_start: string;
+            /**
+             * Already Requested
+             * @description True: this window's run was requested before.
+             */
+            already_requested: boolean;
+        };
+        /** PriceSyncRunListResponse */
+        PriceSyncRunListResponse: {
+            /** Items */
+            items: components["schemas"]["PriceSyncRunResponse"][];
+            /** Pending Approvals */
+            pending_approvals: number;
+            /** Threshold Percent */
+            threshold_percent: number;
+            /** Schedule Enabled */
+            schedule_enabled: boolean;
+        };
+        /** PriceSyncRunResponse */
+        PriceSyncRunResponse: {
+            /** Id */
+            id: number;
+            /**
+             * Slot Start
+             * Format: date-time
+             */
+            slot_start: string;
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "scheduled" | "manual";
+            /** Source */
+            source: string;
+            /**
+             * Simulated
+             * @description True: the prices are simulated, never market data.
+             */
+            simulated: boolean;
+            /** Threshold Percent */
+            threshold_percent: number;
+            /** Examined */
+            examined: number;
+            /**
+             * Applied
+             * @description Changes within the threshold, applied at once.
+             */
+            applied: number;
+            /**
+             * Held
+             * @description Changes above the threshold, waiting for approval.
+             */
+            held: number;
+            /** Unchanged */
+            unchanged: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** ProductCreate */
         ProductCreate: {
@@ -7479,6 +7663,243 @@ export interface operations {
                 content?: never;
             };
             /** @description Invalid request or unreadable file (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_price_sync_runs: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceSyncRunListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_price_sync_run_now: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceSyncRequestResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_price_sync_approvals: {
+        parameters: {
+            query?: {
+                status?: ("pending" | "approved" | "rejected" | "superseded") | null;
+                product_id?: number | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceApprovalListResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_price_sync_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceApprovalResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown approval (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Decided differently, or the price changed (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_price_sync_reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceApprovalResponse"];
+                };
+            };
+            /** @description Not signed in (problem details). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing permission, or CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown approval (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Decided differently, or the price changed (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (problem details). */
             422: {
                 headers: {
                     [name: string]: unknown;

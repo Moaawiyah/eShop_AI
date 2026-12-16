@@ -14,10 +14,19 @@ from datetime import timedelta
 from app.core.settings import Settings
 from app.database.engine import Database
 from app.database.redis import RedisStore
+from app.integrations.product_data.simulator import SimulatedPriceSource
 from app.integrations.registry import build_email_sender, build_product_data
 from app.modules.auth.maintenance import JOB_SESSION_CLEANUP, session_cleanup_handler
 from app.modules.cart.maintenance import JOB_GUEST_CART_CLEANUP, guest_cart_cleanup_handler
 from app.modules.imports.handler import JOB_IMPORT_PRODUCTS, import_products_handler
+from app.modules.imports.price_sync import (
+    JOB_PRICE_SYNC,
+    PriceSyncRunner,
+    price_sync_handler,
+)
+from app.modules.imports.price_sync import (
+    SCHEDULE_NAME as PRICE_SYNC_SCHEDULE,
+)
 from app.platform.jobs import JobRegistry, ScheduleSpec
 from app.platform.notifications import (
     JOB_SEND_NOTIFICATION,
@@ -44,6 +53,13 @@ def build_registry(settings: Settings, database: Database, redis: RedisStore) ->
             image_hosts=settings.catalog_image_hosts,
         ),
     )
+    runner = PriceSyncRunner(
+        database.sessions,
+        lambda slot, baseline: SimulatedPriceSource(settings.price_simulator_seed, slot, baseline),
+        threshold_percent=settings.price_sync_threshold_percent,
+        sources=settings.price_sync_source_list,
+    )
+    registry.register(JOB_PRICE_SYNC, price_sync_handler(runner, database.sessions))
     registry.register(
         JOB_SEND_NOTIFICATION,
         send_notification_handler(
@@ -70,5 +86,12 @@ def build_schedules(settings: Settings) -> list[ScheduleSpec]:
             JOB_GUEST_CART_CLEANUP,
             settings.schedule_guest_cart_cleanup_interval_seconds,
             settings.schedule_guest_cart_cleanup_enabled,
+        ),
+        # Simulated prices only, no network call; off unless enabled (ADR-0017).
+        ScheduleSpec(
+            PRICE_SYNC_SCHEDULE,
+            JOB_PRICE_SYNC,
+            settings.schedule_price_sync_interval_seconds,
+            settings.schedule_price_sync_enabled,
         ),
     ]

@@ -46,9 +46,9 @@ describe("AdminShell navigation", () => {
     ]);
   });
 
-  it("renders all ten items for a full administrator", () => {
+  it("renders all eleven items for a full administrator", () => {
     shell();
-    expect(within(sidebar()).getAllByRole("link")).toHaveLength(10);
+    expect(within(sidebar()).getAllByRole("link")).toHaveLength(11);
   });
 
   it("marks only the active item with aria-current", () => {
@@ -98,7 +98,7 @@ describe("AdminShell sidebar", () => {
     shell();
     await user.click(screen.getByRole("button", { name: "Open admin menu" }));
     const drawer = screen.getByRole("navigation", { name: "Admin mobile" });
-    expect(within(drawer).getAllByRole("link")).toHaveLength(10);
+    expect(within(drawer).getAllByRole("link")).toHaveLength(11);
 
     await user.keyboard("{Escape}");
     expect(

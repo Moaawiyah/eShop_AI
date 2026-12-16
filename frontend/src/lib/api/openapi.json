@@ -4792,6 +4792,269 @@
         }
       }
     },
+    "/api/v1/admin/price-sync/runs": {
+      "get": {
+        "tags": [
+          "admin-price-sync"
+        ],
+        "summary": "Latest price sync runs and the pending count (`imports.read`)",
+        "operationId": "admin_price_sync_runs",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceSyncRunListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "422": {
+            "description": "Invalid request (problem details)."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin-price-sync"
+        ],
+        "summary": "Run the price sync now; requests in one window share one run (`imports.write`)",
+        "operationId": "admin_price_sync_run_now",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceSyncRequestResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/price-sync/approvals": {
+      "get": {
+        "tags": [
+          "admin-price-sync"
+        ],
+        "summary": "Price changes held for approval, newest first (`imports.read`)",
+        "operationId": "admin_price_sync_approvals",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "approved",
+                    "rejected",
+                    "superseded"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceApprovalListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "422": {
+            "description": "Invalid request (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/price-sync/approvals/{approval_id}/approve": {
+      "post": {
+        "tags": [
+          "admin-price-sync"
+        ],
+        "summary": "Approve a held change: applies the price once (`imports.write`)",
+        "operationId": "admin_price_sync_approve",
+        "parameters": [
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Approval Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceApprovalResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown approval (problem details)."
+          },
+          "409": {
+            "description": "Decided differently, or the price changed (problem details)."
+          },
+          "422": {
+            "description": "Invalid request (problem details)."
+          }
+        }
+      }
+    },
+    "/api/v1/admin/price-sync/approvals/{approval_id}/reject": {
+      "post": {
+        "tags": [
+          "admin-price-sync"
+        ],
+        "summary": "Reject a held change: the price stays (`imports.write`)",
+        "operationId": "admin_price_sync_reject",
+        "parameters": [
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Approval Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceApprovalResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (problem details)."
+          },
+          "403": {
+            "description": "Missing permission, or CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown approval (problem details)."
+          },
+          "409": {
+            "description": "Decided differently, or the price changed (problem details)."
+          },
+          "422": {
+            "description": "Invalid request (problem details)."
+          }
+        }
+      }
+    },
     "/health/live": {
       "get": {
         "tags": [
@@ -8962,6 +9225,143 @@
         ],
         "title": "PostalAddress"
       },
+      "PriceApprovalListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PriceApprovalResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/ImportPagination"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "title": "PriceApprovalListResponse"
+      },
+      "PriceApprovalResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "run_id": {
+            "type": "integer",
+            "title": "Run Id"
+          },
+          "product_id": {
+            "type": "integer",
+            "title": "Product Id"
+          },
+          "product_sku": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Sku"
+          },
+          "product_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Name"
+          },
+          "old_cents": {
+            "type": "integer",
+            "title": "Old Cents"
+          },
+          "proposed_cents": {
+            "type": "integer",
+            "title": "Proposed Cents"
+          },
+          "change_pct": {
+            "type": "number",
+            "title": "Change Pct",
+            "description": "Signed percent change (a display value, not money)."
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "simulated": {
+            "type": "boolean",
+            "title": "Simulated"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "superseded"
+            ],
+            "title": "Status"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "run_id",
+          "product_id",
+          "product_sku",
+          "product_name",
+          "old_cents",
+          "proposed_cents",
+          "change_pct",
+          "source",
+          "simulated",
+          "status",
+          "decided_by",
+          "decided_at",
+          "created_at"
+        ],
+        "title": "PriceApprovalResponse"
+      },
       "PriceRange": {
         "properties": {
           "min_cents": {
@@ -8994,6 +9394,137 @@
           "max_cents"
         ],
         "title": "PriceRange"
+      },
+      "PriceSyncRequestResponse": {
+        "properties": {
+          "job_id": {
+            "type": "integer",
+            "title": "Job Id"
+          },
+          "slot_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Slot Start"
+          },
+          "already_requested": {
+            "type": "boolean",
+            "title": "Already Requested",
+            "description": "True: this window's run was requested before."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "job_id",
+          "slot_start",
+          "already_requested"
+        ],
+        "title": "PriceSyncRequestResponse"
+      },
+      "PriceSyncRunListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PriceSyncRunResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "pending_approvals": {
+            "type": "integer",
+            "title": "Pending Approvals"
+          },
+          "threshold_percent": {
+            "type": "integer",
+            "title": "Threshold Percent"
+          },
+          "schedule_enabled": {
+            "type": "boolean",
+            "title": "Schedule Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "pending_approvals",
+          "threshold_percent",
+          "schedule_enabled"
+        ],
+        "title": "PriceSyncRunListResponse"
+      },
+      "PriceSyncRunResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "slot_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Slot Start"
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "manual"
+            ],
+            "title": "Trigger"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "simulated": {
+            "type": "boolean",
+            "title": "Simulated",
+            "description": "True: the prices are simulated, never market data."
+          },
+          "threshold_percent": {
+            "type": "integer",
+            "title": "Threshold Percent"
+          },
+          "examined": {
+            "type": "integer",
+            "title": "Examined"
+          },
+          "applied": {
+            "type": "integer",
+            "title": "Applied",
+            "description": "Changes within the threshold, applied at once."
+          },
+          "held": {
+            "type": "integer",
+            "title": "Held",
+            "description": "Changes above the threshold, waiting for approval."
+          },
+          "unchanged": {
+            "type": "integer",
+            "title": "Unchanged"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "slot_start",
+          "trigger",
+          "source",
+          "simulated",
+          "threshold_percent",
+          "examined",
+          "applied",
+          "held",
+          "unchanged",
+          "created_at"
+        ],
+        "title": "PriceSyncRunResponse"
       },
       "ProductCreate": {
         "properties": {
