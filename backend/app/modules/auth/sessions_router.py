@@ -70,7 +70,9 @@ async def _audit_staff(
 )
 async def list_sessions(current: RequireSignedIn, components: Components) -> SessionListResponse:
     user_id = _owner(current)
-    records = await management.list_sessions(components.sessions, user_id)
+    records = await management.list_sessions(
+        components.sessions, user_id, current.credential_version
+    )
     return SessionListResponse(sessions=[_info(r, current) for r in records])
 
 
@@ -110,7 +112,9 @@ async def revoke_session(
 ) -> None:
     user_id = _owner(current)
     store = components.sessions
-    revoked = await management.revoke_one(store, user_id, public_id[:MAX_PUBLIC_ID])
+    revoked = await management.revoke_one(
+        store, user_id, public_id[:MAX_PUBLIC_ID], current.credential_version
+    )
     if revoked is None:
         raise SessionNotFoundError
     is_current = revoked.id_hash == current.id_hash

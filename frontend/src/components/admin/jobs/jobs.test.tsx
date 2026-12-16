@@ -77,6 +77,17 @@ describe("JobsView", () => {
     expect(screen.getByText(/<b>No row<\/b>/)).toBeInTheDocument();
   });
 
+  it("keeps the job type on one line in both lists", () => {
+    const { unmount } = render(
+      <JobsView query={{ page: 1 }} result={{ ok: true, data: list([job]) }} />,
+    );
+    expect(screen.getByTestId("job-type")).toHaveClass("whitespace-nowrap");
+    expect(screen.getByTestId("job-type")).not.toHaveClass("break-all");
+    unmount();
+    render(<DeadLetterView result={{ ok: true, data: list([job]) }} />);
+    expect(screen.getByTestId("job-type")).toHaveClass("whitespace-nowrap");
+  });
+
   it("marks the current status filter and offers the date filters", () => {
     render(
       <JobsView

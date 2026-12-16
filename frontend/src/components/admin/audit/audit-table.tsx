@@ -42,7 +42,9 @@ export function AuditTable({ events }: { events: readonly AuditEvent[] }) {
                 </time>
               </td>
               <td className="px-4 py-3 break-words">{actorText(event)}</td>
-              <td className="px-4 py-3 font-mono break-all">{event.action}</td>
+              <td className="px-4 py-3 font-mono whitespace-nowrap">
+                {event.action}
+              </td>
               <td className="px-4 py-3 break-all">
                 {event.target_type}{" "}
                 <span className="font-mono">{event.target_id}</span>

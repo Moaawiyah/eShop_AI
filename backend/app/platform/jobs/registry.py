@@ -2,7 +2,8 @@
 
 Handlers are registered by the composition root (`app.handlers`); this package never
 imports modules. A handler must be idempotent, commit its own work in small transactions,
-and raise `TransientJobError` (retry) or `PermanentJobError` (dead-letter). Any other
+call `hold_lease` (fencing) first in every transaction whose effects must not come from a stale
+execution, and raise `TransientJobError` (retry) or `PermanentJobError` (dead-letter). Any other
 exception is treated as transient.
 """
 
@@ -24,6 +25,7 @@ class JobContext:
     correlation_id: str
     actor_id: int | None = None
     max_attempts: int = 0  # 0: unknown; handlers use it to tell a final attempt from a retry
+    worker_id: str = ""  # the lease owner; "" (direct calls in tests) disables lease fencing
 
 
 @dataclass(frozen=True, slots=True)

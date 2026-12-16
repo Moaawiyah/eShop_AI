@@ -14,15 +14,29 @@ BASE_URL=http://127.0.0.1:3000 npm test
 
 | Path | Content |
 |---|---|
-| `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `browse`, `filters`, `product`, `compare`, `a11y`, `responsive`, `cart`, `wishlist`, `checkout`, `idempotency`, `concurrency`, `orders`, `account`, `commerce-pages`; back office (SHOP-046): `admin-products`, `admin-inventory`, `admin-orders`, `admin-audit`, `admin-accounts`, `admin-security`, `admin-a11y`, `admin-responsive` |
+| `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `browse`, `filters`, `product`, `compare`, `a11y`, `responsive`, `cart`, `wishlist`, `checkout`, `idempotency`, `concurrency`, `orders`, `account`, `commerce-pages`, `password-reset`; back office (SHOP-046): `admin-products`, `admin-inventory`, `admin-orders`, `admin-audit`, `admin-accounts`, `admin-security`, `admin-a11y`, `admin-responsive` |
 | `support/` | Fixtures (synthetic customer, discovered catalog facts), API helpers, axe scan, overflow, stock and card-field checks (`expectNoCardFields` is reused by the checkout specs) |
-| `compose.e2e.yaml` | Raises only registration and search limits; caps the back-off at 60 s |
+| `compose.e2e.yaml` | Raises the registration, search and password reset limits; caps the back-off at 60 s; enables notifications and the Mailpit catcher for `password-reset` (needs `NOTIFICATION_ENCRYPTION_KEY` in the env file, see below) |
 
 `support/commerce.ts` (API shoppers, cart and order helpers) and `support/checkout-ui.ts` (checkout form
 helpers) serve the commerce specs. They use only the eight cheapest in-stock products (random per test; re-seed a long-lived stack); `concurrency` drains one
 low-stock product per run and skips when none is left (re-run `python -m app.seed demo` to restore stock).
 Sign in through the API (`signedInPage`) unless sign-in is the subject: sign-ins are charged to a per-address
 limit up front, so never sign in many clients in parallel (`apiShoppers` signs in sequentially).
+
+## Password reset (SHOP-057)
+
+`password-reset` reads the reset email from Mailpit's HTTP API (`E2E_MAILPIT_URL`, default
+`http://127.0.0.1:8025`, the `MAIL_UI_PORT` of the stack; loopback only). The override turns notifications on for
+the backend and the worker and points the link at `E2E_FRONTEND_ORIGIN`; the Fernet sealing key is never in the
+repository: generate a throwaway one into the env file before starting the stack (Compose refuses to start
+without it):
+
+```bash
+sed -i "s|^NOTIFICATION_ENCRYPTION_KEY=.*|NOTIFICATION_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')|" "$E2E_ENV_FILE"
+```
+
+CI does the same in the "Create the environment file" step of the End-to-end job.
 
 ## Back-office specs (SHOP-046)
 
@@ -36,10 +50,10 @@ limit up front, so never sign in many clients in parallel (`apiShoppers` signs i
 | `admin-security` | AC-019: 403 for a customer on admin reads and CSRF-valid writes, 401 anonymous, the not-authorized view, redirect to sign-in |
 | `admin-imports` | AW-02/AW-03 (SHOP-055): CSV upload with an invalid row and a duplicate, dry run lists them and writes nothing, confirm, the worker's job ends `partially_succeeded`, the same file again creates 0; a failed import is retried as a linked attempt. Needs the `worker` service (part of the default stack) |
 | `admin-import-review` | FR-IMP-009/017 (SHOP-061): a look-alike new product is held (the dry run lists it, the import writes nothing), the person decides side by side, "not a duplicate" releases it, *Retry failed records* imports only the released row as a linked job, the decision is then final; a confirmed duplicate stays skipped |
-| `admin-jobs` | AW-03, AC-024, AC-047 (SHOP-056): a failed import job (a valid file naming a missing category, so the worker fails it permanently and it is dead-lettered) is opened from `/admin/jobs`, retried after confirmation as a linked job while the original stays listed, and a dead-lettered job is discarded; each write leaves one audit entry on `/admin/audit` |
+| `admin-jobs` | AW-03, AC-024, AC-047 (SHOP-056): a failed import job (a valid file naming a missing category, so the worker fails it permanently and it is dead-lettered) is opened from `/admin/jobs`, retried after confirmation as a linked job while the original stays listed, and a dead-lettered job is discarded; each write leaves one audit entry on `/admin/audit`. Also: hovered and focused primary, destructive and outline buttons pass axe colour-contrast in both themes, and job types stay on one line in the history and the dead-letter queue |
 | `admin-price-history` | AW-04 (price history part), AC-025: two imports change a price; `/admin/price-history` shows old and new price, source, and the per-product filter narrows it |
 | `admin-a11y` | axe on the admin pages (including imports, price sync, jobs, dead-letter queue and price history) in the light and dark theme |
-| `admin-price-sync` | AW-04 (SHOP-059): import 60 products into the source `e2e-price-sync`, run the sync now (the worker runs it with the seeded simulator), the latest run is listed, held changes above 30% show simulated prices; one is approved (price changes once, one simulated history row) and one is rejected (price and history unchanged). Reads `price_history` with `docker compose exec postgres psql` |
+| `admin-price-sync` | AW-04 (SHOP-059): import 60 products into the source `e2e-price-sync`, run the sync now (the worker runs it with the seeded simulator), the latest run is listed, held changes above 30% show simulated prices; one is approved (price changes once, one simulated history row) and one is rejected (price and history unchanged). Reads `price_history` with `docker compose exec postgres psql`. The e2e override sets `PRICE_SYNC_PRODUCT_STATUSES=draft,active` because the import creates drafts (the product default is active only) |
 | `admin-responsive` | No page overflow at 360 px and 1280 px (tables scroll in their own region), collapsible sidebar (desktop), keyboard drawer (mobile) |
 
 `admin-products`, `admin-orders` and `admin-responsive` also run in the `mobile` project.

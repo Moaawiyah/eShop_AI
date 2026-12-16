@@ -2,8 +2,9 @@
 
 Each method runs in its own short transaction on a fresh session. Rows are locked with
 `FOR UPDATE SKIP LOCKED`, so concurrent workers never claim the same job. Completion
-methods act only while the caller still owns the lease (`locked_by`), so a worker whose
-lease expired cannot overwrite the outcome of the execution that took over.
+methods act only while the caller still owns the lease (`locked_by`, plus the attempt number
+when given), so a worker whose lease expired cannot overwrite the outcome of the execution
+that took over.
 """
 
 from __future__ import annotations
@@ -87,8 +88,10 @@ class JobRepository:
                 row.created_at,
             )
 
-    async def extend_lease(self, job_id: int, worker_id: str, lease: timedelta) -> bool:
-        """Push the lease out; False when this worker no longer owns the job."""
+    async def extend_lease(
+        self, job_id: int, worker_id: str, lease: timedelta, attempt: int | None = None
+    ) -> bool:
+        """Push the lease out; False when this execution no longer owns the job."""
         async with self._sessions() as session, session.begin():
             result = await session.execute(
                 update(JobRow)
@@ -96,15 +99,16 @@ class JobRepository:
                     JobRow.id == job_id,
                     JobRow.status == JobStatus.RUNNING,
                     JobRow.locked_by == worker_id,
+                    *([JobRow.attempts == attempt] if attempt is not None else []),
                 )
                 .values(locked_until=self._clock() + lease)
             )
             return bool(getattr(result, "rowcount", 0))
 
-    async def release(self, job_id: int, worker_id: str) -> bool:
+    async def release(self, job_id: int, worker_id: str, attempt: int | None = None) -> bool:
         """Give an unfinished job back on shutdown; the interrupted attempt is not counted."""
         async with self._sessions() as session, session.begin():
-            row = await self._owned(session, job_id, worker_id)
+            row = await self._owned(session, job_id, worker_id, attempt)
             if row is None:
                 return False
             ensure_transition(JobStatus.RUNNING, JobStatus.QUEUED)
@@ -119,12 +123,18 @@ class JobRepository:
             return True
 
     async def succeed(
-        self, job_id: int, worker_id: str, *, partial: bool, summary: dict[str, Any]
+        self,
+        job_id: int,
+        worker_id: str,
+        *,
+        partial: bool,
+        summary: dict[str, Any],
+        attempt: int | None = None,
     ) -> bool:
         status = JobStatus.PARTIALLY_SUCCEEDED if partial else JobStatus.SUCCEEDED
         outcome = AttemptOutcome(status.value)
         async with self._sessions() as session, session.begin():
-            row = await self._owned(session, job_id, worker_id)
+            row = await self._owned(session, job_id, worker_id, attempt)
             if row is None:
                 return False
             ensure_transition(JobStatus.RUNNING, status)
@@ -136,12 +146,18 @@ class JobRepository:
             return True
 
     async def fail(
-        self, job_id: int, worker_id: str, error: str, *, permanent: bool
+        self,
+        job_id: int,
+        worker_id: str,
+        error: str,
+        *,
+        permanent: bool,
+        attempt: int | None = None,
     ) -> JobStatus | None:
         """Record a failed attempt: retry with backoff, or dead-letter. None if lease lost."""
         message = redact_error(error)
         async with self._sessions() as session, session.begin():
-            row = await self._owned(session, job_id, worker_id)
+            row = await self._owned(session, job_id, worker_id, attempt)
             if row is None:
                 return None
             outcome = (
@@ -179,9 +195,14 @@ class JobRepository:
             )
 
     @staticmethod
-    async def _owned(session: AsyncSession, job_id: int, worker_id: str) -> JobRow | None:
+    async def _owned(
+        session: AsyncSession, job_id: int, worker_id: str, attempt: int | None = None
+    ) -> JobRow | None:
+        """The locked row when this execution (worker, and attempt when given) owns it."""
         row = await session.get(JobRow, job_id, with_for_update=True, populate_existing=True)
         if row is None or row.status != JobStatus.RUNNING or row.locked_by != worker_id:
+            return None
+        if attempt is not None and row.attempts != attempt:
             return None
         return row
 

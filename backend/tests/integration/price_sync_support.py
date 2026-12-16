@@ -54,13 +54,17 @@ async def make_products(database: Database, prices: dict[str, int]) -> dict[str,
 
 
 def runner(
-    database: Database, targets: dict[str, int], sources: list[str] | None = None
+    database: Database,
+    targets: dict[str, int],
+    sources: list[str] | None = None,
+    statuses: list[str] | None = None,
 ) -> PriceSyncRunner:
     return PriceSyncRunner(
         database.sessions,
         lambda slot, baseline: FixedSource(targets),
         threshold_percent=30,
         sources=sources or [],
+        statuses=statuses or ["active"],
         clock=lambda: SLOT,
     )
 
@@ -70,12 +74,13 @@ async def run_sync(
     targets: dict[str, int],
     slot: datetime = SLOT,
     sources: list[str] | None = None,
+    statuses: list[str] | None = None,
 ) -> JobResult:
     """Run the handler for `slot` under a real queued job (the run links to its job)."""
     async with database.session() as session:
         queued = await JobQueue().enqueue(session, JOB_PRICE_SYNC, {"slot": slot.isoformat()})
         await session.commit()
-    handler = price_sync_handler(runner(database, targets, sources), database.sessions)
+    handler = price_sync_handler(runner(database, targets, sources, statuses), database.sessions)
     context = JobContext(queued.job.id, JOB_PRICE_SYNC, {"slot": slot.isoformat()}, 1, "cid")
     return await handler(context)
 
