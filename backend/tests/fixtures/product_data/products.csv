@@ -1,0 +1,5 @@
+external_id,name,brand,category,price_cents,description,sku,gtin,mpn,image_url
+fx-1,Fixture Laptop 15,Fixbrand,Laptops,129900,Synthetic laptop,FXL-15,4006381333931,FL-15,
+fx-2,"Fixture Phone, Pro",Fixbrand,Phones,69900,"Line one
+line two",,,FP-PRO,
+fx-3,Fixture Cable,Cablemock,Accessories,1299,,,,,
