@@ -10,6 +10,7 @@ import pytest
 from app.integrations.errors import (
     AuthenticationFailed,
     InvalidRequest,
+    InvalidResponse,
     NotFound,
     PolicyDeniedError,
     RateLimited,
@@ -173,11 +174,56 @@ async def test_redirect_is_followed_and_revalidated() -> None:
 
     h = make_harness(handler)
     response = await h.client.request(
-        "acme", "get", "GET", URL, headers={"Authorization": "Bearer t"}
+        "acme",
+        "get",
+        "GET",
+        URL,
+        headers={"Authorization": "Bearer t", "X-Api-Key": "k", "Accept": "application/json"},
+        follow_cross_host_redirects=True,
     )
     assert response.body == b"file"
     assert [r.url.host for r in h.requests] == ["api.example.com", "cdn.example.com"]
-    assert "authorization" not in h.requests[1].headers  # not leaked across hosts
+    forwarded = h.requests[1].headers
+    assert "authorization" not in forwarded
+    assert "x-api-key" not in forwarded  # custom credential headers are never forwarded
+    assert forwarded["accept"] == "application/json"
+
+
+async def test_cross_host_redirect_is_refused_by_default() -> None:
+    h = make_harness(
+        lambda _: httpx2.Response(302, headers={"Location": "https://cdn.example.com/f"})
+    )
+    with pytest.raises(PolicyDeniedError) as caught:
+        await h.client.request("acme", "get", "GET", URL, headers={"X-Api-Key": "k"})
+    assert caught.value.reason == "cross_host_redirect"
+    assert len(h.requests) == 1
+
+
+async def test_same_host_redirect_keeps_headers() -> None:
+    answers = iter([httpx2.Response(302, headers={"Location": "/next"}), httpx2.Response(200)])
+    h = make_harness(lambda _: next(answers))
+    await h.client.request("acme", "get", "GET", URL, headers={"X-Api-Key": "k"})
+    assert h.requests[1].headers["x-api-key"] == "k"
+
+
+async def test_requests_ask_for_identity_encoding() -> None:
+    h = make_harness(ok)
+    await h.client.request("acme", "get", "GET", URL)
+    assert h.requests[0].headers["accept-encoding"] == "identity"
+
+
+async def test_gzip_bomb_is_rejected_without_decompression() -> None:
+    import gzip
+
+    bomb = gzip.compress(b"\0" * 50_000_000)
+    assert len(bomb) < 100_000
+    h = make_harness(
+        lambda _: httpx2.Response(200, headers={"content-encoding": "gzip"}, content=bomb),
+        limits=HttpLimits(max_response_bytes=1000),
+    )
+    with pytest.raises(InvalidResponse):
+        await h.client.request("acme", "get", "GET", URL)
+    assert len(h.requests) == 1
 
 
 @pytest.mark.parametrize(
@@ -204,7 +250,7 @@ async def test_redirect_to_host_resolving_private_is_blocked() -> None:
         resolver=fixed_resolver({"cdn.example.com": ["10.1.2.3"]}),
     )
     with pytest.raises(SsrfBlocked):
-        await h.client.request("acme", "get", "GET", URL)
+        await h.client.request("acme", "get", "GET", URL, follow_cross_host_redirects=True)
     assert len(h.requests) == 1
 
 
@@ -224,3 +270,29 @@ async def test_post_redirect_303_becomes_get_without_body() -> None:
     await h.client.request("acme", "create", "POST", URL, json={"a": 1})
     assert h.requests[1].method == "GET"
     assert h.requests[1].content == b""
+
+
+class _Chunks(httpx2.AsyncByteStream):
+    def __init__(self, count: int) -> None:
+        self.sent = 0
+        self._count = count
+
+    async def __aiter__(self):  # type: ignore[no-untyped-def]
+        for _ in range(self._count):
+            self.sent += 1
+            yield b"x" * 400
+
+
+async def test_streamed_body_stops_reading_at_the_cap() -> None:
+    stream = _Chunks(1000)
+    h = make_harness(
+        lambda _: httpx2.Response(200, stream=stream), limits=HttpLimits(max_response_bytes=1000)
+    )
+    with pytest.raises(ResponseTooLarge):
+        await h.client.request("acme", "get", "GET", URL)
+    assert stream.sent == 3  # never read past the first chunk that crossed the cap
+
+
+async def test_streamed_body_under_the_cap_is_returned() -> None:
+    h = make_harness(lambda _: httpx2.Response(200, stream=_Chunks(2)))
+    assert len((await h.client.request("acme", "get", "GET", URL)).body) == 800

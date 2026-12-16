@@ -482,7 +482,9 @@ Implementation notes (SHOP-033):
   (flag, provider list and host allow-list must all be set); https only, no
   URL credentials, exact host match, public addresses only, connect pinned to
   the validated IP, at most 3 redirects each re-validated, response size cap
-  streamed, no proxy from the environment, generic `User-Agent`, retries only
+  streamed on raw bytes (identity encoding only, so no decompression bombs),
+  cross-host redirects refused unless a caller opts in (then only Accept,
+  Accept-Language, User-Agent and Content-Type are forwarded), no proxy from the environment, generic `User-Agent`, retries only
   for idempotent methods; the backend test suite blocks outbound sockets.
 - Responses are untrusted: validated with Pydantic, size-limited, and
   output-encoded when displayed.

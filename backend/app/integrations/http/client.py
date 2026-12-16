@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import random
 import time
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from urllib.parse import urljoin
 
@@ -26,6 +26,7 @@ import httpx2
 
 from app.integrations.errors import (
     InvalidRequest,
+    InvalidResponse,
     PolicyDeniedError,
     ResponseTooLarge,
     Timeout,
@@ -45,7 +46,8 @@ from app.integrations.http.ssrf import SsrfGuard
 from app.platform.outbound_policy import OutboundPolicy
 
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
-_SENSITIVE_HEADERS = ("authorization", "cookie", "proxy-authorization")
+# Headers that may follow an explicitly allowed cross-host redirect; credentials never do.
+_SAFE_REDIRECT_HEADERS = frozenset({"accept", "accept-language", "user-agent", "content-type"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +93,8 @@ class HttpClient:
             transport=transport,
             follow_redirects=False,
             trust_env=False,
-            headers={"User-Agent": user_agent},
+            # identity only: the size cap is applied to raw bytes (no decompression bombs)
+            headers={"User-Agent": user_agent, "Accept-Encoding": "identity"},
             timeout=httpx2.Timeout(
                 limits.total_timeout, connect=limits.connect_timeout, read=limits.read_timeout
             ),
@@ -115,12 +118,26 @@ class HttpClient:
         params: Mapping[str, str] | None = None,
         json: object | None = None,
         cost: int = 1,
+        follow_cross_host_redirects: bool = False,
     ) -> HttpResponse:
-        """Perform one logical call; raises an `IntegrationError` subclass on any failure."""
+        """Perform one logical call; raises an `IntegrationError` subclass on any failure.
+
+        Redirects to another host are refused unless `follow_cross_host_redirects` is set;
+        then only a short allow-list of non-credential headers is forwarded."""
         method = method.upper()
 
         async def attempt() -> HttpResponse:
-            return await self._follow(provider, operation, method, url, headers, params, json, cost)
+            return await self._follow(
+                provider,
+                operation,
+                method,
+                url,
+                headers,
+                params,
+                json,
+                cost,
+                follow_cross_host_redirects,
+            )
 
         return await retry_call(
             attempt,
@@ -141,6 +158,7 @@ class HttpClient:
         params: Mapping[str, str] | None,
         json: object | None,
         cost: int,
+        cross_host: bool,
     ) -> HttpResponse:
         hops = 0
         origin_host = self._guard.check_url(url)[0]
@@ -160,8 +178,15 @@ class HttpClient:
             if response.status in (301, 302, 303) and method not in ("GET", "HEAD"):
                 method, json = "GET", None
             if self._guard.check_url(url)[0] != origin_host:
+                if not cross_host:
+                    raise PolicyDeniedError(
+                        "cross-host redirect refused",
+                        provider=provider,
+                        operation=operation,
+                        reason="cross_host_redirect",
+                    )
                 send_headers = {
-                    k: v for k, v in send_headers.items() if k.lower() not in _SENSITIVE_HEADERS
+                    k: v for k, v in send_headers.items() if k.lower() in _SAFE_REDIRECT_HEADERS
                 }
 
     def _finish(self, provider: str, operation: str, response: HttpResponse) -> HttpResponse:
@@ -217,12 +242,17 @@ class HttpClient:
         cap = self._limits.max_response_bytes
         response = await self._client.send(request, stream=True)
         try:
+            encoding = response.headers.get("content-encoding", "identity").strip().lower()
+            if encoding not in ("", "identity"):
+                raise InvalidResponse("unexpected content encoding", **ids)
             declared = response.headers.get("content-length", "")
             if declared.isdigit() and int(declared) > cap:
                 raise ResponseTooLarge("response exceeds size cap", **ids)
             chunks: list[bytes] = []
             size = 0
-            async for chunk in response.aiter_bytes():
+            # In-memory responses (mock transports) are already buffered; real ones stream.
+            source = [response.content] if response.is_stream_consumed else response.aiter_raw()
+            async for chunk in _aiter(source):
                 size += len(chunk)
                 if size > cap:
                     raise ResponseTooLarge("response exceeds size cap", **ids)
@@ -232,3 +262,12 @@ class HttpClient:
         return HttpResponse(
             response.status_code, dict(response.headers), b"".join(chunks), str(request.url)
         )
+
+
+async def _aiter(source: list[bytes] | AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    if isinstance(source, list):
+        for chunk in source:
+            yield chunk
+    else:
+        async for chunk in source:
+            yield chunk
