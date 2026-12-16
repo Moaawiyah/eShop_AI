@@ -1676,6 +1676,36 @@ flowchart TD
 - Rate limits are charged in stages: session and client IP first, the global per-minute ceiling only for
   requests those allowed, so a flooding client cannot exhaust it for others; limited requests never
   reach the Gatekeeper token reservations.
+- The deterministic refusal classifier (before any model call) covers account, order, payment, admin
+  and stock-count requests, information about customers or other people's orders and addresses, and any
+  action (place an order, check out, add to cart, pay, use a saved card, cancel or return an order);
+  the assistant performs no actions. Budgets exclude amounts followed by a physical unit ("under 1.3 kg")
+  and prefer currency-marked amounts attached to a budget word.
+- Token budgets: the Gatekeeper reserves, atomically in one script, the request, the session, the
+  per-address hourly and the daily token budgets (`AI_TOKENS_PER_REQUEST`, `_PER_SESSION`,
+  `_PER_IP_PER_HOUR` default 100,000, `_PER_DAY`); a denial by any budget consumes none of the others.
+  The session budget is per real session (the hashed user ID when signed in, else the hashed session
+  ID), so guests behind one NAT never share it, and its Redis keys expire after 24 hours. The address
+  budget is keyed by the hashed client address (an IPv6 /64 counts as one address) and is a fixed
+  one-hour window, so rotating guest sessions never buys more tokens than that cap; the per-IP request
+  limit (120 per hour) and the global daily budget bound it further. Guests behind one NAT do share
+  the address budget and request allowance: that is the cost of closing the rotation bypass. The
+  token settings have intentional upper bounds (request 1,000,000, session 10,000,000, day and
+  address 1,000,000,000) that stop start-up when exceeded (`.env.example`). The 30 s timeout
+  applies to each provider call; the whole turn has a deadline of four times that (120 s by default).
+  Conversations of sessions revoked elsewhere (password change, revoke) become unreachable and expire
+  by their TTL; sign-out and sign-in erase the session's own. The budget keys are plain SHA-256 hashes,
+  not HMACs: the application has no dedicated server secret to key them with (reusing the MFA or
+  notification keys would couple unrelated secrets), so an address could be recovered from a leaked
+  key only by brute force over the address space; they live in Redis behind its ACL (follow-up: an
+  `AI_KEY_SALT` secret).
+- Model prose is grounded strictly: outside the shown products' names, brands and allowed spec values
+  it may contain no number of two or more digits or decimal, no spelled-out amount, no
+  model-number-like token or run of capitalised words, and nothing domain-like (only `e.g.`, `i.e.` and
+  similar abbreviations are exempt); a failing text is regenerated once, then replaced by the template.
+  Message text is redacted of emails, phone-like digit runs (7 or more digits with separators) and
+  13 to 19 digit card-like runs with any single separator before it reaches a model, the store or the
+  fallback query; the budget is read from the unredacted text first.
 - Test seams: `app.state.tool_audit` (one shared `ToolAuditLog`, `.records` and `.denied`),
   `app.modules.ai.prompts.SYSTEM_PROMPT` and `CANARY` (also `app.state.assistant.canary`), the LLM read per
   request from `app.state.integrations.llm`, and `app.state.assistant_observer` (a callable receiving the

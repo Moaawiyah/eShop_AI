@@ -19,7 +19,14 @@ from app.modules.ai.schemas import MAX_PRODUCTS, AssistantProduct, FallbackReaso
 
 logger = logging.getLogger(__name__)
 MAX_TERMS = 6
-MAX_SEARCHES = 2
+MAX_SEARCHES = 3
+PRODUCT_NOUNS = frozenset(
+    {
+        *("laptop", "notebook", "phone", "smartphone", "tablet", "monitor", "keyboard", "mouse"),
+        *("headphone", "headset", "earbud", "speaker", "camera", "router", "ssd", "console"),
+        *("charger", "tv", "television", "drive", "processor", "gpu", "webcam", "printer"),
+    }
+)
 WORD = re.compile(r"[a-z][a-z0-9-]{1,}")
 NOTICES: dict[FallbackReason, str] = {
     "ai_disabled": "The shopping assistant is turned off. Showing keyword search results instead.",
@@ -39,13 +46,15 @@ MESSAGE_WITHOUT_RESULTS = (
 
 
 def keyword_queries(text: str) -> list[str]:
-    """The full query first, then (when it has several terms) its most distinctive single term:
-    the catalog matches every term, so a long sentence would otherwise find nothing."""
+    """Queries to try in order: every content word, then the product noun the shopper named
+    ("laptop"), then the longest word. The catalog matches every term of a query, so a full
+    sentence ("a laptop for video editing") would otherwise find nothing."""
     words = list(dict.fromkeys(w for w in WORD.findall(text.lower()) if w not in resolve.FILLER))
+    words = words[:MAX_TERMS]
     if not words:
         return []
-    full = " ".join(words[:MAX_TERMS])[:100]
-    return list(dict.fromkeys([full, max(words[:MAX_TERMS], key=len)]))
+    nouns = [w for w in words if w.rstrip("s") in PRODUCT_NOUNS]
+    return list(dict.fromkeys([" ".join(words)[:100], *nouns[:1], max(words, key=len)]))
 
 
 async def keyword_fallback(

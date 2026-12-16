@@ -54,6 +54,7 @@ class LlmScope:
     """Whose budget a call is charged to. `session_id` is opaque (hashed in Redis keys)."""
 
     session_id: str | None = None
+    client_key: str | None = None  # opaque, hashed client address for the per-address budget
 
 
 @dataclass(frozen=True, slots=True)

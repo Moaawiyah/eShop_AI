@@ -26,6 +26,18 @@ class MessageTooLongError(AppError):
         super().__init__(f"Messages can have at most {limit} characters.")
 
 
+class AssistantUnavailableError(AppError):
+    """The conversation store is unavailable: the caller may retry (never confused with 404)."""
+
+    status_code = 503
+    code = "assistant_unavailable"
+    title = "Assistant temporarily unavailable"
+    headers = {"Retry-After": "5"}  # noqa: RUF012 - read-only class default
+
+    def __init__(self) -> None:
+        super().__init__("The assistant could not complete this request. Please try again shortly.")
+
+
 class AssistantDegraded(Exception):  # noqa: N818 - a control-flow signal, not an error type
     """The turn cannot continue with the assistant: answer with the keyword fallback.
     `reason` is the public `fallback_reason`; `code` is a short internal label for logs."""

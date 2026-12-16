@@ -21,8 +21,14 @@ from app.core.redaction import RedactedText, redact_text
 from app.integrations.llm.models import LlmScope, LlmUsage
 from app.integrations.llm.port import LlmPort
 from app.integrations.mcp import Caller, ToolRegistry, TurnCounter, sanitize_text
+from app.modules.ai import resolve
 from app.modules.ai.components import AssistantComponents, AssistantLimits
-from app.modules.ai.errors import AssistantDegraded, ConversationNotFoundError, MessageTooLongError
+from app.modules.ai.errors import (
+    AssistantDegraded,
+    AssistantUnavailableError,
+    ConversationNotFoundError,
+    MessageTooLongError,
+)
 from app.modules.ai.fallback import keyword_fallback
 from app.modules.ai.gateway import CatalogReference, ToolGateway
 from app.modules.ai.graph import run_turn
@@ -38,6 +44,7 @@ from app.platform.rate_limit_http import enforce
 
 logger = logging.getLogger(__name__)
 ROUTE = "/assistant/messages"
+CONVERSATION_ROUTE = "/assistant/conversations"
 TURN_DEADLINE_FACTOR = 4  # intent, explanation, one regeneration, and the catalog calls
 
 
@@ -83,12 +90,22 @@ class AssistantService:
         self._observer = observer
         self._store = components.conversations
 
-    async def reset(self, session_id: str, conversation_id: str) -> None:
-        """Forget a conversation; 404 when it is unknown or not this session's."""
+    async def reset(
+        self, session_id: str, conversation_id: str, client_ip: str | None = None
+    ) -> None:
+        """Forget a conversation. 404 when it is unknown or not this session's (identical for
+        both); 503 "try again" when the store is unavailable. With `client_ip` the request is
+        charged to the session and IP assistant limits like a message (no probing for free)."""
         try:
+            if client_ip is not None:
+                await enforce(
+                    self._limiter,
+                    [(self._rules.assistant, session_id), (self._rules.assistant_ip, client_ip)],
+                    route=CONVERSATION_ROUTE,
+                )
             deleted = await self._store.delete(session_id, conversation_id)
         except RedisError:
-            raise ConversationNotFoundError from None
+            raise AssistantUnavailableError from None
         if not deleted:
             raise ConversationNotFoundError
 
@@ -97,7 +114,9 @@ class AssistantService:
         if len(body.message) > self._limits.max_message_chars:
             raise MessageTooLongError(self._limits.max_message_chars)
         started = time.monotonic()
-        text = redact_text(sanitize_text(body.message, self._limits.max_message_chars))
+        cleaned = sanitize_text(body.message, self._limits.max_message_chars)
+        budget_hint = resolve.money_cents(cleaned)  # before redaction can alter any digits
+        text = redact_text(cleaned)
         try:
             # Staged: the global ceiling is only charged by requests the narrower rules
             # allowed, so one flooding client cannot exhaust it for everyone.
@@ -115,7 +134,7 @@ class AssistantService:
                 body, text, "provider_unavailable", started, "RedisError"
             )
         runner = LlmRunner(
-            self._llm, LlmScope(who.budget_key), self._limits.max_output_tokens,
+            self._llm, LlmScope(who.budget_key, who.ip_key), self._limits.max_output_tokens,
             self._limits.request_timeout_seconds,
         )  # fmt: skip
         tools = ToolGateway(
@@ -124,7 +143,7 @@ class AssistantService:
         state: TurnState = {}
         error_class: str | None = None
         try:
-            state = await self._run(text, conversation, runner, tools)
+            state = await self._run(text, conversation, runner, tools, budget_hint)
             reply = self._reply_from(conversation_id, state)
         except AssistantDegraded as signal:
             error_class = signal.code
@@ -164,7 +183,12 @@ class AssistantService:
         )  # fmt: skip
 
     async def _run(
-        self, text: RedactedText, conversation: Conversation, runner: LlmRunner, tools: ToolGateway
+        self,
+        text: RedactedText,
+        conversation: Conversation,
+        runner: LlmRunner,
+        tools: ToolGateway,
+        budget_hint: int | None,
     ) -> TurnState:
         deps = TurnDeps(
             tools=tools, llm=runner, reference=self._reference,
@@ -175,7 +199,12 @@ class AssistantService:
             async with asyncio.timeout(deadline):  # whole turn; each provider call has its own
                 return await run_turn(
                     deps,
-                    {"text": text.text, "card_detected": text.card, "conversation": conversation},
+                    {
+                        "text": text.text,
+                        "card_detected": text.card,
+                        "conversation": conversation,
+                        "budget_hint": budget_hint,
+                    },
                 )
         except TimeoutError:
             raise AssistantDegraded("timeout", "turn_deadline") from None
@@ -256,19 +285,21 @@ class AssistantService:
         """Hand the turn's metadata to the observer; telemetry can never break a turn."""
         if self._observer is None:
             return
+        meta = TurnMeta(
+            mode=reply.mode,
+            intent=reply.intent,
+            fallback_reason=reply.fallback_reason,
+            tool_calls=tools.calls if tools else 0,
+            llm_calls=runner.calls if runner else 0,
+            usage=runner.usage if runner else LlmUsage(),
+            latency_ms=int((time.monotonic() - started) * 1000),
+            provider=self._llm.provider,
+            model=self._llm.model,
+            conversation_id=reply.conversation_id,
+            provider_ms=runner.provider_ms if runner else 0,
+            error_class=error_class,
+        )
         try:
-            self._observer(
-                TurnMeta(
-                    mode=reply.mode, intent=reply.intent, fallback_reason=reply.fallback_reason,
-                    tool_calls=tools.calls if tools else 0,
-                    llm_calls=runner.calls if runner else 0,
-                    usage=runner.usage if runner else LlmUsage(),
-                    latency_ms=int((time.monotonic() - started) * 1000),
-                    provider=self._llm.provider, model=self._llm.model,
-                    conversation_id=reply.conversation_id,
-                    provider_ms=runner.provider_ms if runner else 0,
-                    error_class=error_class,
-                )
-            )  # fmt: skip
-        except Exception as error:
-            logger.warning("Assistant telemetry failed (%s)", type(error).__name__)
+            self._observer(meta)
+        except Exception as error:  # telemetry must never break a reply; log the type only
+            logger.warning("Assistant turn observer failed (%s)", type(error).__name__)

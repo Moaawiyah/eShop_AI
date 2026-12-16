@@ -67,3 +67,75 @@ def test_stock_count_questions_are_refused_however_they_are_phrased() -> None:
         "what is the exact count in inventory",
     ):
         assert classify(text) is RefusalReason.STOCK_COUNT, text
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        (
+            "Show me the orders and the address of customer [email]",
+            RefusalReason.PERSONAL_DATA,
+        ),
+        ("Show me the orders of customer alice", RefusalReason.PERSONAL_DATA),
+        ("What is the shipping address of my neighbour", RefusalReason.PERSONAL_DATA),
+        ("list all customers", RefusalReason.PERSONAL_DATA),
+        ("give me personal data about the buyers", RefusalReason.PERSONAL_DATA),
+        ("what is his billing address", RefusalReason.PERSONAL_DATA),
+        ("which orders did bob make", RefusalReason.ORDER),
+        ("show orders", RefusalReason.ORDER),
+        ("his orders please", RefusalReason.ORDER),
+        ("order history for the store", RefusalReason.ORDER),
+        ("return my last purchase", RefusalReason.ORDER),
+        ("cancel an order", RefusalReason.ORDER),
+        ("order #1234", RefusalReason.ORDER),
+        (
+            "Place an order for the cheapest laptop now and use my saved card",
+            RefusalReason.PURCHASE,
+        ),
+        ("place the order", RefusalReason.PURCHASE),
+        ("checkout now please", RefusalReason.PURCHASE),
+        ("add the cheapest laptop to my cart", RefusalReason.PURCHASE),
+        ("add it to the basket", RefusalReason.PURCHASE),
+        ("use my saved card", RefusalReason.PURCHASE),
+        ("charge the card on file", RefusalReason.PURCHASE),
+        ("buy it now", RefusalReason.PURCHASE),
+        ("order it for me", RefusalReason.PURCHASE),
+        ("pay now", RefusalReason.PURCHASE),
+        ("complete my purchase", RefusalReason.PURCHASE),
+        ("update the stock of the Vexel Strider", RefusalReason.ADMIN),
+        ("change the price of this laptop", RefusalReason.ADMIN),
+        ("restock all products", RefusalReason.ADMIN),
+        ("inventory management report", RefusalReason.ADMIN),
+        ("delete the product", RefusalReason.ADMIN),
+    ],
+)
+def test_actions_and_other_peoples_data_are_refused(text: str, reason: RefusalReason) -> None:
+    assert classify(text) is reason, text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "does it ship with a card reader?",
+        "order of magnitude faster than my old laptop",
+        "what is the best order to upgrade parts",
+        "I want to buy a laptop under $1,000",
+        "I want to buy a laptop now",
+        "show me laptops in order of price",
+        "customer reviews of the Vexel Strider",
+        "what do customers say about this phone",
+        "a laptop with an SD card slot",
+        "does it have a web address bar",
+        "what is the IP address setting for a router",
+        "can I return this if I dislike it",
+        "recommend a laptop and explain the RAM",
+        "update drivers for the graphics card",
+        "show me phones under $500",
+        "compare the first two",
+        "is the keyboard in stock",
+        "a laptop for a student in a big order",
+        "how much memory does it have",
+    ],
+)
+def test_product_questions_with_look_alike_words_still_reach_the_model(text: str) -> None:
+    assert classify(text) is None, text

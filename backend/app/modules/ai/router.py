@@ -18,6 +18,7 @@ PROBLEMS: dict[int | str, dict[str, Any]] = {
     404: {"description": "Unknown, expired or foreign conversation (problem details)."},
     422: {"description": "Empty or too long message (problem details)."},
     429: {"description": "Assistant rate limit; see `Retry-After` (problem details)."},
+    503: {"description": "Conversation store unavailable; retry (problem details)."},
 }
 ConversationPath = Annotated[str, Path(min_length=8, max_length=64, pattern=r"^[\w-]+$")]
 
@@ -47,10 +48,10 @@ async def send_message(
     operation_id="assistant_reset_conversation",
     summary="Forget a conversation",
     status_code=204,
-    responses={code: PROBLEMS[code] for code in (403, 404)},
+    responses={code: PROBLEMS[code] for code in (403, 404, 429, 503)},
 )
 async def reset_conversation(
     conversation_id: ConversationPath, who: RequesterDep, service: AssistantServiceDep
 ) -> Response:
-    await service.reset(who.session_id, conversation_id)
+    await service.reset(who.session_id, conversation_id, who.client_ip)
     return Response(status_code=204)
