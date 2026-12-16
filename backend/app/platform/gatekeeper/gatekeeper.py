@@ -63,9 +63,10 @@ class Gatekeeper:
         if cost < 1:
             return self._deny(name, op, "invalid_cost", None, fallback)
         now = self._clock()
+        slot = uuid.uuid4().hex
         try:
             verdict = await self._limiter.acquire(
-                name, policy, cost, now, self._config.slot_ttl_seconds, uuid.uuid4().hex
+                name, policy, cost, now, self._config.slot_ttl_seconds, slot
             )
         except (RedisError, OSError, TimeoutError):  # fail closed
             logger.warning("Gatekeeper unavailable: outbound call denied")
@@ -73,16 +74,24 @@ class Gatekeeper:
                 name, op, "gatekeeper_unavailable", UNAVAILABLE_RETRY_SECONDS, fallback
             )
         if verdict is Verdict.ALLOWED:
-            return Decision.allow()
+            return Decision.allow(slot)
         return self._deny(name, op, REASONS[verdict], seconds_until(verdict, now), fallback)
 
-    async def record(self, provider: str, operation: str, cost: int, *, success: bool) -> None:
+    async def record(
+        self,
+        provider: str,
+        operation: str,
+        cost: int,
+        *,
+        success: bool,
+        slot: str | None = None,
+    ) -> None:
         """Free the concurrency slot taken by the allowed `check` (always, also after errors)."""
         name = provider.strip().lower()
         if self._config.registry.get(name) is None:
             return
         try:
-            await self._limiter.release(name, self._clock())
+            await self._limiter.release(name, self._clock(), slot)
         except (RedisError, OSError, TimeoutError):
             logger.warning("Gatekeeper could not release a slot; it expires on its own")
         logger.info(

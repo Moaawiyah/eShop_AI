@@ -5267,6 +5267,13 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too many requests (problem details). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     cart_get: {
@@ -7980,6 +7987,13 @@ export interface operations {
             };
             /** @description Unknown import or upload (problem details). */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The import cannot be retried in its state (problem details). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

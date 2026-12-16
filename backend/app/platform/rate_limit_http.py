@@ -79,3 +79,12 @@ async def search_rate_limit(request: Request) -> None:
 
 
 SearchRateLimit = Annotated[None, Depends(search_rate_limit)]
+
+
+async def media_rate_limit(request: Request) -> None:
+    """Dependency for `/media/{key}`: per client IP, generous, fails open like search."""
+    rule = get_rules(request).media
+    try:
+        await enforce(get_limiter(request), [(rule, client_ip(request))], route="/api/v1/media")
+    except (RedisConnectionError, RedisTimeoutError):
+        logger.warning("Media rate limit skipped: Redis unavailable")  # fail open

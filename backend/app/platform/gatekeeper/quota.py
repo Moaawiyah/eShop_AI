@@ -47,7 +47,12 @@ redis.call('PEXPIRE', KEYS[6], tonumber(ARGV[10]) * 2)
 return 0
 """
 
-RELEASE_SCRIPT = "redis.call('ZPOPMIN', KEYS[1]); return 0"
+# Frees the caller's own slot (the token `check` returned), never another caller's. Without a
+# token (a caller that predates slot tokens) the oldest slot is freed, as before.
+RELEASE_SCRIPT = """
+if ARGV[1] then redis.call('ZREM', KEYS[1], ARGV[1]) else redis.call('ZPOPMIN', KEYS[1]) end
+return 0
+"""
 
 
 class Verdict(IntEnum):
@@ -144,5 +149,5 @@ class OutboundLimiter:
         )
         return Verdict(int(result))
 
-    async def release(self, provider: str, now: float) -> None:
-        await self._release(keys=[self._keys(provider, now)[5]])
+    async def release(self, provider: str, now: float, token: str | None = None) -> None:
+        await self._release(keys=[self._keys(provider, now)[5]], args=[token] if token else [])

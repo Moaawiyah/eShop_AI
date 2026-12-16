@@ -2,7 +2,8 @@
 
 Rules, applied to the first request and to every redirect hop:
 
-1. https only (`allow_loopback_http` lets tests use a local fixture server over http).
+1. https only (`allow_loopback_http` lets tests use a local fixture server over http, and only
+   on the explicit `loopback_ports`, so Redis/PostgreSQL/SMTP ports on the host stay unreachable).
 2. No credentials in the URL; only the default port or an explicitly allowed port.
 3. The host must exactly match the allow-list (empty list = nothing allowed).
 4. Every address the host resolves to must be public: loopback, private, link-local,
@@ -71,11 +72,13 @@ class SsrfGuard:
         resolver: Resolver = system_resolver,
         allowed_ports: Iterable[int] = (443,),
         allow_loopback_http: bool = False,
+        loopback_ports: Iterable[int] = (),
     ) -> None:
         self._hosts = frozenset(h.strip().lower().rstrip(".") for h in allowed_hosts if h.strip())
         self._resolver = resolver
         self._ports = frozenset(allowed_ports)
         self._loopback_http = allow_loopback_http
+        self._loopback_ports = frozenset(loopback_ports)
 
     def check_url(self, url: str) -> tuple[str, int]:
         """Validate scheme, credentials, host allow-list and port; return (host, port)."""
@@ -93,7 +96,8 @@ class SsrfGuard:
         if not host or host not in self._hosts:
             raise SsrfBlocked("host is not on the allow-list", reason="host_not_allowed")
         port = port or (443 if scheme == "https" else 80)
-        if port not in self._ports and not (self._loopback_http and scheme == "http"):
+        allowed = self._loopback_ports if scheme == "http" else self._ports
+        if port not in allowed:
             raise SsrfBlocked("port is not allowed", reason="port_not_allowed")
         return host, port
 

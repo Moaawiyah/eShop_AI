@@ -739,6 +739,17 @@ policy, adapters) once and closes the client on shutdown.
   with exponential back-off, full jitter and a bounded `Retry-After`; clock,
   sleep and random are injectable. Redirects are followed manually (at most 3)
   and each hop is re-validated; credentials are stripped on cross-host hops.
+- **HTTP runtime dependency (`httpx2` and `httpcore2`, 2.16.x):** purpose: the
+  async HTTP client and connection pool under the shared client (timeouts, streaming, limits).
+  Licence BSD-3-Clause; published by Pydantic Services Inc. (original author Tom Christie) from
+  `github.com/pydantic/httpx2` per the installed package metadata; both are pinned in `uv.lock`
+  and scanned by pip-audit. Alternatives: `httpx` (no async-pool maintenance guarantee here),
+  `aiohttp` (new dependency and different API) and the standard library (no HTTP/2 or pooling).
+  The SSRF transport replaces the transport's private `_pool` with a guarded
+  `AsyncConnectionPool` because no public hook exists; `tests/integrations/test_transport.py`
+  asserts that the pool is the guarded one and that requests use `_pool`, so an upgrade that
+  ignores it fails loudly. Loopback http is limited to explicit ports (`INTEGRATION_LOOPBACK_PORTS`
+  plus the fixture URL's port).
 - **SSRF guard (NFR-SEC-017):** https only, exact host allow-list (empty by
   default), no URL credentials, every DNS answer must be public (loopback,
   private, link-local, CGNAT, multicast, reserved, NAT64, 6to4, Teredo and

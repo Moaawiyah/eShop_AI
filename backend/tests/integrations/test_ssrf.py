@@ -108,6 +108,7 @@ async def test_loopback_http_only_with_explicit_test_opt_in() -> None:
         ["localhost"],
         resolver=fixed_resolver({"localhost": ["127.0.0.1"]}),
         allow_loopback_http=True,
+        loopback_ports=[8099],
     )
     assert (await open_guard.validate("http://localhost:8099/x"))[1] == 8099
     with pytest.raises(SsrfBlocked):
@@ -121,3 +122,18 @@ async def test_system_resolver_resolves_localhost_without_connecting() -> None:
     from app.integrations.http.ssrf import system_resolver
 
     assert set(await system_resolver("localhost", 443)) & {"127.0.0.1", "::1"}
+
+
+@pytest.mark.parametrize("port", [6379, 5432, 8025, 80, 8100])
+async def test_loopback_http_is_limited_to_the_explicit_ports(port: int) -> None:
+    open_guard = SsrfGuard(["127.0.0.1"], allow_loopback_http=True, loopback_ports=[8099])
+    assert (await open_guard.validate("http://127.0.0.1:8099/x"))[1] == 8099
+    with pytest.raises(SsrfBlocked) as caught:
+        open_guard.check_url(f"http://127.0.0.1:{port}/x")
+    assert caught.value.reason == "port_not_allowed"
+
+
+async def test_loopback_http_without_ports_allows_nothing() -> None:
+    open_guard = SsrfGuard(["127.0.0.1"], allow_loopback_http=True)
+    with pytest.raises(SsrfBlocked):
+        open_guard.check_url("http://127.0.0.1:8099/x")

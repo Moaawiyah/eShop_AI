@@ -8,7 +8,8 @@ sets their credentials instead (documented in SECURITY).
 
 Confirm: the token is single use (atomic consume), time limited and stored hashed. The policy is
 checked before the token is consumed, so a weak password can be corrected. After the change every
-session of the user is revoked and an in-app and email notice is queued.
+session of the user is revoked (before the commit, so a session store outage fails the
+request without consuming the token) and an in-app and email notice is queued.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import logging
 import secrets
 from datetime import datetime, timedelta
 
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security_events import account_ref, security_event
@@ -24,8 +26,10 @@ from app.modules.auth.errors import InvalidResetTokenError, PasswordPolicyError
 from app.modules.auth.password_policy import check_password
 from app.modules.auth.password_reset_repository import PasswordResetRepository, hash_token
 from app.modules.auth.passwords import PasswordService
+from app.modules.auth.revocation import JOB_REVOKE_USER_SESSIONS
 from app.modules.auth.sessions import SessionStore
 from app.modules.users import UsersService
+from app.platform.jobs import JobQueue
 from app.platform.notifications import (
     Channel,
     NotificationManager,
@@ -45,6 +49,7 @@ class PasswordResetService:
         passwords: PasswordService,
         sessions: SessionStore,
         notifications: NotificationManager,
+        queue: JobQueue,
         *,
         enabled: bool,
         public_url: str,
@@ -55,6 +60,7 @@ class PasswordResetService:
         self._passwords = passwords
         self._sessions = sessions
         self._notifications = notifications
+        self._queue = queue
         self._repository = PasswordResetRepository(session)
         self._enabled = enabled
         self._public_url = public_url
@@ -117,8 +123,26 @@ class PasswordResetService:
             channels=[Channel.IN_APP, Channel.EMAIL],
             recipient_email=user.email,
         )
+        # Revoke before the commit: if the session store is down the error propagates (central
+        # 503), nothing is committed, the token is not consumed and the password is unchanged.
+        try:
+            revoked = await self._sessions.revoke_user(user.id)
+        except Exception:
+            await self._session.rollback()
+            raise
+        # Durable guarantee: committed with the new hash, retried by the job runner until it
+        # succeeds, so a session created with the old password in the window cannot survive.
+        await self._queue.enqueue(
+            self._session,
+            JOB_REVOKE_USER_SESSIONS,
+            {"user_id": user.id},
+            idempotency_key=f"password-reset-revoke:{hash_token(digest)[:32]}",
+        )
         await self._users.update_password_hash(user.id, new_hash)  # commits everything above
-        revoked = await self._sessions.revoke_user(user.id)
+        try:  # best effort now; the job above is the guarantee
+            await self._sessions.revoke_user(user.id)
+        except (RedisError, OSError):
+            security_event("sessions_revoke_deferred", account=account_ref(user.email))
         ref = account_ref(user.email)
         security_event("password_reset_completed", level=logging.INFO, account=ref)
         security_event("sessions_revoked", account=ref, count=revoked)

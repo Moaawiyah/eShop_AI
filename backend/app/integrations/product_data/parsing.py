@@ -84,7 +84,7 @@ def parse_json(content: bytes, max_bytes: int = MAX_BYTES) -> ParsedFile:
     text = _decode(content, max_bytes)
     try:
         data = json.loads(text)
-    except (json.JSONDecodeError, RecursionError):
+    except (ValueError, RecursionError):  # includes JSONDecodeError and oversized integers
         raise _fail("JSON is malformed") from None
     if isinstance(data, dict) and isinstance(data.get("products"), list):
         data = data["products"]

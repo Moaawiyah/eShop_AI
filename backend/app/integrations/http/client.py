@@ -236,7 +236,12 @@ class HttpClient:
         except httpx2.RequestError:
             raise Unavailable("request failed", provider=provider, operation=operation) from None
         finally:
-            await self._policy.record(provider, operation, cost, success=success)
+            if decision.slot is None:  # policies without slot tracking
+                await self._policy.record(provider, operation, cost, success=success)
+            else:
+                await self._policy.record(
+                    provider, operation, cost, success=success, slot=decision.slot
+                )
 
     async def _read(self, request: httpx2.Request, ids: dict[str, str]) -> HttpResponse:
         cap = self._limits.max_response_bytes

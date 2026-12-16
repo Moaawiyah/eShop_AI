@@ -147,6 +147,10 @@ class FixtureServer:
         )
 
     @property
+    def port(self) -> int:
+        return int(self._server.server_address[1])
+
+    @property
     def base_url(self) -> str:
         return f"http://{LOOPBACK}:{self._server.server_address[1]}"
 

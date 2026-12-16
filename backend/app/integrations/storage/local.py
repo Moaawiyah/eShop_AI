@@ -11,11 +11,12 @@ import asyncio
 import hashlib
 import os
 import tempfile
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 from app.integrations.errors import InvalidRequest, Unavailable
 from app.integrations.storage.keys import content_type_matches, validate_key
-from app.integrations.storage.port import StoredObject
+from app.integrations.storage.port import CHUNK_BYTES, ObjectStream, StoredObject
 
 
 class LocalFileStorage:
@@ -104,3 +105,27 @@ class LocalFileStorage:
         if len(data) > self._max:
             raise OSError("stored object exceeds the size limit")
         return data
+
+    async def open_object(self, key: str) -> ObjectStream | None:
+        path = self._path(key)
+        try:
+            handle = await asyncio.to_thread(path.open, "rb")
+            size = await asyncio.to_thread(lambda: os.fstat(handle.fileno()).st_size)
+        except FileNotFoundError:
+            return None
+        except OSError:
+            raise Unavailable(
+                "storage read failed", provider=self.name, operation="open_object"
+            ) from None
+        if size > self._max:
+            handle.close()
+            raise Unavailable("storage read failed", provider=self.name, operation="open_object")
+
+        async def chunks() -> AsyncIterator[bytes]:
+            try:
+                while block := await asyncio.to_thread(handle.read, CHUNK_BYTES):
+                    yield block
+            finally:
+                handle.close()
+
+        return ObjectStream(size, chunks())

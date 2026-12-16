@@ -42,7 +42,15 @@ class RecordingPolicy:
         self.checks.append((provider, operation, cost))
         return self.decision
 
-    async def record(self, provider: str, operation: str, cost: int, *, success: bool) -> None:
+    async def record(
+        self,
+        provider: str,
+        operation: str,
+        cost: int,
+        *,
+        success: bool,
+        slot: str | None = None,
+    ) -> None:
         self.records.append((provider, operation, cost, success))
 
 

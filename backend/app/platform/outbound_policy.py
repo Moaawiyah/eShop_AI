@@ -21,10 +21,11 @@ class Decision:
     reason: str = "allowed"
     retry_after_seconds: float | None = None
     fallback: str | None = None
+    slot: str | None = None  # concurrency slot token to hand back to `record`
 
     @classmethod
-    def allow(cls) -> Decision:
-        return cls(allowed=True)
+    def allow(cls, slot: str | None = None) -> Decision:
+        return cls(allowed=True, slot=slot)
 
     @classmethod
     def deny(
@@ -38,4 +39,14 @@ class OutboundPolicy(Protocol):
 
     async def check(self, provider: str, operation: str, cost: int = 1) -> Decision: ...
 
-    async def record(self, provider: str, operation: str, cost: int, *, success: bool) -> None: ...
+    async def record(
+        self,
+        provider: str,
+        operation: str,
+        cost: int,
+        *,
+        success: bool,
+        slot: str | None = None,
+    ) -> None:
+        """Record the outcome; `slot` is the `Decision.slot` of the matching `check`."""
+        ...

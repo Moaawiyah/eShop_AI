@@ -20,6 +20,7 @@ from app.modules.admin.audit_actions import AuditAction
 from app.modules.auth.authorization import Actor
 from app.modules.imports.dry_run import DryRunResult, dry_run
 from app.modules.imports.errors import (
+    ImportFileExpiredError,
     ImportNotFoundError,
     ImportNotRetryableError,
     InvalidImportFileError,
@@ -109,6 +110,10 @@ class ImportService:
         if existing is not None:
             await self._session.commit()  # nothing changed: releases the row lock
             return existing, False
+        retention = timedelta(hours=self._settings.import_staged_retention_hours)
+        if file.created_at < datetime.now(UTC) - retention:
+            await self._session.commit()  # releases the row lock; the cleanup job removes it
+            raise ImportFileExpiredError
         queued = await self._queue.enqueue(
             self._session,
             JOB_IMPORT_PRODUCTS,

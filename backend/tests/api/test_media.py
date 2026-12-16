@@ -15,6 +15,7 @@ from app.core.settings import Settings
 from app.integrations.storage.keys import make_object_key
 from app.integrations.storage.local import LocalFileStorage
 from app.main import create_app
+from app.platform.rate_limit import RateDecision
 
 DATA = png()
 KEY = make_object_key("products", "5", DATA, "image/png")
@@ -89,3 +90,25 @@ def test_media_is_read_only(client: TestClient) -> None:
 def test_directory_listing_is_not_available(client: TestClient) -> None:
     assert client.get("/api/v1/media/products/5/").status_code == 404
     assert client.get("/api/v1/media/products/").status_code == 404
+
+
+def test_the_body_is_streamed_with_its_length(client: TestClient) -> None:
+    response = client.get(f"/api/v1/media/{KEY}")
+    assert response.headers["content-length"] == str(len(DATA))
+    assert response.headers.get("content-encoding") is None
+
+
+def test_media_is_rate_limited_per_client(media_app: FastAPI, client: TestClient) -> None:
+    class Limiter:
+        calls = 0
+
+        async def hit(self, rule: object, identifier: str) -> RateDecision:
+            Limiter.calls += 1
+            return RateDecision(allowed=Limiter.calls <= 2, retry_after_seconds=7)
+
+    media_app.state.rate_limiter = Limiter()
+    codes = [client.get(f"/api/v1/media/{KEY}").status_code for _ in range(3)]
+    assert codes == [200, 200, 429]
+    blocked = client.get(f"/api/v1/media/{KEY}")
+    assert blocked.headers["retry-after"] == "7"
+    assert blocked.json()["code"] == "rate_limited"

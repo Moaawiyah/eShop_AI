@@ -3,7 +3,8 @@
 `app.platform` never imports modules; this file is where module handlers meet the runner.
 Payloads are empty for the cleanup jobs; each purge is described in its module:
 `app.modules.auth.maintenance` (dangling Redis session-index members) and
-`app.modules.cart.maintenance` (stale guest carts). `import_products` (SHOP-055) is enqueued by
+`app.modules.cart.maintenance` (stale guest carts) and `app.modules.imports.maintenance`
+(unconfirmed staged import files past their retention). `import_products` (SHOP-055) is enqueued by
 the admin import endpoints and runs `app.modules.imports.handler`. `ingest_image` (SHOP-062) runs
 `app.modules.imports.images` with the ingestor the worker builds only when
 `FEATURE_IMAGE_INGEST` is on.
@@ -20,9 +21,12 @@ from app.integrations.product_data.simulator import SimulatedPriceSource
 from app.integrations.registry import build_email_sender, build_product_data
 from app.integrations.storage.ingest import ImageIngestor
 from app.modules.auth.maintenance import JOB_SESSION_CLEANUP, session_cleanup_handler
+from app.modules.auth.revocation import JOB_REVOKE_USER_SESSIONS, revoke_user_sessions_handler
+from app.modules.auth.sessions import SessionStore
 from app.modules.cart.maintenance import JOB_GUEST_CART_CLEANUP, guest_cart_cleanup_handler
 from app.modules.imports.handler import JOB_IMPORT_PRODUCTS, import_products_handler
 from app.modules.imports.images import JOB_INGEST_IMAGE, ingest_image_handler
+from app.modules.imports.maintenance import JOB_IMPORT_FILE_CLEANUP, import_file_cleanup_handler
 from app.modules.imports.price_sync import (
     JOB_PRICE_SYNC,
     PriceSyncRunner,
@@ -48,9 +52,18 @@ def build_registry(
     registry = JobRegistry()
     registry.register(JOB_SESSION_CLEANUP, session_cleanup_handler(redis))
     registry.register(
+        JOB_REVOKE_USER_SESSIONS, revoke_user_sessions_handler(SessionStore(redis, settings))
+    )
+    registry.register(
         JOB_GUEST_CART_CLEANUP,
         guest_cart_cleanup_handler(
             database.sessions, timedelta(days=settings.guest_cart_max_age_days)
+        ),
+    )
+    registry.register(
+        JOB_IMPORT_FILE_CLEANUP,
+        import_file_cleanup_handler(
+            database.sessions, timedelta(hours=settings.import_staged_retention_hours)
         ),
     )
     registry.register(
@@ -104,6 +117,12 @@ def build_schedules(settings: Settings) -> list[ScheduleSpec]:
             JOB_GUEST_CART_CLEANUP,
             settings.schedule_guest_cart_cleanup_interval_seconds,
             settings.schedule_guest_cart_cleanup_enabled,
+        ),
+        ScheduleSpec(
+            "import-file-cleanup",
+            JOB_IMPORT_FILE_CLEANUP,
+            settings.schedule_import_file_cleanup_interval_seconds,
+            settings.schedule_import_file_cleanup_enabled,
         ),
         # Simulated prices only, no network call; off unless enabled (ADR-0017).
         ScheduleSpec(

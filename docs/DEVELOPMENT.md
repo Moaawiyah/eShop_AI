@@ -418,7 +418,9 @@ healthy. Settings (all in `.env.example`): `JOB_POLL_INTERVAL_SECONDS`,
 `JOB_SCHEDULE_MISSED_WINDOW_SECONDS`, `WORKER_HEARTBEAT_FILE`,
 `WORKER_HEALTH_MAX_AGE_SECONDS`, `SCHEDULE_SESSION_CLEANUP_ENABLED` and
 `..._INTERVAL_SECONDS`, `SCHEDULE_GUEST_CART_CLEANUP_ENABLED` and
-`..._INTERVAL_SECONDS`, `GUEST_CART_MAX_AGE_DAYS`. The two cleanup schedules
+`..._INTERVAL_SECONDS`, `SCHEDULE_IMPORT_FILE_CLEANUP_ENABLED` and `..._INTERVAL_SECONDS`
+(staged import files past `IMPORT_STAGED_RETENTION_HOURS`), `GUEST_CART_MAX_AGE_DAYS`. Also new:
+`RATE_LIMIT_MEDIA_PER_MINUTE` (600) and `INTEGRATION_LOOPBACK_PORTS` (empty). The cleanup schedules
 touch local data only and default to enabled; a schedule that calls an
 external source must default to disabled. Stop it with
 `docker compose stop worker` (graceful, exits 0).

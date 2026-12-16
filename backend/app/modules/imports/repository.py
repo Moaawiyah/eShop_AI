@@ -30,11 +30,16 @@ class ImportRepository:
             select(ImportFile.content).where(ImportFile.id == file_id)
         )
 
+    async def purge_expired_staged(self, cutoff: datetime) -> int:
+        """Delete unconfirmed uploads created before `cutoff` (every user); returns the count."""
+        unconfirmed = ~select(ImportJob.id).where(ImportJob.file_id == ImportFile.id).exists()
+        expired = delete(ImportFile).where(unconfirmed, ImportFile.created_at < cutoff)
+        return int((await self._session.execute(expired)).rowcount)  # type: ignore[attr-defined]
+
     async def purge_staged(self, user_id: int, cutoff: datetime, keep: int) -> int:
         """Delete unconfirmed uploads that expired, and all but the newest `keep` of `user_id`."""
         unconfirmed = ~select(ImportJob.id).where(ImportJob.file_id == ImportFile.id).exists()
-        expired = delete(ImportFile).where(unconfirmed, ImportFile.created_at < cutoff)
-        removed = (await self._session.execute(expired)).rowcount  # type: ignore[attr-defined]
+        removed = await self.purge_expired_staged(cutoff)
         newest = (
             select(ImportFile.id)
             .where(ImportFile.uploaded_by == user_id, unconfirmed)

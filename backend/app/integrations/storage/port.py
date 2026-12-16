@@ -6,6 +6,7 @@ and reject anything else, so user input can never choose a path.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -16,6 +17,17 @@ class StoredObject:
     size: int
     content_type: str
     sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectStream:
+    """An opened object for streaming reads: its size and the chunks (closes when exhausted)."""
+
+    size: int
+    chunks: AsyncIterator[bytes]
+
+
+CHUNK_BYTES = 64 * 1024
 
 
 class ObjectStorage(Protocol):
@@ -38,4 +50,9 @@ class ObjectStorage(Protocol):
 
     async def read_object(self, key: str) -> bytes | None:
         """The stored bytes, or None when the key does not exist (read-only serving)."""
+        ...
+
+    async def open_object(self, key: str) -> ObjectStream | None:
+        """Open the object for chunked reading (public media serving without loading the whole
+        file into memory); None when the key does not exist."""
         ...

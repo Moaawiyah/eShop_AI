@@ -1,7 +1,8 @@
 """Notification, local mail catcher and password reset settings (SHOP-057, ADR-0019).
 
 Email is disabled unless `MAIL_CATCHER_HOST` is set, and that host can only be a local
-catcher: loopback, a single-label service name (Compose) or a private address. There is no
+catcher: loopback, a single-label service name (Compose) or a private address (never link-local or a
+cloud metadata address). There is no
 SMTP credential or TLS setting on purpose: this cannot be pointed at a real relay.
 """
 
@@ -15,6 +16,9 @@ from cryptography.fernet import Fernet
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
+METADATA_ADDRESSES = frozenset(
+    ipaddress.ip_address(a) for a in ("169.254.169.254", "169.254.170.2", "fd00:ec2::254")
+)
 SERVICE_NAME = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
 
 
@@ -24,6 +28,10 @@ def is_local_mail_host(host: str) -> bool:
         address = ipaddress.ip_address(host)
     except ValueError:
         return host == "localhost" or re.fullmatch(SERVICE_NAME, host) is not None
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    if address.is_link_local or address in METADATA_ADDRESSES:  # 169.254/16, fe80::/10, IMDS
+        return False
     return address.is_loopback or address.is_private
 
 
