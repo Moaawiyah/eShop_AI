@@ -377,6 +377,9 @@ jobs:
           for name in POSTGRES_PASSWORD POSTGRES_MIGRATION_PASSWORD POSTGRES_SUPERUSER_PASSWORD REDIS_PASSWORD; do
             sed -i "s|^${name}=.*|${name}=$(openssl rand -hex 16)|" "$E2E_ENV_FILE"
           done
+          # Throwaway Fernet key (32 random bytes, URL-safe base64) that seals reset links in the
+          # queue (tests/e2e/compose.e2e.yaml, password-reset spec); generated per run, never stored.
+          sed -i "s|^NOTIFICATION_ENCRYPTION_KEY=.*|NOTIFICATION_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')|" "$E2E_ENV_FILE"
       - name: Start the stack
         working-directory: .
         run: docker compose --env-file "$E2E_ENV_FILE" up -d --build --wait --wait-timeout 300

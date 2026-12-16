@@ -3,7 +3,8 @@
 The reset enqueues this job in the same transaction as the new password hash. If the
 post-commit revocation in the request fails (Redis outage), the job runner retries with its
 bounded backoff until the sessions of the user are gone, so no session that was created with
-the old password during the reset window can survive. Idempotent: revoking twice is harmless.
+the old password during the reset window stays in Redis. It cleans storage only: those sessions
+are already rejected by the credential version check. Idempotent: revoking twice is harmless.
 """
 
 from __future__ import annotations
