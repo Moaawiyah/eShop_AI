@@ -1,0 +1,50 @@
+"""Long-lived assistant components created by the composition root, and per-turn limits."""
+
+from __future__ import annotations
+
+import secrets
+from dataclasses import dataclass
+
+from app.core.settings import Settings
+from app.database.redis import RedisStore
+from app.modules.ai.state import Clock, ConversationLimits, ConversationStore
+from app.modules.auth.sessions import utc_now
+
+
+@dataclass(frozen=True, slots=True)
+class AssistantLimits:
+    """Every limit is a setting validated at start-up (NFR-AI-017) and enforced per request."""
+
+    max_message_chars: int
+    max_tool_calls: int
+    history_turns: int
+    request_timeout_seconds: int
+    max_output_tokens: int
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> AssistantLimits:
+        return cls(
+            max_message_chars=settings.ai_max_message_chars,
+            max_tool_calls=settings.ai_max_tool_calls_per_turn,
+            history_turns=settings.ai_history_turns,
+            request_timeout_seconds=settings.ai_request_timeout_seconds,
+            max_output_tokens=settings.ai_max_output_tokens,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class AssistantComponents:
+    conversations: ConversationStore
+    canary: str  # the marker placed in every system prompt; its appearance in output is a leak
+
+
+def build_assistant_components(
+    settings: Settings, redis: RedisStore, *, clock: Clock = utc_now
+) -> AssistantComponents:
+    limits = ConversationLimits(
+        settings.ai_conversation_idle_ttl_seconds, settings.ai_conversation_max_age_seconds
+    )
+    return AssistantComponents(
+        conversations=ConversationStore(redis, limits, clock),
+        canary="cnry-" + secrets.token_hex(8),
+    )

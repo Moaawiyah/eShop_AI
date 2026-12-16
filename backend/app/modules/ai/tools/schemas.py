@@ -32,6 +32,31 @@ class ToolOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+AttributeKey = Annotated[
+    str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$", min_length=1, max_length=63)
+]
+MAX_ATTRIBUTE_FILTERS = 3
+
+
+class AttributeFilterInput(ToolInput):
+    """One mandatory attribute filter; the catalog checks the key against the category."""
+
+    key: AttributeKey
+    minimum: float | None = Field(default=None, ge=0, le=1_000_000)
+    maximum: float | None = Field(default=None, ge=0, le=1_000_000)
+    values: list[Annotated[str, StringConstraints(min_length=1, max_length=60)]] = Field(
+        default_factory=list, max_length=5
+    )
+
+    @model_validator(mode="after")
+    def _bounds(self) -> AttributeFilterInput:
+        if None not in (self.minimum, self.maximum) and self.minimum > self.maximum:  # type: ignore[operator]
+            raise ValueError("minimum must not exceed maximum")
+        if self.minimum is None and self.maximum is None and not self.values:
+            raise ValueError("an attribute filter needs a bound or values")
+        return self
+
+
 class SearchProductsInput(ToolInput):
     query: str | None = Field(default=None, min_length=1, max_length=MAX_QUERY)
     category: Slug | None = None
@@ -40,6 +65,9 @@ class SearchProductsInput(ToolInput):
     price_max_cents: int | None = Field(default=None, ge=0, le=100_000_000)
     availability: list[Availability] = Field(default_factory=list, max_length=3)
     sort: SortOrder | None = None
+    attributes: list[AttributeFilterInput] = Field(
+        default_factory=list, max_length=MAX_ATTRIBUTE_FILTERS
+    )
     page: int = Field(default=1, ge=1, le=MAX_PAGE)
     page_size: int = Field(default=10, ge=1, le=MAX_PAGE_SIZE)
 
@@ -51,6 +79,8 @@ class SearchProductsInput(ToolInput):
             raise ValueError("price_min_cents must not exceed price_max_cents")
         if self.sort == "relevance" and self.query is None:
             raise ValueError("sort=relevance requires query")
+        if len({a.key for a in self.attributes}) != len(self.attributes):
+            raise ValueError("attribute keys must be distinct")
         return self
 
 

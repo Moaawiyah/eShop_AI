@@ -14,6 +14,8 @@ from app.core.settings import Settings
 from app.core.shipping import ShippingRates
 from app.database.engine import Database
 from app.database.redis import RedisStore
+from app.modules.ai.components import build_assistant_components
+from app.modules.ai.hooks import conversation_eraser
 from app.modules.auth.components import build_auth_components
 from app.modules.auth.sessions import Clock, utc_now
 from app.modules.cart.hooks import guest_cart_merger
@@ -38,11 +40,13 @@ def wire_components(
     app.state.database = database
     redis = RedisStore(settings)
     app.state.redis = redis
+    app.state.assistant = build_assistant_components(settings, redis, clock=clock)
     app.state.auth = build_auth_components(
         settings,
         redis,
         clock=clock,
         hasher=password_hasher,
+        session_end_hooks=[conversation_eraser(app.state.assistant.conversations)],
         sign_in_hooks=[
             guest_cart_merger(
                 database,

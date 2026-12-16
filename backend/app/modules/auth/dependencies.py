@@ -117,6 +117,7 @@ def get_auth_service(session: SessionDep, components: Components) -> AuthService
         components.passwords,
         components.sessions,
         components.sign_in_hooks,
+        session_end_hooks=components.session_end_hooks,
         mfa=build_mfa_service(session, components),
         pending=components.pending,
     )

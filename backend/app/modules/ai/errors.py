@@ -1,0 +1,36 @@
+"""Assistant errors: HTTP problems and the internal degradation signal."""
+
+from __future__ import annotations
+
+from app.core.errors import AppError
+from app.modules.ai.schemas import FallbackReason
+
+
+class ConversationNotFoundError(AppError):
+    """Unknown, expired and foreign conversations are indistinguishable (no existence oracle)."""
+
+    status_code = 404
+    code = "conversation_not_found"
+    title = "Conversation not found"
+
+    def __init__(self) -> None:
+        super().__init__("This conversation does not exist or has expired. Start a new one.")
+
+
+class MessageTooLongError(AppError):
+    status_code = 422
+    code = "message_too_long"
+    title = "Message too long"
+
+    def __init__(self, limit: int) -> None:
+        super().__init__(f"Messages can have at most {limit} characters.")
+
+
+class AssistantDegraded(Exception):  # noqa: N818 - a control-flow signal, not an error type
+    """The turn cannot continue with the assistant: answer with the keyword fallback.
+    `reason` is the public `fallback_reason`; `code` is a short internal label for logs."""
+
+    def __init__(self, reason: FallbackReason, code: str = "degraded") -> None:
+        super().__init__(code)
+        self.reason: FallbackReason = reason
+        self.code = code
