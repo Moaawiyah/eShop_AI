@@ -83,6 +83,9 @@ class FakeGate:
     def cost_cents(self, input_tokens: int, output_tokens: int) -> int:
         return -(-(input_tokens + output_tokens) * self._price // 1_000_000)
 
+    def reserved_cents(self, scope: TokenScope, estimated: int, cents: int = 0) -> int | None:
+        return cents
+
     async def check(self, provider: str, operation: str, cost: int = 1) -> Decision:
         self.events.append(("check", provider, operation))
         return self.check_decision

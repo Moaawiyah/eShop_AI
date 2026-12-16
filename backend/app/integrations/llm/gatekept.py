@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Protocol
 from pydantic import BaseModel
 
 from app.integrations.errors import InvalidRequest, Timeout
-from app.integrations.llm.errors import BudgetDenied, InvalidModelOutput
+from app.integrations.llm.errors import BudgetDenied, Charge, InvalidModelOutput, charge_of
 from app.integrations.llm.models import (
     LlmMessage,
     LlmOutcome,
@@ -47,6 +47,8 @@ class LlmGate(Protocol):
     """The Gatekeeper surface used here (`app.platform.gatekeeper.Gatekeeper` satisfies it)."""
 
     def cost_cents(self, input_tokens: int, output_tokens: int) -> int: ...
+
+    def reserved_cents(self, scope: TokenScope, estimated: int, cents: int = 0) -> int | None: ...
 
     async def check(self, provider: str, operation: str, cost: int = 1) -> Decision: ...
 
@@ -105,8 +107,9 @@ class GatekeptLlm:
             usage += completion.usage
             try:
                 value = parse_structured(schema, completion.text)
-            except InvalidModelOutput:
+            except InvalidModelOutput as invalid:
                 if attempt == 2:
+                    invalid.usage = usage  # every attempt was settled to its own usage
                     raise
                 continue
             outcome = LlmOutcome.OK if attempt == 1 else LlmOutcome.RETRIED
@@ -153,15 +156,14 @@ class GatekeptLlm:
             async with reservation:
                 if not reservation.decision.allowed:
                     raise _denied(name, reservation.decision)
-                completion = await self._timed(request)
-                actual_cents = (
-                    self._gate.cost_cents(
-                        completion.usage.input_total, completion.usage.output_tokens
-                    )
-                    if self._provider.is_real
-                    else 0
-                )
-                await reservation.settle(completion.usage.total, actual_cents)
+                try:
+                    completion = await self._timed(request)
+                except BaseException as error:
+                    tokens = estimated_in + request.max_output_tokens
+                    held = self._gate.reserved_cents(token_scope, tokens, cents) or cents
+                    await self._charge_failure(reservation, error, tokens, held)
+                    raise
+                await reservation.settle(completion.usage.total, self._cents_for(completion.usage))
                 succeeded = True
                 return completion
         finally:
@@ -169,6 +171,28 @@ class GatekeptLlm:
                 await asyncio.shield(
                     self._gate.record(name, OPERATION, 1, success=succeeded, slot=slot)
                 )
+
+    def _cents_for(self, usage: LlmUsage) -> int:
+        if not self._provider.is_real:
+            return 0
+        return self._gate.cost_cents(usage.input_total, usage.output_tokens)
+
+    async def _charge_failure(
+        self, reservation: TokenReservation, error: BaseException, tokens: int, cents: int
+    ) -> None:
+        """Fail closed: a call that may have reached the provider is charged (its reported
+        usage, else the reserved estimate); only a call that never left is released."""
+        if isinstance(error, asyncio.CancelledError | Timeout):
+            charge, usage = Charge.ESTIMATE, None
+        else:
+            charge, usage = charge_of(error)
+        if charge is Charge.USAGE and usage is not None:
+            task = reservation.settle(usage.total, self._cents_for(usage))
+        elif charge is Charge.ESTIMATE:
+            task = reservation.settle(tokens, cents)
+        else:
+            return  # the reservation guard releases it
+        await asyncio.shield(task)
 
     async def _reserve(self, scope: TokenScope, tokens: int, cents: int) -> TokenReservation:
         """Reserve; if cancelled mid-flight, still release what the Gatekeeper granted."""

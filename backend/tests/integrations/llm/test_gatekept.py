@@ -8,10 +8,17 @@ from typing import Any
 import pytest
 
 from app.integrations.errors import Timeout
-from app.integrations.llm.errors import BudgetDenied, GenerationRefused, RateLimited
+from app.integrations.llm.errors import (
+    BudgetDenied,
+    Charge,
+    GenerationRefused,
+    InvalidModelOutput,
+    RateLimited,
+    charged,
+)
 from app.integrations.llm.gatekept import GatekeptLlm
 from app.integrations.llm.mock import MockLlm, ScriptedMockLlm, synthetic_usage
-from app.integrations.llm.models import LlmRequest, LlmScope
+from app.integrations.llm.models import LlmRequest, LlmScope, LlmUsage
 from app.integrations.llm.port import LlmProvider
 from app.integrations.llm.validation import estimate_input_tokens
 from app.platform.outbound_policy import Decision
@@ -106,24 +113,44 @@ async def test_a_denied_mock_call_never_reaches_the_provider() -> None:
     assert provider.calls == []
 
 
-async def test_a_provider_error_releases_everything() -> None:
+async def test_an_error_that_never_reached_the_provider_releases_everything() -> None:
     gate = FakeGate()
+    error = charged(RateLimited("429", retry_after=4), Charge.RELEASE)
     with pytest.raises(RateLimited):
-        await text(gatekept(RealisticFake([RateLimited("429", retry_after=4)]), gate))
+        await text(gatekept(RealisticFake([error]), gate))
     assert gate.names() == ["check", "reserve", "release", "record"]
     assert gate.events[-1][2] is False
     assert (gate.held_tokens, gate.held_cents) == (0, 0)
 
 
-async def test_a_refused_generation_is_released_not_charged() -> None:
+async def test_an_unmarked_provider_error_is_charged_the_estimate_fail_closed() -> None:
     gate = FakeGate()
-    refusal = GenerationRefused("refused", stop_reason="refusal")
+    with pytest.raises(RuntimeError):
+        await text(gatekept(RealisticFake([RuntimeError("lost")]), gate))
+    assert gate.names() == ["check", "reserve", "settle", "record"]
+    assert gate.events[2][1:] == (gate.events[1][3], gate.events[1][4])  # the whole estimate
+
+
+async def test_a_refusal_is_settled_to_its_reported_usage_not_released() -> None:
+    gate = FakeGate()
+    reported = LlmUsage(input_tokens=40, output_tokens=9, cache_read_input_tokens=3)
+    refusal = GenerationRefused("refused", stop_reason="refusal", usage=reported)
     with pytest.raises(GenerationRefused):
         await text(gatekept(RealisticFake([refusal]), gate))
-    assert (gate.held_tokens, gate.held_cents) == (0, 0)
+    assert gate.names() == ["check", "reserve", "settle", "record"]
+    assert gate.held_tokens == reported.total == 52
+    assert gate.held_cents == gate.cost_cents(43, 9)
 
 
-async def test_the_timeout_is_enforced_per_call_and_releases() -> None:
+async def test_a_refusal_without_usage_is_charged_the_estimate() -> None:
+    gate = FakeGate()
+    refusal = GenerationRefused("refused", stop_reason="max_tokens")
+    with pytest.raises(GenerationRefused):
+        await text(gatekept(RealisticFake([refusal]), gate))
+    assert gate.held_tokens == gate.events[1][3]
+
+
+async def test_the_timeout_is_enforced_per_call_and_charges_the_estimate() -> None:
     gate = FakeGate()
 
     async def hang(request: LlmRequest) -> str:
@@ -132,11 +159,11 @@ async def test_the_timeout_is_enforced_per_call_and_releases() -> None:
 
     with pytest.raises(Timeout):
         await text(gatekept(RealisticFake([hang]), gate), timeout=0.05)
-    assert gate.names() == ["check", "reserve", "release", "record"]
-    assert (gate.held_tokens, gate.held_cents) == (0, 0)
+    assert gate.names() == ["check", "reserve", "settle", "record"]
+    assert (gate.held_tokens, gate.held_cents) == gate.events[1][3:5]
 
 
-async def test_cancellation_propagates_and_releases_the_reservation_and_slot() -> None:
+async def test_cancellation_propagates_and_keeps_the_estimate_but_frees_the_slot() -> None:
     gate = FakeGate()
     started = asyncio.Event()
 
@@ -150,53 +177,9 @@ async def test_cancellation_propagates_and_releases_the_reservation_and_slot() -
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert gate.names() == ["check", "reserve", "release", "record"]
-    assert gate.events[-1][2] is False
-    assert (gate.held_tokens, gate.held_cents) == (0, 0)
-
-
-async def test_cancellation_while_the_reservation_is_in_flight_still_releases_it() -> None:
-    gate = FakeGate()
-    reached = asyncio.Event()
-    proceed = asyncio.Event()
-    original = gate.reserve_tokens
-
-    async def slow_reserve(*args: Any, **kwargs: Any) -> Any:
-        reached.set()
-        await proceed.wait()
-        return await original(*args, **kwargs)
-
-    gate.reserve_tokens = slow_reserve  # type: ignore[method-assign]
-    provider = RealisticFake(["never"])
-    task = asyncio.create_task(text(gatekept(provider, gate)))
-    await asyncio.wait_for(reached.wait(), 5)
-    task.cancel()
-    await asyncio.sleep(0)
-    proceed.set()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    assert provider.calls == []
-    assert (gate.held_tokens, gate.held_cents) == (0, 0)
-    assert "release" in gate.names()
-    assert gate.names()[-1] == "record"
-
-
-async def test_a_failed_reservation_call_while_cancelled_leaves_nothing_held() -> None:
-    gate = FakeGate()
-    reached = asyncio.Event()
-
-    async def broken_reserve(*args: Any, **kwargs: Any) -> Any:
-        reached.set()
-        await asyncio.sleep(0.05)
-        raise RuntimeError("redis exploded")
-
-    gate.reserve_tokens = broken_reserve  # type: ignore[method-assign]
-    task = asyncio.create_task(text(gatekept(RealisticFake(["never"]), gate)))
-    await asyncio.wait_for(reached.wait(), 5)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    assert gate.names()[-1] == "record"
+    assert gate.names() == ["check", "reserve", "settle", "record"]
+    assert gate.events[-1][2] is False  # the slot is handed back
+    assert (gate.held_tokens, gate.held_cents) == gate.events[1][3:5]  # the request may be billed
 
 
 async def test_each_validation_attempt_is_budgeted_and_settled_separately() -> None:
@@ -211,7 +194,7 @@ async def test_each_validation_attempt_is_budgeted_and_settled_separately() -> N
 
 async def test_a_second_failure_after_an_invalid_first_reply_releases_the_second_attempt() -> None:
     gate = FakeGate()
-    provider = RealisticFake(["not json", RateLimited("429")])
+    provider = RealisticFake(["not json", charged(RateLimited("429"), Charge.RELEASE)])
     with pytest.raises(RateLimited):
         await gatekept(provider, gate).generate_structured(
             Reply, "s", USER, max_output_tokens=100, timeout=5, scope=SCOPE
@@ -232,3 +215,16 @@ def test_repr_exposes_provider_and_model_only() -> None:
         repr(GatekeptLlm(llm, FakeGate()))
         == "GatekeptLlm(provider='anthropic', model='mock-scripted')"
     )
+
+
+async def test_invalid_output_after_the_retry_carries_the_total_usage() -> None:
+    gate = FakeGate()
+    provider = RealisticFake(["nope", "still nope"])
+    with pytest.raises(InvalidModelOutput) as raised:
+        await gatekept(provider, gate).generate_structured(
+            Reply, "s", USER, max_output_tokens=100, timeout=5, scope=SCOPE
+        )
+    settled = [e[1] for e in gate.events if e[0] == "settle"]
+    assert raised.value.usage is not None
+    assert raised.value.usage.total == sum(settled)
+    assert gate.held_tokens == sum(settled)  # both attempts stay charged

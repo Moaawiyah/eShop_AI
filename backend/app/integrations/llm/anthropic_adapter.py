@@ -23,6 +23,7 @@ from app.integrations.errors import (
     AuthenticationFailed,
     IntegrationError,
     InvalidResponse,
+    ResponseTooLarge,
     Timeout,
     Unavailable,
     error_from_status,
@@ -31,10 +32,12 @@ from app.integrations.http.retry import parse_retry_after
 from app.integrations.http.ssrf import SsrfGuard
 from app.integrations.http.transport import build_transport
 from app.integrations.llm.errors import (
+    Charge,
     GenerationRefused,
     LlmConfigurationError,
     Overloaded,
     RateLimited,
+    charged,
 )
 from app.integrations.llm.models import LlmRequest, LlmUsage, RawCompletion
 from app.integrations.llm.transport import GuardedLlmTransport
@@ -56,12 +59,32 @@ def _cause_chain(error: BaseException) -> list[BaseException]:
     return chain
 
 
+def _never_sent(chain: list[BaseException]) -> bool:
+    """True when the failure happened while connecting, before any request bytes left."""
+    return any(isinstance(c, httpx2.ConnectError | httpx2.ConnectTimeout) for c in chain)
+
+
 def translate_error(error: Exception) -> IntegrationError:
-    """Map an SDK or transport failure onto the integration taxonomy (no body, no headers)."""
-    for cause in _cause_chain(error):  # SsrfBlocked, ResponseTooLarge raised by our transport
+    translated = _translate(error)
+    if not hasattr(translated, "charge"):
+        charged(translated, Charge.RELEASE)  # an error envelope, SSRF block or failed connect
+    return translated
+
+
+def _translate(error: Exception) -> IntegrationError:
+    """Map an SDK or transport failure onto the integration taxonomy (no body, no headers).
+
+    `translate_error` marks the accounting (`Charge`): an HTTP error envelope, an SSRF block
+    or a failed connect never generated anything (release); an oversized or unparsable 2xx
+    body, a timeout or a lost connection after the send may have been billed (estimate)."""
+    chain = _cause_chain(error)
+    for cause in chain:  # SsrfBlocked, ResponseTooLarge raised by our transport
+        if isinstance(cause, ResponseTooLarge):
+            return charged(cause, Charge.ESTIMATE)
         if isinstance(cause, IntegrationError):
             return cause
     ids = {"provider": PROVIDER, "operation": "generate"}
+    late = Charge.RELEASE if _never_sent(chain) else Charge.ESTIMATE
     if isinstance(error, anthropic.APIStatusError):
         retry = parse_retry_after(error.response.headers.get("retry-after"))
         if isinstance(error, anthropic.RateLimitError):
@@ -74,15 +97,25 @@ def translate_error(error: Exception) -> IntegrationError:
             error.status_code, provider=PROVIDER, operation="generate", retry_after=retry
         )
     if isinstance(error, anthropic.APITimeoutError):
-        return Timeout("anthropic.generate timed out", provider=PROVIDER, operation="generate")
+        return charged(
+            Timeout("anthropic.generate timed out", provider=PROVIDER, operation="generate"), late
+        )
     if isinstance(error, anthropic.APIConnectionError):
-        return Unavailable(
-            "anthropic.generate connection failed", provider=PROVIDER, operation="generate"
+        return charged(
+            Unavailable(
+                "anthropic.generate connection failed", provider=PROVIDER, operation="generate"
+            ),
+            late,
         )
     if isinstance(error, anthropic.APIResponseValidationError):
-        return InvalidResponse("anthropic.generate response failed validation", **ids)
-    return Unavailable(
-        "anthropic.generate failed unexpectedly", provider=PROVIDER, operation="generate"
+        return charged(
+            InvalidResponse("anthropic.generate response failed validation", **ids), Charge.ESTIMATE
+        )
+    return charged(
+        Unavailable(
+            "anthropic.generate failed unexpectedly", provider=PROVIDER, operation="generate"
+        ),
+        Charge.ESTIMATE,
     )
 
 
@@ -171,16 +204,20 @@ class AnthropicProvider:
         except Exception as error:
             raise translate_error(error) from None
         if not isinstance(response, anthropic.types.Message):  # a non-JSON 200 body arrives as str
-            raise InvalidResponse(
-                "anthropic.generate returned an unexpected body",
-                provider=PROVIDER,
-                operation="generate",
+            raise charged(
+                InvalidResponse(
+                    "anthropic.generate returned an unexpected body",
+                    provider=PROVIDER,
+                    operation="generate",
+                ),
+                Charge.ESTIMATE,
             )
         if response.stop_reason not in NORMAL_STOP_REASONS:  # before any content is read
             raise GenerationRefused(
                 "anthropic.generate did not finish normally",
                 stop_reason=str(response.stop_reason),
                 provider=PROVIDER,
+                usage=usage_from(response.usage),
             )
         text = "".join(block.text for block in response.content if block.type == "text")
         return RawCompletion(text, usage_from(response.usage))
