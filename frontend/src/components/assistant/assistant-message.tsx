@@ -78,7 +78,7 @@ export function AssistantMessage({
   children?: ReactNode;
 }) {
   return (
-    <li ref={itemRef} className="flex flex-col items-start gap-3">
+    <li ref={itemRef} className="flex scroll-mt-24 flex-col items-start gap-3">
       <Bubble reply={reply} />
       {reply.mode === "keyword_fallback" ? (
         <FallbackBanner notice={reply.notice} query={query} />

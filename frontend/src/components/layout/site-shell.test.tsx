@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { NavListView } from "./nav-list";
+import { SiteHeader } from "./site-header";
 import { SiteShell } from "./site-shell";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
@@ -26,6 +27,21 @@ describe("SiteShell landmarks", () => {
     expect(main).toHaveAttribute("id", "main-content");
     expect(within(main).getByRole("heading", { name: "Page" })).toBeVisible();
     expect(screen.getByRole("contentinfo")).toBeInTheDocument();
+  });
+
+  it("hides the AI assistant in the header while the flag is off and links it when on", () => {
+    const { rerender } = render(<SiteShell>content</SiteShell>);
+    const primary = () => screen.getByRole("navigation", { name: "Primary" });
+    expect(
+      within(primary()).queryByRole("link", { name: "AI assistant" }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <SiteShell header={<SiteHeader assistantEnabled />}>content</SiteShell>,
+    );
+    expect(
+      within(primary()).getByRole("link", { name: "AI assistant" }),
+    ).toHaveAttribute("href", "/assistant");
   });
 
   it("states that payments are simulated in the footer", () => {
