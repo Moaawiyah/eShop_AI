@@ -19,6 +19,7 @@ from pydantic_settings import NoDecode, SettingsConfigDict
 from app.core.settings_gatekeeper import GatekeeperSettings
 from app.core.settings_imports import ImportSettings
 from app.core.settings_jobs import JobSettings
+from app.core.settings_notifications import NotificationSettings
 
 REPOSITORY_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 HOST_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{1,63})+")
@@ -43,7 +44,7 @@ def _is_bare_origin(origin: str) -> bool:
     )
 
 
-class Settings(GatekeeperSettings, JobSettings, ImportSettings):
+class Settings(GatekeeperSettings, JobSettings, NotificationSettings, ImportSettings):
     """Backend configuration; invalid values stop start-up with a validation error."""
 
     model_config = SettingsConfigDict(
@@ -120,6 +121,12 @@ class Settings(GatekeeperSettings, JobSettings, ImportSettings):
             not origin.startswith("https://") for origin in self.allowed_origins
         ):
             raise ValueError("ALLOWED_ORIGINS must use https in staging and production")
+        return self
+
+    @model_validator(mode="after")
+    def _email_needs_sealing_key(self) -> Settings:
+        if self.feature_notifications and self.email_enabled and not self.notification_keys:
+            raise ValueError("MAIL_CATCHER_HOST with FEATURE_NOTIFICATIONS needs a key")
         return self
 
     @model_validator(mode="after")

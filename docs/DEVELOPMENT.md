@@ -316,7 +316,7 @@ git ls-files .env.example                 # must list the file
 | Basic | `backend`, `frontend` | M1 (SHOP-122) |
 | Data | + `postgres` | M2 (SHOP-022) |
 | Sessions and limits | + `redis` | M3 (SHOP-030) |
-| Jobs | + `worker` (SHOP-052, implemented), optional mail catcher (UD-15) | M5 |
+| Jobs | + `worker` (SHOP-052, implemented), `mailpit` mail catcher (SHOP-057, ADR-0019, implemented) | M5 |
 | Full stack | Profiles and one-command verification | M7 (SHOP-076) |
 | Observability | Optional profile, or the kind cluster | M8 |
 
@@ -408,6 +408,23 @@ touch local data only and default to enabled; a schedule that calls an
 external source must default to disabled. Stop it with
 `docker compose stop worker` (graceful, exits 0).
 
+**Mail catcher and password reset (SHOP-057).** The `mailpit` service (pinned
+`axllent/mailpit` image, [ADR-0019](adr/0019-local-mail-catcher.md)) receives
+the notification emails and shows them at `http://127.0.0.1:8025` (HTTP API:
+`/api/v1/messages`); SMTP is published on `127.0.0.1:1025`. To try the reset
+flow: generate a key (`python -c "from cryptography.fernet import Fernet;
+print(Fernet.generate_key().decode())"`), then set in `.env`
+`FEATURE_NOTIFICATIONS=true`, `MAIL_CATCHER_HOST=mailpit` (use `127.0.0.1` for
+a backend started on the host) and `NOTIFICATION_ENCRYPTION_KEY=<key>`, and
+restart `backend` and `worker`. Request a reset at `/forgot-password`, open the
+message in Mailpit and follow the link. Other settings: `MAIL_CATCHER_PORT`,
+`MAIL_FROM_ADDRESS`, `MAIL_TIMEOUT_SECONDS`, `NOTIFICATION_MAX_AGE_SECONDS`,
+`APP_PUBLIC_URL`, `PASSWORD_RESET_TTL_MINUTES`,
+`PASSWORD_RESET_MIN_RESPONSE_MS` and
+`RATE_LIMIT_PASSWORD_RESET_ACCOUNT_PER_HOUR` / `..._IP_PER_HOUR`. Public mail
+hosts are refused at start-up. In-app notifications are listed by
+`GET /api/v1/me/notifications` (no frontend list yet).
+
 ### 7.1 Planned Local Ports (Approved in SHOP-006)
 
 | Service | Port | Milestone |
@@ -416,7 +433,7 @@ external source must default to disabled. Stop it with
 | Backend API (FastAPI) | 8000 | M1 |
 | PostgreSQL | 5432 | M2 |
 | Redis | 6379 | M3 |
-| Mail catcher web UI | Decided with UD-15 | M5 (ADV) |
+| Mail catcher web UI and API (Mailpit) | 8025 (SMTP 1025), bound to 127.0.0.1 | M5 (ADV, SHOP-057) |
 | Grafana | 3001 | M8 |
 | Prometheus | 9090 | M8 |
 | OpenTelemetry Collector (OTLP gRPC / HTTP) | 4317 / 4318 | M8 |

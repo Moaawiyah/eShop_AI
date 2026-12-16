@@ -22,6 +22,7 @@ from app.modules.auth.dependencies import (
 from app.modules.auth.devices import device_label
 from app.modules.auth.mfa_router import reauth_router
 from app.modules.auth.mfa_router import router as mfa_router
+from app.modules.auth.password_reset_router import router as password_reset_router
 from app.modules.auth.rate_limits import (
     PasswordChangeLimit,
     RegistrationLimit,
@@ -65,6 +66,7 @@ router = APIRouter(prefix="/auth", tags=["auth"], dependencies=[Depends(_no_stor
 router.include_router(sessions_router)
 router.include_router(mfa_router)
 router.include_router(reauth_router)
+router.include_router(password_reset_router)
 
 
 def _device(request: Request) -> str:

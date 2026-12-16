@@ -16,6 +16,11 @@ export type ProductDetail = Schemas["ProductDetailResponse"];
 export type ProductList = Schemas["ProductListResponse"];
 export type ProductSummary = Schemas["ProductSummary"];
 export type PasswordChangeRequest = Schemas["PasswordChangeRequest"];
+export type PasswordResetRequest = Schemas["PasswordResetRequest"];
+export type PasswordResetRequestResponse =
+  Schemas["PasswordResetRequestResponse"];
+export type PasswordResetConfirmRequest =
+  Schemas["PasswordResetConfirmRequest"];
 export type RegisterRequest = Schemas["RegisterRequest"];
 export type RegisterResponse = Schemas["RegisterResponse"];
 export type Review = Schemas["Review"];

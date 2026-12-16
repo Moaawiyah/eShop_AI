@@ -6,6 +6,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from app.core.settings import Settings
+from app.integrations.mail.memory import DisabledEmailSender
+from app.integrations.mail.port import EmailSender
+from app.integrations.mail.smtp import SmtpEmailSender
 from app.integrations.product_data.csv_json import CsvJsonProductData
 from app.integrations.product_data.mock import MockProductData
 from app.integrations.product_data.port import ProductDataSource
@@ -34,3 +37,15 @@ def build_product_data(settings: Settings) -> ProductDataSource:
 
 def build_storage(settings: Settings) -> ObjectStorage:
     return STORAGE_ADAPTERS[settings.storage_adapter](settings)
+
+
+def build_email_sender(settings: Settings) -> EmailSender:
+    """The SMTP adapter for the configured local catcher, else a sender that rejects."""
+    if not settings.email_enabled:
+        return DisabledEmailSender()
+    return SmtpEmailSender(
+        settings.mail_catcher_host,
+        settings.mail_catcher_port,
+        settings.mail_from_address,
+        settings.mail_timeout_seconds,
+    )

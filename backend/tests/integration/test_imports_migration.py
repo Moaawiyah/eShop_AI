@@ -1,4 +1,4 @@
-"""Migration 0017 (SHOP-055): additive tables, constraints, grants and reversibility."""
+"""Migration 0018 (SHOP-055): additive tables, constraints, grants and reversibility."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ def test_downgrade_removes_only_the_import_tables_and_upgrade_restores_them(
     migrated: Engine,
 ) -> None:
     try:
-        run_alembic(migrated, "downgrade", "0016")
+        run_alembic(migrated, "downgrade", "0017")
         existing = set(inspect(migrated).get_table_names())
         assert not TABLES & existing
         assert {"jobs", "products", "users"} <= existing

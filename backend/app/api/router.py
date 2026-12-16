@@ -19,6 +19,7 @@ from app.modules.cart.router import router as cart_router
 from app.modules.cart.wishlist_router import router as wishlist_router
 from app.modules.catalog.router import router as catalog_router
 from app.modules.imports.router import router as imports_router
+from app.modules.notifications.router import router as notifications_router
 from app.modules.orders.router import router as orders_router
 
 API_PREFIX = "/api/v1"
@@ -32,6 +33,7 @@ api_router.include_router(cart_router)
 api_router.include_router(wishlist_router)
 api_router.include_router(orders_router)
 api_router.include_router(profile_router)
+api_router.include_router(notifications_router)
 api_router.include_router(admin_router)
 api_router.include_router(admin_inventory_router)
 api_router.include_router(imports_router)

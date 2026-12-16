@@ -347,3 +347,12 @@ source_modules = [
     "app.modules.users",
 ]
 forbidden_modules = ["app.modules.imports"]
+
+[[tool.importlinter.contracts]]
+# SHOP-057: the notification table is private to the notifications platform component; modules
+# use `NotificationManager` and the inbox functions only.
+name = "Notification table is private to the notifications component"
+type = "forbidden"
+source_modules = ["app.modules"]
+forbidden_modules = ["app.platform.notifications.models"]
+allow_indirect_imports = true

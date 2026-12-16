@@ -6,8 +6,8 @@ limit; unconfirmed files are purged). `import_jobs` links a confirmed import to 
 `price_history` records every change of a product price (FR-IMP-010). The application role
 (also used by the worker) gets its privileges from the default privileges of `database.sql`.
 
-Revision ID: 0017
-Revises: 0016
+Revision ID: 0018
+Revises: 0017
 Create Date: 2026-12-16
 """
 
@@ -19,8 +19,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0017"
-down_revision: str | None = "0016"
+revision: str = "0018"
+down_revision: str | None = "0017"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

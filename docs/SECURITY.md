@@ -114,7 +114,7 @@ Likelihood and impact are qualitative and reviewed at each milestone exit.
 | Normalization | Passwords are accepted as Unicode and normalized (NFKC) before hashing; no silent truncation. |
 | Account enumeration | Sign-in: one generic 401 for unknown email, wrong password and inactive account, with a dummy Argon2 verification for unknown accounts (FR-AUTH-007). Registration: identical 202 response whether or not the email exists, the password is hashed and one insert is executed in both cases; policy errors are evaluated before any lookup and do not depend on the account. No automatic sign-in after registration, and no email is sent. |
 | Password change | Requires the current password and invalidates the user's other sessions (FR-AUTH-008). |
-| Password reset (ADV) | Single-use, time-limited token, stored hashed, delivered only to the local mail catcher (FR-AUTH-009, UD-15, SHOP-057). |
+| Password reset (ADV) | Implemented (SHOP-057, FR-AUTH-009, ADR-0019): single-use, time-limited token, stored hashed, delivered only to the local mail catcher; see section 5.2. |
 | MFA | TOTP for back-office roles (implemented, FR-AUTH-010, SHOP-047): see section 5.1. |
 
 ### 5.1 Multi-factor authentication (SHOP-047)
@@ -134,6 +134,25 @@ Likelihood and impact are qualitative and reviewed at each milestone exit.
 | Re-authentication | A session records `reauthenticated_at` (password at sign-in, or `POST /auth/reauthenticate` with a password or TOTP/recovery code). Role grant and revoke, disabling an account, disabling MFA and regenerating recovery codes need it within `REAUTH_WINDOW_MINUTES` (default 10): otherwise `403 reauthentication_required`, enforced in the server (`require_permission(..., recent_reauth=True)`); the frontend only prompts. Password-only re-authentication never reaches the second factor: disabling MFA needs the password AND a current TOTP or recovery code, and regenerating recovery codes needs a current TOTP or recovery code (replay-protected, charged against the verify rate limits, single use). Regeneration invalidates the old codes and signs out every other session, so a hijacked session plus a stolen password cannot mint a persistent factor. Audit entries `mfa.disable` and `mfa.recovery_regenerate` carry no secret value. |
 | `ADMIN_MFA_REQUIRED` | When true, staff without MFA get `403 mfa_enrollment_required` on every admin route and can use only the account and MFA endpoints. |
 | Threats | Replay (step guard), brute force of 6 digits (limits per IP and user, 1 in 33,000 per attempt), theft of the database (encrypted secret, hashed codes, key outside the database), stolen password alone (no session without the code), stolen session (sensitive changes need a fresh check), lost device (recovery codes, operator can delete the `user_mfa` row), enrollment hijack by a session thief (password required, other sessions revoked). Out of scope: phishing-resistant factors (WebAuthn) and SMS. |
+
+### 5.2 Password reset and notifications (SHOP-057)
+
+Active only with `FEATURE_NOTIFICATIONS=true`; with the flag off the request endpoint still answers 202 and does nothing, and confirmation always fails.
+
+| Threat | Control |
+|---|---|
+| Account enumeration | `POST /auth/password-reset/request` returns the same 202 body and headers for known, unknown, inactive and back-office addresses and when email sealing is unavailable; each request takes at least `PASSWORD_RESET_MIN_RESPONSE_MS` (default 300) so the extra database work is not measurable; the email is sent later by the worker. Unknown addresses consume the same rate-limit counters. |
+| Token theft from the database | 256-bit random token; only its SHA-256 is stored (`password_reset_tokens.token_hash`); the clear token exists only in the email. The link waits in the queue Fernet-sealed (`NOTIFICATION_ENCRYPTION_KEY`) and is never written to a job payload, log or audit entry; the sealed copy is deleted when the mail is sent, rejected or older than `NOTIFICATION_MAX_AGE_SECONDS`. |
+| Token reuse and replay | Single use through an atomic conditional update; expires after `PASSWORD_RESET_TTL_MINUTES` (30); a newer request supersedes older tokens; every invalid state gives one generic 400 `invalid_reset_token`. |
+| Token leakage by URL | The link carries the token in the URL fragment (`/reset-password#token=...`), which browsers never send to servers or in `Referer`; the page removes it from the address bar at once. |
+| Guessing and flooding | Request: per account address (5 per hour) and per client IP (20 per hour); confirmation: per client IP with progressive back-off. All fail closed on a Redis outage. CSRF token and `Origin` check apply as for every unsafe request. |
+| Weak new password | The ordinary policy (12 to 128 characters, common-password list, Argon2id) applies; a rejected password does not consume the token. |
+| Hijacked sessions | A successful reset revokes every session of the user (generation bump) and queues an in-app and an email notice. |
+| Back-office accounts | Not eligible: they are protected by role grants and TOTP MFA, and an email-only reset (mailbox access) would bypass that. No token is created, and a token for an account that later gained a role is refused. Administrators set staff credentials through the management command. MFA enrollment is never touched by a reset. |
+| Real email leaving the system | The only email adapter is SMTP to the local mail catcher; the host setting must be loopback, a private address or a Compose service name, and there is no credential or TLS setting. Email is off while `MAIL_CATCHER_HOST` is empty. Unit and integration tests run with an in-memory sender and the no-network fixture. |
+| Header and HTML injection | Templates are plain text with literal value insertion; control characters are stripped from values; the SMTP adapter rejects CR, LF and NUL in addresses and subjects. |
+
+Known limitation: email delivery is at least once (a crash between the SMTP reply and the status update can send one message twice).
 
 ## 6. Sessions and CSRF Protection
 

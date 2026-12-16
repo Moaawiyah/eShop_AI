@@ -24,6 +24,7 @@ from app.modules.cart.maintenance import (
     purge_stale_guest_carts,
 )
 from app.platform.jobs import JobContext, JobStatus
+from app.platform.notifications import JOB_SEND_NOTIFICATION
 from tests.integration.catalog_factories import add_category, add_product
 from tests.integration.jobs_support import FakeClock, Harness
 
@@ -164,8 +165,13 @@ async def test_composition_root_registers_both_cleanups(
 ) -> None:
     settings = database_settings
     registry = build_registry(settings, database, redis)
-    # `import_products` (SHOP-055) is registered next to the two cleanups
-    assert registry.job_types() == [JOB_GUEST_CART_CLEANUP, JOB_SESSION_CLEANUP, "import_products"]
+    # `import_products` (SHOP-055) and `send_notification` are registered with the cleanups
+    assert registry.job_types() == [
+        JOB_GUEST_CART_CLEANUP,
+        JOB_SESSION_CLEANUP,
+        "import_products",
+        JOB_SEND_NOTIFICATION,
+    ]
     handler = registry.get(JOB_GUEST_CART_CLEANUP)
     assert handler is not None
     result = await handler(JobContext(1, JOB_GUEST_CART_CLEANUP, {}, 1, "cid"))

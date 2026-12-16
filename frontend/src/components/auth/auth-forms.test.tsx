@@ -50,6 +50,13 @@ describe("SignInForm", () => {
     );
   });
 
+  it("links to the password reset page", () => {
+    render(<SignInForm next="/account" />);
+    expect(
+      screen.getByRole("link", { name: "Forgot your password?" }),
+    ).toHaveAttribute("href", "/forgot-password");
+  });
+
   it("shows inline errors, marks fields invalid and focuses the first", async () => {
     const user = userEvent.setup();
     render(<SignInForm next="/account" />);

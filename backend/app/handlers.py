@@ -14,11 +14,16 @@ from datetime import timedelta
 from app.core.settings import Settings
 from app.database.engine import Database
 from app.database.redis import RedisStore
-from app.integrations.registry import build_product_data
+from app.integrations.registry import build_email_sender, build_product_data
 from app.modules.auth.maintenance import JOB_SESSION_CLEANUP, session_cleanup_handler
 from app.modules.cart.maintenance import JOB_GUEST_CART_CLEANUP, guest_cart_cleanup_handler
 from app.modules.imports.handler import JOB_IMPORT_PRODUCTS, import_products_handler
 from app.platform.jobs import JobRegistry, ScheduleSpec
+from app.platform.notifications import (
+    JOB_SEND_NOTIFICATION,
+    FernetSealer,
+    send_notification_handler,
+)
 
 
 def build_registry(settings: Settings, database: Database, redis: RedisStore) -> JobRegistry:
@@ -37,6 +42,15 @@ def build_registry(settings: Settings, database: Database, redis: RedisStore) ->
             build_product_data(settings),
             batch_size=settings.import_batch_size,
             image_hosts=settings.catalog_image_hosts,
+        ),
+    )
+    registry.register(
+        JOB_SEND_NOTIFICATION,
+        send_notification_handler(
+            database.sessions,
+            build_email_sender(settings),
+            FernetSealer(settings.notification_keys),
+            max_age=timedelta(seconds=settings.notification_max_age_seconds),
         ),
     )
     return registry
