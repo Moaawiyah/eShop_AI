@@ -6,6 +6,7 @@ import {
   LayoutDashboardIcon,
   type LucideIcon,
   PackageIcon,
+  RefreshCwIcon,
   ReceiptTextIcon,
   ScrollTextIcon,
   ShieldCheckIcon,
@@ -65,6 +66,12 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     href: "/admin/imports",
     permission: "imports.read",
     Icon: FileUpIcon,
+  },
+  {
+    label: "Price sync",
+    href: "/admin/price-sync",
+    permission: "imports.read",
+    Icon: RefreshCwIcon,
   },
   {
     label: "Price history",

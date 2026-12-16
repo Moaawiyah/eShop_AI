@@ -1,4 +1,4 @@
-"""Migration 0020 (SHOP-062): additive provenance columns, constraint, index, reversibility."""
+"""Migration 0021 (SHOP-062): additive provenance columns, constraint, index, reversibility."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ def test_downgrade_drops_only_the_provenance_columns_and_upgrade_restores_them(
     migrated: Engine,
 ) -> None:
     try:
-        run_alembic(migrated, "downgrade", "0019")
+        run_alembic(migrated, "downgrade", "0020")
         inspector = inspect(migrated)
         names = {column["name"] for column in inspector.get_columns("product_images")}
         assert not COLUMNS & names

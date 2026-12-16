@@ -38,9 +38,9 @@ describe("visibleNavItems", () => {
     expect(labels(["catalog.read"])).toEqual(["Products", "Categories"]);
   });
 
-  it("shows all twelve items to a full administrator", () => {
+  it("shows all thirteen items to a full administrator", () => {
     const all = ADMIN_NAV_ITEMS.flatMap((item) => item.permission);
-    expect(visibleNavItems(all)).toHaveLength(12);
+    expect(visibleNavItems(all)).toHaveLength(13);
   });
 });
 
@@ -64,6 +64,7 @@ describe("nav visibility per role", () => {
       "Categories",
       "Inventory",
       "Imports",
+      "Price sync",
       "Price history",
       "Audit",
     ]);
@@ -108,7 +109,7 @@ describe("nav visibility per role", () => {
 
   it("Administrator sees everything and the full audit", () => {
     const held = ADMIN_NAV_ITEMS.flatMap((item) => item.permission);
-    expect(labels(held)).toHaveLength(12);
+    expect(labels(held)).toHaveLength(13);
     expect(auditOwnOnly(["audit.read", "audit.read_own"])).toBe(false);
   });
 });

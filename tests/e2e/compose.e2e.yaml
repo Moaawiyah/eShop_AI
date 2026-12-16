@@ -7,6 +7,7 @@
 #   their production values: the rate-limit spec tests them.
 # - The back-off cap is one window (60 s), so a lockout caused by that spec ends
 #   before the next run.
+# - The price sync (SHOP-059) reprices only the product source `e2e-price-sync`, in 60 s windows.
 # - ALLOWED_ORIGINS follows the published frontend port (E2E_FRONTEND_ORIGIN).
 # - Running next to another Compose project needs a free subnet: set
 #   FRONTEND_PROXY_SUBNET and FRONTEND_PROXY_IP (for example 172.30.0.0/24, 172.30.0.10).
@@ -17,6 +18,13 @@ services:
       RATE_LIMIT_SEARCH_PER_MINUTE: "6000"
       RATE_LIMIT_BACKOFF_MAX_SECONDS: "60"
       ALLOWED_ORIGINS: ${E2E_FRONTEND_ORIGIN:-http://127.0.0.1:3000}
+      # Price sync (SHOP-059): only the specs' own import source is repriced; one run per minute.
+      PRICE_SYNC_SOURCES: e2e-price-sync
+      PRICE_SYNC_MANUAL_WINDOW_SECONDS: "60"
+  worker:
+    environment:
+      PRICE_SYNC_SOURCES: e2e-price-sync
+      PRICE_SYNC_MANUAL_WINDOW_SECONDS: "60"
 
 networks:
   default:

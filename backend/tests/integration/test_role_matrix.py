@@ -30,6 +30,8 @@ PRD_ROUTE_ACCESS: dict[tuple[str, bool], frozenset[Role]] = {
     ("categories", True): frozenset({A, C}),
     ("imports", False): frozenset({A, C}),  # PRD: DevOps read access is deferred to M7
     ("imports", True): frozenset({A, C}),
+    ("price-sync", False): frozenset({A, C}),  # SHOP-059: the imports permissions
+    ("price-sync", True): frozenset({A, C}),
     ("price-history", False): frozenset({A, C}),  # PRD 5: imports and price sync
     ("jobs", False): frozenset({A, DO}),  # PRD 5: DevOps reads, only the administrator writes
     ("jobs", True): frozenset({A}),
