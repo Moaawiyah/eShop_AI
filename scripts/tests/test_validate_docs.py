@@ -113,8 +113,8 @@ class MutationTests(MutationCase):
         self.assert_reported("unknown PRD IDs: ['FR-PLAT-099']")
 
     def test_unknown_task(self) -> None:
-        self.mutate("docs/DECISIONS.md", "| UD-06 | LLM providers and daily token budget | SHOP-064 |",
-                    "| UD-06 | LLM providers and daily token budget | SHOP-321 |")
+        self.mutate("docs/DECISIONS.md", "| UD-12 | Load-testing tool (end-to-end tool decided in ADR-0013) | SHOP-081 |",
+                    "| UD-12 | Load-testing tool (end-to-end tool decided in ADR-0013) | SHOP-321 |")
         self.assert_reported("unknown tasks: ['SHOP-321']")
 
     def test_dependency_cycle(self) -> None:
