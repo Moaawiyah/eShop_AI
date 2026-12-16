@@ -18,6 +18,8 @@ from app.modules.auth.router import router as auth_router
 from app.modules.cart.router import router as cart_router
 from app.modules.cart.wishlist_router import router as wishlist_router
 from app.modules.catalog.router import router as catalog_router
+from app.modules.imports.jobs_router import router as jobs_router
+from app.modules.imports.price_history_router import router as price_history_router
 from app.modules.imports.review_router import router as import_review_router
 from app.modules.imports.router import router as imports_router
 from app.modules.notifications.router import router as notifications_router
@@ -39,6 +41,8 @@ api_router.include_router(admin_router)
 api_router.include_router(admin_inventory_router)
 api_router.include_router(imports_router)
 api_router.include_router(import_review_router)
+api_router.include_router(jobs_router)
+api_router.include_router(price_history_router)
 
 
 def unversioned_routers() -> list[APIRouter]:

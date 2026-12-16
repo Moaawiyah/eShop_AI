@@ -114,3 +114,11 @@ export type DuplicateList = Schemas["DuplicateListResponse"];
 export type DuplicateDecision = Schemas["DuplicateDecision"]["decision"];
 export type RetryRecords = Schemas["RetryRecordsResponse"];
 export type ProbableDuplicate = Schemas["ProbableDuplicateResponse"];
+
+export type Job = Schemas["JobResponse"];
+export type JobDetail = Schemas["JobDetailResponse"];
+export type JobAttempt = Schemas["JobAttemptResponse"];
+export type JobList = Schemas["JobListResponse"];
+export type JobStatus = Job["status"];
+export type PriceChange = Schemas["PriceChangeResponse"];
+export type PriceHistoryList = Schemas["PriceHistoryListResponse"];

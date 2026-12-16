@@ -58,6 +58,11 @@ const MESSAGES: Readonly<Record<string, string>> = {
     "No failed or released records are left to retry for this import.",
   duplicate_decision_locked:
     "A retry already took over this record, so its decision can no longer change.",
+  job_not_found: "That job no longer exists.",
+  job_not_retryable:
+    "Only a failed or partially succeeded job that was not discarded can be retried. Reload to see its current state.",
+  job_not_discardable:
+    "Only a job in the dead-letter queue can be discarded. Reload to see its current state.",
   csrf_failed: "Your session expired. Reload the page and try again.",
 };
 

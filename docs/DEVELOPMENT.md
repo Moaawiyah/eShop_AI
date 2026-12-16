@@ -586,6 +586,14 @@ only the failed rows (on the first record retry of that import) and the released
 that succeeded; 409 when nothing is left. Brands that do not exist yet and products of the same source
 are not compared. Limitations: one best match per row; a whole-file retry
 (`/retry`) evaluates the rows again and does not remember earlier decisions.
+Jobs and price history (SHOP-056): `/admin/jobs` lists every background job (filters: status, type,
+UTC dates), `/admin/jobs/dead-letter` the jobs that failed for good, `/admin/jobs/{id}` shows the attempts,
+the redacted payload and error, and offers Retry (a new job linked by `retry_of`; the original stays in the
+history) and Discard (leaves the dead-letter queue, record kept) to holders of `jobs.write`; both ask for
+confirmation and write one audit entry. `/admin/price-history` lists price changes (old and new price, source,
+a "Simulated" label for simulator prices) with a per-product filter. A deterministic failed job for local
+checks: import a CSV whose rows name a category that does not exist (the dry run accepts it, the worker fails it
+permanently). The Playwright specs `admin-jobs` and `admin-price-history` use exactly that.
 
 ```bash
 # upload through the API (session cookie and CSRF token as for any admin write)

@@ -233,8 +233,10 @@ fine-grained roles Catalog Manager, Order Manager and DevOps Operator (SHOP-049)
 | `orders.write` | Administrator, Order Manager | `POST /admin/orders/{order_number}/transitions` |
 | `customers.read` | Administrator, Order Manager (masked list and detail) | `GET /admin/customers`, `GET /admin/customers/{user_id}` |
 | `customers.write` | Administrator | `POST /admin/customers/{user_id}/disable` and `/enable` (a back-office target also needs `roles.manage`) |
-| `imports.read` | Administrator, Catalog Manager (PRD section 5 also gives DevOps Operator read access; deferred to the M7 operations pages) | `GET /admin/imports`, `/imports/{id}`, `/imports/{id}/errors`, `/imports/{id}/errors.csv` (SHOP-055), `/imports/{id}/duplicates` (SHOP-061) |
+| `imports.read` | Administrator, Catalog Manager (PRD section 5 also gives DevOps Operator read access; deferred to the M7 operations pages) | `GET /admin/imports`, `/imports/{id}`, `/imports/{id}/errors`, `/imports/{id}/errors.csv` (SHOP-055), `/imports/{id}/duplicates` (SHOP-061), `GET /admin/price-history` (SHOP-056; old and new price in cents, source, simulated flag) |
 | `imports.write` | Administrator, Catalog Manager | `POST /admin/imports/dry-runs`, `POST /admin/imports`, `POST /admin/imports/{id}/retry`, `POST /admin/imports/{id}/retry-records` and `POST /admin/imports/{id}/duplicates/{candidate_id}/decision` (SHOP-061); audited as `import.requested`, `import.confirmed`, `import.retried`, `import.records_retried`, `import.duplicate_decided`, one entry each (a replay records none) |
+| `jobs.read` | Administrator, DevOps Operator (PRD section 5: DevOps reads job state) | `GET /admin/jobs`, `/jobs/dead-letter`, `/jobs/{id}` (SHOP-056): payloads, results and errors are shown redacted (secret-looking keys replaced, errors scrubbed again on output) |
+| `jobs.write` | Administrator | `POST /admin/jobs/{id}/retry`, `POST /admin/jobs/{id}/discard`; audited as `job.retry` and `job.discard`, one entry each (a replay or refusal records none); retrying an import job records `import.retried` instead (it creates the linked import record) |
 | `dashboard.read` | Administrator, Order Manager | `GET /admin/dashboard`, `GET /admin/analytics` (read-only, not audited) |
 | `ops.read`, `ops.ai` | DevOps Operator | none yet: reserved for M7 (operational dashboards) and M8 (DevOps AI) |
 
@@ -259,7 +261,7 @@ deleted; no hard-delete endpoint exists.
 | Administrator | all (`roles.manage`, `audit.read`, `customers.write` and everything below) | Full back office |
 | Catalog Manager | `catalog.read/write`, `inventory.read/write`, `imports.read/write`, `audit.read_own` | Products, categories, stock, product imports. Price tools arrive in M5 |
 | Order Manager | `orders.read/write`, `customers.read`, `catalog.read`, `inventory.read`, `dashboard.read`, `audit.read_own` | Order processing and support; no catalog or stock changes, cannot disable accounts |
-| DevOps Operator | `ops.read`, `ops.ai` | Operational dashboards (M7) and the DevOps AI (M8); both reserved, no route uses them yet |
+| DevOps Operator | `ops.read`, `ops.ai`, `jobs.read` | Read-only job history and dead-letter queue (SHOP-056); operational dashboards (M7) and the DevOps AI (M8) are reserved, no route uses `ops.*` yet |
 
 A user may hold several roles and gets the union. The administrator-only rules
 (role grants and revokes, `/admin/users`, disabling any account, the full audit

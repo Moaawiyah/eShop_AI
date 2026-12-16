@@ -41,6 +41,8 @@ class Permission(StrEnum):
     DASHBOARD_READ = "dashboard.read"
     IMPORTS_READ = "imports.read"  # import history, errors and price history (SHOP-055)
     IMPORTS_WRITE = "imports.write"  # upload, confirm and retry product imports
+    JOBS_READ = "jobs.read"  # job history, dead-letter queue and attempt details (SHOP-056)
+    JOBS_WRITE = "jobs.write"  # retry and discard jobs
     OPS_READ = "ops.read"  # operational dashboards (M7); no route uses it yet
     OPS_AI = "ops.ai"  # the DevOps AI assistant (M8); no route uses it yet
 
@@ -71,7 +73,8 @@ ROLE_PERMISSIONS: Mapping[Role, frozenset[Permission]] = {
         }
     ),
     # No audit access until M7: audit entries hold customer emails and customer changes.
-    Role.DEVOPS_OPERATOR: frozenset({Permission.OPS_READ, Permission.OPS_AI}),
+    # PRD section 5: DevOps reads job state (R), only the administrator changes it (W).
+    Role.DEVOPS_OPERATOR: frozenset({Permission.OPS_READ, Permission.OPS_AI, Permission.JOBS_READ}),
 }
 
 
