@@ -586,6 +586,22 @@ transaction), `IMPORT_REPORT_MAX_ROWS` (1000 problems listed per dry run; counts
 Measured throughput on a developer laptop (local PostgreSQL): 10,000 records in about 22 s
 (about 27,000 records per minute; AC-026 asks for 1,000); the PE-1 figure is taken in SHOP-081.
 
+### 8.1.2 Local fixture product source (SHOP-058)
+
+External product sources are off by default and no real provider exists. To try the adapter
+machinery locally, run the loopback fixture server and set the environment variables listed in
+[docs/integrations/fixture-source.md](integrations/fixture-source.md):
+
+```bash
+cd tests && python3 -m fixture_server --port 8765   # 127.0.0.1 only; Ctrl+C to stop
+```
+
+New settings (all in `.env.example`): `INTEGRATION_ALLOW_LOOPBACK_HTTP` (default `false`),
+`EXTERNAL_SOURCE_FIXTURE_BASE_URL`, `EXTERNAL_SOURCE_CACHE_TTL_SECONDS` (300; `0` disables the
+cache), `EXTERNAL_SOURCE_MAX_RESPONSE_BYTES` (1 MiB), `EXTERNAL_SOURCE_MAX_PAGES` (20). Tests:
+`uv run pytest tests/integrations -k external_source` (recorded fixtures, no sockets) and the
+`loopback`-marked tests that start the server on a random local port.
+
 ### 8.2 Performance dataset (SHOP-028)
 
 A deterministic synthetic dataset (FR-IMP-024, AC-028) for performance
