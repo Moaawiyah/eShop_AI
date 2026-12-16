@@ -175,6 +175,31 @@ forbidden_modules = [
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
+# ARCHITECTURE 3.3/3.4 (SHOP-066): the AI module reaches catalog and inventory only through their
+# public interfaces (package surfaces, schemas, listing) and no other module's internals.
+name = "AI uses only public module interfaces"
+type = "forbidden"
+source_modules = ["app.modules.ai"]
+forbidden_modules = [
+    "app.modules.catalog.models",
+    "app.modules.catalog.repository",
+    "app.modules.catalog.service",
+    "app.modules.inventory.models",
+    "app.modules.inventory.queries",
+    "app.modules.auth.components",
+    "app.modules.users.models",
+    "app.modules.users.repository",
+    "app.modules.cart.models",
+    "app.modules.cart.repository",
+    "app.modules.orders.models",
+    "app.modules.orders.repository",
+    "app.modules.payments.models",
+    "app.modules.admin",
+    "app.platform.audit.models",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
 # ARCHITECTURE 3.3: only cart consumers may depend on it; the sign-in merge is wired by
 # the composition root through `app.modules.auth.hooks`, never by importing cart.
 name = "Foundation modules do not depend on cart"

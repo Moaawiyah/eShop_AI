@@ -1,0 +1,67 @@
+"""MCP server built from a registry with the official `mcp` SDK (ADR-0021 decision 3).
+
+The only module that imports the SDK. The caller and assistant are fixed when the server is
+built (by the application, never by the client), so every `tools/call` is authorized by the
+registry exactly as an in-process call. Errors reach the client as safe messages only.
+Transport (stdio, SHOP-073) is not part of this module.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from mcp import types
+from mcp.server import Server, ServerRequestContext
+
+from app.integrations.mcp.caller import Caller
+from app.integrations.mcp.errors import ToolError
+from app.integrations.mcp.registry import ToolRegistry, TurnCounter
+
+
+def build_mcp_server(
+    registry: ToolRegistry,
+    *,
+    assistant: str,
+    caller: Caller,
+    name: str = "eshop-catalog",
+    calls_per_session: int | None = None,
+) -> Server[Any]:
+    """`calls_per_session` caps the total calls the server accepts (hard stop, then errors)."""
+    turn = TurnCounter(calls_per_session) if calls_per_session else None
+
+    async def list_tools(
+        ctx: ServerRequestContext[Any], params: types.PaginatedRequestParams | None
+    ) -> types.ListToolsResult:
+        tools = []
+        for spec in registry.list_tools(assistant, caller):
+            input_schema, output_schema = spec.json_schemas()
+            tools.append(
+                types.Tool(
+                    name=spec.name,
+                    description=spec.description,
+                    input_schema=input_schema,
+                    output_schema=output_schema,
+                    annotations=types.ToolAnnotations(
+                        read_only_hint=True, destructive_hint=False, open_world_hint=False
+                    ),
+                )
+            )
+        return types.ListToolsResult(tools=tools)
+
+    async def call_tool(
+        ctx: ServerRequestContext[Any], params: types.CallToolRequestParams
+    ) -> types.CallToolResult:
+        try:
+            result = await registry.call(
+                assistant, caller, params.name, params.arguments or {}, turn=turn
+            )
+        except ToolError as error:
+            message = f"{error.code}: {error.public_message}"
+            return types.CallToolResult(content=[types.TextContent(text=message)], is_error=True)
+        return types.CallToolResult(
+            content=[types.TextContent(text=json.dumps(result.data, separators=(",", ":")))],
+            structured_content=result.data,
+        )
+
+    return Server(name, on_list_tools=list_tools, on_call_tool=call_tool)
