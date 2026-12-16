@@ -86,6 +86,9 @@ class RateRules:
     session_write: RateRule
     mfa_user: RateRule
     mfa_ip: RateRule
+    password_reset_account: RateRule
+    password_reset_ip: RateRule
+    password_reset_confirm: RateRule
 
     @classmethod
     def from_settings(cls, settings: LimitSettings) -> RateRules:
@@ -103,6 +106,13 @@ class RateRules:
             search=RateRule("search", settings.rate_limit_search_per_minute, 60),
             mfa_user=RateRule("mfa-user", per_minute, 60, cap),
             mfa_ip=RateRule("mfa-ip", per_minute, 60, cap),
+            password_reset_account=RateRule(
+                "pwreset-account", settings.rate_limit_password_reset_account_per_hour, 3600
+            ),
+            password_reset_ip=RateRule(
+                "pwreset-ip", settings.rate_limit_password_reset_ip_per_hour, 3600
+            ),
+            password_reset_confirm=RateRule("pwreset-confirm", per_minute, 60, cap),
             session_write=RateRule(
                 "session-write", settings.rate_limit_session_write_per_minute, 60
             ),

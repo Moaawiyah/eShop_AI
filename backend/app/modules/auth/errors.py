@@ -109,3 +109,14 @@ class MfaEnrollmentRequiredError(AppError):
 
     def __init__(self) -> None:
         super().__init__("Set up two-factor authentication to use the back office.")
+
+
+class InvalidResetTokenError(AppError):
+    """One message for an unknown, expired, used or superseded token (FR-AUTH-009)."""
+
+    status_code = 400
+    code = "invalid_reset_token"
+    title = "Reset link is not valid"
+
+    def __init__(self) -> None:
+        super().__init__("This password reset link is invalid or has expired. Request a new one.")

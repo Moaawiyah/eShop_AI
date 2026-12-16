@@ -63,6 +63,8 @@ CUSTOMER_ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/api/v1/auth/mfa/disable", {"password": "a", "code": "000000"}),
     ("POST", "/api/v1/auth/mfa/recovery-codes", {"code": "000000"}),
     ("POST", "/api/v1/auth/reauthenticate", {"password": "a"}),
+    ("GET", "/api/v1/me/notifications", None),
+    ("POST", "/api/v1/me/notifications/{notification_id}/read", None),
 ]
 
 
@@ -75,6 +77,8 @@ PUBLIC_OPERATIONS: set[tuple[str, str]] = {
     ("POST", "/api/v1/auth/sign-in"),
     ("POST", "/api/v1/auth/sign-out"),
     ("POST", "/api/v1/auth/mfa/verify"),  # pre-authentication: needs the pending cookie
+    ("POST", "/api/v1/auth/password-reset/request"),  # public, enumeration-safe, rate limited
+    ("POST", "/api/v1/auth/password-reset/confirm"),  # public: authorized by the one-time token
     ("GET", "/api/v1/categories"),
     ("GET", "/api/v1/categories/{slug}"),
     ("GET", "/api/v1/products"),
@@ -117,7 +121,11 @@ async def test_guests_get_401_on_every_customer_endpoint(database_settings: Sett
         await guest.get("/api/v1/auth/csrf")  # a guest session, so CSRF passes
         for method, template, body in CUSTOMER_ENDPOINTS:
             url = template.format(
-                address_id=1, product_id=1, order_number="ES-0000000000", public_id="x"
+                address_id=1,
+                product_id=1,
+                order_number="ES-0000000000",
+                public_id="x",
+                notification_id=1,
             )
             response = await guest.request(method, url, json=body)
             assert response.status_code == 401, (method, template)
@@ -127,7 +135,11 @@ async def test_guests_get_401_on_every_customer_endpoint(database_settings: Sett
         for method, template, _ in CUSTOMER_ENDPOINTS:
             if method == "GET":  # no session at all: reads are 401 as well
                 url = template.format(
-                    address_id=1, product_id=1, order_number="ES-0000000000", public_id="x"
+                    address_id=1,
+                    product_id=1,
+                    order_number="ES-0000000000",
+                    public_id="x",
+                    notification_id=1,
                 )
                 assert (await anonymous.get(url)).status_code == 401, template
 
