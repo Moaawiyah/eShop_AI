@@ -18,9 +18,9 @@ from app.modules.auth.router import router as auth_router
 from app.modules.cart.router import router as cart_router
 from app.modules.cart.wishlist_router import router as wishlist_router
 from app.modules.catalog.router import router as catalog_router
-from app.modules.imports.price_sync_router import router as price_sync_router
 from app.modules.imports.jobs_router import router as jobs_router
 from app.modules.imports.price_history_router import router as price_history_router
+from app.modules.imports.price_sync_router import router as price_sync_router
 from app.modules.imports.router import router as imports_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.orders.router import router as orders_router
