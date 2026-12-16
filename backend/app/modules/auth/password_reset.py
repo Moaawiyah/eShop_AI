@@ -138,7 +138,10 @@ class PasswordResetService:
         await self._queue.enqueue(
             self._session,
             JOB_REVOKE_USER_SESSIONS,
-            {"user_id": user.id},
+            {
+                "user_id": user.id,
+                "after_generation": await self._sessions.current_generation(user.id),
+            },
             idempotency_key=f"password-reset-revoke:{hash_token(digest)[:32]}",
         )
         await self._users.update_password_hash(user.id, new_hash)  # commits everything above

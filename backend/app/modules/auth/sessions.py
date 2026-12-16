@@ -34,6 +34,8 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from redis.exceptions import WatchError
+
 from app.core.settings_auth import AuthSettings
 from app.database.redis import RedisStore, redis_key
 
@@ -315,6 +317,34 @@ class SessionStore:
         async with self._redis.pipeline(transaction=True) as pipe:
             pipe.incr(self._generation_key(user_id))  # no TTL: must never reset downwards
             await pipe.execute()
+        return await self._delete_indexed(user_id)
+
+    async def revoke_user_after(self, user_id: int, generation: int) -> int | None:
+        """Revoke only if no revocation newer than `generation` happened yet (idempotent).
+
+        The durable revocation job carries the generation seen when the password changed. The
+        increment and the check run in one WATCH transaction, so a repeated or concurrent
+        execution finds the generation already advanced and does nothing: it must not end the
+        session the user opened with the new password. Returns the number of sessions deleted,
+        or None when a revocation had already happened (older sessions are rejected on load by
+        their generation; the Redis TTL and the index cleanup remove them).
+        """
+        key = self._generation_key(user_id)
+        while True:
+            async with self._redis.pipeline(transaction=True) as pipe:
+                await pipe.watch(key)
+                raw = await pipe.get(key)
+                if (int(raw) if raw is not None else 0) > generation:
+                    return None
+                pipe.multi()  # type: ignore[no-untyped-call]
+                pipe.incr(key)
+                try:
+                    await pipe.execute()
+                except WatchError:
+                    continue  # the generation moved meanwhile: look again
+            return await self._delete_indexed(user_id)
+
+    async def _delete_indexed(self, user_id: int) -> int:
         members = await self._redis.smembers(self._user_key(user_id))
         keys = [self._key(m.decode() if isinstance(m, bytes) else m) for m in members]
         async with self._redis.pipeline(transaction=True) as pipe:

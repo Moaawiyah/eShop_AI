@@ -1,6 +1,7 @@
 """PostgreSQL-backed job runner and scheduler (ADR-0016, SHOP-052).
 
 Public interface: `JobQueue` (enqueue, get, list, retry, discard, cancel), `JobRegistry`,
+`hold_lease` (fencing of handler transactions),
 `Worker`, `Scheduler`, `RetryPolicy`, the error types and the read models. The ORM models and
 `JobRepository` are private. Platform code never imports modules; handlers are registered by
 the composition root (`app.handlers`).
@@ -10,9 +11,11 @@ from app.platform.jobs.errors import (
     InvalidJobStateError,
     JobError,
     JobNotFoundError,
+    LeaseLostError,
     PermanentJobError,
     TransientJobError,
 )
+from app.platform.jobs.fencing import hold_lease
 from app.platform.jobs.queue import JobQueue
 from app.platform.jobs.registry import JobContext, JobHandler, JobRegistry, JobResult
 from app.platform.jobs.repository import JobRepository
@@ -47,11 +50,13 @@ __all__ = [
     "JobResult",
     "JobStatus",
     "JobView",
+    "LeaseLostError",
     "PermanentJobError",
     "RetryPolicy",
     "ScheduleSpec",
     "Scheduler",
     "TransientJobError",
     "Worker",
+    "hold_lease",
     "redact_error",
 ]

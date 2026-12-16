@@ -152,7 +152,7 @@ Active only with `FEATURE_NOTIFICATIONS=true`; with the flag off the request end
 | Real email leaving the system | The only email adapter is SMTP to the local mail catcher; the host setting must be loopback, a private address or a Compose service name (link-local, 169.254.0.0/16 and fe80::/10, and cloud metadata addresses are refused), and there is no credential or TLS setting. Email is off while `MAIL_CATCHER_HOST` is empty. Unit and integration tests run with an in-memory sender and the no-network fixture. |
 | Header and HTML injection | Templates are plain text with literal value insertion; control characters are stripped from values; the SMTP adapter rejects CR, LF and NUL in addresses and subjects. |
 
-Known limitation: email delivery is at least once (a crash between the SMTP reply and the status update can send one message twice).
+Known limitation: email delivery is at least once. A message is never sent again once its row is recorded `sent`, and two executions never send the same row at once (the row is locked and the job lease verified for the whole delivery, SHOP-052 closeout), but a crash between the SMTP reply and the commit that records `sent` can send one message twice; the content is the same one-time notification, so the effect is a duplicate email, not data loss or an extra token.
 
 ## 6. Sessions and CSRF Protection
 
@@ -636,7 +636,10 @@ secrets with a cryptographically secure generator, for example
   correlation ID is stored with the job and restored in the worker's log
   context; retry, discard and cancel are audited. The worker holds the
   application database role and the application Redis ACL only, runs with a
-  read-only root file system, dropped capabilities and no published port.
+  read-only root file system, dropped capabilities and no published port. Handlers are
+  idempotent and fenced by the job lease, so a worker that lost its lease cannot commit side
+  effects (ARCHITECTURE section 3.6); the durable session revocation carries the generation it
+  must advance past, so a repeated execution cannot end a session opened with the new password.
 - Log retention is limited locally and, in the cloud, set per log group
   for cost and privacy.
 
