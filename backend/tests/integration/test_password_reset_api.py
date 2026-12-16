@@ -359,3 +359,45 @@ async def test_a_session_store_outage_fails_the_reset_without_consuming_the_toke
         monkeypatch.setattr(SessionStore, "revoke_user", real)
         assert (await sign_in(client, password=GOOD_PASSWORD)).status_code == 200  # unchanged
         assert (await client.post(CONFIRM, json=body)).status_code == 204  # token still valid
+
+
+async def test_a_failed_post_commit_revocation_is_covered_by_a_durable_job(
+    database_settings: Settings, clean_tables: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from app.handlers import build_registry
+    from app.modules.auth.sessions import SessionStore
+    from app.platform.jobs import JobContext
+
+    settings, clock = reset_settings(database_settings), FakeClock()
+    async with running_app(settings, clock) as (app, client):
+        await register(client)
+        token = await issue_token(settings, client, app, clock)
+        real, calls = SessionStore.revoke_user, []
+
+        async def flaky(self: SessionStore, user_id: int) -> int:
+            calls.append(user_id)
+            if len(calls) > 1:  # the post-commit call fails; the pre-commit one succeeded
+                raise RedisConnectionError("down")
+            return await real(self, user_id)
+
+        monkeypatch.setattr(SessionStore, "revoke_user", flaky)
+        body = {"token": token, "new_password": NEW_PASSWORD}
+        assert (await client.post(CONFIRM, json=body)).status_code == 204
+        assert len(calls) == 2
+        with clean_tables.connect() as conn:
+            jobs = conn.execute(
+                text("SELECT payload, status FROM jobs WHERE job_type = 'auth.revoke_user_sessions'")
+            ).all()
+        assert len(jobs) == 1 and jobs[0][1] == "queued"
+        monkeypatch.setattr(SessionStore, "revoke_user", real)
+        # a session that slipped in between the first revocation and the commit
+        assert (await sign_in(client, password=NEW_PASSWORD)).status_code == 200
+        assert (await client.get(f"{API}/session")).json()["authenticated"] is True
+        registry = build_registry(settings, app.state.database, app.state.redis)
+        handler = registry.get("auth.revoke_user_sessions")
+        assert handler is not None
+        result = await handler(JobContext(1, "auth.revoke_user_sessions", dict(jobs[0][0]), 1, "c"))
+        assert result is not None and result.summary == {"sessions_revoked": 1}
+        assert (await client.get(f"{API}/session")).json()["authenticated"] is False

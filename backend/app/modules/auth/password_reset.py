@@ -26,8 +26,10 @@ from app.modules.auth.errors import InvalidResetTokenError, PasswordPolicyError
 from app.modules.auth.password_policy import check_password
 from app.modules.auth.password_reset_repository import PasswordResetRepository, hash_token
 from app.modules.auth.passwords import PasswordService
+from app.modules.auth.revocation import JOB_REVOKE_USER_SESSIONS
 from app.modules.auth.sessions import SessionStore
 from app.modules.users import UsersService
+from app.platform.jobs import JobQueue
 from app.platform.notifications import (
     Channel,
     NotificationManager,
@@ -47,6 +49,7 @@ class PasswordResetService:
         passwords: PasswordService,
         sessions: SessionStore,
         notifications: NotificationManager,
+        queue: JobQueue,
         *,
         enabled: bool,
         public_url: str,
@@ -57,6 +60,7 @@ class PasswordResetService:
         self._passwords = passwords
         self._sessions = sessions
         self._notifications = notifications
+        self._queue = queue
         self._repository = PasswordResetRepository(session)
         self._enabled = enabled
         self._public_url = public_url
@@ -126,11 +130,19 @@ class PasswordResetService:
         except Exception:
             await self._session.rollback()
             raise
+        # Durable guarantee: committed with the new hash, retried by the job runner until it
+        # succeeds, so a session created with the old password in the window cannot survive.
+        await self._queue.enqueue(
+            self._session,
+            JOB_REVOKE_USER_SESSIONS,
+            {"user_id": user.id},
+            idempotency_key=f"password-reset-revoke:{hash_token(digest)[:32]}",
+        )
         await self._users.update_password_hash(user.id, new_hash)  # commits everything above
-        try:  # closes sign-ins that raced the commit; the first revocation already succeeded
+        try:  # best effort now; the job above is the guarantee
             await self._sessions.revoke_user(user.id)
         except (RedisError, OSError):
-            security_event("sessions_revoke_retry_failed", account=account_ref(user.email))
+            security_event("sessions_revoke_deferred", account=account_ref(user.email))
         ref = account_ref(user.email)
         security_event("password_reset_completed", level=logging.INFO, account=ref)
         security_event("sessions_revoked", account=ref, count=revoked)

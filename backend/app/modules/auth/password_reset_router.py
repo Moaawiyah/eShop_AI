@@ -21,6 +21,7 @@ from app.modules.auth.schemas import (
 )
 from app.modules.users import UsersService
 from app.platform.flags import Flag
+from app.platform.jobs import JobQueue, RetryPolicy
 from app.platform.notifications import NotificationManager
 
 REQUEST_MESSAGE = (
@@ -46,6 +47,7 @@ def get_password_reset_service(
         components.passwords,
         components.sessions,
         notifications,
+        JobQueue(RetryPolicy(max_attempts=settings.job_max_attempts)),
         enabled=request.app.state.flags.is_enabled(Flag.NOTIFICATIONS),
         public_url=settings.app_public_url,
         ttl=timedelta(minutes=settings.password_reset_ttl_minutes),

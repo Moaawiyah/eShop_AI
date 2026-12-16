@@ -168,6 +168,7 @@ async def test_composition_root_registers_both_cleanups(
     # `import_products` (SHOP-055), `ingest_image` (SHOP-062) and `send_notification` are also
     # registered next to the cleanups
     assert registry.job_types() == [
+        "auth.revoke_user_sessions",
         JOB_GUEST_CART_CLEANUP,
         JOB_SESSION_CLEANUP,
         "import_products",
