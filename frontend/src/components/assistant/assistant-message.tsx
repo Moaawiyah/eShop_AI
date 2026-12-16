@@ -13,7 +13,11 @@ const BUBBLE = "max-w-prose rounded-2xl px-4 py-3 text-sm leading-relaxed";
 
 /** Message text is rendered as plain text: React escapes it, no markup is parsed. */
 function Text({ children }: { children: string }) {
-  return <p className="break-words whitespace-pre-wrap">{children}</p>;
+  return (
+    <p data-testid="assistant-text" className="break-words whitespace-pre-wrap">
+      {children}
+    </p>
+  );
 }
 
 export function UserMessage({ text }: { text: string }) {
