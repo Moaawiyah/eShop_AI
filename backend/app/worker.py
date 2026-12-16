@@ -23,6 +23,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import app.model_registry  # noqa: F401  (all tables must be known to the mapper: jobs.actor_id -> users)
+from app.bootstrap_images import build_image_ingestor
 from app.core.logging import configure_logging
 from app.core.settings import Settings, get_settings
 from app.database.engine import Database
@@ -77,12 +78,13 @@ async def schedule_loop(scheduler: Scheduler, stop: asyncio.Event, tick_seconds:
 async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
     """Run until `stop` is set, then shut down gracefully."""
     database, redis = Database(settings), RedisStore(settings)
+    ingestor = build_image_ingestor(settings, redis)
     policy = retry_policy(settings)
     beat = heartbeat_writer(Path(settings.worker_heartbeat_file))
     repository = JobRepository(database.sessions, policy, utc_now, random.uniform)
     worker = Worker(
         repository,
-        build_registry(settings, database, redis),
+        build_registry(settings, database, redis, ingestor),
         worker_id=f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}",
         lease_seconds=settings.job_lease_seconds,
         poll_interval_seconds=settings.job_poll_interval_seconds,
@@ -106,6 +108,8 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
     finally:
+        if ingestor is not None:
+            await ingestor.aclose()
         await database.dispose()
         await redis.close()
         logger.info("Worker shut down")

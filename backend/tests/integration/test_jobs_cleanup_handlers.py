@@ -165,11 +165,13 @@ async def test_composition_root_registers_both_cleanups(
 ) -> None:
     settings = database_settings
     registry = build_registry(settings, database, redis)
-    # `import_products` (SHOP-055) and `send_notification` are registered with the cleanups
+    # `import_products` (SHOP-055), `ingest_image` (SHOP-062) and `send_notification` are also
+    # registered next to the cleanups
     assert registry.job_types() == [
         JOB_GUEST_CART_CLEANUP,
         JOB_SESSION_CLEANUP,
         "import_products",
+        "ingest_image",
         "price_sync",
         JOB_SEND_NOTIFICATION,
     ]

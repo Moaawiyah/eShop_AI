@@ -20,3 +20,4 @@ def test_single_head_is_the_jobs_migration_or_later() -> None:
     assert revisions["0018"] == "0017"  # product imports and price history (SHOP-055)
     assert revisions["0019"] == "0018"  # import duplicate review queue (SHOP-061)
     assert revisions["0020"] == "0019"  # price synchronization approvals (SHOP-059)
+    assert revisions["0021"] == "0020"  # image provenance (SHOP-062)
