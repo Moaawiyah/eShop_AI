@@ -237,6 +237,7 @@ fine-grained roles Catalog Manager, Order Manager and DevOps Operator (SHOP-049)
 | `imports.write` | Administrator, Catalog Manager | `POST /admin/imports/dry-runs`, `POST /admin/imports`, `POST /admin/imports/{id}/retry`, `POST /admin/imports/{id}/retry-records` and `POST /admin/imports/{id}/duplicates/{candidate_id}/decision` (SHOP-061); audited as `import.requested`, `import.confirmed`, `import.retried`, `import.records_retried`, `import.duplicate_decided`, one entry each (a replay records none) |
 | `jobs.read` | Administrator, DevOps Operator (PRD section 5: DevOps reads job state) | `GET /admin/jobs`, `/jobs/dead-letter`, `/jobs/{id}` (SHOP-056): payloads, results and errors are shown redacted (secret-looking keys replaced, errors scrubbed again on output) |
 | `jobs.write` | Administrator | `POST /admin/jobs/{id}/retry`, `POST /admin/jobs/{id}/discard`; audited as `job.retry` and `job.discard`, one entry each (a replay or refusal records none); retrying an import job records `import.retried` instead (it creates the linked import record) |
+| `imports.read` / `imports.write` (price sync, SHOP-059) | Administrator, Catalog Manager | `GET /admin/price-sync/runs`, `/approvals`; `POST /admin/price-sync/runs`, `/approvals/{id}/approve`, `/approvals/{id}/reject`; audited as `price_sync.requested`, `price_change.approved`, `price_change.rejected`, one entry each (a repeated decision or a repeated request in the same window records none) |
 | `dashboard.read` | Administrator, Order Manager | `GET /admin/dashboard`, `GET /admin/analytics` (read-only, not audited) |
 | `ops.read`, `ops.ai` | DevOps Operator | none yet: reserved for M7 (operational dashboards) and M8 (DevOps AI) |
 
@@ -394,6 +395,16 @@ command writes an audit entry with the actor `system:cli`. Both refuse
 | Abuse of the write path | `imports.write` is checked on the server for every call; CSRF and Origin checks apply; an upload can only be confirmed by whoever staged it (404 otherwise); unconfirmed uploads expire after 24 hours and at most 10 are kept per user; reserved sources cannot be overwritten; image URLs are stored only when the host is in `CATALOG_IMAGE_HOSTS` and are never fetched (no SSRF, no remote fetch in this task) |
 | Wrong merge of a look-alike product (FR-IMP-009) | A new row whose title is similar (pg_trgm, `IMPORT_FUZZY_THRESHOLD`) to an existing product of the same brand and category is only held in a review queue: nothing is merged, overwritten or imported until a person with `imports.write` decides; each decision is audited once; "not a duplicate" only releases the row for a record retry, "duplicate" keeps it skipped; a decision is final once a retry took the row over; the review shows imported text as plain text |
 | Secrets and personal data | Job payloads carry only the file ID (and, for a record retry, the ID of the import it continues); the audit entries hold the file name, source, hash and counts, never file content |
+
+### 8.0.1 Price synchronization (SHOP-059, implemented)
+
+| Threat | Control |
+|---|---|
+| A large or wrong price change reaches customers unreviewed | Changes above `PRICE_SYNC_THRESHOLD_PERCENT` (default 30%) are never applied by the job; they wait as pending approvals until `imports.write` holders approve (one price change and one history row, applied only if the price still equals the proposal's old price, else 409) or reject |
+| Simulated data mistaken for market data | The simulator is the only source, every record and history row carries `simulated = true`, the back office labels it "Simulated prices", and nothing customer-facing mentions or links to it; customers only see the resulting price |
+| Outbound calls | None: the simulator is internal (no network, so no Gatekeeper check); the schedule is off by default (`SCHEDULE_PRICE_SYNC_ENABLED=false`, ADR-0017) |
+| Double application, replays | One transaction per run guarded by the unique slot; approvals are locked `FOR UPDATE`; a repeated approve returns the decision without a second change, history row or audit entry; at most one pending approval per product (unique partial index) |
+| Abuse of the write path | Server-side permission checks, CSRF and Origin checks; "run now" requests inside one window share one run, so it cannot be used to flood the queue |
 
 ### 8.1 Security Headers, CORS and Origin Verification (SHOP-019, implemented)
 

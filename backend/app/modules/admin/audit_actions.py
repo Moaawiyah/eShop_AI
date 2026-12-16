@@ -27,6 +27,9 @@ IMPORT_DRY_RUN_PATH = f"{IMPORTS}/dry-runs"
 IMPORT_RETRY_PATH = f"{IMPORTS}/{{import_id}}/retry"
 IMPORT_RETRY_RECORDS_PATH = f"{IMPORTS}/{{import_id}}/retry-records"
 IMPORT_DUPLICATE_DECISION_PATH = f"{IMPORTS}/{{import_id}}/duplicates/{{candidate_id}}/decision"
+PRICE_SYNC = f"{ADMIN_PREFIX}/price-sync"
+PRICE_SYNC_RUNS = f"{PRICE_SYNC}/runs"
+PRICE_APPROVAL = f"{PRICE_SYNC}/approvals/{{approval_id}}"
 JOBS = f"{ADMIN_PREFIX}/jobs"
 JOB_RETRY_PATH = f"{JOBS}/{{job_id}}/retry"
 JOB_DISCARD_PATH = f"{JOBS}/{{job_id}}/discard"
@@ -55,6 +58,9 @@ class AuditAction(StrEnum):
     IMPORT_RETRIED = "import.retried"
     IMPORT_DUPLICATE_DECIDED = "import.duplicate_decided"  # probable duplicate review (SHOP-061)
     IMPORT_RECORDS_RETRIED = "import.records_retried"  # only failed and released rows (SHOP-061)
+    PRICE_SYNC_REQUESTED = "price_sync.requested"  # "run now" (SHOP-059)
+    PRICE_CHANGE_APPROVED = "price_change.approved"
+    PRICE_CHANGE_REJECTED = "price_change.rejected"
     JOB_RETRIED = "job.retry"  # recorded by `JobQueue.retry` (the same string)
     JOB_DISCARDED = "job.discard"  # recorded by `JobQueue.discard`
 
@@ -82,6 +88,9 @@ ADMIN_WRITE_AUDIT_ACTIONS: Mapping[tuple[str, str], AuditAction] = {
     ("POST", IMPORT_RETRY_PATH): AuditAction.IMPORT_RETRIED,
     ("POST", IMPORT_RETRY_RECORDS_PATH): AuditAction.IMPORT_RECORDS_RETRIED,
     ("POST", IMPORT_DUPLICATE_DECISION_PATH): AuditAction.IMPORT_DUPLICATE_DECIDED,
+    ("POST", PRICE_SYNC_RUNS): AuditAction.PRICE_SYNC_REQUESTED,
+    ("POST", f"{PRICE_APPROVAL}/approve"): AuditAction.PRICE_CHANGE_APPROVED,
+    ("POST", f"{PRICE_APPROVAL}/reject"): AuditAction.PRICE_CHANGE_REJECTED,
     ("POST", JOB_RETRY_PATH): AuditAction.JOB_RETRIED,
     ("POST", JOB_DISCARD_PATH): AuditAction.JOB_DISCARDED,
 }
