@@ -617,6 +617,34 @@ module from depending on `imports`; only the composition root (`app.api.router`,
   PostgreSQL session data exists), and `cleanup.guest_carts` deletes guest carts
   untouched for `GUEST_CART_MAX_AGE_DAYS` (items cascade; customer carts and
   wishlists are never touched). Both are idempotent.
+- **Job side-effect idempotency (SHOP-052 closeout, ADR-0016).** The queue is at least once: a
+  handler can run again after a crash, a lease expiry or a retry, and a stale execution can still
+  run after another worker took the job over. Three mechanisms make the side effects exactly once:
+  (1) handlers are idempotent by data (unique keys with `ON CONFLICT`, state checks under row
+  locks); (2) **lease fencing**: `hold_lease(session, context)` (`app/platform/jobs/fencing.py`)
+  is the first statement of every handler transaction that writes side effects. It takes
+  `SELECT ... FOR SHARE` on the job row only while this worker and attempt still own it, otherwise
+  raises `LeaseLostError` (the runner then records nothing). The share lock lives until the side
+  effects commit, so the reclaim (`FOR UPDATE SKIP LOCKED`), the completion and the lease
+  extension cannot interleave: a stale execution can never commit, and a reclaim never overlaps
+  a committing batch; (3) per-batch atomic progress (the batch and its counts commit together).
+  `succeed`, `fail`, `extend_lease` and `release` also check the attempt number. Guarantees per
+  handler, for a crash (a) before the commit, (b) after the commit before the job is marked
+  (lease expires, job re-executed), (c) during a retry, (d) with a stale and a new execution:
+
+  | Handler | (a) before commit | (b) after commit, re-executed | (c) retry | (d) stale or concurrent |
+  |---|---|---|---|---|
+  | `cleanup.sessions` | nothing changed | second run removes nothing more | same | `SREM` is idempotent; live sessions and generation counters are never touched |
+  | `cleanup.guest_carts` | batch rolled back | finds nothing older than the cutoff | same | batches use `SKIP LOCKED`, each cart deleted once |
+  | `cleanup.import_files` | rolled back | finds nothing | same | one `DELETE`, the second waits and finds nothing |
+  | `auth.revoke_user_sessions` | generation unchanged, retried | payload `after_generation`: revokes only while the generation has not advanced, so the session opened with the new password is kept | same | the check and increment run in one `WATCH` transaction: the generation advances once |
+  | `send_notification` | row stays `pending`, secrets kept | row is `sent`: nothing is sent | transient error keeps `pending`; sent once on success | row locked (`FOR UPDATE SKIP LOCKED`) for the whole delivery and fenced: no second send, a stale execution sends nothing. Residual: crash after the SMTP reply and before the commit sends the message twice (at least once) |
+  | `import_products` | the batch rolls back; earlier batches stay | a finished import (`succeeded`, `partially_succeeded`) returns its stored counts and writes nothing | the run restarts its counts; rows match on `(source, external_id)` so no product, stock row or `price_history` row is duplicated | every batch is fenced and atomic with its counts: a stale execution cannot write; the new one decides. Residual: after a crash mid-run, rows the crashed attempt wrote count as skipped (not created) on the re-run |
+  | `price_sync` | whole run rolled back | unique `slot_start`: `already_ran`, one `price_history` row per change | same | second execution waits on the slot row, then `already_ran`; fenced |
+  | `ingest_image` | content-addressed object may exist, no row | `already_ingested`: no fetch, no row | same | product row lock plus unique `(product_id, source_url_hash)`: one record; fenced |
+
+  Not covered by a transaction: the SMTP send itself (above) and the Redis session deletion, both
+  of which are made safe to repeat rather than atomic.
 - No third-party DI container is used.
 
 ### 3.7 Transaction Management
@@ -799,7 +827,7 @@ infrastructure capability (FR-PLAT-016).
 |---|---|---|---|---|
 | Gatekeeper | Inbound rate limits, outbound provider quotas, AI token budgets, fallback decisions | `check(policy, key, cost)` returns allow or deny with retry time; `record(policy, key, usage)` | Redis counters; rate-limiting library for HTTP middleware | Implemented: inbound limits M3; outbound quotas, spending budgets, concurrency, AI token budgets and fallbacks M5 (SHOP-054, see below) |
 | Watchdog | Aggregates dependency health, queue and DLQ depth, schedule lag; exposes status and metrics | `register_check(name, check, critical)`; `status()` | Readiness endpoint, Prometheus metrics, Kubernetes probes, Alertmanager | Proposed, basic health M1, full M8 |
-| Background workers | Execute asynchronous jobs with persisted state | `JobQueue.enqueue(session, job_type, payload, idempotency_key, run_at, actor_id, retry_of)`, `get`, `list_jobs`, `list_dead_lettered`, `retry`, `discard`, `cancel`; `JobRegistry`; `Worker` | PostgreSQL-backed runner ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)); tables `jobs`, `job_attempts` (migration 0016); `SELECT ... FOR UPDATE SKIP LOCKED` claims with a lease and reclaim of expired leases | Implemented, SHOP-052 (`app/platform/jobs/`, `python -m app.worker`, Compose `worker`) |
+| Background workers | Execute asynchronous jobs with persisted state | `JobQueue.enqueue(session, job_type, payload, idempotency_key, run_at, actor_id, retry_of)`, `get`, `list_jobs`, `list_dead_lettered`, `retry`, `discard`, `cancel`; `JobRegistry`; `Worker` | PostgreSQL-backed runner ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)); tables `jobs`, `job_attempts` (migration 0016); `SELECT ... FOR UPDATE SKIP LOCKED` claims with a lease and reclaim of expired leases; `hold_lease` fencing of handler transactions (section 3.6) | Implemented, SHOP-052 (`app/platform/jobs/`, `python -m app.worker`, Compose `worker`) |
 | Scheduler | Declarative schedules with single execution | `ScheduleSpec` list built in `app/handlers.py`; `SCHEDULE_*_ENABLED` flag per schedule | Unique schedule-slot rows (`job_schedule_slots`, unique `(schedule_name, slot_start)`) inserted together with the enqueued job in one transaction ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)) | Implemented, SHOP-052; first schedules: `session-cleanup` and `guest-cart-cleanup` |
 | Notification manager | Channel-independent notifications with templates and delivery status | `NotificationManager.notify(session, user_id, template, data, channels, recipient_email, secrets, idempotency_key)`; `EmailSender` and `Sealer` ports; inbox `list_inbox`, `mark_read`; job `send_notification` | `app/platform/notifications/` (table `notifications`, migration 0017; plain-text templates; secrets sealed with Fernet; one idempotent job per email with the ADR-0016 retries); SMTP adapter to the local Mailpit catcher in `app/integrations/mail/` ([ADR-0019](adr/0019-local-mail-catcher.md)); API `GET /me/notifications`, `POST /me/notifications/{id}/read`; password reset in `app/modules/auth/password_reset*.py` (table `password_reset_tokens`, hashed tokens) | Implemented, SHOP-057 (ADV, behind `FEATURE_NOTIFICATIONS`) |
 | Audit logging | Append-only record of back-office writes, security events and AI approvals | `record(actor, action, target, changes, context)`; `query(filters, cursor)` | PostgreSQL table, same transaction as the change | Implemented, SHOP-041 (`app/platform/audit/`; append-only through privileges and a trigger) |
