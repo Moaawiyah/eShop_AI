@@ -120,7 +120,7 @@ async def dry_run_upload(
     response_model=ImportResponse,
     status_code=status.HTTP_202_ACCEPTED,
     summary="Confirm a dry-run upload: enqueue the import job (`imports.write`)",
-    responses={code: PROBLEMS[code] for code in (401, 403, 404, 422)},
+    responses={code: PROBLEMS[code] for code in (401, 403, 404, 409, 422)},
 )
 async def confirm_import(
     actor: Writer, payload: ImportConfirm, service: Service, response: Response

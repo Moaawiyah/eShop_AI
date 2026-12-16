@@ -31,5 +31,8 @@ class JobSettings(BaseSettings):
     schedule_session_cleanup_interval_seconds: int = Field(default=3600, ge=60, le=604_800)
     schedule_guest_cart_cleanup_enabled: bool = True
     schedule_guest_cart_cleanup_interval_seconds: int = Field(default=86_400, ge=60, le=604_800)
+    # Unconfirmed staged import files older than IMPORT_STAGED_RETENTION_HOURS are deleted.
+    schedule_import_file_cleanup_enabled: bool = True
+    schedule_import_file_cleanup_interval_seconds: int = Field(default=3600, ge=60, le=604_800)
     # Guest carts untouched for this many days are deleted.
     guest_cart_max_age_days: int = Field(default=30, ge=1, le=365)

@@ -113,3 +113,12 @@ class JobNotDiscardableError(AppError):
 
     def __init__(self) -> None:
         super().__init__("Only a job in the dead-letter queue can be discarded.")
+
+
+class ImportFileExpiredError(AppError):
+    status_code = 409
+    code = "import_file_expired"
+    title = "Staged file expired"
+
+    def __init__(self) -> None:
+        super().__init__("The staged file expired. Upload it again to review and confirm.")

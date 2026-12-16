@@ -170,6 +170,7 @@ async def test_composition_root_registers_both_cleanups(
     assert registry.job_types() == [
         "auth.revoke_user_sessions",
         JOB_GUEST_CART_CLEANUP,
+        "cleanup.import_files",
         JOB_SESSION_CLEANUP,
         "import_products",
         "ingest_image",
@@ -187,11 +188,13 @@ def test_schedules_follow_their_enable_flags() -> None:
     both = {s.name: s for s in build_schedules(Settings(_env_file=None))}
     assert both["session-cleanup"].enabled
     assert both["guest-cart-cleanup"].enabled
+    assert both["import-file-cleanup"].enabled
     off = build_schedules(
         Settings(
             _env_file=None,
             schedule_session_cleanup_enabled=False,
             schedule_guest_cart_cleanup_enabled=False,
+            schedule_import_file_cleanup_enabled=False,
         )
     )
     assert not any(spec.enabled for spec in off)

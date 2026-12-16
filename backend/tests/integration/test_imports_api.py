@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from sqlalchemy import Engine
 
@@ -180,3 +182,31 @@ async def test_unknown_imports_are_404_and_ids_are_validated(
         assert (await client.get(f"{IMPORTS}/0")).status_code == 422
         assert (await client.get(f"{IMPORTS}?status=paused")).status_code == 422
         assert (await client.post(IMPORTS, json={"upload_id": 1, "x": 1})).status_code == 422
+
+
+async def test_an_expired_staged_file_cannot_be_confirmed_and_is_purged(
+    database_settings: Settings, clean_tables: Engine
+) -> None:
+    from sqlalchemy import text
+
+    from app.modules.imports.maintenance import purge_expired_staged_files
+
+    await make_catalog(Database(database_settings))
+    async with signed_in(database_settings, clean_tables) as (app, client, _user):
+        fresh = (await upload(client, GOOD)).json()["upload_id"]
+        old = (await upload(client, GOOD + "\n")).json()["upload_id"]
+        with clean_tables.begin() as conn:
+            conn.execute(
+                text("UPDATE import_files SET created_at = now() - interval '25 hours' WHERE id=:i"),
+                {"i": old},
+            )
+        refused = await confirm(client, old)
+        assert (refused.status_code, refused.json()["code"]) == (409, "import_file_expired")
+        assert (await confirm(client, fresh)).status_code == 202
+        cutoff = datetime.now(UTC) - timedelta(hours=24)
+        assert await purge_expired_staged_files(app.state.database.sessions, cutoff) == 1
+        assert await purge_expired_staged_files(app.state.database.sessions, cutoff) == 0
+        with clean_tables.connect() as conn:
+            remaining = list(conn.execute(text("SELECT id FROM import_files")).scalars())
+        assert remaining == [fresh]  # confirmed and fresh files are never purged
+        assert (await confirm(client, old)).status_code == 404
