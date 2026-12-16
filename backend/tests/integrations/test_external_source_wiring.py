@@ -115,3 +115,12 @@ def test_invalid_loopback_ports_are_rejected(
 ) -> None:
     with pytest.raises(ValueError):
         make_settings(integration_loopback_ports=bad)
+
+
+async def test_the_http_client_aborts_streams_at_the_external_source_cap(
+    make_settings: Callable[..., Settings],
+) -> None:
+    app = create_app(make_settings(app_env="test", external_source_max_response_bytes=2048))
+    integrations: Integrations = app.state.integrations
+    assert integrations.http._limits.max_response_bytes == 2048  # noqa: SLF001
+    await integrations.http.aclose()

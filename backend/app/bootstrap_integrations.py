@@ -96,7 +96,10 @@ def wire_integrations(app: FastAPI, settings: Settings) -> None:
     policy = Gatekeeper(app.state.redis, GatekeeperConfig.from_settings(settings))
     app.state.gatekeeper = policy  # outbound quotas and AI token budgets (fail closed)
     app.state.inbound_limits = InboundLimits(app.state.rate_limiter, app.state.rate_rules)
-    http = build_http_client(settings, policy)
+    # the stream is aborted at the source cap, not only checked after the body was read
+    http = build_http_client(
+        settings, policy, max_response_bytes=settings.external_source_max_response_bytes
+    )
     cache = RedisResponseCache(app.state.redis.client, settings.external_source_cache_ttl_seconds)
     app.state.integrations = Integrations(
         http=http,
