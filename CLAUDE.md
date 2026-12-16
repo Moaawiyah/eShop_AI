@@ -5,11 +5,11 @@ demonstrating software engineering, AWS, DevOps, IaC, observability and agentic 
 Objectives and scope: `docs/PRD.md`. Delivery plan: `docs/ROADMAP.md`.
 
 ## 1. Current Status
-- Milestone: **M4 — Admin Dashboard, Inventory, Order Management and Auditing**. M3 closed on 2026-12-11
-  with the owner's approval of the M3 final acceptance and of the start of M4 (M0 closed
-  2026-11-28, M1 and M2 2026-12-01; SHOP-009 and SHOP-125 remain deferred). Do not start M5
-  before the owner accepts M4.
-- Implement only approved M4 tasks within their roadmap scope (`docs/ROADMAP.md` section 7).
+- Milestone: **M5 — Internal SDK, External Integrations, Product Synchronization, Background Jobs and Gatekeeper**.
+  M4 closed on 2026-12-16 with the owner's approval of the M4 final acceptance and of the start
+  of M5 (M0 closed 2026-11-28, M1 and M2 2026-12-01, M3 2026-12-11; SHOP-009 and SHOP-125
+  remain deferred). Do not start M6 before the owner accepts M5.
+- Implement only approved M5 tasks within their roadmap scope (`docs/ROADMAP.md` section 7).
 
 ## 2. Instruction Sources and Precedence
 1. Explicit project owner instructions for the current task.
