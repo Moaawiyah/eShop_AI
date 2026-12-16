@@ -96,23 +96,35 @@ export function useAssistantChat({ transport }: Options = {}) {
     [start, state.loading],
   );
 
-  const retry = useCallback(() => {
-    if (state.error && !state.loading) start(state.error.text, false);
-  }, [start, state.error, state.loading]);
-
   const reset = useCallback(async () => {
     inFlight.current?.abort();
     const previous = conversationId.current;
-    conversationId.current = null;
-    setState(INITIAL_CHAT_STATE);
     if (previous) {
       try {
         await api.reset(previous);
-      } catch {
-        // already cleared locally; the server copy expires on its own
+      } catch (error) {
+        const failure = classifyFailure(error);
+        // 404: already gone on the server, which is what was asked for.
+        if (failure.kind !== "expired") {
+          // 429 and 503 (and others): keep the conversation and offer a retry.
+          setState((s) => ({
+            ...s,
+            loading: false,
+            error: { ...failure, text: "", action: "reset" },
+          }));
+          return;
+        }
       }
     }
+    conversationId.current = null;
+    setState(INITIAL_CHAT_STATE);
   }, [api]);
+
+  const retry = useCallback(() => {
+    if (!state.error || state.loading) return;
+    if (state.error.action === "reset") void reset();
+    else start(state.error.text, false);
+  }, [reset, start, state.error, state.loading]);
 
   return { ...state, send, retry, reset };
 }

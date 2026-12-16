@@ -14,8 +14,10 @@ export type ChatEntry =
   | { id: number; kind: "notice"; text: string };
 
 export type ChatError = AssistantFailure & {
-  /** The message to resend on retry. */
+  /** The message to resend on retry (empty for a failed reset). */
   text: string;
+  /** What retry repeats: sending the message (default) or the reset. */
+  action?: "reset";
 };
 
 export type ChatState = {

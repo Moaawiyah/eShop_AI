@@ -68,7 +68,11 @@ export function ChatErrorMessage({
         />
       ) : (
         <>
-          <p>{failureMessage(error)}</p>
+          <p>
+            {error.action === "reset"
+              ? "The conversation could not be reset right now. Please try again."
+              : failureMessage(error)}
+          </p>
           <Button
             type="button"
             variant="outline"

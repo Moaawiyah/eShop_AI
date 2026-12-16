@@ -329,6 +329,55 @@ describe("AssistantChat", () => {
     expect(box()).toHaveFocus();
   });
 
+  it("keeps the conversation and offers a retry when the reset fails with 503", async () => {
+    const transport = fakeTransport(assistantReply());
+    transport.reset.mockRejectedValueOnce(problem(503));
+    const user = userEvent.setup();
+    render(<AssistantChat transport={transport} />);
+    await ask(user, "laptop");
+    await screen.findByText(/two laptops/);
+
+    await user.click(screen.getByRole("button", { name: "New conversation" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("could not be reset right now");
+    expect(screen.getByText(/two laptops/)).toBeInTheDocument();
+
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(transport.reset).toHaveBeenCalledTimes(2);
+    expect(
+      await screen.findByRole("list", { name: "Suggested questions" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the rate-limit wait when the reset is limited (429)", async () => {
+    const transport = fakeTransport(assistantReply());
+    transport.reset.mockRejectedValueOnce(problem(429, 30));
+    const user = userEvent.setup();
+    render(<AssistantChat transport={transport} />);
+    await ask(user, "laptop");
+    await screen.findByText(/two laptops/);
+
+    await user.click(screen.getByRole("button", { name: "New conversation" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Please wait 30 seconds",
+    );
+    expect(screen.getByText(/two laptops/)).toBeInTheDocument();
+  });
+
+  it("treats a 404 on reset as done", async () => {
+    const transport = fakeTransport(assistantReply());
+    transport.reset.mockRejectedValueOnce(problem(404));
+    const user = userEvent.setup();
+    render(<AssistantChat transport={transport} />);
+    await ask(user, "laptop");
+    await screen.findByText(/two laptops/);
+    await user.click(screen.getByRole("button", { name: "New conversation" }));
+    expect(
+      await screen.findByRole("list", { name: "Suggested questions" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("notes that answers are keyword searches while the flag is off", () => {
     render(
       <AssistantChat assistantEnabled={false} transport={fakeTransport()} />,
