@@ -1578,8 +1578,36 @@ is M6 (SHOP-065 onwards).
 | LLM port | `integrations/llm/` | Provider-independent operations: structured generation against a schema, text generation, token accounting. Implementations: deterministic mock (default) and provider adapters. |
 | Shopping graph | `modules/ai/` | LangGraph workflow for multi-step requests: intent extraction → tool calls → deterministic ranking → explanation → output validation. |
 | Simple flows | `modules/ai/` | Single-step tasks (for example explaining a specification) call the LLM port directly; a graph is used only where multiple steps justify it. |
-| MCP tools | `modules/ai/` definitions, `integrations/mcp/` server | Read-only catalog and availability tools (PRD section 10.3), invoked in-process with the caller's permissions. |
+| MCP tools | `modules/ai/tools/` definitions, `integrations/mcp/` registry and server | Read-only catalog and availability tools (PRD section 10.3), invoked in-process with the caller's permissions. Implemented (SHOP-066), see 9.1.1. |
 | Evaluation | `tests/ai/` | Evaluation and prompt-injection suites (AC-040 to AC-045). |
+
+#### 9.1.1 MCP catalog tools (SHOP-066, implemented)
+
+`integrations/mcp/` is generic and imports no module: `ToolSpec` (name, Pydantic input and
+output models with `extra="forbid"`, `required_scope`, `read_only=True`; names containing write,
+execution or stock words cannot be registered), `ToolRegistry` (`register`, `allow`,
+`list_tools`, `call`), `Caller` (kind and scopes, no personal data), `TurnCounter` (per-turn
+call cap), `ToolAuditLog` (outcome per attempt, no arguments), the output sanitizer and bounds,
+and `server.py` (the only importer of the `mcp` SDK; builds a low-level server from a registry).
+`modules/ai/tools/` defines the five tools and `modules/ai/bootstrap.py` builds a registry per
+session; the application router and bootstrap do not use it yet (SHOP-067).
+
+| Tool | Data source (public interface only) | Output bounds |
+|---|---|---|
+| `search_products` | `ProductListing` (active products) | at most 20 cards per page, page at most 50, query at most 100 characters |
+| `get_product` | `CatalogService.product` (reviews dropped) | description 1,000 characters, 40 specifications |
+| `compare_products` | `CatalogService.compare` (2 to 4 distinct slugs) | 4 products, 40 rows |
+| `list_categories` | `CatalogService.category_tree` | 200 flat entries with parent and depth |
+| `get_availability` | `CatalogService.compare` plus `InventoryService.availability_for` (1 to 4 slugs) | availability category only |
+
+Every call is authorized by the registry independently of any model: the tool must be on the
+assistant's allow-list and the caller's scope must be at least the tool's `required_scope`;
+a denial raises a typed error and logs the `ai_tool_denied` security event. Outputs are
+sanitized (control, format and delimiter strings removed), length-capped, size-checked and
+re-validated against the output model; availability is a three-value `Literal` and no output
+model has a stock field. Product text carries `untrusted_text: true` because the public
+catalog interfaces do not expose the `source` column. `inventory.get_stock_levels` and `ops.*`
+are not registered.
 
 ### 9.2 Grounding and Recommendations
 
