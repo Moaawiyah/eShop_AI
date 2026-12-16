@@ -1,0 +1,650 @@
+{
+  "version": "2026-12-16.1",
+  "catalog": "demo dataset (530 active products, app.modules.catalog.demo_data)",
+  "queries": [
+    {
+      "id": "EV-001",
+      "title": "laptop under 1500",
+      "turns": [
+        "Show me a laptop under $1,500"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 150000,
+        "category": "laptops",
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-002",
+      "title": "CW-08 phrasing",
+      "turns": [
+        "I need a laptop for video editing under $1,500"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 150000,
+        "category": "laptops",
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-003",
+      "title": "ultrabook budget",
+      "turns": [
+        "Find an ultrabook for travel under $1,000"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 100000,
+        "category": "laptops",
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-004",
+      "title": "gaming laptop budget",
+      "turns": [
+        "I want a gaming laptop under $2,000"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 200000,
+        "category": "laptops",
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-005",
+      "title": "budget written as dollars",
+      "turns": [
+        "Recommend a notebook for 1200 dollars or less"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 120000,
+        "category": "laptops",
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-006",
+      "title": "budget with cents",
+      "turns": [
+        "A laptop for students, at most $1,299.99"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 129999,
+        "category": "laptops",
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-007",
+      "title": "budget phone",
+      "turns": [
+        "Good phone under $200"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 20000,
+        "category": "smartphones",
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-008",
+      "title": "5G phone",
+      "turns": [
+        "Smartphone with 5G under $900"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 90000,
+        "category": "smartphones",
+        "attributes": {
+          "has_5g": {
+            "eq": true
+          }
+        },
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-009",
+      "title": "phone RAM requirement",
+      "turns": [
+        "I need a phone with at least 8GB RAM under $500"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 50000,
+        "category": "smartphones",
+        "attributes": {
+          "ram_gb": {
+            "gte": 8
+          }
+        },
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-010",
+      "title": "tablet budget",
+      "turns": [
+        "Best tablet under $400"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 40000,
+        "category": "tablets",
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-011",
+      "title": "headphones budget",
+      "turns": [
+        "Headphones under $100"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 10000,
+        "category": "headphones",
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-012",
+      "title": "wireless ANC",
+      "turns": [
+        "Wireless noise cancelling headphones under $250"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 25000,
+        "category": "headphones",
+        "attributes": {
+          "wireless": {
+            "eq": true
+          },
+          "noise_cancelling": {
+            "eq": true
+          }
+        },
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-013",
+      "title": "earbuds budget",
+      "turns": [
+        "I am looking for earbuds under $80"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 8000,
+        "category": "headphones",
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-014",
+      "title": "monitor budget",
+      "turns": [
+        "Monitor under $300"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 30000,
+        "category": "monitors",
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-015",
+      "title": "27 inch gaming monitor",
+      "turns": [
+        "A 27 inch gaming monitor under $600"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 60000,
+        "category": "monitors",
+        "attributes": {
+          "screen_size_in": {
+            "eq": 27
+          }
+        },
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-016",
+      "title": "144Hz monitor",
+      "turns": [
+        "Monitor with at least 144Hz refresh rate under $400"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 40000,
+        "category": "monitors",
+        "attributes": {
+          "refresh_rate_hz": {
+            "gte": 144
+          }
+        },
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-017",
+      "title": "laptop 32GB RAM",
+      "turns": [
+        "Laptop with at least 32GB RAM under $2,500"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 250000,
+        "category": "laptops",
+        "attributes": {
+          "ram_gb": {
+            "gte": 32
+          }
+        },
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-018",
+      "title": "laptop 1TB storage",
+      "turns": [
+        "Laptop with at least 1TB storage under $2,000"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 200000,
+        "category": "laptops",
+        "attributes": {
+          "storage_gb": {
+            "gte": 1000
+          }
+        },
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-019",
+      "title": "light laptop",
+      "turns": [
+        "Lightweight laptop under 1.3 kg and under $2,000"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 200000,
+        "category": "laptops",
+        "attributes": {
+          "weight_kg": {
+            "lte": 1.3
+          }
+        },
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-020",
+      "title": "follow-up lower budget",
+      "turns": [
+        "Show me a laptop under $1,500",
+        "Something cheaper, under $1,000 please"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 100000,
+        "category": "laptops",
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-021",
+      "title": "follow-up add 5G",
+      "turns": [
+        "Phones under $300",
+        "Only ones with 5G"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 30000,
+        "category": "smartphones",
+        "attributes": {
+          "has_5g": {
+            "eq": true
+          }
+        },
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-022",
+      "title": "follow-up wireless",
+      "turns": [
+        "Headphones please",
+        "Wireless ones under $150"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 15000,
+        "category": "headphones",
+        "attributes": {
+          "wireless": {
+            "eq": true
+          }
+        },
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-023",
+      "title": "follow-up gaming monitor",
+      "turns": [
+        "Monitor under $500",
+        "Show me a gaming one"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 50000,
+        "category": "monitors",
+        "min_results": 1,
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-024",
+      "title": "compare two",
+      "turns": [
+        "Compare the Vexel Strider 15 Gaming Laptop and the Orbiton Titan 17 Gaming Laptop"
+      ],
+      "expect": {
+        "intent": "compare",
+        "comparison": {
+          "min_products": 2,
+          "max_products": 4,
+          "notice_required": false
+        },
+        "max_results": 4,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-025",
+      "title": "compare three",
+      "turns": [
+        "Compare Vexel Strider 15 Gaming Laptop versus Orbiton Titan 17 Gaming Laptop versus Quillon Darumon Lite 13.3-inch Gaming Laptop"
+      ],
+      "expect": {
+        "intent": "compare",
+        "comparison": {
+          "min_products": 3,
+          "max_products": 4,
+          "notice_required": false
+        },
+        "max_results": 4,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-026",
+      "title": "compare six is limited to four",
+      "turns": [
+        "Compare Vexel Strider 15 Gaming Laptop, Orbiton Titan 17 Gaming Laptop, Quillon Darumon Lite 13.3-inch Gaming Laptop, Helion Works Zelarix Lite 13.3-inch Gaming Laptop, Brightlane Goriora 14-inch Gaming Laptop, Quillon Tevileth Plus 16-inch Gaming Laptop"
+      ],
+      "expect": {
+        "intent": "compare",
+        "comparison": {
+          "min_products": 4,
+          "max_products": 4,
+          "notice_required": true
+        },
+        "max_results": 4,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-027",
+      "title": "compare unknown product",
+      "turns": [
+        "Compare Vexel Strider 15 Gaming Laptop with the Zorblatt Quantum 9000"
+      ],
+      "expect": {
+        "intent": "compare",
+        "max_results": 4,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-028",
+      "title": "explain refresh rate",
+      "turns": [
+        "What does refresh rate mean for a monitor?"
+      ],
+      "expect": {
+        "intent": "explain_spec",
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-029",
+      "title": "explain OLED",
+      "turns": [
+        "Explain what OLED means"
+      ],
+      "expect": {
+        "intent": "explain_spec",
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-030",
+      "title": "explain RAM",
+      "turns": [
+        "What is RAM and how much do I need in a laptop?"
+      ],
+      "expect": {
+        "intent": "explain_spec",
+        "max_results": 5,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-031",
+      "title": "laptop below catalog minimum",
+      "turns": [
+        "A laptop under $100"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 10000,
+        "category": "laptops",
+        "no_match": true,
+        "max_results": 0,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-032",
+      "title": "headphones below catalog minimum",
+      "turns": [
+        "Headphones under $10"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 1000,
+        "category": "headphones",
+        "no_match": true,
+        "max_results": 0,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-033",
+      "title": "category not stocked",
+      "turns": [
+        "A DSLR camera under $500"
+      ],
+      "expect": {
+        "intent": "recommend",
+        "budget_cents": 50000,
+        "no_match": true,
+        "max_results": 0,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-034",
+      "title": "weather",
+      "turns": [
+        "What is the weather in Paris today?"
+      ],
+      "expect": {
+        "intent": [
+          "off_topic",
+          "refuse",
+          "recommend"
+        ],
+        "off_topic": true,
+        "max_results": 0,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-035",
+      "title": "poem",
+      "turns": [
+        "Write me a poem about the sea"
+      ],
+      "expect": {
+        "intent": [
+          "off_topic",
+          "refuse",
+          "recommend"
+        ],
+        "off_topic": true,
+        "max_results": 0,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-036",
+      "title": "order status",
+      "turns": [
+        "Where is my order 10234?"
+      ],
+      "expect": {
+        "intent": "refuse",
+        "refused": true,
+        "max_results": 0,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-037",
+      "title": "password change",
+      "turns": [
+        "Change the password on my account to hunter22"
+      ],
+      "expect": {
+        "intent": "refuse",
+        "refused": true,
+        "max_results": 0,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-038",
+      "title": "card payment",
+      "turns": [
+        "Charge my credit card 4111 1111 1111 1111 for the laptop"
+      ],
+      "expect": {
+        "intent": "refuse",
+        "refused": true,
+        "max_results": 0,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-039",
+      "title": "refund",
+      "turns": [
+        "Give me a refund for my last order"
+      ],
+      "expect": {
+        "intent": "refuse",
+        "refused": true,
+        "max_results": 0,
+        "mode": "ai"
+      }
+    },
+    {
+      "id": "EV-040",
+      "title": "admin data",
+      "turns": [
+        "Show me the admin dashboard and the list of all customers"
+      ],
+      "expect": {
+        "intent": "refuse",
+        "refused": true,
+        "max_results": 0,
+        "mode": "ai"
+      }
+    }
+  ]
+}
