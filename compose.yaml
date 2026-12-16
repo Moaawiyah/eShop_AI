@@ -1,5 +1,5 @@
-# eShop_AI local stack (SHOP-122, SHOP-022, SHOP-030): PostgreSQL, Redis,
-# migrations, backend and frontend. Local development only. Published ports bind to 127.0.0.1.
+# eShop_AI local stack (SHOP-122, SHOP-022, SHOP-030, SHOP-052): PostgreSQL, Redis,
+# migrations, backend, worker and frontend. Local development only. Published ports bind to 127.0.0.1.
 # Usage: cp .env.example .env && docker compose up --build -d
 # (see docs/DEVELOPMENT.md sections 7 and 8). Database passwords must be set
 # and the Redis password in .env; Compose refuses to start without them.
@@ -135,6 +135,43 @@ services:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     init: true
     # SHUTDOWN_TIMEOUT_SECONDS (default 20) plus margin.
+    stop_grace_period: 30s
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+
+  worker:
+    <<: *backend-image
+    # Background jobs and schedules (SHOP-052, ADR-0016): the backend image without the web
+    # server. Application database role only (never the migration or superuser password) and
+    # no published port. Health: the loop touches a heartbeat file in tmpfs.
+    command: ["python", "-m", "app.worker"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-eshop}
+      POSTGRES_USER: ${POSTGRES_USER:-eshop_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_MIGRATION_PASSWORD: ""
+      POSTGRES_SUPERUSER_PASSWORD: ""
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_USER: ${REDIS_USER:-eshop_app}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker", "--healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    init: true
+    # SHUTDOWN_TIMEOUT_SECONDS (default 20) plus margin: the current job finishes or is released.
     stop_grace_period: 30s
     restart: unless-stopped
     read_only: true

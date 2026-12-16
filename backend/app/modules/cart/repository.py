@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
+from datetime import datetime
 
 from sqlalchemy import ColumnElement, delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
@@ -100,6 +101,18 @@ class CartRepository:
     async def clear(self, cart_id: int) -> None:
         await self._session.execute(delete(CartItem).where(CartItem.cart_id == cart_id))
         await self.touch(cart_id)
+
+    async def delete_stale_guest_carts(self, cutoff: datetime, limit: int) -> int:
+        """Delete up to `limit` guest carts not updated since `cutoff` (items cascade)."""
+        stale = (
+            select(Cart.id)
+            .where(Cart.guest_token_hash.is_not(None), Cart.updated_at < cutoff)
+            .order_by(Cart.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        result = await self._session.execute(delete(Cart).where(Cart.id.in_(stale)))
+        return int(getattr(result, "rowcount", 0))
 
     async def touch(self, cart_id: int) -> None:
         await self._session.execute(
