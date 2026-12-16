@@ -209,3 +209,25 @@ def test_invalid_rate_limits_are_rejected(
 ) -> None:
     with pytest.raises(ValidationError):
         make_settings(**values)
+
+
+def test_job_settings_defaults_keep_external_schedules_off_and_local_cleanup_on(
+    make_settings: MakeSettings,
+) -> None:
+    settings = make_settings()
+    assert settings.job_max_attempts == 5
+    assert (settings.job_backoff_base_seconds, settings.job_backoff_cap_seconds) == (5.0, 900.0)
+    assert settings.schedule_session_cleanup_enabled is True  # local data only
+    assert settings.schedule_guest_cart_cleanup_enabled is True
+    assert settings.guest_cart_max_age_days == 30
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("job_max_attempts", 0), ("job_lease_seconds", 1), ("job_poll_interval_seconds", 0)],
+)
+def test_job_settings_reject_unsafe_values(
+    make_settings: MakeSettings, name: str, value: int
+) -> None:
+    with pytest.raises(ValidationError):
+        make_settings(**{name: value})

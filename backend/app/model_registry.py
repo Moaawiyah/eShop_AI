@@ -16,10 +16,12 @@ from app.modules.payments import models as payments_models
 from app.modules.users import models as users_models
 from app.modules.users import role_models as user_role_models
 from app.platform.audit import models as audit_models
+from app.platform.jobs import models as jobs_models
 
 MODEL_MODULES = (
     audit_models,
     cart_models,
+    jobs_models,
     mfa_models,
     catalog_models,
     inventory_models,

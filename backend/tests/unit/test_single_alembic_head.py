@@ -1,0 +1,18 @@
+"""The migration history has exactly one head (parallel M5 branches must re-point, SHOP-052)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+
+ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
+
+
+def test_single_head_is_the_jobs_migration_or_later() -> None:
+    script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
+    heads = script.get_heads()
+    assert len(heads) == 1
+    revisions = {revision.revision: revision.down_revision for revision in script.walk_revisions()}
+    assert revisions["0016"] == "0015"  # the jobs migration is chained onto MFA

@@ -275,3 +275,12 @@ type = "forbidden"
 source_modules = ["app.modules"]
 forbidden_modules = ["app.platform.audit.models"]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# ADR-0016: modules use the job runner through its public interface only (JobQueue, JobRegistry,
+# handlers); the ORM models and the worker-side repository are private to the component.
+name = "Job runner tables and repository are private to the jobs component"
+type = "forbidden"
+source_modules = ["app.modules"]
+forbidden_modules = ["app.platform.jobs.models", "app.platform.jobs.repository"]
+allow_indirect_imports = true
