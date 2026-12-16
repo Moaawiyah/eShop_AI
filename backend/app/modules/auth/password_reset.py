@@ -8,8 +8,8 @@ sets their credentials instead (documented in SECURITY).
 
 Confirm: the token is single use (atomic consume), time limited and stored hashed. The policy is
 checked before the token is consumed, so a weak password can be corrected. After the change every
-session of the user is revoked (before the commit, so a session
-store outage fails the request without consuming the token) and an in-app and email notice is queued.
+session of the user is revoked (before the commit, so a session store outage fails the
+request without consuming the token) and an in-app and email notice is queued.
 """
 
 from __future__ import annotations

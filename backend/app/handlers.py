@@ -24,9 +24,9 @@ from app.modules.auth.maintenance import JOB_SESSION_CLEANUP, session_cleanup_ha
 from app.modules.auth.revocation import JOB_REVOKE_USER_SESSIONS, revoke_user_sessions_handler
 from app.modules.auth.sessions import SessionStore
 from app.modules.cart.maintenance import JOB_GUEST_CART_CLEANUP, guest_cart_cleanup_handler
-from app.modules.imports.maintenance import JOB_IMPORT_FILE_CLEANUP, import_file_cleanup_handler
 from app.modules.imports.handler import JOB_IMPORT_PRODUCTS, import_products_handler
 from app.modules.imports.images import JOB_INGEST_IMAGE, ingest_image_handler
+from app.modules.imports.maintenance import JOB_IMPORT_FILE_CLEANUP, import_file_cleanup_handler
 from app.modules.imports.price_sync import (
     JOB_PRICE_SYNC,
     PriceSyncRunner,

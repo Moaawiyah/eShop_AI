@@ -158,4 +158,3 @@ async def test_denying_policy_sends_nothing_to_the_server(rig: Rig) -> None:
 def test_the_fixture_server_refuses_non_loopback_binding() -> None:
     with pytest.raises(ValueError, match=r"127\.0\.0\.1"):
         FixtureServer(host="0.0.0.0")  # noqa: S104 - proves the refusal
-

@@ -197,7 +197,7 @@ async def test_an_expired_staged_file_cannot_be_confirmed_and_is_purged(
         old = (await upload(client, GOOD + "\n")).json()["upload_id"]
         with clean_tables.begin() as conn:
             conn.execute(
-                text("UPDATE import_files SET created_at = now() - interval '25 hours' WHERE id=:i"),
+                text("UPDATE import_files SET created_at = now() - interval '25h' WHERE id=:i"),
                 {"i": old},
             )
         refused = await confirm(client, old)

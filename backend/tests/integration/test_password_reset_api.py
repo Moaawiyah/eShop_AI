@@ -388,9 +388,12 @@ async def test_a_failed_post_commit_revocation_is_covered_by_a_durable_job(
         assert len(calls) == 2
         with clean_tables.connect() as conn:
             jobs = conn.execute(
-                text("SELECT payload, status FROM jobs WHERE job_type = 'auth.revoke_user_sessions'")
+                text(
+                    "SELECT payload, status FROM jobs WHERE job_type = 'auth.revoke_user_sessions'"
+                )
             ).all()
-        assert len(jobs) == 1 and jobs[0][1] == "queued"
+        assert len(jobs) == 1
+        assert jobs[0][1] == "queued"
         monkeypatch.setattr(SessionStore, "revoke_user", real)
         # a session that slipped in between the first revocation and the commit
         assert (await sign_in(client, password=NEW_PASSWORD)).status_code == 200
@@ -399,5 +402,6 @@ async def test_a_failed_post_commit_revocation_is_covered_by_a_durable_job(
         handler = registry.get("auth.revoke_user_sessions")
         assert handler is not None
         result = await handler(JobContext(1, "auth.revoke_user_sessions", dict(jobs[0][0]), 1, "c"))
-        assert result is not None and result.summary == {"sessions_revoked": 1}
+        assert result is not None
+        assert result.summary == {"sessions_revoked": 1}
         assert (await client.get(f"{API}/session")).json()["authenticated"] is False

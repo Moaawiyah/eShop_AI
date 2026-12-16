@@ -5,7 +5,8 @@ and encoded traversal never reach the filesystem), with the content type derived
 stored extension, never from the request. Responses carry `X-Content-Type-Options: nosniff`,
 a `Content-Disposition: inline` filename-free header and a long immutable cache lifetime
 (keys are content hashes). The body is streamed in chunks and the route is
-rate limited per client IP (`RATE_LIMIT_MEDIA_PER_MINUTE`, fails open like search). Any invalid or unknown key is a plain 404; no directory listing.
+rate limited per client IP (`RATE_LIMIT_MEDIA_PER_MINUTE`, fails open like search). Any
+invalid or unknown key is a plain 404; no directory listing.
 """
 
 from __future__ import annotations

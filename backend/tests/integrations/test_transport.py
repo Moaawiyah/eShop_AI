@@ -70,9 +70,9 @@ async def test_the_transport_really_uses_the_guarded_pool() -> None:
 
     guard = SsrfGuard([HOST], resolver=fixed_resolver())
     transport = build_transport(guard, httpx2.Limits())
-    pool = transport._pool  # noqa: SLF001
+    pool = transport._pool
     assert isinstance(pool, httpcore2.AsyncConnectionPool)
-    assert isinstance(pool._network_backend, GuardedNetworkBackend)  # noqa: SLF001
+    assert isinstance(pool._network_backend, GuardedNetworkBackend)
     source = inspect.getsource(default.AsyncHTTPTransport.handle_async_request)
     assert "self._pool" in source  # requests are sent through the attribute we replaced
     await transport.aclose()

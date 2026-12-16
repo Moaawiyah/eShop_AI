@@ -112,7 +112,8 @@ class StorageContract:
         assert await adapter.open_object(key) is None
         await adapter.put_object(key, PNG, "image/png")
         stream = await adapter.open_object(key)
-        assert stream is not None and stream.size == len(PNG)
+        assert stream is not None
+        assert stream.size == len(PNG)
         assert b"".join([chunk async for chunk in stream.chunks]) == PNG
 
     async def test_put_is_idempotent(self, adapter: ObjectStorage) -> None:

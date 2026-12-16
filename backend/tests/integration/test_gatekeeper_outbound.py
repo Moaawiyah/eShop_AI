@@ -114,7 +114,9 @@ async def test_record_with_a_slot_token_frees_the_callers_own_slot(redis: RedisS
     name = unique_provider()
     gate = make_gatekeeper(redis, {name: make_policy(max_concurrency=2, requests_per_minute=None)})
     first, second = await gate.check(name, "x"), await gate.check(name, "x")
-    assert first.slot and second.slot and first.slot != second.slot
+    assert first.slot is not None
+    assert second.slot is not None
+    assert first.slot != second.slot
     # the second (newest) caller finishes: the oldest slot must stay taken
     await gate.record(name, "x", 1, success=True, slot=second.slot)
     assert (await gate.check(name, "x")).allowed
