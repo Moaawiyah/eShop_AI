@@ -14,6 +14,7 @@ from app.modules.imports.schemas import (
     ImportErrorResponse,
     ImportPagination,
     ImportResponse,
+    ProbableDuplicateResponse,
     RowIssueResponse,
 )
 
@@ -84,7 +85,18 @@ def dry_run_response(file: ImportFile, result: DryRunResult, limit: int) -> DryR
             would_skip=result.would_skip,
             duplicate_rows=result.duplicate_rows,
             invalid_rows=result.invalid_rows,
+            probable_duplicate_rows=len(result.probable_duplicates),
         ),
+        probable_duplicates=[
+            ProbableDuplicateResponse(
+                row=p.row_number,
+                name=p.name[:MAX_REASON],
+                candidate_sku=p.candidate_sku,
+                candidate_name=p.candidate_name[:MAX_REASON],
+                score=p.score,
+            )
+            for p in result.probable_duplicates[:limit]
+        ],
         issues=[issue_response(i) for i in result.issues[:limit]],
         issues_truncated=len(result.issues) > limit,
         unknown_columns=[c[:100] for c in result.unknown_columns[:50]],

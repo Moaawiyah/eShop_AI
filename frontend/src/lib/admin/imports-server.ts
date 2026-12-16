@@ -3,6 +3,7 @@ import "server-only";
 import { serverApiForRequest } from "@/lib/api/server-client";
 
 import {
+  DUPLICATES_PAGE_SIZE,
   ERRORS_PAGE_SIZE,
   toImportsApiQuery,
   type ImportsQuery,
@@ -19,6 +20,16 @@ export async function fetchImport(importId: number) {
   return (await serverApiForRequest()).get(
     "/api/v1/admin/imports/{import_id}",
     { path: { import_id: importId } },
+  );
+}
+
+export async function fetchDuplicates(importId: number, page: number) {
+  return (await serverApiForRequest()).get(
+    "/api/v1/admin/imports/{import_id}/duplicates",
+    {
+      path: { import_id: importId },
+      query: { page, page_size: DUPLICATES_PAGE_SIZE },
+    },
   );
 }
 

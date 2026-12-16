@@ -66,7 +66,9 @@ class ImportService:
             parsed = self._parser.parse_file(upload.filename, upload.content)
         except InvalidResponse as error:
             raise InvalidImportFileError(str(error)) from None
-        result = await dry_run(self._session, source, parsed, self._hosts)
+        result = await dry_run(
+            self._session, source, parsed, self._hosts, self._settings.import_fuzzy_threshold
+        )
         cutoff = datetime.now(UTC) - timedelta(hours=self._settings.import_staged_retention_hours)
         keep = self._settings.import_staged_max_per_user
         await self._repository.purge_staged(actor.user_id, cutoff, keep - 1)
@@ -74,6 +76,7 @@ class ImportService:
             "total_rows": result.total_rows,
             "invalid_rows": result.invalid_rows,
             "duplicate_rows": result.duplicate_rows,
+            "probable_duplicate_rows": len(result.probable_duplicates),
         }
         file = await self._repository.add_file(
             ImportFile(

@@ -1,19 +1,24 @@
 """The `import_products` job handler (SHOP-055, FR-IMP-005/014, AC-022, AC-024, ADR-0016).
 
-Payload: `{"file_id": <import_files.id>}`; the run is found through the queue job ID, so a
-retry (a new queue job with the same payload) runs its own `import_jobs` row. The payload holds no
-file content or personal data. The handler is
+Payload: `{"file_id": <import_files.id>}`; a record retry (SHOP-061) adds `"records_of"` (the
+import it continues) and `"with_failed"`: only that import's failed rows (when set) and the rows
+released by review are processed, so succeeded rows are never touched again. The run is found
+through the queue job ID, so a retry (a new queue job with the same payload) runs its own
+`import_jobs` row. The payload holds no file content or personal data. The handler is
 idempotent: a run starts with empty counts and errors, rows are matched on
 `(source, external_id)` (then GTIN and brand + MPN duplicates are skipped), so a re-run or a retry
 creates no duplicate and changes only what the file still differs on. Rows are written in
 batches, one transaction each, so a crash loses at most one batch. Outcome: no failed rows ->
-succeeded; some -> partially_succeeded; nothing written and rows failed -> failed.
+succeeded; some -> partially_succeeded; nothing written and rows failed -> failed. A new product
+whose title resembles an existing one is held in the duplicate review queue, never imported or
+merged by the run (FR-IMP-009).
 """
 
 from __future__ import annotations
 
+import dataclasses
 import logging
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -21,9 +26,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.integrations.errors import InvalidResponse
 from app.integrations.product_data.port import ProductDataSource
 from app.modules.catalog import CatalogImportWriter
-from app.modules.catalog.import_models import ImportAction, ProductUpsert
+from app.modules.catalog.import_models import ImportAction, ProductUpsert, SimilarityPolicy
 from app.modules.imports.analysis import analyze, issue_of
-from app.modules.imports.issues import IssueKind, RowIssue
+from app.modules.imports.duplicates_repository import DuplicateRepository
+from app.modules.imports.fuzzy import candidates_of
+from app.modules.imports.issues import Analysis, IssueKind, RowIssue
+from app.modules.imports.models import ImportJob
 from app.modules.imports.repository import ImportRepository
 from app.modules.imports.validation import RowValidator
 from app.platform.jobs import JobContext, JobHandler, JobResult, PermanentJobError
@@ -41,14 +49,16 @@ class ImportRun:
         batch_size: int,
         image_hosts: Collection[str],
         clock: Callable[[], datetime],
+        fuzzy_threshold: float,
     ) -> None:
         self._sessions = sessions
         self._parser = parser
         self._batch = batch_size
         self._hosts = image_hosts
         self._clock = clock
+        self._threshold = fuzzy_threshold
 
-    async def run(self, job_id: int) -> JobResult:
+    async def run(self, job_id: int, payload: Mapping[str, object]) -> JobResult:
         """Run the import linked to queue job `job_id`; returns its result."""
         async with self._sessions() as session, session.begin():
             repository = ImportRepository(session)
@@ -58,6 +68,8 @@ class ImportRun:
                 raise PermanentJobError("The import or its file no longer exists.")
             import_id, filename, source = job.id, job.filename, job.source
             await repository.reset_run(import_id, self._clock())
+            await DuplicateRepository(session).clear(import_id)
+            only, released = await self._subset(session, job, payload)
         try:
             parsed = self._parser.parse_file(filename, content)
         except InvalidResponse as error:
@@ -66,6 +78,9 @@ class ImportRun:
         async with self._sessions() as session:
             directory = await CatalogImportWriter(session, source).directory()
         analysis = analyze(parsed, RowValidator(source, directory, self._hosts))
+        if only is not None:
+            analysis = _restrict(analysis, only)
+        policy = SimilarityPolicy(self._threshold, released)
         await self._record(
             import_id,
             analysis.issues,
@@ -73,7 +88,9 @@ class ImportRun:
             skipped=analysis.duplicate_count,
         )
         for start in range(0, len(analysis.upserts), self._batch):
-            await self._write(import_id, source, analysis.upserts[start : start + self._batch])
+            await self._write(
+                import_id, source, analysis.upserts[start : start + self._batch], policy
+            )
         return await self._finish(import_id, analysis.total_rows)
 
     async def _record(
@@ -86,9 +103,13 @@ class ImportRun:
                 import_id, created=0, updated=0, skipped=skipped, failed=failed
             )
 
-    async def _write(self, import_id: int, source: str, batch: list[ProductUpsert]) -> None:
+    async def _write(
+        self, import_id: int, source: str, batch: list[ProductUpsert], policy: SimilarityPolicy
+    ) -> None:
         async with self._sessions() as session, session.begin():
-            outcomes = await CatalogImportWriter(session, source).apply(batch, self._clock())
+            writer = CatalogImportWriter(session, source, policy)
+            outcomes = await writer.apply(batch, self._clock())
+            await DuplicateRepository(session).add(candidates_of(import_id, batch, outcomes))
             issues = [i for o in outcomes if (i := issue_of(o)) is not None]
             counted = [o.action for o in outcomes]
             repository = ImportRepository(session)
@@ -98,9 +119,22 @@ class ImportRun:
                 created=counted.count(ImportAction.CREATED),
                 updated=counted.count(ImportAction.UPDATED),
                 skipped=counted.count(ImportAction.UNCHANGED)
-                + counted.count(ImportAction.DUPLICATE),
+                + counted.count(ImportAction.DUPLICATE)
+                + counted.count(ImportAction.PROBABLE_DUPLICATE),
                 failed=counted.count(ImportAction.FAILED),
             )
+
+    @staticmethod
+    async def _subset(
+        session: AsyncSession, job: ImportJob, payload: Mapping[str, object]
+    ) -> tuple[set[int] | None, frozenset[int]]:
+        """Rows a record retry processes (None: the whole file) and the rows released by review."""
+        if job.retry_of is None or not isinstance(payload.get("records_of"), int):
+            return None, frozenset()
+        repository = DuplicateRepository(session)
+        released = await repository.released_rows(job.id)
+        failed = await repository.failed_rows(job.retry_of) if payload.get("with_failed") else set()
+        return failed | released, frozenset(released)
 
     async def _fail(self, import_id: int, reason: str) -> None:
         await self._record(import_id, [RowIssue(0, IssueKind.INVALID, None, reason)], failed=1)
@@ -145,21 +179,32 @@ class ImportRun:
             await self._status(job.id, "failed" if final else "queued", finished=final)
 
 
+def _restrict(analysis: Analysis, only: set[int]) -> Analysis:
+    """A record retry looks at the chosen rows only; the whole file was read to validate them."""
+    return dataclasses.replace(
+        analysis,
+        upserts=[u for u in analysis.upserts if u.row_number in only],
+        issues=[i for i in analysis.issues if i.row_number in only],
+        total_rows=len(only),
+    )
+
+
 def import_products_handler(
     sessions: Sessions,
     parser: ProductDataSource,
     *,
     batch_size: int,
     image_hosts: Collection[str],
+    fuzzy_threshold: float = 0.8,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> JobHandler:
-    run = ImportRun(sessions, parser, batch_size, image_hosts, clock)
+    run = ImportRun(sessions, parser, batch_size, image_hosts, clock, fuzzy_threshold)
 
     async def handle(context: JobContext) -> JobResult:
         if not isinstance(context.payload.get("file_id"), int):
             raise PermanentJobError("The job payload has no file ID.")
         try:
-            return await run.run(context.job_id)
+            return await run.run(context.job_id, context.payload)
         except PermanentJobError:
             raise
         except Exception:
