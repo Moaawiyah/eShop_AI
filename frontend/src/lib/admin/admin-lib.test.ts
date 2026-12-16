@@ -38,9 +38,9 @@ describe("visibleNavItems", () => {
     expect(labels(["catalog.read"])).toEqual(["Products", "Categories"]);
   });
 
-  it("shows all ten items to a full administrator", () => {
+  it("shows all twelve items to a full administrator", () => {
     const all = ADMIN_NAV_ITEMS.flatMap((item) => item.permission);
-    expect(visibleNavItems(all)).toHaveLength(10);
+    expect(visibleNavItems(all)).toHaveLength(12);
   });
 });
 
@@ -64,6 +64,7 @@ describe("nav visibility per role", () => {
       "Categories",
       "Inventory",
       "Imports",
+      "Price history",
       "Audit",
     ]);
     expect(firstVisibleHref(held)).toBe("/admin/products");
@@ -93,7 +94,13 @@ describe("nav visibility per role", () => {
     expect(labels(held)).not.toContain("Roles");
   });
 
-  it("DevOps Operator sees no admin page yet", () => {
+  it("DevOps Operator sees the jobs page only", () => {
+    const held = ["ops.read", "ops.ai", "jobs.read"];
+    expect(labels(held)).toEqual(["Jobs"]);
+    expect(firstVisibleHref(held)).toBe("/admin/jobs");
+  });
+
+  it("a DevOps Operator without jobs access sees nothing", () => {
     const held = ["ops.read", "ops.ai"];
     expect(labels(held)).toEqual([]);
     expect(firstVisibleHref(held)).toBeNull();
@@ -101,7 +108,7 @@ describe("nav visibility per role", () => {
 
   it("Administrator sees everything and the full audit", () => {
     const held = ADMIN_NAV_ITEMS.flatMap((item) => item.permission);
-    expect(labels(held)).toHaveLength(10);
+    expect(labels(held)).toHaveLength(12);
     expect(auditOwnOnly(["audit.read", "audit.read_own"])).toBe(false);
   });
 });

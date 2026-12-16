@@ -1,6 +1,8 @@
 import {
   ChartColumnIcon,
   FileUpIcon,
+  HistoryIcon,
+  ListChecksIcon,
   LayoutDashboardIcon,
   type LucideIcon,
   PackageIcon,
@@ -63,6 +65,18 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     href: "/admin/imports",
     permission: "imports.read",
     Icon: FileUpIcon,
+  },
+  {
+    label: "Price history",
+    href: "/admin/price-history",
+    permission: "imports.read",
+    Icon: HistoryIcon,
+  },
+  {
+    label: "Jobs",
+    href: "/admin/jobs",
+    permission: "jobs.read",
+    Icon: ListChecksIcon,
   },
   {
     label: "Orders",

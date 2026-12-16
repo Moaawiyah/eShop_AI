@@ -109,3 +109,11 @@ export type ImportDetail = Schemas["ImportDetailResponse"];
 export type ImportList = Schemas["ImportListResponse"];
 export type ImportErrorList = Schemas["ImportErrorListResponse"];
 export type ImportStatus = ImportJob["status"];
+
+export type Job = Schemas["JobResponse"];
+export type JobDetail = Schemas["JobDetailResponse"];
+export type JobAttempt = Schemas["JobAttemptResponse"];
+export type JobList = Schemas["JobListResponse"];
+export type JobStatus = Job["status"];
+export type PriceChange = Schemas["PriceChangeResponse"];
+export type PriceHistoryList = Schemas["PriceHistoryListResponse"];
