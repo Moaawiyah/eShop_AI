@@ -83,6 +83,7 @@ class RateRules:
     password_change: RateRule
     registration: RateRule
     search: RateRule
+    media: RateRule
     session_write: RateRule
     mfa_user: RateRule
     mfa_ip: RateRule
@@ -104,6 +105,7 @@ class RateRules:
             password_change=RateRule("password-change", per_minute, 60, cap),
             registration=RateRule("registration", settings.rate_limit_registration_per_hour, 3600),
             search=RateRule("search", settings.rate_limit_search_per_minute, 60),
+            media=RateRule("media", settings.rate_limit_media_per_minute, 60),
             mfa_user=RateRule("mfa-user", per_minute, 60, cap),
             mfa_ip=RateRule("mfa-ip", per_minute, 60, cap),
             password_reset_account=RateRule(

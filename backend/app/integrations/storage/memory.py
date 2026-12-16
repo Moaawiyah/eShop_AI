@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import AsyncIterator
 
 from app.integrations.errors import InvalidRequest
 from app.integrations.storage.keys import content_type_matches, validate_key
-from app.integrations.storage.port import StoredObject
+from app.integrations.storage.port import CHUNK_BYTES, ObjectStream, StoredObject
 
 
 class MemoryStorage:
@@ -44,3 +45,15 @@ class MemoryStorage:
     async def read_object(self, key: str) -> bytes | None:
         stored = self.objects.get(validate_key(key))
         return stored[0] if stored else None
+
+    async def open_object(self, key: str) -> ObjectStream | None:
+        stored = self.objects.get(validate_key(key))
+        if stored is None:
+            return None
+        data = stored[0]
+
+        async def chunks() -> AsyncIterator[bytes]:
+            for start in range(0, len(data), CHUNK_BYTES):
+                yield data[start : start + CHUNK_BYTES]
+
+        return ObjectStream(len(data), chunks())

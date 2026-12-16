@@ -18,6 +18,8 @@ class LimitSettings(AuthSettings, BaseSettings):
     rate_limit_signin_account_per_hour: int = Field(default=30, ge=1, le=100_000)
     rate_limit_registration_per_hour: int = Field(default=10, ge=1, le=100_000)
     rate_limit_search_per_minute: int = Field(default=60, ge=1, le=100_000)
+    # Public media route (`/api/v1/media`), per client IP; generous because a page loads many images.
+    rate_limit_media_per_minute: int = Field(default=600, ge=1, le=1_000_000)
     # Session revocation (SHOP-048), per signed-in user.
     rate_limit_session_write_per_minute: int = Field(default=30, ge=1, le=10_000)
     # Password reset requests (SHOP-057): per account address and per client IP.
