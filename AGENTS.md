@@ -42,7 +42,8 @@ the agent rules below and never overrides `CLAUDE.md`.
 
 ## 3. Current Milestone
 
-M6 — AI Shopping Assistant, MCP Tools, Provider Abstraction and AI Evaluation. M5 was
-conditionally accepted on 2026-12-16 (AC-026 deferred to M7, SHOP-060 deferred). Implement only
-approved M6 tasks within their roadmap scope. M6 implementation is complete; awaiting owner
-acceptance. Do not start M7 before the owner accepts M6.
+M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release). M6 was
+accepted on 2026-12-17 (mock provider, local operation) and M5 conditionally on 2026-12-16
+(AC-026 deferred to SHOP-081). Implement only approved M7 tasks, including the M7 Batch A M6
+hardening, within their roadmap scope. Deferred: SHOP-009, SHOP-060, SHOP-072, SHOP-074,
+SHOP-125. Do not start M8 before the owner accepts M7.
