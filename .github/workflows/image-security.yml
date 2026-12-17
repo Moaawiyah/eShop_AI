@@ -2,10 +2,11 @@
 # Trivy under the policy in scripts/trivy_scan.sh (docs/SECURITY.md section 15) and uploads
 # the reports and a CycloneDX SBOM (sbom.cdx.json, written by the same script) as artifacts.
 #
-# Called by security.yml for every pull request and push. SHOP-080 and SHOP-083 call it from
-# the release path:  uses: ./.github/workflows/image-security.yml
-#                    with: { name: backend, context: backend, high-gate: enforce, upload-sarif: false }
-# and attach the `sbom-<name>` artifact to the release. No secrets are used or needed.
+# Called by security.yml for every pull request and push, and by images.yml (SHOP-080) on version
+# tags and manual runs with `export-image: true`: the scanned image is uploaded as an artifact
+# (`image-tar-<name><suffix>`, with the image ID in `image-id.txt`), so the publish job pushes
+# exactly what was scanned. SBOMs (`image-security-<name><suffix>`) are attached to the release by images.yml.
+# No secrets are used or needed; the build layers use the GitHub Actions cache (scope per image).
 name: Image security
 
 on:
@@ -33,14 +34,29 @@ on:
         required: false
         type: number
         default: 30
+      runner:
+        description: Runner label (ubuntu-24.04-arm builds and scans the arm64 image natively)
+        required: false
+        type: string
+        default: ubuntu-latest
+      suffix:
+        description: Artifact name suffix that tells architectures apart (for example -amd64)
+        required: false
+        type: string
+        default: ""
+      export-image:
+        description: Upload the scanned image (docker save tar) so a later job can publish exactly that image
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   scan:
-    name: Trivy and SBOM (${{ inputs.name }})
-    runs-on: ubuntu-latest
+    name: Trivy and SBOM (${{ inputs.name }}${{ inputs.suffix }})
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -53,13 +69,31 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the image
-        # Plain build: no build arguments, no secrets. The context is filtered by its .dockerignore.
-        run: docker build --tag "$IMAGE_TAG" "${{ inputs.context }}"
+        # No build arguments, no secrets; the context is filtered by its .dockerignore. Layers are
+        # cached per image and architecture. No provenance or SBOM attestation, so the result is one
+        # plain image whose content the scan below covers completely.
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.context }}
+          load: true
+          push: false
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_TAG }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=eshop-ai-${{ inputs.name }}
+          cache-from: type=gha,scope=image-${{ inputs.name }}${{ inputs.suffix }}
+          cache-to: type=gha,mode=max,scope=image-${{ inputs.name }}${{ inputs.suffix }}
       - name: Export the image
         run: |
           mkdir -p "$SCAN_DIR"
           docker save --output "$RUNNER_TEMP/image.tar" "$IMAGE_TAG"
+          docker image inspect --format '{{.Id}}' "$IMAGE_TAG" > "$RUNNER_TEMP/image-id.txt"
       - name: Cache the Trivy database
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -78,7 +112,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: image-security-${{ inputs.name }}
+          name: image-security-${{ inputs.name }}${{ inputs.suffix }}
           # Explicit list: never the cache, the exported image or anything else in the workspace.
           path: |
             ${{ github.workspace }}/.scan/trivy.json
@@ -87,6 +121,17 @@ jobs:
             ${{ github.workspace }}/.scan/summary.md
           retention-days: ${{ inputs.retention-days }}
           if-no-files-found: warn
+      - name: Upload the scanned image for publishing
+        if: inputs.export-image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-tar-${{ inputs.name }}${{ inputs.suffix }}
+          path: |
+            ${{ runner.temp }}/image.tar
+            ${{ runner.temp }}/image-id.txt
+          retention-days: 3
+          if-no-files-found: error
+          compression-level: 0
       - name: Upload SARIF to code scanning
         if: always() && inputs.upload-sarif
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

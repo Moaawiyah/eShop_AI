@@ -1,8 +1,11 @@
 # Basic CI (SHOP-017) with PostgreSQL integration tests (SHOP-029) and
 # Playwright end-to-end tests (SHOP-039).
-# Required status check for branch protection: "CI result".
-# No trigger-level path filters: required checks would stay pending. Path
-# filtering happens per job via the `changes` job; skipped jobs count as passing.
+# Required status checks for branch protection: "CI result", "Gitleaks" and "Security result".
+# No trigger-level path filters: required checks would stay pending. Path filtering happens per
+# job via the `changes` job, and "CI result" fails closed (SHOP-080): a skipped job passes only on a
+# pull request whose `changes` job succeeded and reported "false" for that job's area; push, manual
+# and scheduled runs run everything. Untrusted pull requests: no `pull_request_target`, no secrets,
+# read-only token (docs/SECURITY.md section 15.4).
 name: CI
 
 on:
@@ -46,6 +49,8 @@ jobs:
               - 'deployment/docker/postgres/**'
               - 'scripts/log_leak_scan.py'
               - 'scripts/ci_log_leak_scan.sh'
+              - 'scripts/coverage_gate.py'
+              - 'scripts/coverage_critical_modules.toml'
               - '.github/workflows/ci.yml'
             frontend:
               - 'frontend/**'
@@ -71,6 +76,8 @@ jobs:
     if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: backend
@@ -109,6 +116,8 @@ jobs:
     if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -116,10 +125,14 @@ jobs:
         # the total against `pytest --collect-only`. `tests/ai` (SHOP-069) is outside
         # `backend/tests`, so it is deliberately not part of that count: it has its own job
         # (`AI evaluation suites`) and its own pass/fail result.
+        # SHOP-080 balance (junit times of 5 main runs, suite seconds): heavy-data 142 + 102 for
+        # test_search_synonyms, a-h 244, unit-api-search 242, i-z 280 - 102; all four end near 245 s.
         include:
           - name: imports-perf and seeding
             id: heavy-data
-            args: tests/integration/test_imports_perf.py tests/integration/test_seeding.py
+            args: >-
+              tests/integration/test_imports_perf.py tests/integration/test_seeding.py
+              tests/integration/test_search_synonyms.py
           - name: unit, API and search
             id: unit-api-search
             args: tests/unit tests/api tests/integrations tests/integration/test_search_acceptance.py
@@ -132,6 +145,7 @@ jobs:
               tests/integration --ignore-glob='*/test_[a-h]*.py'
               --ignore=tests/integration/test_imports_perf.py
               --ignore=tests/integration/test_seeding.py
+              --ignore=tests/integration/test_search_synonyms.py
               --ignore=tests/integration/test_search_acceptance.py
     defaults:
       run:
@@ -259,6 +273,8 @@ jobs:
     if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 8
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: backend
@@ -305,11 +321,29 @@ jobs:
           uv run coverage report --skip-empty > coverage-report.txt
           cat coverage-report.txt
           uv run coverage xml
+          uv run coverage json -o coverage.json
           {
             echo "### Backend coverage (combined from all test shards)"
             uv run coverage report --format=total | sed 's/^/Total line+branch coverage: /; s/$/%/'
-            echo "(report only; no gate until SHOP-080)"
+            echo
           } >> "$GITHUB_STEP_SUMMARY"
+      # SHOP-080 (AC-033): at least 80% line coverage in each critical module (auth, pricing, cart,
+      # checkout, inventory, imports, Gatekeeper), mapped to packages in
+      # scripts/coverage_critical_modules.toml. Fails below the gate, on an unmeasured module and on a
+      # stale pattern.
+      - name: Critical module coverage gate (AC-033)
+        run: python3 ../scripts/coverage_gate.py coverage.json --summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload the combined coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-coverage-report
+          path: |
+            backend/coverage.json
+            backend/coverage.xml
+            backend/coverage-report.txt
+          retention-days: 14
+          if-no-files-found: ignore
 
   # AI evaluation and prompt-injection suites (SHOP-069; AC-040 to AC-045, NFR-PERF-007).
   # Mock provider only, no network, 100% pass threshold. Same PostgreSQL and Redis setup as
@@ -320,6 +354,8 @@ jobs:
     if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: backend
@@ -455,6 +491,8 @@ jobs:
     if: needs.changes.outputs.frontend == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: frontend
@@ -490,6 +528,8 @@ jobs:
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     env:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
@@ -519,12 +559,21 @@ jobs:
         working-directory: frontend
         run: npm run check:api
 
+  # The suite is split in three shards (Playwright `--shard`), each on its own runner with its own
+  # Compose stack, so the shards cannot influence each other (SHOP-080). Image layers come from the
+  # GitHub Actions cache (docker/bake-action); the cache is written by shard 1 only.
   e2e:
-    name: End-to-end
+    name: End-to-end (shard ${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.e2e == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: tests/e2e
@@ -562,9 +611,21 @@ jobs:
           # Throwaway HMAC secret of the assistant's Redis keys (SHOP-082): 32 random bytes as
           # hex, generated per run, never stored.
           sed -i "s|^AI_KEY_SALT=.*|AI_KEY_SALT=$(openssl rand -hex 32)|" "$E2E_ENV_FILE"
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the images (layer cache)
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          files: |
+            ${{ github.workspace }}/compose.yaml
+            ${{ github.workspace }}/tests/e2e/compose.e2e.yaml
+          load: true
+          set: |
+            *.cache-from=type=gha,scope=e2e-stack
+            ${{ matrix.shard == 1 && '*.cache-to=type=gha,mode=max,scope=e2e-stack' || '' }}
       - name: Start the stack
         working-directory: .
-        run: docker compose --env-file "$E2E_ENV_FILE" up -d --build --wait --wait-timeout 300
+        run: docker compose --env-file "$E2E_ENV_FILE" up -d --wait --wait-timeout 300
       - name: Seed the demo catalog
         working-directory: .
         # Migrations already ran: the backend depends on the one-shot `migrate` service.
@@ -595,18 +656,18 @@ jobs:
       - name: Run the suite (Chromium projects)
         env:
           # SHOP-082: the suite records the passwords, e-mails, cookies and tokens it uses (support/leak-capture.ts).
-          E2E_SECRETS_FILE: ${{ runner.temp }}/log-scan-secrets/e2e.txt
-        run: npm run test:ci
+          E2E_SECRETS_FILE: ${{ runner.temp }}/log-scan-secrets/e2e-${{ matrix.shard }}.txt
+        run: npm run test:ci -- --shard=${{ matrix.shard }}/3
       # SHOP-082 (AC-036): collect the logs of every service of the stack (PostgreSQL and Redis included;
       # statement parameters are not logged by default), then scan them. See the backend shards for the rules.
       - name: Collect the stack logs
         if: ${{ !cancelled() }}
         working-directory: .
         run: |
-          mkdir -p "$RUNNER_TEMP/log-scan/e2e"
+          mkdir -p "$RUNNER_TEMP/log-scan/e2e-${{ matrix.shard }}"
           for service in $(docker compose --env-file "$E2E_ENV_FILE" config --services); do
             docker compose --env-file "$E2E_ENV_FILE" logs --no-color --no-log-prefix "$service" \
-              > "$RUNNER_TEMP/log-scan/e2e/$service.log" 2>&1 || true
+              > "$RUNNER_TEMP/log-scan/e2e-${{ matrix.shard }}/$service.log" 2>&1 || true
           done
       # SHOP-082 (AC-036): log leakage scan. Runs after failed tests too (never when cancelled), in its
       # own step, so it cannot hide a test failure. Logs are uploaded only when the scan found nothing;
@@ -615,28 +676,28 @@ jobs:
         id: log-scan
         if: ${{ !cancelled() }}
         working-directory: .
-        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/e2e" "${{ runner.temp }}/log-scan-secrets/e2e.txt" "${{ runner.temp }}/log-scan-report-e2e.json"
+        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/e2e-${{ matrix.shard }}" "${{ runner.temp }}/log-scan-secrets/e2e-${{ matrix.shard }}.txt" "${{ runner.temp }}/log-scan-report-e2e-${{ matrix.shard }}.json"
       - name: Upload the masked log scan report
         if: ${{ !cancelled() && steps.log-scan.conclusion != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: log-scan-report-e2e
-          path: ${{ runner.temp }}/log-scan-report-e2e.json
+          name: log-scan-report-e2e-${{ matrix.shard }}
+          path: ${{ runner.temp }}/log-scan-report-e2e-${{ matrix.shard }}.json
           retention-days: 7
           if-no-files-found: ignore
       - name: Upload the scanned logs (clean scans only)
         if: ${{ !cancelled() && steps.log-scan.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: log-scan-logs-e2e
-          path: ${{ runner.temp }}/log-scan/e2e
+          name: log-scan-logs-e2e-${{ matrix.shard }}
+          path: ${{ runner.temp }}/log-scan/e2e-${{ matrix.shard }}
           retention-days: 3
           if-no-files-found: ignore
       - name: Upload report and traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             tests/e2e/playwright-report
             tests/e2e/test-results
@@ -656,6 +717,8 @@ jobs:
     name: Repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -690,13 +753,29 @@ jobs:
     timeout-minutes: 2
     permissions: {}
     steps:
-      - name: Evaluate job results
+      - name: Evaluate job results (fail closed)
         env:
           NEEDS: ${{ toJSON(needs) }}
-        # Skipped jobs (unchanged areas) pass; failed or cancelled jobs fail.
+          EVENT: ${{ github.event_name }}
+        # Only "success" passes. "skipped" passes in exactly one case: a pull request whose `changes`
+        # job succeeded and reported exactly "false" for the job's area (an empty or missing output is
+        # not "false"). Push, manual and scheduled runs run every job, so any skip there fails, as do
+        # a failed `changes` job, a failure, a cancellation and an unexpected skip. `changes` and
+        # `repository` always run and must succeed.
         run: |
           printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          if printf '%s' "$NEEDS" | jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' > /dev/null; then
-            echo "::error::At least one CI job failed or was cancelled."
+          if ! printf '%s' "$NEEDS" | jq -e --arg event "$EVENT" '
+            . as $n
+            | def passed($j): $n[$j].result == "success";
+            def unchanged($area): $n.changes.outputs[$area] == "false";
+            def ok($j; $areas): passed($j)
+              or ($event == "pull_request" and $n[$j].result == "skipped" and passed("changes")
+                  and ($areas | all(. as $a | unchanged($a))));
+            passed("changes") and passed("repository")
+              and ok("backend-lint"; ["backend"]) and ok("backend-tests"; ["backend"])
+              and ok("backend-coverage"; ["backend"]) and ok("ai-evals"; ["backend"])
+              and ok("frontend"; ["frontend"]) and ok("api-types"; ["backend", "frontend"])
+              and ok("e2e"; ["e2e"])' > /dev/null; then
+            echo "::error::A CI job failed, was cancelled or was skipped unexpectedly."
             exit 1
           fi
