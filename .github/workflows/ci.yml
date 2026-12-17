@@ -157,6 +157,8 @@ jobs:
       POSTGRES_PASSWORD: ci-app-not-secret
       POSTGRES_MIGRATION_USER: eshop_migrator
       POSTGRES_MIGRATION_PASSWORD: ci-migrator-not-secret
+      MCP_POSTGRES_USER: eshop_mcp_reader
+      MCP_POSTGRES_PASSWORD: ci-mcp-reader-not-secret
       REDIS_HOST: localhost
       REDIS_PORT: "6379"
       REDIS_USER: eshop_app
@@ -204,6 +206,8 @@ jobs:
             -v app_user="$POSTGRES_USER" -v app_password="$POSTGRES_PASSWORD" -f - < roles.sql
           psql_in -v db="${POSTGRES_DB}_test" -v migrator_user="$POSTGRES_MIGRATION_USER" \
             -v app_user="$POSTGRES_USER" -f - < database.sql
+          psql_in -v mcp_user="$MCP_POSTGRES_USER" -v mcp_password="$MCP_POSTGRES_PASSWORD" -f - < mcp_role.sql
+          psql_in -v db="${POSTGRES_DB}_test" -v mcp_user="$MCP_POSTGRES_USER" -f - < mcp_access.sql
       - name: Tests with coverage (${{ matrix.name }})
         env:
           # SHOP-082: capture every log line and the secrets seen at run time (backend/tests/log_leak_capture.py).
@@ -338,6 +342,8 @@ jobs:
       POSTGRES_PASSWORD: ci-app-not-secret
       POSTGRES_MIGRATION_USER: eshop_migrator
       POSTGRES_MIGRATION_PASSWORD: ci-migrator-not-secret
+      MCP_POSTGRES_USER: eshop_mcp_reader
+      MCP_POSTGRES_PASSWORD: ci-mcp-reader-not-secret
       REDIS_HOST: localhost
       REDIS_PORT: "6379"
       REDIS_USER: eshop_app
@@ -382,6 +388,8 @@ jobs:
             -v app_user="$POSTGRES_USER" -v app_password="$POSTGRES_PASSWORD" -f - < roles.sql
           psql_in -v db="${POSTGRES_DB}_test" -v migrator_user="$POSTGRES_MIGRATION_USER" \
             -v app_user="$POSTGRES_USER" -f - < database.sql
+          psql_in -v mcp_user="$MCP_POSTGRES_USER" -v mcp_password="$MCP_POSTGRES_PASSWORD" -f - < mcp_role.sql
+          psql_in -v db="${POSTGRES_DB}_test" -v mcp_user="$MCP_POSTGRES_USER" -f - < mcp_access.sql
       - name: Lint the suites
         run: |
           uv run ruff check ../tests/ai

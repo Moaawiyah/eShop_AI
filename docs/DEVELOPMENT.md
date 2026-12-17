@@ -280,7 +280,13 @@ outbound and AI calls are denied (fail closed). Callers handle a denial with
 
 External MCP settings (SHOP-073, default off; guide in [mcp/README.md](mcp/README.md)):
 `FEATURE_EXTERNAL_MCP` (false), `MCP_ACCESS_TOKEN` (empty; at least 32 characters when the
-feature is on) and `MCP_EXTERNAL_CALLS_PER_MINUTE` (60, 1 to 600). The client side
+feature is on), `MCP_EXTERNAL_CALLS_PER_MINUTE` (60, 1 to 600) and, since SHOP-082, the dedicated
+SELECT-only database role `MCP_POSTGRES_USER` (`eshop_mcp_reader`) with `MCP_POSTGRES_PASSWORD`
+(no default; the server refuses to start without it). Create the role once per cluster: set
+`MCP_POSTGRES_PASSWORD` in `.env` before the first `docker compose up` (the init script creates the
+role), or on an existing volume run `sql/mcp_role.sql` and, per database, `sql/mcp_access.sql` as the
+superuser, then `alembic downgrade 0022 && alembic upgrade head` to apply the grants (details in
+[mcp/README.md](mcp/README.md)). CI creates the role with the same SQL files. The client side
 `ESHOP_MCP_CLIENT_TOKEN` is read from the process environment only. Start the server with
 `cd backend && uv run python -m app.mcp_server`.
 
@@ -816,6 +822,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Apply migrations | `uv run alembic upgrade head` (`backend/`; current revision: `uv run alembic current`) | **Available now** |
 | Roll back one migration | `uv run alembic downgrade -1` (`backend/`; local database only) | **Available now** |
 | AI evaluation and prompt-injection suites | `uv run pytest ../tests/ai -m ai_eval` (`backend/`; needs PostgreSQL and Redis; JSON report in `tests/ai/report/` or `$AI_EVAL_REPORT`; see `tests/ai/README.md`) | **Available now** |
+| Search glossary benchmark (SHOP-077) | `PYTHONPATH=. uv run python ../tests/ai/retrieval/bench.py synonyms --out FILE` (`backend/`; throwaway database with the seeded demo catalog; not run in CI; see `tests/ai/retrieval/README.md` and `docs/evaluations/search-synonyms-2026-12.md`) | **Available now** |
 | Integration tests only | `uv run pytest tests/integration` (`backend/`; needs PostgreSQL and Redis running) | **Available now** |
 | Generate performance dataset files | `uv run python -m perf generate --output .perf-data` (`backend/`; see section 8.2) | **Available now** |
 | Load performance dataset | `POSTGRES_DB=eshop_perf uv run python -m perf load` (`backend/`; refuses non-`_perf` databases) | **Available now** |

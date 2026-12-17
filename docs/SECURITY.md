@@ -233,11 +233,11 @@ fine-grained roles Catalog Manager, Order Manager and DevOps Operator (SHOP-049)
 | `orders.write` | Administrator, Order Manager | `POST /admin/orders/{order_number}/transitions` |
 | `customers.read` | Administrator, Order Manager (masked list and detail) | `GET /admin/customers`, `GET /admin/customers/{user_id}` |
 | `customers.write` | Administrator | `POST /admin/customers/{user_id}/disable` and `/enable` (a back-office target also needs `roles.manage`) |
-| `imports.read` | Administrator, Catalog Manager (PRD section 5 also gives DevOps Operator read access; deferred to the M7 operations pages) | `GET /admin/imports`, `/imports/{id}`, `/imports/{id}/errors`, `/imports/{id}/errors.csv` (SHOP-055), `/imports/{id}/duplicates` (SHOP-061), `GET /admin/price-history` (SHOP-056; old and new price in cents, source, simulated flag) |
+| `imports.read` | Administrator, Catalog Manager, DevOps Operator (read-only, SHOP-082) | `GET /admin/imports`, `/imports/{id}`, `/imports/{id}/errors`, `/imports/{id}/errors.csv` (SHOP-055), `/imports/{id}/duplicates` (SHOP-061), `GET /admin/price-history` (SHOP-056; old and new price in cents, source, simulated flag) |
 | `imports.write` | Administrator, Catalog Manager | `POST /admin/imports/dry-runs`, `POST /admin/imports`, `POST /admin/imports/{id}/retry`, `POST /admin/imports/{id}/retry-records` and `POST /admin/imports/{id}/duplicates/{candidate_id}/decision` (SHOP-061); audited as `import.requested`, `import.confirmed`, `import.retried`, `import.records_retried`, `import.duplicate_decided`, one entry each (a replay records none) |
 | `jobs.read` | Administrator, DevOps Operator (PRD section 5: DevOps reads job state) | `GET /admin/jobs`, `/jobs/dead-letter`, `/jobs/{id}` (SHOP-056): payloads, results and errors are shown redacted (secret-looking keys replaced, errors scrubbed again on output) |
 | `jobs.write` | Administrator | `POST /admin/jobs/{id}/retry`, `POST /admin/jobs/{id}/discard`; audited as `job.retry` and `job.discard`, one entry each (a replay or refusal records none); retrying an import job records `import.retried` instead (it creates the linked import record) |
-| `imports.read` / `imports.write` (price sync, SHOP-059) | Administrator, Catalog Manager | `GET /admin/price-sync/runs`, `/approvals`; `POST /admin/price-sync/runs`, `/approvals/{id}/approve`, `/approvals/{id}/reject`; audited as `price_sync.requested`, `price_change.approved`, `price_change.rejected`, one entry each (a repeated decision or a repeated request in the same window records none) |
+| `imports.read` / `imports.write` (price sync, SHOP-059) | read: Administrator, Catalog Manager, DevOps Operator; write: Administrator, Catalog Manager | `GET /admin/price-sync/runs`, `/approvals`; `POST /admin/price-sync/runs`, `/approvals/{id}/approve`, `/approvals/{id}/reject`; audited as `price_sync.requested`, `price_change.approved`, `price_change.rejected`, one entry each (a repeated decision or a repeated request in the same window records none) |
 | `dashboard.read` | Administrator, Order Manager | `GET /admin/dashboard`, `GET /admin/analytics` (read-only, not audited) |
 | `ops.read`, `ops.ai` | DevOps Operator | none yet: reserved for M7 (operational dashboards) and M8 (DevOps AI) |
 
@@ -262,7 +262,7 @@ deleted; no hard-delete endpoint exists.
 | Administrator | all (`roles.manage`, `audit.read`, `customers.write` and everything below) | Full back office |
 | Catalog Manager | `catalog.read/write`, `inventory.read/write`, `imports.read/write`, `audit.read_own` | Products, categories, stock, product imports. Price tools arrive in M5 |
 | Order Manager | `orders.read/write`, `customers.read`, `catalog.read`, `inventory.read`, `dashboard.read`, `audit.read_own` | Order processing and support; no catalog or stock changes, cannot disable accounts |
-| DevOps Operator | `ops.read`, `ops.ai`, `jobs.read` | Read-only job history and dead-letter queue (SHOP-056); operational dashboards (M7) and the DevOps AI (M8) are reserved, no route uses `ops.*` yet |
+| DevOps Operator | `ops.read`, `ops.ai`, `jobs.read`, `imports.read` | Read-only job history, dead-letter queue (SHOP-056) and import history, row errors and price-sync views (SHOP-082); no write of any kind; operational dashboards and the DevOps AI (M8) are reserved, no route uses `ops.*` yet |
 
 A user may hold several roles and gets the union. The administrator-only rules
 (role grants and revokes, `/admin/users`, disabling any account, the full audit
@@ -302,6 +302,49 @@ revokes the target's sessions. The last-active-administrator protection is
 unchanged. Migration `0014` extends the CHECK additively; its downgrade refuses
 (raises) while any user holds a new role, so no grant is silently deleted:
 revoke those roles first.
+
+### 7.6 Reviewed least-privilege matrix for jobs and imports (SHOP-082)
+
+Reviewed at the M7 hardening; the owner decided that DevOps keeps read access and that every
+action stays Administrator-only (Catalog Manager keeps its import writes).
+
+| Capability | Administrator | Catalog Manager | Order Manager | DevOps Operator | Customer |
+|---|---|---|---|---|---|
+| View jobs, dead-letter queue, attempts (`jobs.read`, redacted payloads) | yes | no | no | yes | no |
+| Retry or discard a job (`jobs.write`) | yes | no | no | no | no |
+| View imports, row errors, error CSV, duplicate queue, price history, price-sync runs and approvals (`imports.read`) | yes | yes | no | yes | no |
+| Upload, confirm, retry, decide duplicates, run price sync, approve or reject a price change (`imports.write`) | yes | yes | no | no | no |
+
+`imports.read` also opens the price-history and price-sync read views (they share the
+permission by design, PRD section 5). The tests are `test_role_permissions.py` (the table and
+"no DevOps write permission"), `test_admin_matrix.py::test_devops_operator_reaches_only_read_routes_of_its_permissions`
+(every admin route, discovered from the application), `test_imports_api.py` (DevOps reads, 403 on
+every write, no audit entry for a refusal) and `test_admin_jobs_api.py` (DevOps cannot retry or
+discard). Frontend gating (navigation, pages and write controls) follows the same permission names
+and is cosmetic only; the server decides.
+
+### 7.7 Database roles and the external MCP reader (SHOP-082)
+
+| Role | Purpose | Privileges |
+|---|---|---|
+| `eshop_migrator` | Alembic; owns schema and tables | DDL; never used by a running service |
+| `eshop_app` | Backend and worker | SELECT/INSERT/UPDATE/DELETE on application tables (default privileges) |
+| `eshop_mcp_reader` (`MCP_POSTGRES_USER`) | The local stdio MCP process only | `LOGIN`, no superuser, createdb, createrole, replication or inherit; connection limit 5; `default_transaction_read_only=on` and `statement_timeout=5s` as role settings; `CONNECT` on the database, `USAGE` on schema `public`; `SELECT` on `products`, `brands`, `categories`, `category_attributes`, `product_specs`, `product_images`, `product_reviews` and the view `product_availability` (migration 0023); nothing else, no sequences, no default privileges. The launcher also checks the connected role at run time and refuses to serve if it has superuser, createrole, createdb, replication or bypassrls. Hiding draft and archived products is enforced by the tools' status filters (application layer), not by the grants |
+
+The five public tools read exactly those eight relations (found by revoking each one and
+re-running the tools: every table above is needed). Stock is reachable only through the view
+`product_availability(product_id, availability)`, which applies the availability rule in SQL and
+returns the category, so the role has no privilege on `inventory_items` and exact counts are
+unreachable even with the credential. It has no access to users, roles, carts,
+orders, payments, audit events, jobs, imports, notifications or price data. The MCP process
+refuses to start (exit code 2, names only) when `MCP_POSTGRES_PASSWORD` is empty, when
+`MCP_POSTGRES_USER` equals `POSTGRES_USER` or `POSTGRES_MIGRATION_USER`, or when its password
+equals the application or migration password. Compose containers never receive its password (the
+backend, worker and migrate services blank it; `scripts/tests/test_compose_credentials.py`).
+`backend/tests/integration/test_mcp_database_role.py` checks the grants, `permission denied` on
+every other table, write refusal and the role-level read-only setting against real PostgreSQL.
+Local generation (the value is never printed): `openssl rand -hex 24`, written straight into your
+ignored `.env` as `MCP_POSTGRES_PASSWORD`.
 
 ### 7.2 Administrator bootstrap
 
@@ -699,15 +742,14 @@ must never be exposed to the public internet.
   fixed allow-list of the five catalog tools, authorized on every call; a per-process token
   bucket (`MCP_EXTERNAL_CALLS_PER_MINUTE`) returns `rate_limited`; each call is audited (tool,
   caller kind, outcome, latency) without arguments or results and logged to stderr. The process
-  uses the application database role from its own environment; tool output remains untrusted
-  data for the connected client. The token must have at least 32
+  connects with its own SELECT-only database role (`MCP_POSTGRES_USER`, section 7.7); tool output
+  remains untrusted data for the connected client. The token must have at least 32
   characters and 16 distinct ones. Residual risk: the token is a launch gate, not a security
   boundary; both copies sit in the same process environment, so the operating-system user is the
   real boundary. The process opens its database connections read-only by default
   (`default_transaction_read_only=on`; the main application is unchanged), allows a burst of at
-  most 10 calls and 4 concurrent calls, and an unexpected crash prints only the exception type. Residual risk: the MCP process uses the
-  application database role (read-only transactions, no writes by default) instead of a role limited
-  to `SELECT` on the catalog tables; a dedicated SELECT-only role is a follow-up for M7 (SHOP-082).
+  most 10 calls and 4 concurrent calls, and an unexpected crash prints only the exception type. The database role is limited to `SELECT` on the
+  catalog relations and cannot read users, orders, stock counts, audit or jobs (SHOP-082, section 7.7).
 - The DevOps assistant (ADV) only drafts reports and Jira incidents;
   submission and any remediation require explicit human approval and are
   audited (FR-OPSAI-005 to FR-OPSAI-007).
@@ -847,7 +889,7 @@ should be added to the branch ruleset by the owner (SHOP-080).
 |---|---|---|
 | Images | Multi-stage builds, minimal pinned bases, non-root user, no secrets in layers, `.dockerignore`, health checks | Basic M1 (SHOP-122), hardened M7 (SHOP-075) |
 | Compose | Ports bound to `127.0.0.1`; configuration from `.env`; named volumes; each container receives only the database credentials it needs (frontend none; backend the application role; `migrate` the migration role; PostgreSQL the bootstrap values), checked by `scripts/tests/test_compose_credentials.py`. Implemented for PostgreSQL in SHOP-022 | M1–M5 |
-| Database roles | Separate migration role (schema owner, no superuser) and application role (data privileges only); test and performance databases separate from development data; statement timeout on application connections ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)). Implemented in SHOP-022 and SHOP-023 | M2 |
+| Database roles | Separate migration role (schema owner, no superuser), application role (data privileges only) and a SELECT-only MCP reader role on the catalog relations (SHOP-082, section 7.7); test and performance databases separate from development data; statement timeout on application connections ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)). Implemented in SHOP-022 and SHOP-023 | M2 |
 | Runtime | Read-only root filesystem where practical; dropped capabilities; no privileged containers (NFR-SEC-018) | M7 |
 | Kubernetes | Resource requests and limits, probes, `runAsNonRoot`, `allowPrivilegeEscalation: false`, seccomp `RuntimeDefault`, network policies where supported (FR-DEV-019) | M8 |
 | Secrets in Kubernetes | Never committed in plaintext; injected from a secrets mechanism decided in M8 or M10 | M8 |

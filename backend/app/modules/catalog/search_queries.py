@@ -15,7 +15,7 @@ from app.modules.catalog.filters import (
     CANDIDATE_THRESHOLD,
     keyword_candidates,
     keyword_match,
-    keyword_rank,
+    keyword_order,
 )
 from app.modules.catalog.models import Product
 from app.modules.catalog.params import MAX_RESULT_WINDOW
@@ -49,7 +49,7 @@ async def keyword_matches(session: AsyncSession, query: KeywordQuery) -> Keyword
             keyword_candidates(query),
             keyword_match(query),
         )
-        .order_by(keyword_rank(query).desc(), Product.id.asc())
+        .order_by(*keyword_order(query), Product.id.asc())
         .limit(MAX_KEYWORD_MATCHES + 1)
     )
     ids = list((await session.scalars(statement)).all())

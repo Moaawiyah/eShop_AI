@@ -44,8 +44,12 @@ async def test_roles_without_permission_get_403_and_anonymous_401(
             client,
             _user,
         ):
-            assert (await client.get(f"{PRICES}/runs")).status_code == 403
-            assert (await client.get(f"{PRICES}/approvals")).status_code == 403
+            reads = (await client.get(f"{PRICES}/runs")).status_code
+            reads_approvals = (await client.get(f"{PRICES}/approvals")).status_code
+            # SHOP-082: DevOps reads (imports.read), but never writes
+            assert (reads, reads_approvals) == (
+                (200, 200) if role == "devops_operator" else (403, 403)
+            )
             assert (await client.post(f"{PRICES}/runs")).status_code == 403
             assert (await client.post(f"{PRICES}/approvals/1/approve")).status_code == 403
             assert (await client.post(f"{PRICES}/approvals/1/reject")).status_code == 403

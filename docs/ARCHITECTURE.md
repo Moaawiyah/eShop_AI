@@ -1603,7 +1603,7 @@ the same five tools to a local MCP client over stdio only; no port is opened and
 `ESHOP_MCP_CLIENT_TOKEN` matches it (`hmac.compare_digest`; messages never print a value).
 `runner.py` is the composition root: caller kind `external_mcp` (public scope, never higher),
 the fixed `external_mcp` allow-list (`modules/ai/bootstrap.build_tool_registry(..., assistant)`),
-one read-only database session per call (`default_transaction_read_only=on`), at most 4 concurrent calls, a shared `ToolAuditLog` and `CallRateLimiter`
+one read-only database session per call, opened with the dedicated SELECT-only role `MCP_POSTGRES_USER` (`mcp_url`; SHOP-082: `SELECT` on the catalog relations and the `product_availability` view only, migration 0023, no stock-table access; start-up refuses a missing password or a role equal to the application or migration role) and `default_transaction_read_only=on`, at most 4 concurrent calls, a shared `ToolAuditLog` and `CallRateLimiter`
 (`MCP_EXTERNAL_CALLS_PER_MINUTE`, in-process token bucket, burst of at most 10; typed `rate_limited` error). Audit
 records carry tool, caller kind, outcome and latency, also as `mcp_tool_call` log lines on stderr.
 Guide: [mcp/README.md](mcp/README.md).
@@ -1745,6 +1745,18 @@ flowchart TD
   database, never from model text (FR-AI-004, FR-AI-005).
 - Natural-language search falls back to keyword search when AI is
   disabled or unavailable (FR-AI-002).
+- **Search glossary (SHOP-077, ADR-0023 option (a)).** A deterministic, versioned glossary
+  (`catalog/search_glossary_data.py`: category aliases such as notebook to laptops, term synonyms such
+  as gamepad to controller) serves the catalog keyword search and the assistant. In the catalog
+  search (`ProductListing(expand_synonyms=True)`, `parse_keywords(expand=True)`) each term may match
+  as itself or as a bounded set of synonyms (at most 3 per term, 8 per query); matches of the
+  shopper's own words rank first in their previous order, synonym-only matches follow. Filters
+  (price, availability, brand, rating, attributes, category) stay mandatory and are never widened;
+  facets are computed on the same matched set as the list; a query with no glossary word is
+  byte-identical to before. The assistant reads aliases in `resolve.infer_category`, lets the head
+  noun of the sentence replace an unrelated proposed category (`head_category`, `choose_category`) and
+  treats glossary product types as nouns in the keyword fallback. No embeddings, no external service,
+  no migration. Measurements: `docs/evaluations/search-synonyms-2026-12.md`.
 
 ### 9.3 AI behaviour and limits
 
