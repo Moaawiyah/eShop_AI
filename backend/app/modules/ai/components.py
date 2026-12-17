@@ -20,6 +20,9 @@ class AssistantLimits:
     history_turns: int
     request_timeout_seconds: int
     max_output_tokens: int
+    stream_max_seconds: int = 150
+    stream_heartbeat_seconds: int = 15
+    stream_pacing_ms: int = 20
 
     @classmethod
     def from_settings(cls, settings: Settings) -> AssistantLimits:
@@ -29,6 +32,9 @@ class AssistantLimits:
             history_turns=settings.ai_history_turns,
             request_timeout_seconds=settings.ai_request_timeout_seconds,
             max_output_tokens=settings.ai_max_output_tokens,
+            stream_max_seconds=settings.ai_stream_max_seconds,
+            stream_heartbeat_seconds=settings.ai_stream_heartbeat_seconds,
+            stream_pacing_ms=settings.ai_stream_pacing_ms,
         )
 
 

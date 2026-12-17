@@ -17,6 +17,17 @@ class ConversationNotFoundError(AppError):
         super().__init__("This conversation does not exist or has expired. Start a new one.")
 
 
+class StreamingDisabledError(AppError):
+    """The `ai_assistant_streaming` flag is off: clients use the plain POST route."""
+
+    status_code = 404
+    code = "streaming_disabled"
+    title = "Streaming is not available"
+
+    def __init__(self) -> None:
+        super().__init__("Streamed answers are not enabled. Use the regular messages route.")
+
+
 class MessageTooLongError(AppError):
     status_code = 422
     code = "message_too_long"

@@ -24,7 +24,7 @@ def get(make_settings: MakeSettings, **values: Any) -> Any:
 def test_defaults_are_off(make_settings: MakeSettings) -> None:
     response = get(make_settings, app_env="test")
     assert response.status_code == 200
-    assert response.json() == {"ai_assistant": False}
+    assert response.json() == {"ai_assistant": False, "ai_assistant_streaming": False}
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["x-request-id"]
 
@@ -37,12 +37,15 @@ def test_enabled_public_flag_and_server_only_flags_hidden(make_settings: MakeSet
         feature_external_product_sources=True,
         feature_notifications=True,
     )
-    assert response.json() == {"ai_assistant": True}
+    assert response.json() == {"ai_assistant": True, "ai_assistant_streaming": False}
 
 
 def test_available_in_production(make_settings: MakeSettings) -> None:
     response = get(make_settings, app_env="production", allowed_origins=["https://shop.example"])
-    assert (response.status_code, response.json()) == (200, {"ai_assistant": False})
+    assert (response.status_code, response.json()) == (
+        200,
+        {"ai_assistant": False, "ai_assistant_streaming": False},
+    )
 
 
 def test_openapi_documents_the_operation(make_settings: MakeSettings) -> None:

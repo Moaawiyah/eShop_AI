@@ -1511,6 +1511,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assistant/messages/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a message and stream the answer
+         * @description Server-sent events: `status` (fixed progress labels), then, only after the answer has been validated against the catalog, `products`, `comparison` and `message` chunks, and finally `done` (the same body as the POST route) or `error` (fixed code and message). Lines starting with `:` are heartbeats. Model output is never streamed unvalidated. Admission problems (403, 404, 422, 429) are ordinary problem responses sent before the stream starts.
+         */
+        post: operations["assistant_stream_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assistant/conversations/{conversation_id}": {
         parameters: {
             query?: never;
@@ -2442,6 +2462,22 @@ export interface components {
             /** Order Count Change Pct */
             order_count_change_pct: number | null;
         };
+        /** ComparisonData */
+        ComparisonData: {
+            comparison: components["schemas"]["AssistantComparison"];
+        };
+        /**
+         * ComparisonEvent
+         * @description The comparison table, after grounding; same object as `done.data.comparison`.
+         */
+        ComparisonEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "comparison";
+            data: components["schemas"]["ComparisonData"];
+        };
         /** CsrfResponse */
         CsrfResponse: {
             /** Csrf Token */
@@ -2574,6 +2610,18 @@ export interface components {
             /** Order Count */
             order_count: number;
         };
+        /**
+         * DoneEvent
+         * @description Terminal and authoritative: the complete reply, identical in shape to the POST body.
+         */
+        DoneEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "done";
+            data: components["schemas"]["AssistantReply"];
+        };
         /** DryRunResponse */
         DryRunResponse: {
             /**
@@ -2693,6 +2741,28 @@ export interface components {
              */
             releasable: number;
             pagination: components["schemas"]["ImportPagination"];
+        };
+        /** ErrorData */
+        ErrorData: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "stream_timeout" | "assistant_error";
+            /** Message */
+            message: string;
+        };
+        /**
+         * ErrorEvent
+         * @description Terminal: the stream ends after it and no `done` follows.
+         */
+        ErrorEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "error";
+            data: components["schemas"]["ErrorData"];
         };
         /**
          * ExcludedOrders
@@ -3153,6 +3223,26 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** MessageData */
+        MessageData: {
+            /**
+             * Text
+             * @description A slice of the validated reply text; plain text.
+             */
+            text: string;
+        };
+        /**
+         * MessageEvent
+         * @description Consecutive chunks concatenate to exactly `done.data.message`.
+         */
+        MessageEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "message";
+            data: components["schemas"]["MessageData"];
         };
         /** MfaCodeRequest */
         MfaCodeRequest: {
@@ -3881,6 +3971,23 @@ export interface components {
             /** Images */
             images?: components["schemas"]["ImageInput"][] | null;
         };
+        /** ProductsData */
+        ProductsData: {
+            /** Products */
+            products: components["schemas"]["AssistantProduct"][];
+        };
+        /**
+         * ProductsEvent
+         * @description Product cards, sent once, after grounding; same objects as `done.data.products`.
+         */
+        ProductsEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "products";
+            data: components["schemas"]["ProductsData"];
+        };
         /** ProfileResponse */
         ProfileResponse: {
             /** Email */
@@ -3900,6 +4007,8 @@ export interface components {
         PublicFlagsResponse: {
             /** Ai Assistant */
             ai_assistant: boolean;
+            /** Ai Assistant Streaming */
+            ai_assistant_streaming: boolean;
         };
         /** RatingSummary */
         RatingSummary: {
@@ -4102,6 +4211,26 @@ export interface components {
              * @description Formatted value with unit, e.g. `16 GB`.
              */
             display: string;
+        };
+        /** StatusData */
+        StatusData: {
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "understanding" | "searching" | "comparing" | "writing";
+        };
+        /**
+         * StatusEvent
+         * @description Progress label (`understanding`, `searching`, `comparing`, `writing`): fixed values.
+         */
+        StatusEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "status";
+            data: components["schemas"]["StatusData"];
         };
         /**
          * StockFilter
@@ -9098,6 +9227,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssistantReply"];
+                };
+            };
+            /** @description CSRF validation failed (problem details). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown, expired or foreign conversation (problem details). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Empty or too long message (problem details). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Assistant rate limit; see `Retry-After` (problem details). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    assistant_stream_message: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description The event stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string & (components["schemas"]["StatusEvent"] | components["schemas"]["ProductsEvent"] | components["schemas"]["ComparisonEvent"] | components["schemas"]["MessageEvent"] | components["schemas"]["ErrorEvent"] | components["schemas"]["DoneEvent"]);
                 };
             };
             /** @description CSRF validation failed (problem details). */

@@ -14,6 +14,7 @@ from app.platform.flags import PUBLIC_FLAGS, FeatureFlags, Flag
 MakeSettings = Callable[..., Settings]
 FIELDS = (
     "feature_ai_assistant",
+    "feature_ai_assistant_streaming",
     "feature_external_product_sources",
     "feature_external_llm",
     "feature_notifications",
@@ -63,7 +64,7 @@ def test_is_enabled_per_flag(make_settings: MakeSettings, flag: Flag) -> None:
 def test_public_flags_contain_only_the_allow_list(make_settings: MakeSettings) -> None:
     settings = make_settings(**dict.fromkeys(FIELDS, True))
     public = FeatureFlags(settings).public_flags()
-    assert public == {"ai_assistant": True}
+    assert public == {"ai_assistant": True, "ai_assistant_streaming": True}
     assert set(public) == {flag.value for flag in PUBLIC_FLAGS}
 
 

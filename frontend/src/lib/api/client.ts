@@ -171,21 +171,36 @@ export function createApiClient(options: ApiClientOptions) {
     }
   }
 
-  /** Untyped-path request for mutations; typed per endpoint when they exist. */
-  async function request<T = unknown>(
+  /**
+   * Sends a mutation and returns the successful response unread, for bodies
+   * that are consumed incrementally (server-sent events). Same CSRF handling
+   * as `request`; any non-2xx status throws an `ApiError`. The timeout bounds
+   * the whole body, so pass one that covers the longest stream.
+   */
+  async function open(
     method: "POST" | "PUT" | "PATCH" | "DELETE",
     path: string,
     init?: MutationRequest,
-  ): Promise<T> {
+  ): Promise<Response> {
     let response = await send(method, path, init);
     if (options.refreshCsrfToken && (await isCsrfFailure(response))) {
       const token = await options.refreshCsrfToken(); // retry once with a fresh token
       if (token) response = await send(method, path, init, token);
     }
     if (!response.ok) throw await errorFromResponse(response);
+    return response;
+  }
+
+  /** Untyped-path request for mutations; typed per endpoint when they exist. */
+  async function request<T = unknown>(
+    method: "POST" | "PUT" | "PATCH" | "DELETE",
+    path: string,
+    init?: MutationRequest,
+  ): Promise<T> {
+    const response = await open(method, path, init);
     if (response.status === 204) return undefined as T;
     return readJson<T>(response);
   }
 
-  return { get, getResult, request };
+  return { get, getResult, request, open };
 }

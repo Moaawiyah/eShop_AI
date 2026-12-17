@@ -36,7 +36,7 @@ ALLOWED_FIELDS = frozenset(
         "provider", "model", "mode", "outcome", "intent", "fallback_reason", "error_class",
         "tool_calls", "llm_calls", "usage_in", "usage_out", "usage_cache_write",
         "usage_cache_read", "latency_ms", "provider_latency_ms", "cost_cents",
-        "conversation_ref",
+        "conversation_ref", "streamed",
     }
 )  # fmt: skip
 _OUTCOMES = {"assistant": "ok", "refusal": "refused", "no_match": "no_match"}
@@ -48,7 +48,7 @@ class AiTurnEvent:
     provider: str
     model: str
     mode: str
-    outcome: str  # ok | refused | no_match | fallback
+    outcome: str  # ok | refused | no_match | fallback | cancelled | error
     intent: str | None
     fallback_reason: str | None
     error_class: str | None
@@ -62,6 +62,7 @@ class AiTurnEvent:
     provider_latency_ms: int
     cost_cents: int
     conversation_ref: str
+    streamed: bool  # answered over SSE (SHOP-071)
     correlation_id: str | None  # the log line carries it from the request context
 
     def log_fields(self) -> dict[str, Any]:
@@ -119,7 +120,7 @@ def build_event(meta: TurnMeta, cost: CostFunction, refs: ConversationRef) -> Ai
         provider=label(meta.provider) or "",
         model=label(meta.model) or "",
         mode=label(meta.mode) or "",
-        outcome=_OUTCOMES.get(meta.mode, "fallback"),
+        outcome=meta.outcome or _OUTCOMES.get(meta.mode, "fallback"),
         intent=label(meta.intent),
         fallback_reason=label(meta.fallback_reason),
         error_class=label(meta.error_class),
@@ -133,6 +134,7 @@ def build_event(meta: TurnMeta, cost: CostFunction, refs: ConversationRef) -> Ai
         provider_latency_ms=meta.provider_ms,
         cost_cents=estimate,
         conversation_ref=refs.of(meta.conversation_id),
+        streamed=meta.streamed,
         correlation_id=get_request_id(),
     )
 

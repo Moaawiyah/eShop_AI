@@ -44,6 +44,15 @@ def test_defaults_follow_the_prd(make_settings: MakeSettings) -> None:
         {"rate_limit_assistant_per_session_per_hour": 0},
         {"ai_conversation_idle_ttl_seconds": 7200, "ai_conversation_max_age_seconds": 3600},
         {"ai_max_output_tokens": 5000, "ai_tokens_per_request": 4000},
+        # Streaming (SHOP-071): lifetime, heartbeat and pacing are bounded and coherent.
+        {"ai_stream_max_seconds": 0},
+        {"ai_stream_max_seconds": 601},
+        {"ai_stream_heartbeat_seconds": 0},
+        {"ai_stream_heartbeat_seconds": 61},
+        {"ai_stream_pacing_ms": -1},
+        {"ai_stream_pacing_ms": 1001},
+        {"ai_stream_max_seconds": 20, "ai_stream_heartbeat_seconds": 20},
+        {"ai_stream_max_seconds": 20, "ai_request_timeout_seconds": 30},
     ],
 )
 def test_invalid_limits_refuse_to_start(values: dict[str, Any]) -> None:
@@ -73,3 +82,13 @@ def test_the_address_token_budget_default_and_validation(make_settings: MakeSett
         Settings(_env_file=None, ai_tokens_per_ip_per_hour=0)
     with pytest.raises(ValidationError):
         Settings(_env_file=None, ai_tokens_per_request=4000, ai_tokens_per_ip_per_hour=3999)
+
+
+def test_streaming_defaults_are_bounded_and_the_flag_is_off(make_settings: MakeSettings) -> None:
+    settings = make_settings()
+    assert (settings.ai_stream_max_seconds, settings.ai_stream_heartbeat_seconds) == (150, 15)
+    assert settings.ai_stream_pacing_ms == 20
+    assert settings.feature_ai_assistant_streaming is False
+    limits = AssistantLimits.from_settings(settings)
+    assert (limits.stream_max_seconds, limits.stream_heartbeat_seconds) == (150, 15)
+    assert limits.stream_pacing_ms == 20

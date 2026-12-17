@@ -34,10 +34,12 @@ from app.modules.ai.gateway import CatalogReference, ToolGateway
 from app.modules.ai.graph import run_turn
 from app.modules.ai.intent import IntentKind
 from app.modules.ai.llm_runner import LlmRunner
+from app.modules.ai.progress import TurnProgress
 from app.modules.ai.reply import comparison_view, product_views
 from app.modules.ai.requester import Requester
 from app.modules.ai.schemas import AssistantMessageRequest, AssistantReply, FallbackReason
 from app.modules.ai.state import MAX_STORED_TEXT, Conversation, Exchange, ShownRef, StoredIntent
+from app.modules.ai.stream import StreamSettings
 from app.modules.ai.turn import TurnDeps, TurnState
 from app.platform.rate_limit import RateLimiter, RateRules
 from app.platform.rate_limit_http import enforce
@@ -65,6 +67,25 @@ class TurnMeta:
     conversation_id: str = ""  # hashed by the telemetry, never logged raw
     provider_ms: int = 0  # time spent waiting for the provider (sum of calls)
     error_class: str | None = None  # exception type or degradation label of a failed AI path
+    # Additive (SHOP-071): `outcome` overrides the one derived from `mode` ("cancelled",
+    # "error"); `streamed` marks a turn answered over SSE.
+    outcome: str | None = None
+    streamed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Admitted:
+    """A message that passed every pre-flight check (length, rate limits, conversation). Built
+    by `admit`; `conversation` is None when the turn is answered without the AI path (flag off
+    or Redis down), `reason` and `error_class` then say why."""
+
+    conversation_id: str
+    conversation: Conversation | None
+    text: RedactedText
+    budget_hint: int | None
+    started: float
+    reason: FallbackReason | None = None
+    error_class: str | None = None
 
 
 TurnObserver = Callable[[TurnMeta], None]
@@ -83,7 +104,9 @@ class AssistantService:
         registry: ToolRegistry,
         reference: CatalogReference,
         observer: TurnObserver | None = None,
+        streaming: bool = False,
     ) -> None:
+        self.streaming = streaming  # the public `ai_assistant_streaming` flag (SHOP-071)
         self._limits, self._enabled, self._components = limits, enabled, components
         self._limiter, self._rules = limiter, rules
         self._llm, self._registry, self._reference = llm, registry, reference
@@ -109,7 +132,21 @@ class AssistantService:
         if not deleted:
             raise ConversationNotFoundError
 
+    def stream_settings(self) -> StreamSettings:
+        limits = self._limits
+        return StreamSettings(
+            max_seconds=limits.stream_max_seconds,
+            heartbeat_seconds=limits.stream_heartbeat_seconds,
+            pacing_seconds=limits.stream_pacing_ms / 1000,
+        )
+
     async def send(self, body: AssistantMessageRequest, who: Requester) -> AssistantReply:
+        return await self.complete(await self.admit(body, who), who)
+
+    async def admit(self, body: AssistantMessageRequest, who: Requester) -> Admitted:
+        """Every check that precedes the turn, shared by the JSON and the streamed route (so a
+        streamed turn consumes exactly the limits of a plain one): configured length (422), the
+        rate limits (429), the flag and the conversation (404). Raises the HTTP problems."""
         session_id = who.session_id
         if len(body.message) > self._limits.max_message_chars:
             raise MessageTooLongError(self._limits.max_message_chars)
@@ -117,6 +154,7 @@ class AssistantService:
         cleaned = sanitize_text(body.message, self._limits.max_message_chars)
         budget_hint = resolve.money_cents(cleaned)  # before redaction can alter any digits
         text = redact_text(cleaned)
+        unstored = body.conversation_id or self._store.new_id()
         try:
             # Staged: the global ceiling is only charged by requests the narrower rules
             # allowed, so one flooding client cannot exhaust it for everyone.
@@ -127,12 +165,23 @@ class AssistantService:
             )
             await enforce(self._limiter, [(self._rules.assistant_global, "all")], route=ROUTE)
             if not self._enabled:
-                return await self._observed_unstored(body, text, "ai_disabled", started)
+                return Admitted(unstored, None, text, budget_hint, started, "ai_disabled")
             conversation_id, conversation = await self._open(session_id, body.conversation_id)
         except RedisError:  # Redis down: no rate limit, no state; keyword search still works
-            return await self._observed_unstored(
-                body, text, "provider_unavailable", started, "RedisError"
+            return Admitted(
+                unstored, None, text, budget_hint, started, "provider_unavailable", "RedisError"
             )
+        return Admitted(conversation_id, conversation, text, budget_hint, started)
+
+    async def complete(
+        self, admitted: Admitted, who: Requester, *, progress: TurnProgress | None = None
+    ) -> AssistantReply:
+        """Run an admitted turn. `progress` (streamed turns) receives stage labels only.
+        Cancellation (client left, stream deadline) stores nothing unless the turn had already
+        finished, records one `cancelled` telemetry event and propagates; the Gatekeeper
+        reservation of a provider call in flight is settled by `GatekeptLlm`."""
+        streamed = progress is not None
+        conversation = admitted.conversation
         runner = LlmRunner(
             self._llm, LlmScope(who.budget_key, who.ip_key), self._limits.max_output_tokens,
             self._limits.request_timeout_seconds,
@@ -140,21 +189,56 @@ class AssistantService:
         tools = ToolGateway(
             self._registry, Caller.anonymous(), TurnCounter(self._limits.max_tool_calls)
         )
-        state: TurnState = {}
-        error_class: str | None = None
         try:
-            state = await self._run(text, conversation, runner, tools, budget_hint)
-            reply = self._reply_from(conversation_id, state)
-        except AssistantDegraded as signal:
-            error_class = signal.code
-            reply = await self._fallback_reply(conversation_id, text.text, signal.reason)
-        except Exception as error:  # an AI-path bug must not become a 500 for the shopper
-            error_class = type(error).__name__
-            logger.warning("Assistant turn failed (%s)", error_class)
-            reply = await self._fallback_reply(conversation_id, text.text, "provider_unavailable")
-        await self._remember(session_id, conversation_id, conversation, text, reply, state)
-        self._observe(reply, runner, tools, started, error_class)
+            if conversation is None:  # flag off or Redis down: keyword search, nothing stored
+                reply = await self._fallback_reply(
+                    admitted.conversation_id, admitted.text.text, admitted.reason or "ai_disabled"
+                )
+                error_class = admitted.error_class
+            else:
+                reply, state, error_class = await self._answer(
+                    admitted, conversation, runner, tools, progress
+                )
+                # A finished turn is stored whole, even if the client leaves at this moment.
+                await asyncio.shield(
+                    self._remember(who.session_id, admitted, conversation, reply, state)
+                )
+        except asyncio.CancelledError:
+            reason = progress.cancel_reason if progress else "cancelled"
+            self._observe(admitted, None, runner, tools, reason, streamed, outcome="cancelled")
+            raise
+        except Exception as error:  # not even the keyword fallback worked: one event, then 500
+            self._observe(
+                admitted, None, runner, tools, type(error).__name__, streamed, outcome="error"
+            )
+            raise
+        self._observe(admitted, reply, runner, tools, error_class, streamed)
         return reply
+
+    async def _answer(
+        self,
+        admitted: Admitted,
+        conversation: Conversation,
+        runner: LlmRunner,
+        tools: ToolGateway,
+        progress: TurnProgress | None,
+    ) -> tuple[AssistantReply, TurnState, str | None]:
+        """The graph's reply, or the keyword fallback when the AI path fails."""
+        conversation_id, text = admitted.conversation_id, admitted.text
+        state: TurnState = {}
+        try:
+            state = await self._run(admitted, conversation, runner, tools, progress)
+            return self._reply_from(conversation_id, state), state, None
+        except AssistantDegraded as signal:
+            return (
+                await self._fallback_reply(conversation_id, text.text, signal.reason),
+                state,
+                signal.code,
+            )
+        except Exception as error:  # an AI-path bug must not become a 500 for the shopper
+            logger.warning("Assistant turn failed (%s)", type(error).__name__)
+            reply = await self._fallback_reply(conversation_id, text.text, "provider_unavailable")
+            return reply, state, type(error).__name__
 
     async def _open(self, session_id: str, conversation_id: str | None) -> tuple[str, Conversation]:
         if conversation_id is None:
@@ -163,14 +247,6 @@ class AssistantService:
         if conversation is None:
             raise ConversationNotFoundError
         return conversation_id, conversation
-
-    async def _unstored(
-        self, body: AssistantMessageRequest, text: RedactedText, reason: FallbackReason
-    ) -> AssistantReply:
-        """A fallback answer without conversation state (flag off or Redis unavailable)."""
-        return await self._fallback_reply(
-            body.conversation_id or self._store.new_id(), text.text, reason
-        )
 
     async def _fallback_reply(
         self, conversation_id: str, text: str, reason: FallbackReason
@@ -184,15 +260,17 @@ class AssistantService:
 
     async def _run(
         self,
-        text: RedactedText,
+        admitted: Admitted,
         conversation: Conversation,
         runner: LlmRunner,
         tools: ToolGateway,
-        budget_hint: int | None,
+        progress: TurnProgress | None,
     ) -> TurnState:
+        text = admitted.text
         deps = TurnDeps(
             tools=tools, llm=runner, reference=self._reference,
             canary=self._components.canary, max_message_chars=self._limits.max_message_chars,
+            progress=progress,
         )  # fmt: skip
         deadline = self._limits.request_timeout_seconds * TURN_DEADLINE_FACTOR
         try:
@@ -203,7 +281,7 @@ class AssistantService:
                         "text": text.text,
                         "card_detected": text.card,
                         "conversation": conversation,
-                        "budget_hint": budget_hint,
+                        "budget_hint": admitted.budget_hint,
                     },
                 )
         except TimeoutError:
@@ -228,14 +306,14 @@ class AssistantService:
     async def _remember(
         self,
         session_id: str,
-        conversation_id: str,
+        admitted: Admitted,
         conversation: Conversation,
-        text: RedactedText,
         reply: AssistantReply,
         state: TurnState,
     ) -> None:
         """Store the redacted exchange and what follow-ups refer to. Card-like input is never
         stored (the message is replaced by a placeholder)."""
+        conversation_id, text = admitted.conversation_id, admitted.text
         user = "[message withheld]" if text.card else text.text[:MAX_STORED_TEXT]
         conversation.remember(
             Exchange(user=user, assistant=reply.message[:MAX_STORED_TEXT]),
@@ -262,42 +340,35 @@ class AssistantService:
         except RedisError:
             logger.warning("Assistant conversation could not be saved")
 
-    async def _observed_unstored(
-        self,
-        body: AssistantMessageRequest,
-        text: RedactedText,
-        reason: FallbackReason,
-        started: float,
-        error_class: str | None = None,
-    ) -> AssistantReply:
-        reply = await self._unstored(body, text, reason)
-        self._observe(reply, None, None, started, error_class)
-        return reply
-
     def _observe(
         self,
-        reply: AssistantReply,
+        admitted: Admitted,
+        reply: AssistantReply | None,
         runner: LlmRunner | None,
         tools: ToolGateway | None,
-        started: float,
-        error_class: str | None = None,
+        error_class: str | None,
+        streamed: bool,
+        outcome: str | None = None,
     ) -> None:
-        """Hand the turn's metadata to the observer; telemetry can never break a turn."""
+        """Hand the turn's metadata to the observer (`reply` is None when no reply was
+        produced); telemetry can never break a turn."""
         if self._observer is None:
             return
         meta = TurnMeta(
-            mode=reply.mode,
-            intent=reply.intent,
-            fallback_reason=reply.fallback_reason,
+            mode=reply.mode if reply else outcome or "error",
+            intent=reply.intent if reply else None,
+            fallback_reason=reply.fallback_reason if reply else None,
             tool_calls=tools.calls if tools else 0,
             llm_calls=runner.calls if runner else 0,
             usage=runner.usage if runner else LlmUsage(),
-            latency_ms=int((time.monotonic() - started) * 1000),
+            latency_ms=int((time.monotonic() - admitted.started) * 1000),
             provider=self._llm.provider,
             model=self._llm.model,
-            conversation_id=reply.conversation_id,
+            conversation_id=admitted.conversation_id,
             provider_ms=runner.provider_ms if runner else 0,
             error_class=error_class,
+            outcome=outcome,
+            streamed=streamed,
         )
         try:
             self._observer(meta)

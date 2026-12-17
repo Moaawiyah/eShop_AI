@@ -91,6 +91,7 @@ PUBLIC_OPERATIONS: set[tuple[str, str]] = {
     ("POST", "/api/v1/cart/acknowledge-changes"),
     # Shopping assistant (SHOP-067): public catalog tools only, per session (guests included).
     ("POST", "/api/v1/assistant/messages"),
+    ("POST", "/api/v1/assistant/messages/stream"),  # SHOP-071: same checks, SSE reply
     ("DELETE", "/api/v1/assistant/conversations/{conversation_id}"),
 }
 

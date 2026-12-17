@@ -1744,6 +1744,7 @@ flowchart TD
 | Requests per session per hour | Inbound rate limiter | 30 (NFR-AI-014) |
 | Requests per client IP per hour; all clients per minute | Inbound rate limiter | 120; 600 (SHOP-067: guests cannot rotate sessions around the limit) |
 | Conversation lifetime | Conversation store | 30 minutes idle, 24 hours absolute (`AI_CONVERSATION_*`) |
+| Stream lifetime (SHOP-071) | Stream layer | 150 seconds (`AI_STREAM_MAX_SECONDS`, 10 to 600, at least the request timeout); heartbeat 15 s (`AI_STREAM_HEARTBEAT_SECONDS`) |
 | Daily token budget | Gatekeeper | `AI_TOKENS_PER_DAY` (200,000); real providers: `AI_REAL_PROVIDER_TOKENS_PER_DAY`, default 0 (ADR-0020) |
 
 All limits are configurable and validated at start-up (NFR-AI-017).
@@ -1787,14 +1788,63 @@ event `ai_turn` through the JSON logger (logger `app.ai.telemetry`); the
 tests. Prometheus counters (SHOP-088, M8) will be another implementation.
 
 Fields (an explicit allow-list, unknown keys are dropped): `provider`, `model`,
-`mode`, `outcome` (`ok`, `refused`, `no_match`, `fallback`), `intent`,
+`mode`, `outcome` (`ok`, `refused`, `no_match`, `fallback`, and for streamed turns `cancelled`, `error`), `intent`,
 `fallback_reason`, `error_class`, `tool_calls`, `llm_calls`, `usage_in`,
 `usage_out`, `usage_cache_write`, `usage_cache_read`, `latency_ms`,
-`provider_latency_ms`, `cost_cents` and `conversation_ref`. Cost is the
+`provider_latency_ms`, `cost_cents`, `conversation_ref` and `streamed`. Cost is the
 Gatekeeper's `cost_cents` from `LLM_PRICE_*` (integer cents, 0 for the mock).
 Token fields are named `usage_*` because the log redaction replaces values of
 keys containing `token`, `session` or `hash`. Telemetry failures are logged by
 exception type and never affect the turn.
+
+### 9.5b Streaming (SHOP-071)
+
+Status: Implemented behind the public flag `ai_assistant_streaming` (`FEATURE_AI_ASSISTANT_STREAMING`,
+default off; the e2e stack turns it on). `POST /api/v1/assistant/messages/stream` is a separate route,
+not content negotiation on `/messages`: the operation, the OpenAPI response type (`text/event-stream`)
+and the flag are separate, a proxy can treat the two routes differently (the Next.js proxy gives only
+this one a long timeout), and the plain route stays untouched as the fallback. It sits in the same
+CSRF-protected router, so CSRF, the session binding and the `Origin` check are identical.
+
+Design: streaming reports a turn; it does not change it.
+
+- `AssistantService.admit` (length 422, session, IP and global rate limits 429, flag, conversation 404) and
+  `AssistantService.complete` (graph, grounding, fallback, state, telemetry) are the two halves of the old
+  `send`, which is now `complete(admit(...))`. The stream route calls the same two, so a streamed turn
+  consumes exactly the limits and Gatekeeper budgets of a plain one; the admission problems are ordinary
+  problem responses sent before the stream starts (no event stream with an error inside for a 429).
+- The turn runs in its own task. The graph reports fixed stage labels (`TurnProgress`, from the node name
+  only): `understanding`, `searching`, `comparing`, `writing`. After `validate_grounding` and `compose`
+  the finished, validated `AssistantReply` is sent as events: `products` (cards re-read from live tool data),
+  `comparison`, `message` chunks (word-boundary slices of the validated text that concatenate to exactly
+  the reply `message`) and `done` with the POST body. A model text that failed validation has already
+  been regenerated or replaced by the template when the chunks are cut, so raw model output never reaches
+  the client (tests feed ungrounded text and assert it is absent from the whole response body).
+- Events (`stream_schemas.py`, documented in OpenAPI as `{event, data}` pairs): `status`, `products`,
+  `comparison`, `message`, `done`, `error` (`stream_timeout` or `assistant_error` with a fixed message);
+  `: keep-alive` comments are heartbeats. `done` and `error` are terminal.
+- Lifetime: the stream ends on the first of the reply, `AI_STREAM_MAX_SECONDS` (error event
+  `stream_timeout`, the turn is cancelled), the client leaving, or an internal failure (`assistant_error`).
+  A quiet stream polls for a disconnect every second and sends a heartbeat every
+  `AI_STREAM_HEARTBEAT_SECONDS`. `AI_STREAM_PACING_MS` pauses between events (presentation only, 0 to 1000).
+  Settings are validated at start-up (heartbeat below lifetime; lifetime at least one provider call).
+- Cancellation: whatever ends the stream cancels a turn that is still running and awaits it (shielded, bounded
+  by 5 s) before the response closes, so reservations are settled and the request-scoped database session is
+  idle when released; no task outlives the request. A provider call already sent is charged its reserved
+  estimate (fail closed: `GatekeptLlm` settles on cancellation exactly as on a timeout); a call not yet
+  sent is released. A cancelled turn writes no conversation state, while a turn that had finished is stored
+  whole even if the client leaves at that moment (the write is shielded).
+- Telemetry: one `ai_turn` per streamed turn through the existing observer, new allow-listed boolean
+  `streamed`, and outcome `cancelled` (`error_class` `client_disconnect` or `stream_deadline`) or `error`;
+  no content.
+- Frontend: `createStreamTransport` (fetch and `ReadableStream`, because `EventSource` cannot send the
+  CSRF header; built on `api.open` of the single API client) implements `AssistantTransport`. The status
+  line is the only polite live region and changes once per stage; the partial answer is in a region with
+  `aria-live="off"`; the finished reply is announced once. Stop aborts through `AbortController`. A stream
+  that fails before its first event falls back to the POST; later failures show the retryable error. Payloads
+  are validated before rendering (`stream-events.ts`); text is rendered as text.
+- Limits: a first token earlier than the whole turn is not offered (validate-then-stream, ADR-0022);
+  NFR-PERF-008 (first streamed token with a real provider) is not measurable without one.
 
 ### 9.6 Evaluation
 

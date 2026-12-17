@@ -8,6 +8,7 @@ from typing import TypedDict
 from app.modules.ai.gateway import CatalogReference, ToolGateway
 from app.modules.ai.intent import AttributeConstraint, Intent, IntentKind
 from app.modules.ai.llm_runner import LlmRunner
+from app.modules.ai.progress import TurnProgress
 from app.modules.ai.refusal import RefusalReason
 from app.modules.ai.schemas import AssistantIntent, AssistantMode
 from app.modules.ai.state import Conversation
@@ -24,6 +25,7 @@ class TurnDeps:
     reference: CatalogReference
     canary: str
     max_message_chars: int
+    progress: TurnProgress | None = None  # set when the turn is streamed (stage labels only)
 
 
 class TurnState(TypedDict, total=False):

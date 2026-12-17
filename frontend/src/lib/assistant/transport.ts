@@ -1,7 +1,11 @@
 import { browserApi } from "@/lib/api/browser-client";
 import type { ApiClient } from "@/lib/api/client";
 
-import type { AssistantMessageRequest, AssistantReply } from "./models";
+import type {
+  AssistantMessageRequest,
+  AssistantReply,
+  StreamProgress,
+} from "./models";
 
 /** LLM replies take longer than catalog reads. */
 const SEND_TIMEOUT_MS = 30_000;
@@ -11,11 +15,13 @@ export type SendInput = {
   conversationId: string | null;
   message: string;
   signal?: AbortSignal;
+  /** Streaming transports report what has been delivered so far. */
+  onProgress?: (progress: StreamProgress) => void;
 };
 
 /**
- * How the chat talks to the backend. The chat depends on this interface, so a
- * streaming (SSE) transport can replace it later without touching the UI.
+ * How the chat talks to the backend. The chat depends on this interface, so the
+ * JSON transport and the streaming (SSE) transport are interchangeable.
  */
 export type AssistantTransport = {
   send(input: SendInput): Promise<AssistantReply>;

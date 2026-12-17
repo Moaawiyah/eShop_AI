@@ -66,6 +66,7 @@ def get_assistant_service(request: Request, db: SessionDep) -> AssistantService:
         registry=build_tool_registry(db, state.tool_audit),
         reference=CatalogAttributes(CatalogService(db)),
         observer=observer,
+        streaming=state.flags.is_enabled(Flag.AI_ASSISTANT_STREAMING),
     )
 
 

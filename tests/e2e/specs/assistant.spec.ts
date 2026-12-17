@@ -1,4 +1,6 @@
 // CW-08 (SHOP-068): the shopping assistant on the mock provider. FR-AI-001 to 005, 008, 009, NFR-REL-003.
+// The e2e stack streams answers (SHOP-071): the first tests below run over the validated event stream,
+// the last ones prove status-then-cards, Stop and the fallback to the plain POST.
 import { expectNoSeriousViolations, useTheme, type Theme } from "../support/a11y";
 import {
   BUDGET_CENTS,
@@ -14,8 +16,17 @@ import {
 } from "../support/assistant";
 import { expectNoExactStock, expectNoHorizontalOverflow } from "../support/checks";
 import { expect, test } from "../support/fixtures";
+import type { Page, Request, Response } from "@playwright/test";
 
 const THEMES: Theme[] = ["light", "dark"];
+const STREAM = "/api/v1/assistant/messages/stream";
+const PLAIN = "/api/v1/assistant/messages";
+const isPost = (path: string) => (r: Request) => r.url().endsWith(path) && r.method() === "POST";
+const isPostResponse = (path: string) => (r: Response) =>
+  r.url().endsWith(path) && r.request().method() === "POST";
+const stopButton = (page: Page) => page.getByRole("button", { name: /^Stop/ });
+// The retryable error of the chat (the page also has an empty route announcer with role "alert").
+const chatError = (page: Page) => page.getByText("The assistant could not answer right now");
 
 test("recommends live products, explains, follows up and compares", async ({
   page,
@@ -25,13 +36,12 @@ test("recommends live products, explains, follows up and compares", async ({
   await expect(page.getByRole("heading", { level: 1, name: "Shopping assistant" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Suggested questions" })).toBeVisible();
 
-  const firstRequest = page.waitForRequest(
-    (r) => r.url().endsWith("/api/v1/assistant/messages") && r.method() === "POST",
-  );
+  const firstRequest = page.waitForRequest(isPost(STREAM));
   await ask(page, LAPTOP_QUERY);
   expect((await firstRequest).postDataJSON()).toMatchObject({ conversation_id: null });
 
   // 3. Cards appear, each priced like its product page.
+  await expectAnswered(page, 1);
   await expect(productCards(page).first()).toBeVisible();
   const cards = await productCards(page).all();
   expect(cards.length).toBeGreaterThan(0);
@@ -63,9 +73,7 @@ test("recommends live products, explains, follows up and compares", async ({
   await shoot(page, `assistant-${testInfo.project.name}-light-answer`);
 
   // 6. A follow-up continues the same conversation.
-  const followUp = page.waitForRequest(
-    (r) => r.url().endsWith("/api/v1/assistant/messages") && r.method() === "POST",
-  );
+  const followUp = page.waitForRequest(isPost(STREAM));
   await ask(page, "Which of these is the lightest?");
   expect((await followUp).postDataJSON().conversation_id).toEqual(expect.any(String));
   await expectAnswered(page, 2);
@@ -86,9 +94,112 @@ test("recommends live products, explains, follows up and compares", async ({
   }
 });
 
+test("a streamed turn shows progress, then validated cards, and ends like a plain reply", async ({
+  page,
+}) => {
+  // Record what a user, or a screen reader, is shown: the status line and the first card, in order.
+  await page.addInitScript(() => {
+    const timeline: string[] = [];
+    (window as unknown as { __timeline: string[] }).__timeline = timeline;
+    const note = (entry: string) => {
+      if (timeline.at(-1) !== entry) timeline.push(entry);
+    };
+    new MutationObserver(() => {
+      const log = document.querySelector('[role="log"]');
+      const status = log?.querySelector('[role="status"]')?.textContent?.trim();
+      if (status) note(`status:${status}`);
+      if (log?.querySelector('[aria-label="Answer in progress"] article')) note("cards");
+      if (log?.querySelector('[data-testid="assistant-text"]') && !log.querySelector('[aria-label="Answer in progress"]')) note("final");
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  await page.goto("/assistant");
+  const request = page.waitForRequest(isPost(STREAM));
+  const response = page.waitForResponse(isPostResponse(STREAM));
+  await ask(page, LAPTOP_QUERY);
+
+  expect((await request).headers()["x-csrf-token"], "streaming sends the CSRF header").toBeTruthy();
+  const stream = await response;
+  expect(stream.headers()["content-type"]).toContain("text/event-stream");
+  expect(stream.headers()["cache-control"]).toContain("no-transform");
+  await expect(stopButton(page)).toBeVisible();
+  await expect(productCards(page).first()).toBeVisible();
+  await expectAnswered(page, 1);
+  await expect(stopButton(page)).toHaveCount(0);
+
+  const timeline = await page.evaluate(() => (window as unknown as { __timeline: string[] }).__timeline);
+  const at = (entry: string) => timeline.indexOf(entry);
+  const statuses = timeline.filter((e) => e.startsWith("status:"));
+  expect(at("status:Understanding your request…"), JSON.stringify(timeline)).toBeGreaterThanOrEqual(0);
+  expect(at("status:Searching the catalog…")).toBeGreaterThan(at("status:Understanding your request…"));
+  expect(at("status:Writing the answer…")).toBeGreaterThan(at("status:Searching the catalog…"));
+  expect(at("cards")).toBeGreaterThan(at("status:Writing the answer…"));
+  expect(at("final")).toBeGreaterThan(at("cards"));
+  expect(
+    statuses.length,
+    `the live region changes once per stage, not per chunk: ${JSON.stringify(timeline)}`,
+  ).toBeLessThanOrEqual(5);
+
+  // The wire order is status, then cards (validated), then text, then done; nothing else.
+  const body = await stream.text();
+  const order = [...body.matchAll(/^event: (\w+)$/gm)].map((m) => m[1]);
+  expect(order[0]).toBe("status");
+  expect(order.at(-1)).toBe("done");
+  expect(order.indexOf("products")).toBeGreaterThan(order.lastIndexOf("status"));
+  expect(order.indexOf("message")).toBeGreaterThan(order.indexOf("products"));
+  expect(new Set(order)).toEqual(new Set(["status", "products", "message", "done"]));
+  await expectNoExactStock(page);
+});
+
+test("Stop cancels a streamed answer with the keyboard and the assistant keeps working", async ({
+  page,
+}) => {
+  await page.goto("/assistant");
+  const aborted = page.waitForEvent("requestfailed", (r) => r.url().endsWith(STREAM));
+  await ask(page, LAPTOP_QUERY);
+
+  const stop = stopButton(page);
+  await expect(page.getByRole("log", { name: "Conversation" }).getByRole("status")).toContainText(
+    /Understanding|Searching|Writing/,
+  );
+  await stop.focus();
+  await expect(stop).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await expect(page.getByText(/You stopped this answer/)).toBeVisible();
+  await expect(stop).toHaveCount(0);
+  await expect(chatError(page)).toHaveCount(0); // stopping is not an error
+  await expect(composer(page)).toBeFocused();
+  expect((await aborted).failure()?.errorText ?? "").toMatch(/ABORT/i);
+  await expect(productCards(page)).toHaveCount(0);
+  await expect(assistantTexts(page)).toHaveCount(0); // nothing half-finished was kept
+
+  // The session is healthy: the same question now runs to the end.
+  await ask(page, LAPTOP_QUERY);
+  await expect(productCards(page).first()).toBeVisible();
+  await expectAnswered(page, 1);
+});
+
+test("if the stream cannot start, the plain POST answers the same question", async ({ page }) => {
+  await page.route(`**${STREAM}`, (route) =>
+    route.fulfill({
+      status: 502,
+      contentType: "application/problem+json",
+      body: JSON.stringify({ code: "backend_unavailable", title: "Bad Gateway", status: 502 }),
+    }),
+  );
+  await page.goto("/assistant");
+  const plain = page.waitForRequest(isPost(PLAIN));
+  await ask(page, LAPTOP_QUERY);
+  expect((await plain).postDataJSON()).toMatchObject({ message: LAPTOP_QUERY });
+  await expect(productCards(page).first()).toBeVisible();
+  await expectAnswered(page, 1);
+  await expect(chatError(page)).toHaveCount(0);
+});
+
 test("a new conversation clears the chat and starts again", async ({ page }) => {
   await page.goto("/assistant");
   await ask(page, LAPTOP_QUERY);
+  await expectAnswered(page, 1); // the answer is complete, so the conversation has an ID to delete
   await expect(productCards(page).first()).toBeVisible();
   const reset = page.waitForResponse(
     (r) => r.url().includes("/api/v1/assistant/conversations/") && r.request().method() === "DELETE",
@@ -105,7 +216,15 @@ test("with the assistant unavailable a keyword-search banner appears and browsin
   catalog,
 }) => {
   // Deterministic stand-in for an unavailable provider: the API contract's keyword_fallback reply.
-  await page.route("**/api/v1/assistant/messages", async (route) => {
+  // The stream is unavailable too, so the chat falls back to the plain POST, which is mocked here.
+  await page.route(`**${STREAM}`, (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: "application/problem+json",
+      body: JSON.stringify({ code: "assistant_unavailable", title: "Unavailable", status: 503 }),
+    }),
+  );
+  await page.route(`**${PLAIN}`, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -163,6 +282,11 @@ for (const theme of THEMES) {
       await shoot(page, `assistant-${testInfo.project.name}-${theme}-empty`);
 
       await ask(page, LAPTOP_QUERY);
+      // While the answer is streaming (Stop is available) the page is accessible too.
+      await expect(stopButton(page)).toBeVisible();
+      await expectNoSeriousViolations(page);
+      await expectNoHorizontalOverflow(page);
+      await shoot(page, `assistant-${testInfo.project.name}-${theme}-streaming`);
       await expect(productCards(page).first()).toBeVisible();
       await expectAnswered(page, 1);
       await expectNoSeriousViolations(page);

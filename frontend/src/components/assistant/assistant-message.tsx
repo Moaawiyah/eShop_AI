@@ -40,7 +40,14 @@ export function NoticeMessage({ text }: { text: string }) {
   );
 }
 
-function Bubble({ reply }: { reply: AssistantReply }) {
+function Bubble({
+  reply,
+  partial,
+}: {
+  reply: AssistantReply;
+  partial: boolean;
+}) {
+  if (partial && reply.message === "") return null; // the cards arrive before the text
   const tone =
     reply.mode === "refusal"
       ? {
@@ -57,7 +64,9 @@ function Bubble({ reply }: { reply: AssistantReply }) {
         {tone ? (
           <tone.Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         ) : null}
-        <Text testId="assistant-text">{reply.message}</Text>
+        <Text testId={partial ? "assistant-text-partial" : "assistant-text"}>
+          {reply.message}
+        </Text>
       </div>
     </div>
   );
@@ -69,9 +78,12 @@ export function AssistantMessage({
   query,
   children,
   itemRef,
+  partial = false,
 }: {
   reply: AssistantReply;
   query: string;
+  /** A turn still arriving: its text is not yet "the answer". */
+  partial?: boolean;
   /** Lets the chat scroll the newest turn into view. */
   itemRef?: Ref<HTMLLIElement>;
   /** Rendered last, e.g. follow-up suggestions of the newest turn. */
@@ -79,7 +91,7 @@ export function AssistantMessage({
 }) {
   return (
     <li ref={itemRef} className="flex scroll-mt-24 flex-col items-start gap-3">
-      <Bubble reply={reply} />
+      <Bubble reply={reply} partial={partial} />
       {reply.mode === "keyword_fallback" ? (
         <FallbackBanner notice={reply.notice} query={query} />
       ) : reply.notice ? (

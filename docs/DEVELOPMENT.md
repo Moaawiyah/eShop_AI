@@ -221,12 +221,12 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
 - Defaults are safe: AI uses the mock provider, external sources and
   paid APIs are disabled.
 
-Feature flags (SHOP-016, ADR-0009) are read from `FEATURE_AI_ASSISTANT`,
+Feature flags (SHOP-016, ADR-0009) are read from `FEATURE_AI_ASSISTANT`, `FEATURE_AI_ASSISTANT_STREAMING` (SHOP-071),
 `FEATURE_EXTERNAL_PRODUCT_SOURCES`, `FEATURE_EXTERNAL_LLM` (SHOP-065) and `FEATURE_NOTIFICATIONS`; all default
-to `false` and an invalid value stops start-up. Only `ai_assistant` is
-public; read it with
+to `false` and an invalid value stops start-up. Only `ai_assistant` and `ai_assistant_streaming` are
+public; read them with
 `curl -s http://127.0.0.1:8000/api/v1/config/public-flags`
-(`{"ai_assistant":false}`). Restart the backend after changing a flag.
+(`{"ai_assistant":false,"ai_assistant_streaming":false}`). Restart the backend after changing a flag.
 
 Integration settings (SHOP-053, ADR-0003): outbound calls are denied unless
 `FEATURE_EXTERNAL_PRODUCT_SOURCES=true`, the provider is in
@@ -288,6 +288,15 @@ AI settings (SHOP-065, ADR-0020; all validated at start-up, defaults are safe): 
 conversation store (SHOP-067), `AI_CONVERSATION_IDLE_TTL_SECONDS` (1800) and
 `AI_CONVERSATION_MAX_AGE_SECONDS` (86400, at least the idle value). The assistant endpoint is
 `/api/v1/assistant/messages`; with `FEATURE_AI_ASSISTANT=false` it answers with the keyword fallback.
+Streaming (SHOP-071): with `FEATURE_AI_ASSISTANT_STREAMING=true` (and the assistant on) the chat uses
+`POST /api/v1/assistant/messages/stream` (server-sent events; 404 `streaming_disabled` when the flag is off).
+Settings: `AI_STREAM_MAX_SECONDS` (150; 10 to 600, at least `AI_REQUEST_TIMEOUT_SECONDS`; below four times the
+request timeout a slow turn ends with a `stream_timeout` error event rather than the keyword fallback),
+`AI_STREAM_HEARTBEAT_SECONDS` (15; 1 to 60, below the lifetime) and `AI_STREAM_PACING_MS` (20; 0 to 1000,
+the pause between streamed events). Try it with
+`curl -N -H 'Content-Type: application/json' -H "X-CSRF-Token: $T" -b cookies.txt -d '{"message":"a laptop under $1500"}' http://127.0.0.1:8000/api/v1/assistant/messages/stream`
+(the token and cookie come from `GET /api/v1/auth/csrf`). The e2e Compose override turns streaming on with a
+300 ms pacing so the specs can observe each stage and press Stop.
 `LLM_PROVIDER=anthropic` stops start-up unless `FEATURE_EXTERNAL_LLM=true`, a key,
 `anthropic` in `INTEGRATION_ENABLED_PROVIDERS`, an enabled
 `{"kind":"llm"}` `anthropic` entry in `GATEKEEPER_PROVIDERS` and
