@@ -1,0 +1,122 @@
+"""Policy tests for scripts/security_gate.py (SHOP-079): exceptions expire, npm audit gate."""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import json
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from datetime import date
+from pathlib import Path
+from unittest import mock
+
+REPO = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("security_gate", REPO / "scripts" / "security_gate.py")
+assert _spec and _spec.loader
+gate = importlib.util.module_from_spec(_spec)
+sys.modules["security_gate"] = gate
+_spec.loader.exec_module(gate)
+
+TODAY = date(2026, 12, 17)
+VALID = """
+[[exceptions]]
+id = "GHSA-aaaa-bbbb-cccc"
+scanner = "npm-audit"
+justification = "Dev-only tool, not reachable from the running application."
+owner = "owner"
+expires = {expires}
+"""
+
+
+def write(text: str) -> Path:
+    handle = tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False, encoding="utf-8")
+    handle.write(text)
+    handle.close()
+    return Path(handle.name)
+
+
+def run(args: list[str], stdin: str = "") -> tuple[int, str]:
+    out = io.StringIO()
+    with mock.patch("sys.stdin", io.StringIO(stdin)), redirect_stdout(out):
+        code = gate.main(args, today=TODAY)
+    return code, out.getvalue()
+
+
+def npm_report(severity: str, advisory: str = "GHSA-aaaa-bbbb-cccc") -> str:
+    via = [{"source": 1, "name": "pkg", "severity": severity, "url": f"https://github.com/advisories/{advisory}"}]
+    return json.dumps({"vulnerabilities": {"pkg": {"severity": severity, "via": via}}})
+
+
+class ExceptionPolicyTests(unittest.TestCase):
+    def check(self, text: str) -> tuple[int, str]:
+        return run(["--file", str(write(text)), "check"])
+
+    def test_repository_exceptions_file_is_valid(self) -> None:
+        self.assertEqual(run(["check"])[0], 0)
+
+    def test_active_exception_passes(self) -> None:
+        self.assertEqual(self.check(VALID.format(expires="2027-01-31"))[0], 0)
+
+    def test_expired_exception_fails(self) -> None:
+        code, out = self.check(VALID.format(expires="2026-12-16"))
+        self.assertEqual(code, 1)
+        self.assertIn("expired", out)
+
+    def test_expiry_too_far_away_fails(self) -> None:
+        self.assertEqual(self.check(VALID.format(expires="2027-12-31"))[0], 1)
+
+    def test_missing_owner_fails(self) -> None:
+        self.assertEqual(self.check(VALID.format(expires="2027-01-31").replace('owner = "owner"', ""))[0], 1)
+
+    def test_unknown_scanner_and_short_justification_fail(self) -> None:
+        text = VALID.format(expires="2027-01-31").replace("npm-audit", "other").replace(
+            "Dev-only tool, not reachable from the running application.", "ok"
+        )
+        code, out = self.check(text)
+        self.assertEqual(code, 1)
+        self.assertIn("scanner must be", out)
+        self.assertIn("justification", out)
+
+    def test_ids_lists_only_active_entries_for_the_scanner(self) -> None:
+        path = write(VALID.format(expires="2027-01-31"))
+        self.assertEqual(run(["--file", str(path), "ids", "npm-audit"])[1].strip(), "GHSA-aaaa-bbbb-cccc")
+        self.assertEqual(run(["--file", str(path), "ids", "pip-audit"])[1].strip(), "")
+
+
+class NpmGateTests(unittest.TestCase):
+    EMPTY = write("exceptions = []\n")
+
+    def gate(self, report: str, file: Path | None = None) -> tuple[int, str]:
+        return run(["--file", str(file or self.EMPTY), "npm-audit"], report)
+
+    def test_audit_that_did_not_run_blocks(self) -> None:
+        self.assertEqual(self.gate(json.dumps({"error": {"code": "ENOAUDIT"}}))[0], 1)
+
+    def test_high_blocks(self) -> None:
+        self.assertEqual(self.gate(npm_report("high"))[0], 1)
+
+    def test_critical_blocks(self) -> None:
+        self.assertEqual(self.gate(npm_report("critical"))[0], 1)
+
+    def test_moderate_and_low_do_not_block(self) -> None:
+        self.assertEqual(self.gate(npm_report("moderate"))[0], 0)
+        self.assertEqual(self.gate(npm_report("low"))[0], 0)
+
+    def test_clean_report_passes(self) -> None:
+        self.assertEqual(self.gate(json.dumps({"vulnerabilities": {}}))[0], 0)
+
+    def test_active_exception_waives_the_advisory(self) -> None:
+        path = write(VALID.format(expires="2027-01-31"))
+        self.assertEqual(self.gate(npm_report("high"), path)[0], 0)
+        self.assertEqual(self.gate(npm_report("high", "GHSA-zzzz-zzzz-zzzz"), path)[0], 1)
+
+    def test_expired_exception_blocks_the_run(self) -> None:
+        path = write(VALID.format(expires="2026-12-01"))
+        self.assertEqual(self.gate(npm_report("low"), path)[0], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
