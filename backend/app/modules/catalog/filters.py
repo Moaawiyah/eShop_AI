@@ -14,7 +14,18 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import BigInteger, ColumnElement, and_, any_, exists, func, literal, or_, select
+from sqlalchemy import (
+    BigInteger,
+    ColumnElement,
+    and_,
+    any_,
+    case,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+)
 from sqlalchemy.dialects.postgresql import ARRAY
 
 from app.modules.catalog.categories import AttributeRow
@@ -31,26 +42,51 @@ Group = list[ColumnElement[bool]]
 
 
 def keyword_candidates(query: KeywordQuery) -> ColumnElement[bool]:
-    """Index-backed prefilter: any term matches by prefix or by trigram similarity
-    (`%>` uses `pg_trgm.word_similarity_threshold`, set per transaction)."""
-    tsquery = func.to_tsquery("english", query.any_tsquery)
+    """Index-backed prefilter: any term (or glossary synonym) matches by prefix, or any term by
+    trigram similarity (`%>` uses `pg_trgm.word_similarity_threshold`, set per transaction)."""
+    words = query.expanded_any_tsquery if query.expanded else query.any_tsquery
+    tsquery = func.to_tsquery("english", words)
     trigrams = [Product.search_text.bool_op("%>")(term) for term in query.terms]
     return or_(Product.search_vector.bool_op("@@")(tsquery), *trigrams)
 
 
-def keyword_match(query: KeywordQuery) -> ColumnElement[bool]:
-    """ADR-0011 rule: all terms as prefixes, or whole-query word similarity (typos)."""
+def exact_keyword_match(query: KeywordQuery) -> ColumnElement[bool]:
+    """ADR-0011 rule on the shopper's own words: all terms as prefixes, or whole-query word
+    similarity (typos). Never uses synonyms."""
     tsquery = func.to_tsquery("english", query.tsquery)
     similarity = func.word_similarity(query.text, Product.search_text)
     return or_(Product.search_vector.bool_op("@@")(tsquery), similarity >= MATCH_THRESHOLD)
 
 
+def keyword_match(query: KeywordQuery) -> ColumnElement[bool]:
+    """The ADR-0011 rule, widened (SHOP-077) when the query carries synonyms: every term must
+    match as itself or as one of its synonyms. Only the text match widens; filters never do."""
+    exact = exact_keyword_match(query)
+    if not query.expanded:
+        return exact
+    tsquery = func.to_tsquery("english", query.expanded_tsquery)
+    return or_(exact, Product.search_vector.bool_op("@@")(tsquery))
+
+
 def keyword_rank(query: KeywordQuery) -> ColumnElement[Any]:
     """Full-text rank plus trigram word similarity (ADR-0011)."""
-    tsquery = func.to_tsquery("english", query.any_tsquery)
+    words = query.expanded_any_tsquery if query.expanded else query.any_tsquery
+    tsquery = func.to_tsquery("english", words)
     return func.ts_rank(Product.search_vector, tsquery) + func.word_similarity(
         query.text, Product.search_text
     )
+
+
+def keyword_order(query: KeywordQuery) -> list[ColumnElement[Any]]:
+    """Relevance order. Without synonyms it is the ADR-0011 rank. With synonyms, matches of the
+    shopper's own words come first, in exactly the order they had before (an exact name or SKU
+    match stays first); synonym-only matches follow, ranked over the expanded words."""
+    if not query.expanded:
+        return [keyword_rank(query).desc()]
+    plain = KeywordQuery(query.terms)
+    exact = exact_keyword_match(plain)
+    score = case((exact, keyword_rank(plain)), else_=keyword_rank(query))
+    return [case((exact, 1), else_=0).desc(), score.desc()]
 
 
 def ids_array(ids: Sequence[int]) -> ColumnElement[Any]:

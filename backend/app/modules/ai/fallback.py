@@ -16,6 +16,7 @@ from app.modules.ai import resolve
 from app.modules.ai.gateway import ToolGateway
 from app.modules.ai.reply import product_views
 from app.modules.ai.schemas import MAX_PRODUCTS, AssistantProduct, FallbackReason
+from app.modules.catalog import search_glossary
 
 logger = logging.getLogger(__name__)
 MAX_TERMS = 6
@@ -51,12 +52,15 @@ MESSAGE_TRY_AGAIN = (  # the turn's tool-call cap is spent: no further search is
 def keyword_queries(text: str) -> list[str]:
     """Queries to try in order: every content word, then the product noun the shopper named
     ("laptop"), then the longest word. The catalog matches every term of a query, so a full
-    sentence ("a laptop for video editing") would otherwise find nothing."""
+    sentence ("a laptop for video editing") would otherwise find nothing. Product nouns include
+    the search glossary's product-type words ("cellphone"), which the catalog search expands."""
     words = list(dict.fromkeys(w for w in WORD.findall(text.lower()) if w not in resolve.FILLER))
     words = words[:MAX_TERMS]
     if not words:
         return []
-    nouns = [w for w in words if w.rstrip("s") in PRODUCT_NOUNS]
+    nouns = [
+        w for w in words if w.rstrip("s") in PRODUCT_NOUNS or search_glossary.is_category_word(w)
+    ]
     return list(dict.fromkeys([" ".join(words)[:100], *nouns[:1], max(words, key=len)]))
 
 

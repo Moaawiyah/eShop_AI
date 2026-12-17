@@ -1,0 +1,327 @@
+{
+ "version": "storefront-queries-1",
+ "notes": "Short storefront-style queries written AFTER the production glossary (not blind: optimistic for the glossary). The last 8 are controls without glossary words: expansion must leave them unchanged. Relevance as in queries_v2.json.",
+ "queries": [
+  {
+   "id": "SQ-001",
+   "text": "notebook",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "gaming-laptops",
+    "ultrabooks"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-002",
+   "text": "cellphone",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "flagship-phones",
+    "budget-phones"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-003",
+   "text": "mobile phone",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "flagship-phones",
+    "budget-phones"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-004",
+   "text": "earphones",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "earbuds"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-005",
+   "text": "gamepad",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "controllers"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-006",
+   "text": "television",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "oled-tvs",
+    "led-tvs"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-007",
+   "text": "smartphone",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "flagship-phones",
+    "budget-phones"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-008",
+   "text": "ultraportable notebook",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "ultrabooks"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-009",
+   "text": "wifi booster",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "mesh-systems"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-010",
+   "text": "powerbank",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "power-banks"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-011",
+   "text": "headset",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "gaming-headsets"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-012",
+   "text": "ram",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "memory"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-013",
+   "text": "gpu",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "graphics-cards"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-014",
+   "text": "cpu",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "processors"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-015",
+   "text": "soundbar",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "speakers"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-016",
+   "text": "display",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "gaming-monitors",
+    "office-monitors"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-017",
+   "text": "hard disk",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "external-drives"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-018",
+   "text": "joypad",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "controllers"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-019",
+   "text": "adapter",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "chargers"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-020",
+   "text": "pc",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "desktop-computers"
+   ],
+   "conditions": [],
+   "control": false
+  },
+  {
+   "id": "SQ-021",
+   "text": "laptop",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "gaming-laptops",
+    "ultrabooks"
+   ],
+   "conditions": [],
+   "control": true
+  },
+  {
+   "id": "SQ-022",
+   "text": "gaming laptop",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "gaming-laptops"
+   ],
+   "conditions": [],
+   "control": true
+  },
+  {
+   "id": "SQ-023",
+   "text": "wireless earbuds",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "earbuds"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ],
+   "control": true
+  },
+  {
+   "id": "SQ-024",
+   "text": "oled tv",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "oled-tvs"
+   ],
+   "conditions": [],
+   "control": true
+  },
+  {
+   "id": "SQ-025",
+   "text": "router",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "routers"
+   ],
+   "conditions": [],
+   "control": true
+  },
+  {
+   "id": "SQ-026",
+   "text": "power bank",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "power-banks"
+   ],
+   "conditions": [],
+   "control": true
+  },
+  {
+   "id": "SQ-027",
+   "text": "mechanical keyboard",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "keyboards"
+   ],
+   "conditions": [],
+   "control": true
+  },
+  {
+   "id": "SQ-028",
+   "text": "graphics card",
+   "kind": "storefront",
+   "budget_usd": null,
+   "categories": [
+    "graphics-cards"
+   ],
+   "conditions": [],
+   "control": true
+  }
+ ]
+}
