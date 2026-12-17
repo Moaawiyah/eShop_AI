@@ -20,11 +20,12 @@ from app.integrations.llm.mock import MockLlm
 from app.integrations.llm.models import LlmRequest
 from app.integrations.llm.validation import estimate_input_tokens
 from app.modules.ai.requester import Requester
+from app.modules.ai.stream_slots import StreamSlots
 from app.modules.auth.sessions import hash_token
 from tests.conftest import LogCapture
 from tests.integration.assistant_catalog import build_assistant_catalog
 from tests.integration.assistant_stream_support import LiveStream, live_stream, stream, stream_app
-from tests.integration.assistant_support import observe, with_provider
+from tests.integration.assistant_support import observe, second_client, with_provider
 from tests.integration.auth_support import CsrfClient, random_ip
 
 pytestmark = pytest.mark.anyio
@@ -144,7 +145,7 @@ async def test_a_turn_that_finished_is_stored_whole_even_if_the_client_left_at_t
         metas = observe(app)
         async with live_stream(app, client, QUERY, ip) as live:
             await live.until("status")
-            while not metas:  # the turn is over; the reply is still being paced out # noqa: ASYNC110 - polls another task's state
+            while not metas:  # the turn is over; the reply is still being paced out  # noqa: ASYNC110 - polls another task's state
                 await asyncio.sleep(0.01)
             live.disconnect()
             await live.wait()
@@ -206,7 +207,9 @@ async def test_concurrent_streams_that_are_cancelled_leak_no_budget(
     baseline, ip = asyncio.all_tasks(), random_ip()
     provider = GateMock()
     total, leaving = 8, 4
-    async with stream_app(database_settings, provider=provider) as (app, client, _):
+    async with stream_app(
+        database_settings, provider=provider, ai_stream_max_per_session=20, ai_stream_max_per_ip=100
+    ) as (app, client, _):
         metas = observe(app)
         contexts = [live_stream(app, client, QUERY, ip) for _ in range(total)]
         streams: list[LiveStream] = [await context.__aenter__() for context in contexts]
@@ -277,3 +280,124 @@ async def test_streamed_and_cancelled_turns_log_one_content_free_event_each(
     assert "Lumora" in done  # the reply had content; none of it is in the logs
     for secret in (email, "ada.stream", canary, "Lumora", "Vexel", "a cheaper laptop"):
         assert secret not in log_capture.text
+
+
+async def slot_counters(app: FastAPI, client: CsrfClient, ip: str) -> tuple[int, int]:
+    """The open-stream counters of this client's session and of its address."""
+    session = hash_token(client.cookies["eshop_session"])
+    who = Requester.of(session, ip, None)
+    redis = app.state.redis.client
+    values = [
+        await redis.get(StreamSlots._key(kind, key))
+        for kind, key in (("session", who.budget_key), ("ip", who.ip_key))
+    ]
+    return tuple(int(v or 0) for v in values)  # type: ignore[return-value]
+
+
+async def test_the_session_stream_cap_refuses_before_charging_anything_and_is_released(
+    database_settings: Settings, catalog: None
+) -> None:
+    ip, provider = random_ip(), GateMock()
+    async with stream_app(
+        database_settings,
+        provider=provider,
+        ai_stream_max_per_session=2,
+        rate_limit_assistant_per_session_per_hour=3,
+    ) as (app, client, _):
+        first = live_stream(app, client, QUERY, ip)
+        second = live_stream(app, client, QUERY, ip)
+        one, two = await first.__aenter__(), await second.__aenter__()
+        await provider.in_flight(2)
+        assert await slot_counters(app, client, ip) == (2, 2)
+        ttl = await app.state.redis.client.ttl(
+            StreamSlots._key(
+                "session",
+                Requester.of(hash_token(client.cookies["eshop_session"]), ip, None).budget_key,
+            )
+        )
+        assert 0 < ttl <= 180  # a slot never released frees itself (lifetime 150 s + slack)
+
+        refused = await stream(client, QUERY)  # a third open stream
+        assert refused.status_code == 429
+        assert refused.json()["code"] == "too_many_streams"
+        assert refused.headers["retry-after"] == "5"
+        assert refused.headers["content-type"].startswith("application/problem+json")
+        assert len(provider.requests) == 2  # nothing reached the provider
+        assert await slot_counters(app, client, ip) == (2, 2)  # the refusal holds no slot
+
+        one.disconnect()
+        two.disconnect()
+        await asyncio.gather(one.wait(), two.wait())
+        await first.__aexit__(None, None, None)
+        await second.__aexit__(None, None, None)
+        assert await slot_counters(app, client, ip) == (0, 0)  # released on disconnect
+        provider.gate.set()
+        # The refusal was free: this is the third counted request of the hour, not the fourth.
+        assert (await stream(client, QUERY)).status_code == 200
+        assert await slot_counters(app, client, ip) == (0, 0)  # released on completion
+        assert (await stream(client, QUERY)).status_code == 429  # now the hourly limit applies
+        assert (await stream(client, QUERY)).json()["code"] == "rate_limited"
+
+
+async def test_the_address_stream_cap_spans_sessions(
+    database_settings: Settings, catalog: None
+) -> None:
+    ip, provider = random_ip(), GateMock()
+    async with (
+        stream_app(
+            database_settings,
+            provider=provider,
+            ai_stream_max_per_session=2,
+            ai_stream_max_per_ip=2,
+        ) as (app, _client, _),
+        second_client(app, ip) as a,
+        second_client(app, ip) as b,
+        second_client(app, ip) as c,
+        second_client(app, random_ip()) as elsewhere,
+    ):
+        first, second = live_stream(app, a, QUERY, ip), live_stream(app, b, QUERY, ip)
+        one, two = await first.__aenter__(), await second.__aenter__()
+        await provider.in_flight(2)
+        refused = await stream(c, QUERY)  # a third session from the same address
+        assert (refused.status_code, refused.json()["code"]) == (429, "too_many_streams")
+        provider.gate.set()
+        assert (await stream(elsewhere, QUERY)).status_code == 200  # other address: fine
+        await asyncio.gather(one.wait(), two.wait())
+        await first.__aexit__(None, None, None)
+        await second.__aexit__(None, None, None)
+        assert (await stream(c, QUERY)).status_code == 200  # slots came back
+
+
+async def test_a_refused_admission_does_not_leak_a_stream_slot(
+    database_settings: Settings, catalog: None
+) -> None:
+    ip = random_ip()
+    async with stream_app(
+        database_settings,
+        ai_stream_max_per_session=1,
+        ai_stream_max_per_ip=1,
+        ai_max_message_chars=50,
+    ) as (app, client, _):
+        assert (await stream(client, "x" * 51)).status_code == 422
+        assert (await stream(client, "a laptop", "unknown-id-12345")).status_code == 404
+        assert await slot_counters(app, client, ip) == (0, 0)
+        assert (await stream(client, "a laptop")).status_code == 200
+
+
+async def test_the_database_connection_is_released_before_the_paced_tail(
+    database_settings: Settings, catalog: None
+) -> None:
+    ip = random_ip()
+    async with stream_app(database_settings, ai_stream_pacing_ms=300) as (app, client, _):
+        metas = observe(app)
+        async with live_stream(app, client, QUERY, ip) as live:
+            async with asyncio.timeout(10):
+                while not metas:  # noqa: ASYNC110 - polls another task's state
+                    await asyncio.sleep(0.01)
+            pool = app.state.database.engine.pool
+            async with asyncio.timeout(2):  # the turn just ended; the tail takes ~2 s
+                while pool.checkedout():  # noqa: ASYNC110 - polls state of another task  # noqa: ASYNC110 - polls another task's state
+                    await asyncio.sleep(0.01)
+            assert not live.finished  # the connection is back while the reply is still paced out
+            await live.wait()
+        assert live.parsed.names[-1] == "done"

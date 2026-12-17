@@ -23,6 +23,8 @@ class AssistantLimits:
     stream_max_seconds: int = 150
     stream_heartbeat_seconds: int = 15
     stream_pacing_ms: int = 20
+    stream_max_per_session: int = 2
+    stream_max_per_ip: int = 4
 
     @classmethod
     def from_settings(cls, settings: Settings) -> AssistantLimits:
@@ -35,6 +37,8 @@ class AssistantLimits:
             stream_max_seconds=settings.ai_stream_max_seconds,
             stream_heartbeat_seconds=settings.ai_stream_heartbeat_seconds,
             stream_pacing_ms=settings.ai_stream_pacing_ms,
+            stream_max_per_session=settings.ai_stream_max_per_session,
+            stream_max_per_ip=settings.ai_stream_max_per_ip,
         )
 
 

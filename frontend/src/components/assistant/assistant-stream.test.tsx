@@ -261,9 +261,15 @@ describe("streaming flag", () => {
     });
   });
 
-  it("falls back to the plain POST when the stream cannot be started", async () => {
-    const fetchMock = stubFetch(
-      () => new Response("Bad gateway", { status: 502 }),
+  it("falls back to the plain POST when the stream route is not available", async () => {
+    const fetchMock = stubFetch(() =>
+      Response.json(
+        { code: "streaming_disabled", title: "Off", status: 404 },
+        {
+          status: 404,
+          headers: { "Content-Type": "application/problem+json" },
+        },
+      ),
     );
     const user = userEvent.setup();
     render(<AssistantChat streaming />);
@@ -276,6 +282,21 @@ describe("streaming flag", () => {
       1,
     );
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows a retryable error, and no second request, when the stream fails with a 502", async () => {
+    const fetchMock = stubFetch(
+      () => new Response("Bad gateway", { status: 502 }),
+    );
+    const user = userEvent.setup();
+    render(<AssistantChat streaming />);
+    await ask(user, "a laptop");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "could not answer",
+    );
+    const paths = fetchMock.mock.calls.map(([path]) => String(path));
+    expect(paths.some((p) => p.endsWith("/assistant/messages"))).toBe(false); // no double charge
   });
 
   it("uses the plain POST only when the flag is off", async () => {

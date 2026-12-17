@@ -554,7 +554,7 @@ Implementation notes (SHOP-033):
 
 ## 11. AI Prompt Injection Protection
 
-**Status: Planned** (SHOP-065 to SHOP-069;
+**Status: Implemented** (SHOP-067 graph and grounding, SHOP-069 suites, SHOP-071 streaming; SHOP-065 and SHOP-066 foundations;
 [ADR-0002](adr/0002-ai-inside-backend.md)). Rules:
 `.claude/rules/ai-mcp.md`.
 
@@ -591,8 +591,10 @@ Implementation notes (SHOP-033):
   |---|---|
   | Unvalidated model text or invented prices streamed before the grounding check | The stream is built from the finished reply after `validate_grounding`; progress events carry fixed labels from the node name only; cards and the comparison are rebuilt from live tool data; no raw token path exists. Tests feed ungrounded text, prices, markup, URLs and the prompt canary and assert they are absent from the whole body |
   | Streaming as a way around limits | Same `admit` as the POST route: CSRF, session binding, `Origin`, 422/404, per-session, per-IP and global rate limits (shared counters) and the same Gatekeeper reservations per provider call; tests mix both routes against one counter |
-  | Resource exhaustion (slow or abandoned clients, many open streams) | Hard stream lifetime (`AI_STREAM_MAX_SECONDS`), turn deadline, per-call timeout; a disconnect cancels the turn within about a second (peers are polled) or immediately when the server notices; events are produced only after the turn, so a slow reader holds no model call |
+  | Resource exhaustion (slow or abandoned clients, many open streams) | Hard stream lifetime (`AI_STREAM_MAX_SECONDS`, at most 170 s so the proxy and client limit of 180 s never cuts it first), turn deadline, per-call timeout; a disconnect cancels the turn within about a second (peers are polled) or immediately when the server notices; events are produced only after the turn, so a slow reader holds no model call |
   | Budget leak or double charge on cancel | A cancelled provider call is charged its reserved estimate once (fail closed, settled shielded by `GatekeptLlm`); a call not yet sent is released; a concurrency test with simultaneous cancels checks the booked tokens equal the expected charges |
+  | Database pool or task exhaustion by many open streams | At most 2 open streams per session and 4 per address (Redis counters taken before anything else is charged, TTL above the stream lifetime, released when the stream ends; 429 `too_many_streams`); the DB connection is returned when the turn ends, before the paced tail |
+  | A second charge when the client retries after a failure | The client falls back to the POST only when the request never reached the assistant (network error without a response, 404/405, non-stream 2xx); a 5xx, timeout or mid-stream failure is a retryable error the user triggers |
   | Orphaned work after the client left; state written for a half turn | The stream cancels and awaits the turn before closing; no conversation state is written unless the turn finished |
   | Information leak in errors | Error events have a fixed code and text; exceptions are logged by type only; headers carry no internals; tests assert no stack trace or message text appears |
   | Injection through the wire format (event or field smuggling, markup) | Every event is one `data:` line of JSON (newlines are escaped by JSON), the event name is server-chosen, the client ignores unknown events and validates each payload before rendering, and all text is rendered as text (React escaping, no HTML) |

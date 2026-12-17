@@ -18,7 +18,7 @@ import {
  * Only `/api/v1/*` is proxied; `/health/*` is never exposed.
  */
 const UPSTREAM_TIMEOUT_MS = 10_000;
-/** The assistant stream may run up to the backend's lifetime cap (default 150 s). */
+/** The assistant stream may run up to the backend's lifetime cap (`AI_STREAM_MAX_SECONDS`, at most 170 s). */
 const STREAM_UPSTREAM_TIMEOUT_MS = 180_000;
 
 type Context = { params: Promise<{ path: string[] }> };

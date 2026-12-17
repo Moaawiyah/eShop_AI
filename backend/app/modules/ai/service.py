@@ -40,6 +40,7 @@ from app.modules.ai.requester import Requester
 from app.modules.ai.schemas import AssistantMessageRequest, AssistantReply, FallbackReason
 from app.modules.ai.state import MAX_STORED_TEXT, Conversation, Exchange, ShownRef, StoredIntent
 from app.modules.ai.stream import StreamSettings
+from app.modules.ai.stream_slots import StreamSlot, StreamSlots
 from app.modules.ai.turn import TurnDeps, TurnState
 from app.platform.rate_limit import RateLimiter, RateRules
 from app.platform.rate_limit_http import enforce
@@ -105,7 +106,9 @@ class AssistantService:
         reference: CatalogReference,
         observer: TurnObserver | None = None,
         streaming: bool = False,
+        stream_slots: StreamSlots | None = None,
     ) -> None:
+        self._stream_slots = stream_slots
         self.streaming = streaming  # the public `ai_assistant_streaming` flag (SHOP-071)
         self._limits, self._enabled, self._components = limits, enabled, components
         self._limiter, self._rules = limiter, rules
@@ -139,6 +142,13 @@ class AssistantService:
             heartbeat_seconds=limits.stream_heartbeat_seconds,
             pacing_seconds=limits.stream_pacing_ms / 1000,
         )
+
+    async def acquire_stream_slot(self, who: Requester) -> StreamSlot | None:
+        """Take a concurrent-stream slot for this session and address (429 when over the cap).
+        Taken before `admit`, so a refused stream charges nothing else."""
+        if self._stream_slots is None:
+            return None
+        return await self._stream_slots.acquire(who.budget_key, who.ip_key)
 
     async def send(self, body: AssistantMessageRequest, who: Requester) -> AssistantReply:
         return await self.complete(await self.admit(body, who), who)

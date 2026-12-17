@@ -191,12 +191,12 @@ test("Stop cancels a streamed answer with the keyboard and the assistant keeps w
   await expectAnswered(page, 1);
 });
 
-test("if the stream cannot start, the plain POST answers the same question", async ({ page }) => {
+test("if the stream is not available (never admitted), the plain POST answers the same question", async ({ page }) => {
   await page.route(`**${STREAM}`, (route) =>
     route.fulfill({
-      status: 502,
+      status: 404,
       contentType: "application/problem+json",
-      body: JSON.stringify({ code: "backend_unavailable", title: "Bad Gateway", status: 502 }),
+      body: JSON.stringify({ code: "streaming_disabled", title: "Off", status: 404 }),
     }),
   );
   await page.goto("/assistant");
@@ -228,12 +228,12 @@ test("with the assistant unavailable a keyword-search banner appears and browsin
   catalog,
 }) => {
   // Deterministic stand-in for an unavailable provider: the API contract's keyword_fallback reply.
-  // The stream is unavailable too, so the chat falls back to the plain POST, which is mocked here.
+  // The stream route is switched off too, so the chat falls back to the plain POST, which is mocked here.
   await page.route(`**${STREAM}`, (route) =>
     route.fulfill({
-      status: 503,
+      status: 404,
       contentType: "application/problem+json",
-      body: JSON.stringify({ code: "assistant_unavailable", title: "Unavailable", status: 503 }),
+      body: JSON.stringify({ code: "streaming_disabled", title: "Off", status: 404 }),
     }),
   );
   await page.route(`**${PLAIN}`, async (route) => {

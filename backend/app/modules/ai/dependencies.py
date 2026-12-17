@@ -14,6 +14,7 @@ from app.modules.ai.components import AssistantComponents, AssistantLimits
 from app.modules.ai.requester import Requester
 from app.modules.ai.requirements import AttributeInfo
 from app.modules.ai.service import AssistantService, TurnObserver
+from app.modules.ai.stream_slots import TTL_SLACK_SECONDS, StreamCaps, StreamSlots
 from app.modules.auth.dependencies import CurrentSession
 from app.modules.auth.errors import NotAuthenticatedError
 from app.modules.catalog import CatalogService
@@ -56,8 +57,14 @@ def get_assistant_service(request: Request, db: SessionDep) -> AssistantService:
     limiter: RateLimiter = state.rate_limiter
     rules: RateRules = state.rate_rules
     observer: TurnObserver | None = getattr(state, "assistant_observer", None)
+    limits = AssistantLimits.from_settings(settings)
+    caps = StreamCaps(
+        limits.stream_max_per_session,
+        limits.stream_max_per_ip,
+        limits.stream_max_seconds + TTL_SLACK_SECONDS,
+    )
     return AssistantService(
-        limits=AssistantLimits.from_settings(settings),
+        limits=limits,
         enabled=state.flags.is_enabled(Flag.AI_ASSISTANT),
         components=components,
         limiter=limiter,
@@ -67,6 +74,7 @@ def get_assistant_service(request: Request, db: SessionDep) -> AssistantService:
         reference=CatalogAttributes(CatalogService(db)),
         observer=observer,
         streaming=state.flags.is_enabled(Flag.AI_ASSISTANT_STREAMING),
+        stream_slots=StreamSlots(state.redis.client, caps),
     )
 
 

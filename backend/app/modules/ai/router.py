@@ -11,6 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Path, Request, Response
 from fastapi.responses import StreamingResponse
 
+from app.database.session import SessionDep
 from app.modules.ai.dependencies import AssistantServiceDep, RequesterDep
 from app.modules.ai.errors import StreamingDisabledError
 from app.modules.ai.schemas import AssistantMessageRequest, AssistantReply
@@ -78,16 +79,30 @@ async def send_message(
     },
 )
 async def stream_message(
-    request: Request, body: AssistantMessageRequest, who: RequesterDep, service: AssistantServiceDep
+    request: Request,
+    body: AssistantMessageRequest,
+    who: RequesterDep,
+    service: AssistantServiceDep,
+    db: SessionDep,
 ) -> EventStreamResponse:
-    """Same checks and limits as the POST route (`service.admit`), then the turn is streamed."""
+    """Same checks and limits as the POST route (`service.admit`), then the turn is streamed.
+    A concurrent-stream slot is taken first (429 before anything is charged) and given back
+    when the stream ends; the database connection goes back to the pool when the turn ends."""
     if not service.streaming:
         raise StreamingDisabledError
-    admitted = await service.admit(body, who)
+    slot = await service.acquire_stream_slot(who)
+    try:
+        admitted = await service.admit(body, who)
+    except BaseException:
+        if slot is not None:
+            await slot.release()
+        raise
     events = stream_turn(
         lambda progress: service.complete(admitted, who, progress=progress),
         service.stream_settings(),
         request.is_disconnected,
+        after_turn=db.close,
+        release=slot.release if slot is not None else None,
     )
     return EventStreamResponse(events, headers=STREAM_HEADERS)
 

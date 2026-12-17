@@ -51,3 +51,15 @@ export function fakeApi(...results: (Response | Error | DOMException)[]) {
 export function apiError(status: number, code = "http_error"): ApiError {
   return new ApiError({ status, code, title: "Failed", detail: "Failed" });
 }
+
+/** A body that fails while it is being read (a dropped connection). */
+export function brokenResponse(): Response {
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.error(new TypeError("network error"));
+    },
+  });
+  return new Response(body, {
+    headers: { "Content-Type": "text/event-stream" },
+  });
+}

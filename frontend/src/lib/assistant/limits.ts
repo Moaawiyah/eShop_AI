@@ -8,3 +8,6 @@ export const STARTER_PROMPTS: readonly string[] = [
   "A 4K monitor for photo editing",
   "Which phones have the best battery life?",
 ];
+
+/** The longest reply text the server sends (`MAX_REPLY_CHARS` of the API contract). */
+export const MAX_REPLY_CHARS = 2_000;

@@ -1757,7 +1757,8 @@ flowchart TD
 | Requests per session per hour | Inbound rate limiter | 30 (NFR-AI-014) |
 | Requests per client IP per hour; all clients per minute | Inbound rate limiter | 120; 600 (SHOP-067: guests cannot rotate sessions around the limit) |
 | Conversation lifetime | Conversation store | 30 minutes idle, 24 hours absolute (`AI_CONVERSATION_*`) |
-| Stream lifetime (SHOP-071) | Stream layer | 150 seconds (`AI_STREAM_MAX_SECONDS`, 10 to 600, at least the request timeout); heartbeat 15 s (`AI_STREAM_HEARTBEAT_SECONDS`) |
+| Stream lifetime (SHOP-071) | Stream layer | 150 seconds (`AI_STREAM_MAX_SECONDS`, 10 to 170, below the 180 s proxy and client limit, at least the request timeout); heartbeat 15 s (`AI_STREAM_HEARTBEAT_SECONDS`) |
+| Open streams (SHOP-071) | Redis counters (`stream_slots.py`) | 2 per session, 4 per client address (`AI_STREAM_MAX_PER_SESSION`, `AI_STREAM_MAX_PER_IP`) |
 | Daily token budget | Gatekeeper | `AI_TOKENS_PER_DAY` (200,000); real providers: `AI_REAL_PROVIDER_TOKENS_PER_DAY`, default 0 (ADR-0020) |
 
 All limits are configurable and validated at start-up (NFR-AI-017).
@@ -1847,6 +1848,22 @@ Design: streaming reports a turn; it does not change it.
   estimate (fail closed: `GatekeptLlm` settles on cancellation exactly as on a timeout); a call not yet
   sent is released. A cancelled turn writes no conversation state, while a turn that had finished is stored
   whole even if the client leaves at that moment (the write is shielded).
+- Concurrent streams: each open stream holds a request task and, while its turn runs, a database connection,
+  so two Redis counters (hashed session and address keys, `stream_slots.py`) cap the open streams (2 per session,
+  4 per address). The slot is taken before `admit`, so a refused stream (429 `too_many_streams`, `Retry-After`,
+  no bytes sent) charges no rate limit or budget; it is released in the `finally` of `stream_turn`, after the
+  turn has settled, and on a refused admission. The counters expire after the stream lifetime plus 30 s, so a
+  slot that is never released (process death, a client that left before the first byte) frees itself. A Redis
+  outage fails open, like the other assistant limits. The database connection goes back to the pool as soon as
+  the turn has ended (`session.close`), before the paced tail of events.
+- Client fallback: the browser retries on the plain POST only when the request provably never reached the
+  assistant: a network error with no response, a 404 (`streaming_disabled` or a missing route), a 405, or a 2xx
+  that is not an event stream. A 5xx, a timeout, 429, 422, 403 or any failure after the first event is shown as a
+  retryable error, because the backend may already have admitted the request and the POST would be charged to
+  the same limits and budgets a second time.
+- ADR-0022 section 5 says a disconnect "releases" the provider reservation. The implemented behaviour is
+  fail-closed: a provider call already sent is charged its reserved estimate (as on a timeout) and only a call
+  not yet sent is released. The ADR wording differs and is flagged for the owner.
 - Telemetry: one `ai_turn` per streamed turn through the existing observer, new allow-listed boolean
   `streamed`, and outcome `cancelled` (`error_class` `client_disconnect` or `stream_deadline`) or `error`;
   no content.

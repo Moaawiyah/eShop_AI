@@ -91,7 +91,7 @@ async def _settle(task: asyncio.Task[AssistantReply]) -> None:
     if not task.done():
         task.cancel()
     with anyio.CancelScope(shield=True), anyio.move_on_after(CLEANUP_SECONDS):
-        await asyncio.wait({task})
+        await asyncio.shield(asyncio.wait({task}, timeout=CLEANUP_SECONDS))
     if not task.done():
         logger.warning("Assistant stream: the turn did not settle in time")
     elif not task.cancelled():
@@ -102,9 +102,14 @@ async def stream_turn(
     turn: Callable[[TurnProgress], Awaitable[AssistantReply]],
     settings: StreamSettings,
     disconnected: Callable[[], Awaitable[bool]],
+    *,
+    after_turn: Callable[[], Awaitable[None]] | None = None,
+    release: Callable[[], Awaitable[None]] | None = None,
 ) -> AsyncIterator[bytes]:
     """Events of one turn. `turn` runs the admitted turn with the given progress; `disconnected`
-    tells whether the client has gone (checked while the stream is quiet)."""
+    tells whether the client has gone (checked while the stream is quiet). `after_turn` runs once
+    the turn has ended, before the reply is paced out (it gives the database connection back);
+    `release` runs last, whatever ended the stream (it frees the stream slot)."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + settings.max_seconds
     progress = TurnProgress()
@@ -143,6 +148,7 @@ async def stream_turn(
                 last_write = loop.time()
                 yield encode("status", StatusData(stage=stage))
                 await _pause(settings.pacing_seconds)
+        await _quietly(after_turn)
         try:
             reply = task.result()
         except Exception as error:  # the turn failed past its own fallback: fixed error event
@@ -159,6 +165,21 @@ async def stream_turn(
                 await _pause(settings.pacing_seconds)
     finally:
         await _settle(task)
+        await _quietly(release, shield=True)
+
+
+async def _quietly(hook: Callable[[], Awaitable[None]] | None, *, shield: bool = False) -> None:
+    """Run a cleanup hook; its failure is logged by type and never reaches the client."""
+    if hook is None:
+        return
+    try:
+        if shield:
+            with anyio.CancelScope(shield=True):
+                await hook()
+        else:
+            await hook()
+    except Exception as error:
+        logger.warning("Assistant stream cleanup failed (%s)", type(error).__name__)
 
 
 async def _pause(seconds: float) -> None:

@@ -293,3 +293,47 @@ def test_status_events_carry_only_the_label() -> None:
     assert raw == 'event: status\ndata: {"stage":"writing"}\n\n'
     with pytest.raises(ValueError, match="stage"):
         StatusData(stage="thinking about your credit card")  # type: ignore[arg-type]
+
+
+async def test_hooks_run_after_the_turn_and_at_the_very_end_even_when_the_client_leaves() -> None:
+    order: list[str] = []
+
+    async def turn(_: TurnProgress) -> AssistantReply:
+        order.append("turn")
+        return reply()
+
+    async def after_turn() -> None:
+        order.append("after_turn")
+
+    async def release() -> None:
+        order.append("release")
+
+    paced = StreamSettings(max_seconds=5, heartbeat_seconds=0.1, pacing_seconds=0.01)
+    events = stream_turn(turn, paced, never, after_turn=after_turn, release=release)
+    await anext(events)
+    async for _ in events:
+        if order[-1] == "release":  # pragma: no cover - release must not come early
+            break
+    assert order == ["turn", "after_turn", "release"]
+
+    order.clear()
+    stream = stream_turn(turn, paced, never, after_turn=after_turn, release=release)
+    await anext(stream)
+    await stream.aclose()  # the client left mid-stream
+    assert order[-1] == "release"
+
+
+async def test_a_failing_cleanup_hook_is_logged_by_type_and_never_reaches_the_client(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def turn(_: TurnProgress) -> AssistantReply:
+        return reply()
+
+    async def broken() -> None:
+        raise RuntimeError("secret connection detail")
+
+    with caplog.at_level(logging.WARNING):
+        raw = await collect(stream_turn(turn, SETTINGS, never, after_turn=broken, release=broken))
+    assert parse(raw)[-1][0] == "done"
+    assert "secret" not in caplog.text
+    assert "RuntimeError" in caplog.text

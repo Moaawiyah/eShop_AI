@@ -46,13 +46,16 @@ def test_defaults_follow_the_prd(make_settings: MakeSettings) -> None:
         {"ai_max_output_tokens": 5000, "ai_tokens_per_request": 4000},
         # Streaming (SHOP-071): lifetime, heartbeat and pacing are bounded and coherent.
         {"ai_stream_max_seconds": 0},
-        {"ai_stream_max_seconds": 601},
+        {"ai_stream_max_seconds": 171},  # the frontend proxy and client stop at 180 s
         {"ai_stream_heartbeat_seconds": 0},
         {"ai_stream_heartbeat_seconds": 61},
         {"ai_stream_pacing_ms": -1},
         {"ai_stream_pacing_ms": 1001},
         {"ai_stream_max_seconds": 20, "ai_stream_heartbeat_seconds": 20},
         {"ai_stream_max_seconds": 20, "ai_request_timeout_seconds": 30},
+        {"ai_stream_max_per_session": 0},
+        {"ai_stream_max_per_ip": 0},
+        {"ai_stream_max_per_session": 3, "ai_stream_max_per_ip": 2},
     ],
 )
 def test_invalid_limits_refuse_to_start(values: dict[str, Any]) -> None:
@@ -92,3 +95,4 @@ def test_streaming_defaults_are_bounded_and_the_flag_is_off(make_settings: MakeS
     limits = AssistantLimits.from_settings(settings)
     assert (limits.stream_max_seconds, limits.stream_heartbeat_seconds) == (150, 15)
     assert limits.stream_pacing_ms == 20
+    assert (limits.stream_max_per_session, limits.stream_max_per_ip) == (2, 4)

@@ -8,7 +8,8 @@ import {
   type AssistantReply,
   type StreamProgress,
 } from "./models";
-import { createSseParser, StreamProtocolError } from "./sse";
+import { MAX_REPLY_CHARS } from "./limits";
+import { createSseParser, MAX_EVENT_CHARS, StreamProtocolError } from "./sse";
 import { parseStreamEvent } from "./stream-events";
 import {
   createJsonTransport,
@@ -17,7 +18,7 @@ import {
 } from "./transport";
 
 const STREAM_PATH = "/api/v1/assistant/messages/stream";
-/** Above the server's default stream lifetime (150 s); the server ends it first. */
+/** Above the server's largest allowed stream lifetime (170 s); the server ends it first. */
 const STREAM_TIMEOUT_MS = 180_000;
 
 /** The stream failed after it had started: the answer cannot be trusted or completed. */
@@ -28,15 +29,26 @@ export class StreamFailedError extends Error {
   }
 }
 
+/** A 2xx response that is not an event stream (an HTML error page from a proxy). */
+class NotAnEventStreamError extends StreamProtocolError {
+  constructor() {
+    super("not an event stream");
+  }
+}
+
 /**
- * Failures that mean "streaming is not available here" rather than "this
- * request is wrong": a network error, a server or proxy error, or a missing
- * route. Everything else (429, 422, 403, an unknown conversation) is the
- * answer, and the plain POST would only repeat it.
+ * The only failures after which the plain POST may be tried: the request provably
+ * never reached the assistant, so it was not admitted and nothing was charged. That is
+ * a network error with no response at all, a missing or switched-off route (404
+ * `streaming_disabled` or a plain 404, 405) and, below, a 2xx that is not an event
+ * stream. A 5xx or a timeout is NOT here: the backend may already have admitted the
+ * request, and the POST would be charged to the same limits a second time. 429, 422,
+ * 403 and an unknown conversation are the answer itself.
  */
-function streamingUnavailable(error: unknown): boolean {
+function neverAdmitted(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false;
-  if (error.status === 0 || error.status >= 500) return true;
+  if (error.status === 0) return error.code === "network_error";
+  if (error.status === 405) return true;
   return error.status === 404 && error.code !== "conversation_not_found";
 }
 
@@ -49,7 +61,7 @@ async function readStream(
     !response.headers.get("content-type")?.includes("text/event-stream") ||
     response.body === null
   ) {
-    throw new StreamProtocolError("not an event stream");
+    throw new NotAnEventStreamError();
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -80,6 +92,12 @@ async function readStream(
             report({ ...progress, comparison: event.data.comparison });
             break;
           case "message":
+            if (
+              progress.text.length + event.data.text.length >
+              MAX_REPLY_CHARS
+            ) {
+              throw new StreamProtocolError("reply too long"); // the server never sends this
+            }
             report({ ...progress, text: progress.text + event.data.text });
             break;
           case "error":
@@ -103,9 +121,9 @@ type Options = {
 /**
  * Server-sent events over `fetch` (EventSource cannot send the CSRF header).
  * Shows what the server has validated as it arrives and ends with the same
- * reply the POST route returns. If the stream cannot be started (or dies
- * before its first event) the plain POST answers instead; a stream that fails
- * later is an error, never a half answer.
+ * reply the POST route returns. If the request provably never reached the
+ * assistant (see `neverAdmitted`) the plain POST answers instead; any other
+ * failure is an error with a retry, never a half answer and never a second charge.
  */
 export function createStreamTransport({
   api = browserApi,
@@ -129,11 +147,9 @@ export function createStreamTransport({
         return await readStream(response, input, received);
       } catch (error) {
         if (input.signal?.aborted) throw error; // the user stopped it
-        const unavailable =
-          error instanceof StreamProtocolError ||
-          error instanceof TypeError ||
-          streamingUnavailable(error);
-        if (received.events === 0 && unavailable) return fallback.send(input);
+        const safeToRepeat =
+          error instanceof NotAnEventStreamError || neverAdmitted(error);
+        if (received.events === 0 && safeToRepeat) return fallback.send(input);
         if (error instanceof ApiError || error instanceof StreamFailedError) {
           throw error;
         }

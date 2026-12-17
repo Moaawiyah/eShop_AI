@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  brokenResponse,
   eventResponse,
   fakeApi,
   apiError,
@@ -128,15 +129,12 @@ describe("stream transport", () => {
   });
 
   it.each([
-    ["a network failure", apiError(0, "network_error")],
-    ["a failed fetch", new TypeError("Failed to fetch")],
-    ["a proxy error (502)", apiError(502, "backend_unavailable")],
-    ["a server error (500)", apiError(500)],
-    ["a service error (503)", apiError(503, "assistant_unavailable")],
+    ["a network error with no response", apiError(0, "network_error")],
     ["streaming switched off (404)", apiError(404, "streaming_disabled")],
     ["a missing route (404)", apiError(404)],
+    ["a route that does not take POST (405)", apiError(405)],
   ])(
-    "falls back to the plain POST after %s before any event",
+    "falls back to the plain POST after %s: the request never reached the assistant",
     async (_name, failure) => {
       const { fallback, transport } = setup(failure);
       const reply = await transport.send(INPUT);
@@ -145,9 +143,36 @@ describe("stream transport", () => {
     },
   );
 
+  it("falls back for a success response that is not an event stream", async () => {
+    const { fallback, transport } = setup(
+      eventResponse(["<html>"], { type: "text/html" }),
+    );
+    await expect(transport.send(INPUT)).resolves.toMatchObject({
+      message: "plain answer",
+    });
+    expect(fallback.send).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
-    ["an HTML page", eventResponse(["<html>"], { type: "text/html" })],
-    ["JSON", eventResponse(["{}"], { type: "application/json" })],
+    ["a bad gateway (502)", apiError(502, "backend_unavailable")],
+    ["a server error (500)", apiError(500)],
+    ["a service error (503)", apiError(503, "assistant_unavailable")],
+    ["a timeout (it may have been admitted)", apiError(0, "timeout")],
+    ["rate limited", apiError(429, "rate_limited")],
+    ["too many open streams", apiError(429, "too_many_streams")],
+    ["an unknown conversation", apiError(404, "conversation_not_found")],
+    ["an invalid message", apiError(422, "message_too_long")],
+    ["a CSRF failure", apiError(403, "csrf_failed")],
+  ])(
+    "does not repeat the request on POST after %s (it may already be charged)",
+    async (_name, failure) => {
+      const { fallback, transport } = setup(failure);
+      await expect(transport.send(INPUT)).rejects.toBe(failure);
+      expect(fallback.send).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
     [
       "a stream that ends before its first event",
       eventResponse([": keep-alive\n\n"]),
@@ -156,23 +181,32 @@ describe("stream transport", () => {
       "a first event that is malformed",
       eventResponse(["event: status\ndata: nope\n\n"]),
     ],
-  ])("falls back to the plain POST for %s", async (_name, response) => {
+    ["a connection that breaks while reading", brokenResponse()],
+  ])("fails without a fallback for %s", async (_name, response) => {
     const { fallback, transport } = setup(response);
-    await expect(transport.send(INPUT)).resolves.toMatchObject({
-      message: "plain answer",
-    });
-    expect(fallback.send).toHaveBeenCalledTimes(1);
+    await expect(transport.send(INPUT)).rejects.toBeInstanceOf(
+      StreamFailedError,
+    );
+    expect(fallback.send).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["rate limited", apiError(429, "rate_limited")],
-    ["an unknown conversation", apiError(404, "conversation_not_found")],
-    ["an invalid message", apiError(422, "message_too_long")],
-    ["a CSRF failure", apiError(403, "csrf_failed")],
-  ])("does not repeat the request on POST after %s", async (_name, failure) => {
-    const { fallback, transport } = setup(failure);
-    await expect(transport.send(INPUT)).rejects.toBe(failure);
-    expect(fallback.send).not.toHaveBeenCalled(); // the POST would only count against the limit
+  it("refuses an oversized chunk before it reaches the parser, and an over-long reply", async () => {
+    const huge = setup(eventResponse(["x".repeat(300 * 1024)]));
+    await expect(huge.transport.send(INPUT)).rejects.toBeInstanceOf(
+      StreamFailedError,
+    );
+    const long = setup(
+      eventResponse([
+        sse("message", { text: "a".repeat(1500) }),
+        sse("message", { text: "b".repeat(600) }),
+      ]),
+    );
+    const seen: StreamProgress[] = [];
+    await expect(
+      long.transport.send({ ...INPUT, onProgress: (p) => seen.push(p) }),
+    ).rejects.toBeInstanceOf(StreamFailedError);
+    expect(seen.at(-1)?.text.length).toBe(1500); // never beyond the server's maximum
+    expect(huge.fallback.send).not.toHaveBeenCalled();
   });
 
   it("stops quietly when the user aborts: no fallback, the connection is released", async () => {
