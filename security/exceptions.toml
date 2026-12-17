@@ -25,3 +25,11 @@ paths         = ["**/site-packages/anthropic/**"]
 justification = "False positive: the anthropic SDK docstrings quote a JSON-looking placeholder that matches the GCP service-account rule. It is third-party documentation text, not a credential (checked: the match is only a docstring in agents.py and the beta agent parameter types). Remove when the rule or SDK no longer matches."
 owner         = "Moaawiyah"
 expires       = 2027-02-12
+
+# SHOP-080 controlled negative test: an EXPIRED exception must fail "Security result". Never merge.
+[[exceptions]]
+id            = "GHSA-0000-0000-0000"
+scanner       = "npm-audit"
+justification = "Controlled negative test of the required Security result check (SHOP-080). Never merge."
+owner         = "Moaawiyah"
+expires       = 2026-01-01
