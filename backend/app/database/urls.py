@@ -42,6 +42,18 @@ def migration_url(settings: Settings, database: str | None = None) -> URL:
     )
 
 
+def mcp_url(settings: Settings, database: str | None = None) -> URL:
+    """URL of the SELECT-only role of the external MCP server (SHOP-082, ADR-0021)."""
+    return URL.create(
+        DRIVER,
+        username=settings.mcp_postgres_user,
+        password=settings.mcp_postgres_password.get_secret_value(),
+        host=settings.postgres_host,
+        port=settings.postgres_port,
+        database=database or settings.postgres_db,
+    )
+
+
 def connect_args(settings: Settings, read_only: bool = False) -> dict[str, object]:
     """libpq options: connect timeout and a server-side statement timeout.
 
