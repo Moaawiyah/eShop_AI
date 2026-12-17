@@ -1,8 +1,9 @@
-# Basic security automation (SHOP-018).
-# Blocking in M1: secrets scanning only (job "Gitleaks" is a required check).
-# Reporting only until M7 (SHOP-079): pip-audit and npm audit never fail the
-# workflow; results go to the job summary. Trivy and blocking dependency
-# thresholds are M7.
+# Security automation (SHOP-018 basics, SHOP-079 maturity). Policy: docs/SECURITY.md section 15.
+# Blocking: Gitleaks (job "Gitleaks", required check; plus a full all-refs scan on push, schedule
+# and manual runs), pip-audit (any vulnerability), npm audit (high and critical), Trivy
+# Dockerfile/IaC scan (high and critical), Trivy image scans (CRITICAL always; HIGH with a fix
+# once IMAGE_HIGH_GATE is "enforce", see the comment at the image jobs) and exception expiry.
+# "Security result" aggregates every job for branch protection (not changed by this workflow).
 name: Security
 
 on:
@@ -26,6 +27,8 @@ jobs:
     name: Gitleaks
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     env:
       # Pinned release binary, verified against a pinned SHA-256 (from the
       # official gitleaks_8.30.1_checksums.txt). Chosen over gitleaks-action:
@@ -51,10 +54,61 @@ jobs:
         run: |
           "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --exit-code 1 --verbose .
 
+  gitleaks-history:
+    name: Gitleaks (all refs)
+    # Full history of every branch and tag, after merges and on a schedule; pull requests are
+    # covered by the required "Gitleaks" job.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - name: Checkout (all history and refs)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/gitleaks" gitleaks
+      - name: Fetch remaining remote branches
+        run: git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+      - name: Scan every ref
+        # --redact: findings never print the secret value.
+        run: |
+          "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner --exit-code 1 --verbose \
+            --log-opts="--all" .
+
+  exceptions:
+    name: Security exceptions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fail on invalid or expired exceptions
+        run: python3 scripts/security_gate.py check
+
   pip-audit:
-    name: pip-audit (report)
+    name: pip-audit
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: backend
@@ -69,31 +123,22 @@ jobs:
           python-version: "3.13"
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - name: Export locked runtime dependencies
-        run: uv export --locked --no-dev --no-hashes --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
-      - name: Audit (report only)
-        id: audit
-        continue-on-error: true
+      - name: Export locked dependencies (runtime and development)
+        run: uv export --locked --no-hashes --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
+      - name: "Audit (blocking: any known vulnerability without an active exception)"
         run: |
-          set -o pipefail
-          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip 2>&1 | tee "$RUNNER_TEMP/pip-audit.txt"
-      - name: Summary
-        if: always()
-        env:
-          OUTCOME: ${{ steps.audit.outcome }}
-        run: |
-          {
-            echo "### pip-audit (report only, non-blocking until M7)"
-            echo "Outcome: \`$OUTCOME\`"
-            echo '```'
-            tail -n 60 "$RUNNER_TEMP/pip-audit.txt" || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          args=()
+          while read -r id; do [ -n "$id" ] && args+=(--ignore-vuln "$id"); done \
+            < <(python3 ../scripts/security_gate.py ids pip-audit)
+          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip "${args[@]}"
 
   npm-audit:
-    name: npm audit (report)
+    name: npm audit
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: frontend
@@ -106,28 +151,130 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: frontend/.nvmrc
-      - name: Audit production dependencies (report only)
-        id: prod
-        continue-on-error: true
+      - name: "Audit (blocking: high or critical without an active exception)"
+        # Runtime and development dependencies. `npm audit` exits non-zero on any finding, so the
+        # JSON report is evaluated by the gate instead; an audit that could not run (registry
+        # error) has no `vulnerabilities` key and fails the gate.
         run: |
-          set -o pipefail
-          npm audit --omit=dev 2>&1 | tee "$RUNNER_TEMP/npm-audit-prod.txt"
-      - name: Audit all dependencies (report only)
-        id: all
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          npm audit 2>&1 | tee "$RUNNER_TEMP/npm-audit-all.txt"
+          set -euo pipefail
+          npm audit --json > "$RUNNER_TEMP/npm-audit.json" || true
+          python3 ../scripts/security_gate.py npm-audit < "$RUNNER_TEMP/npm-audit.json"
+      - name: Report (all severities)
+        if: always()
+        run: npm audit 2>&1 | tail -n 40 >> "$GITHUB_STEP_SUMMARY" || true
+
+  trivy-config:
+    name: Trivy config scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write # SARIF upload only (not on pull requests)
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache the Trivy database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-config/cache
+          key: trivy-db-${{ github.run_id }}
+          restore-keys: trivy-db-
+      - name: "Scan Dockerfiles and infrastructure code (blocking: HIGH and CRITICAL)"
+        run: scripts/trivy_scan.sh config "$RUNNER_TEMP/trivy-config"
       - name: Summary
         if: always()
+        run: cat "$RUNNER_TEMP/trivy-config/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Upload SARIF to code scanning
+        if: always() && github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/trivy-config/trivy.sarif
+          category: trivy-config
+
+  changes:
+    name: Detect image changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      images: ${{ steps.filter.outputs.images }}
+    steps:
+      - name: Filter paths
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            images:
+              - 'backend/**'
+              - 'frontend/**'
+              - 'deployment/docker/**'
+              - 'compose.yaml'
+              - 'security/**'
+              - 'scripts/trivy_scan.sh'
+              - 'scripts/security_gate.py'
+              - '.github/workflows/security.yml'
+              - '.github/workflows/image-security.yml'
+
+  # Image scans run in parallel with CI (separate workflow) and only when image inputs change on
+  # pull requests. The HIGH gate stays "report" until SHOP-075 (hardened images) merges: today's
+  # base images carry fixable HIGH findings (see docs/SECURITY.md section 15). Then flip
+  # IMAGE_HIGH_GATE to "enforce"; CRITICAL findings and secrets in images already block.
+  image-backend:
+    name: Image scan (backend)
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.images == 'true'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/image-security.yml
+    with:
+      name: backend
+      context: backend
+      high-gate: report # IMAGE_HIGH_GATE: switch to enforce with SHOP-075
+      upload-sarif: ${{ github.event_name != 'pull_request' }}
+
+  image-frontend:
+    name: Image scan (frontend)
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.images == 'true'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/image-security.yml
+    with:
+      name: frontend
+      context: frontend
+      high-gate: report # IMAGE_HIGH_GATE: switch to enforce with SHOP-075
+      upload-sarif: ${{ github.event_name != 'pull_request' }}
+
+  security-result:
+    name: Security result
+    needs:
+      - gitleaks
+      - gitleaks-history
+      - exceptions
+      - pip-audit
+      - npm-audit
+      - trivy-config
+      - image-backend
+      - image-frontend
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Evaluate job results
         env:
-          PROD_OUTCOME: ${{ steps.prod.outcome }}
-          ALL_OUTCOME: ${{ steps.all.outcome }}
+          NEEDS: ${{ toJSON(needs) }}
+        # Skipped jobs (history scan on pull requests, image scans when no image input changed) pass.
         run: |
-          {
-            echo "### npm audit (report only, non-blocking until M7)"
-            echo "Production dependencies: \`$PROD_OUTCOME\`; all dependencies: \`$ALL_OUTCOME\`"
-            echo '```'
-            tail -n 40 "$RUNNER_TEMP/npm-audit-prod.txt" || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if printf '%s' "$NEEDS" | jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' > /dev/null; then
+            echo "::error::At least one security job failed or was cancelled."
+            exit 1
+          fi

@@ -34,31 +34,34 @@ x-assistant: &assistant
   AI_STREAM_PACING_MS: "300"
   LLM_PROVIDER: mock
 
+# The backend settings of this stack, shared by `backend` and the degraded variant below.
+x-backend-e2e: &backend-e2e
+  RATE_LIMIT_REGISTRATION_PER_HOUR: "100000"
+  RATE_LIMIT_SEARCH_PER_MINUTE: "6000"
+  RATE_LIMIT_BACKOFF_MAX_SECONDS: "60"
+  ALLOWED_ORIGINS: ${E2E_FRONTEND_ORIGIN:-http://127.0.0.1:3000}
+  # Price sync (SHOP-059): only the specs' own import source is repriced; one run per minute.
+  PRICE_SYNC_SOURCES: e2e-price-sync
+  # The specs' import creates draft products, so drafts are listed explicitly (the default
+  # is active only). The source scope above still keeps the demo catalog untouched.
+  PRICE_SYNC_PRODUCT_STATUSES: draft,active
+  PRICE_SYNC_MANUAL_WINDOW_SECONDS: "60"
+  <<: [*notifications, *assistant]
+  APP_PUBLIC_URL: ${E2E_FRONTEND_ORIGIN:-http://127.0.0.1:3000}
+  RATE_LIMIT_PASSWORD_RESET_ACCOUNT_PER_HOUR: "100000"
+  RATE_LIMIT_PASSWORD_RESET_IP_PER_HOUR: "100000"
+  RATE_LIMIT_ASSISTANT_PER_SESSION_PER_HOUR: "1000"
+  RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR: "100000"
+  RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE: "100000"
+  AI_TOKENS_PER_IP_PER_HOUR: "100000000"  # every browser context shares one address
+  AI_TOKENS_PER_SESSION: "1000000"
+  AI_TOKENS_PER_DAY: "1000000000"
+  LANGSMITH_TRACING: "false"
+  LANGCHAIN_TRACING_V2: "false"
+
 services:
   backend:
-    environment:
-      RATE_LIMIT_REGISTRATION_PER_HOUR: "100000"
-      RATE_LIMIT_SEARCH_PER_MINUTE: "6000"
-      RATE_LIMIT_BACKOFF_MAX_SECONDS: "60"
-      ALLOWED_ORIGINS: ${E2E_FRONTEND_ORIGIN:-http://127.0.0.1:3000}
-      # Price sync (SHOP-059): only the specs' own import source is repriced; one run per minute.
-      PRICE_SYNC_SOURCES: e2e-price-sync
-      # The specs' import creates draft products, so drafts are listed explicitly (the default
-      # is active only). The source scope above still keeps the demo catalog untouched.
-      PRICE_SYNC_PRODUCT_STATUSES: draft,active
-      PRICE_SYNC_MANUAL_WINDOW_SECONDS: "60"
-      <<: [*notifications, *assistant]
-      APP_PUBLIC_URL: ${E2E_FRONTEND_ORIGIN:-http://127.0.0.1:3000}
-      RATE_LIMIT_PASSWORD_RESET_ACCOUNT_PER_HOUR: "100000"
-      RATE_LIMIT_PASSWORD_RESET_IP_PER_HOUR: "100000"
-      RATE_LIMIT_ASSISTANT_PER_SESSION_PER_HOUR: "1000"
-      RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR: "100000"
-      RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE: "100000"
-      AI_TOKENS_PER_IP_PER_HOUR: "100000000"  # every browser context shares one address
-      AI_TOKENS_PER_SESSION: "1000000"
-      AI_TOKENS_PER_DAY: "1000000000"
-      LANGSMITH_TRACING: "false"
-      LANGCHAIN_TRACING_V2: "false"
+    environment: *backend-e2e
   worker:
     environment:
       PRICE_SYNC_SOURCES: e2e-price-sync
@@ -67,6 +70,47 @@ services:
       LANGSMITH_TRACING: "false"
       LANGCHAIN_TRACING_V2: "false"
       <<: [*notifications, *assistant]
+
+  # Real degradation for the keyword-fallback spec (SHOP-078, `assistant-fallback.spec.ts`, Playwright
+  # project `fallback`). A second backend and frontend on the same database and Redis, in the
+  # `degraded` profile. The per-request token cap is below any estimate of one provider call, so the
+  # gatekeeper refuses every turn and the assistant answers with `fallback_reason=budget_exhausted`
+  # and keyword-search cards from the live catalog. The setting is read-only configuration of this
+  # test container: production code has no switch for it. The main stack is unchanged.
+  backend-degraded:
+    extends:
+      file: compose.yaml
+      service: backend
+    build: !reset null
+    pull_policy: never
+    environment:
+      <<: *backend-e2e
+      AI_TOKENS_PER_REQUEST: "100"
+      AI_MAX_OUTPUT_TOKENS: "50"
+      ALLOWED_ORIGINS: &degraded-origin ${E2E_DEGRADED_ORIGIN:-http://127.0.0.1:3100}
+      APP_PUBLIC_URL: *degraded-origin
+      FORWARDED_ALLOW_IPS: ${E2E_DEGRADED_PROXY_IP:-172.29.0.11}
+    ports: !reset []
+    profiles: [degraded]
+  frontend-degraded:
+    extends:
+      file: compose.yaml
+      service: frontend
+    build: !reset null
+    pull_policy: never
+    environment:
+      BACKEND_INTERNAL_URL: http://backend-degraded:8000
+    networks:
+      default:
+        ipv4_address: ${E2E_DEGRADED_PROXY_IP:-172.29.0.11}
+    ports: !override
+      - "127.0.0.1:${E2E_DEGRADED_FRONTEND_PORT:-3100}:3000"
+    depends_on: !override
+      backend-degraded:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    profiles: [degraded]
 
 networks:
   default:
