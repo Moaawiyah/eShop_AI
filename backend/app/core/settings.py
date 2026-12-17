@@ -70,6 +70,7 @@ class Settings(
         env_file_encoding="utf-8",
         extra="ignore",  # the shared .env also holds frontend and later-milestone keys
         frozen=True,
+        hide_input_in_errors=True,  # a rejected secret (AI_KEY_SALT, keys) is never echoed
     )
 
     app_env: Environment = "development"
@@ -168,9 +169,28 @@ class Settings(
             real_cents_per_day=self.ai_real_provider_cents_per_day,
             price_input_cents=self.llm_price_input_cents_per_mtok,
             price_output_cents=self.llm_price_output_cents_per_mtok,
+            privacy_strict=self.ai_privacy_strict,
         )
         if missing:
             raise ValueError("LLM_PROVIDER=anthropic requires: " + "; ".join(missing))
+        return self
+
+    @model_validator(mode="after")
+    def _key_salt_where_assistant_runs(self) -> Settings:
+        """SHOP-082: the HMAC secret behind every assistant identity key must be configured
+        wherever the assistant is on (outside tests) and in every shared environment, where
+        a per-process key would give each worker its own counters."""
+        if self.ai_key_salt.get_secret_value():
+            return self
+        needed = self.app_env in SHARED_ENVIRONMENTS or (
+            self.feature_ai_assistant and self.app_env != "test"
+        )
+        if needed:
+            raise ValueError(
+                "AI_KEY_SALT must be set (at least 32 random bytes) when the assistant is on "
+                "outside tests and in staging and production; generate one with "
+                'python3 -c "import secrets; print(secrets.token_urlsafe(48))"'
+            )
         return self
 
     @model_validator(mode="after")

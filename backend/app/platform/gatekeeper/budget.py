@@ -20,7 +20,8 @@ from app.platform.gatekeeper.quota import NO_LIMIT, spend_day_key, spend_month_k
 # Reserves tokens and (for real providers) cents in one script, so parallel reservations
 # cannot exceed any budget and a denial consumes nothing. KEYS: day tokens, daily spend and
 # monthly spend (the Gatekeeper spending counters), then the optional session tokens and the
-# optional per-client-address hourly tokens (ARGV 8: has session key, 9: address cap, 10: its TTL).
+# optional per-client-address hourly tokens (ARGV 8: has session key, 9: address cap, 10: its TTL),
+# then the optional per-turn tokens (ARGV 11: turn cap, 0 = none; 12: its TTL).
 RESERVE_SCRIPT = """
 local est, cents = tonumber(ARGV[1]), tonumber(ARGV[5])
 local day = tonumber(redis.call('GET', KEYS[1]) or '0')
@@ -35,9 +36,11 @@ if cents > 0 then
   end
 end
 local has_session, ip_cap = tonumber(ARGV[8]), tonumber(ARGV[9])
-local next_key, session_key, ip_key = 4, nil, nil
+local turn_cap = tonumber(ARGV[11])
+local next_key, session_key, ip_key, turn_key = 4, nil, nil, nil
 if has_session == 1 then session_key = KEYS[next_key]; next_key = next_key + 1 end
-if ip_cap > 0 then ip_key = KEYS[next_key] end
+if ip_cap > 0 then ip_key = KEYS[next_key]; next_key = next_key + 1 end
+if turn_cap > 0 then turn_key = KEYS[next_key] end
 if session_key then
   local sess = tonumber(redis.call('GET', session_key) or '0')
   if sess + est > tonumber(ARGV[2]) then return 1 end
@@ -45,6 +48,10 @@ end
 if ip_key then
   local used = tonumber(redis.call('GET', ip_key) or '0')
   if used + est > ip_cap then return 5 end
+end
+if turn_key then
+  local turn = tonumber(redis.call('GET', turn_key) or '0')
+  if turn + est > turn_cap then return 6 end
 end
 if session_key then
   redis.call('INCRBY', session_key, est)
@@ -55,6 +62,10 @@ end
 if ip_key then
   redis.call('INCRBY', ip_key, est)
   if redis.call('TTL', ip_key) < 0 then redis.call('EXPIRE', ip_key, tonumber(ARGV[10])) end
+end
+if turn_key then
+  redis.call('INCRBY', turn_key, est)
+  if redis.call('TTL', turn_key) < 0 then redis.call('EXPIRE', turn_key, tonumber(ARGV[12])) end
 end
 redis.call('INCRBY', KEYS[1], est)
 if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], 172800) end
@@ -89,12 +100,16 @@ REQUEST_OVER, SESSION_OVER, DAY_OVER = (
     "token_budget_day",
 )
 IP_OVER = "token_budget_ip"  # AI_TOKENS_PER_IP_PER_HOUR
+TURN_OVER = "token_budget_turn"  # AI_TOKENS_PER_TURN (all calls of one turn together)
+TURN_TTL_SECONDS = 900  # a turn lasts at most a few minutes; the counter is garbage after that
 SPEND_OVER = "spend_budget_day"
 SPEND_MONTH_OVER = "spend_budget_month"
 REAL_PROVIDER_OFF = "token_budget_real_provider_off"  # AI_REAL_PROVIDER_TOKENS_PER_DAY=0
 REAL_SPEND_OFF = "spend_budget_real_provider_off"  # AI_REAL_PROVIDER_CENTS_PER_DAY=0
 PRICE_UNKNOWN = "spend_price_unknown"  # LLM_PRICE_* not set for a real provider
-NO_RETRY_REASONS = frozenset({REQUEST_OVER, REAL_PROVIDER_OFF, REAL_SPEND_OFF, PRICE_UNKNOWN})
+NO_RETRY_REASONS = frozenset(
+    {REQUEST_OVER, TURN_OVER, REAL_PROVIDER_OFF, REAL_SPEND_OFF, PRICE_UNKNOWN}
+)
 # Providers on the normal AI budgets; every other provider name is a real provider and is
 # also capped by `real_provider_per_day` (ADR-0020). "llm" is the default scope label.
 MOCK_PROVIDERS = frozenset({"mock", "llm"})
@@ -112,6 +127,9 @@ class TokenScope:
     session_id: str | None = None
     # Opaque key of the client address (an IPv6 /64 prefix counts as one address), hashed here.
     client_key: str | None = None
+    # Opaque random ID of one assistant turn: every provider call of the turn reserves against
+    # the same `per_turn` counter (SHOP-082). None: no per-turn cap.
+    turn_id: str | None = None
 
 
 class TokenBudget:
@@ -133,7 +151,13 @@ class TokenBudget:
         if self._uses_address(scope):
             digest = hashlib.sha256(str(scope.client_key).encode()).hexdigest()[:32]
             keys.append(redis_key("gk", "ai", scope.provider, "ip", digest))
+        if self._uses_turn(scope):
+            digest = hashlib.sha256(str(scope.turn_id).encode()).hexdigest()[:32]
+            keys.append(redis_key("gk", "ai", scope.provider, "turn", digest))
         return keys
+
+    def _uses_turn(self, scope: TokenScope) -> bool:
+        return self.limits.per_turn > 0 and scope.turn_id is not None
 
     def _uses_address(self, scope: TokenScope) -> bool:
         return self.limits.per_ip_per_hour > 0 and scope.client_key is not None
@@ -174,7 +198,8 @@ class TokenBudget:
                 args=[estimated, self.limits.per_session, per_day, SESSION_TTL_SECONDS, cents,
                       cents_cap, month_cap, int(scope.session_id is not None),
                       self.limits.per_ip_per_hour if self._uses_address(scope) else 0,
-                      IP_WINDOW_SECONDS],
+                      IP_WINDOW_SECONDS,
+                      self.limits.per_turn if self._uses_turn(scope) else 0, TURN_TTL_SECONDS],
             )
         )  # fmt: skip
         return {
@@ -184,6 +209,7 @@ class TokenBudget:
             3: SPEND_OVER,
             4: SPEND_MONTH_OVER,
             5: IP_OVER,
+            6: TURN_OVER,
         }[result]
 
     async def settle(

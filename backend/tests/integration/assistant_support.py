@@ -15,6 +15,7 @@ from app.integrations.llm.gatekept import GatekeptLlm
 from app.integrations.llm.mock import MockLlm, ScriptedMockLlm
 from app.integrations.llm.models import LlmRequest
 from app.integrations.llm.port import LlmProvider
+from app.modules.ai.requester import Requester
 from tests.integration.auth_support import CsrfClient, FakeClock, running_app
 
 MESSAGES = "/api/v1/assistant/messages"
@@ -115,6 +116,11 @@ def observe(app: FastAPI) -> list[Any]:
     return metas
 
 
+def requester_of(app: FastAPI, session: str, ip: str, user_id: int | None = None) -> Requester:
+    """The `Requester` the app derives for this session hash and address (keyed by its salt)."""
+    return Requester.of(session, ip, user_id, app.state.assistant.hasher)
+
+
 def second_client(app: FastAPI, ip: str = "10.9.8.7") -> CsrfClient:
     """Another browser: its own cookie jar (so its own session) from address `ip`."""
     transport = httpx.ASGITransport(app=app, client=(ip, 4321))
@@ -130,6 +136,7 @@ __all__ = [
     "assistant_app",
     "observe",
     "prompt_text",
+    "requester_of",
     "second_client",
     "use_port",
 ]

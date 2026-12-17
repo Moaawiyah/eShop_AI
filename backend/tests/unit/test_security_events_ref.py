@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import secrets
 
 import pytest
 
@@ -18,20 +19,21 @@ def _use_key(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
 
 
 def test_same_email_same_key_gives_the_same_ref(monkeypatch: pytest.MonkeyPatch) -> None:
-    _use_key(monkeypatch, "a" * 40)
+    _use_key(monkeypatch, secrets.token_hex(32))
     assert account_ref(EMAIL) == account_ref(EMAIL)
     assert account_ref(EMAIL) != account_ref("other@example.test")
 
 
 def test_another_key_gives_another_ref(monkeypatch: pytest.MonkeyPatch) -> None:
-    _use_key(monkeypatch, "a" * 40)
+    key_a = secrets.token_hex(32)
+    _use_key(monkeypatch, key_a)
     first = account_ref(EMAIL)
-    _use_key(monkeypatch, "b" * 40)
+    _use_key(monkeypatch, secrets.token_hex(32))
     assert account_ref(EMAIL) != first
 
 
 def test_ref_keeps_its_length_and_hides_the_email(monkeypatch: pytest.MonkeyPatch) -> None:
-    _use_key(monkeypatch, "a" * 40)
+    _use_key(monkeypatch, secrets.token_hex(32))
     ref = account_ref(EMAIL)
     assert len(ref) == REF_LENGTH == 12
     assert "shopper" not in ref
@@ -39,7 +41,7 @@ def test_ref_keeps_its_length_and_hides_the_email(monkeypatch: pytest.MonkeyPatc
 
 
 def test_ref_is_not_the_unkeyed_hash(monkeypatch: pytest.MonkeyPatch) -> None:
-    _use_key(monkeypatch, "a" * 40)
+    _use_key(monkeypatch, secrets.token_hex(32))
     assert account_ref(EMAIL) != hashlib.sha256(EMAIL.encode()).hexdigest()[:REF_LENGTH]
 
 

@@ -28,6 +28,9 @@ x-notifications: &notifications
 x-assistant: &assistant
   FEATURE_AI_ASSISTANT: "true"
   FEATURE_AI_ASSISTANT_STREAMING: "true"
+  # HMAC secret of the assistant's Redis keys (SHOP-082): generate a throwaway one into the env file
+  # (docs/DEVELOPMENT.md 10.4; the CI job does it at run time). Compose refuses to start without it.
+  AI_KEY_SALT: ${AI_KEY_SALT:?generate a throwaway salt into the env file (docs/DEVELOPMENT.md 10.4)}
   AI_STREAM_PACING_MS: "300"
   LLM_PROVIDER: mock
 
