@@ -65,14 +65,15 @@ from imports and is therefore untrusted.
      process holds its own database credentials in its environment only, with
      the least-privilege application role.
    - **Configuration example** for a compatible local MCP client (values are
-     placeholders; the module path is implemented in SHOP-073):
+     placeholders; implemented in SHOP-073 as `app.mcp_server`, which also needs the client's
+     `ESHOP_MCP_CLIENT_TOKEN`, see `docs/mcp/README.md`):
 
      ```json
      {
        "mcpServers": {
          "eshop-catalog": {
            "command": "uv",
-           "args": ["run", "--directory", "backend", "python", "-m", "app.integrations.mcp.stdio"],
+           "args": ["run", "--directory", "backend", "python", "-m", "app.mcp_server"],
            "env": {
              "APP_ENV": "local",
              "FEATURE_EXTERNAL_MCP": "true",

@@ -744,7 +744,7 @@ Each milestone adds its own criteria below.
 | SHOP-070 | AI telemetry: provider, model, tokens, latency, outcome (no content) | MVP | High | 1 | SHOP-067 | Done (PR #114) |
 | SHOP-071 | Streaming assistant responses | ADV | Medium | 1.5 | SHOP-068 | Not started |
 | SHOP-072 | Semantic retrieval with embeddings (ADR required) | ADV | Low | 4 | SHOP-067 | Not started |
-| SHOP-073 | External MCP client access to public catalog tools | ADV | Low | 2 | SHOP-066 | Not started |
+| SHOP-073 | External MCP client access to public catalog tools | ADV | Low | 2 | SHOP-066 | In review |
 | SHOP-074 | Real-provider evaluation run (requires paid API approval) | ADV | Low | 1 | SHOP-069 | Out of scope (requires paid API approval) |
 
 - **Deliverables:** `backend/app/modules/ai/`, MCP tools, assistant UI,

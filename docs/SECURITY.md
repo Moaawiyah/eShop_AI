@@ -587,8 +587,9 @@ Implementation notes (SHOP-033):
 
 ## 12. MCP Tool Authorization
 
-**Status: Implemented** (SHOP-066: registry and five catalog tools, in-process).
-External exposure is stdio-only and optional (SHOP-073, ADR-0021); HTTP is deferred.
+**Status: Implemented** (SHOP-066: registry and five catalog tools, in-process; SHOP-073: optional
+local stdio server). External exposure is stdio-only (ADR-0021); HTTP is deferred and the server
+must never be exposed to the public internet.
 
 - Tools are read-only and listed in PRD section 10.3; each assistant has
   an explicit allow-list.
@@ -607,6 +608,17 @@ External exposure is stdio-only and optional (SHOP-073, ADR-0021); HTTP is defer
 - Tools never expose database credentials, raw SQL, shell access or write
   operations (FR-AI-021).
 - Denied tool calls are logged as security events (NFR-SEC-019).
+- External MCP access (SHOP-073, [mcp/README.md](mcp/README.md)): off unless
+  `FEATURE_EXTERNAL_MCP=true` in `APP_ENV=development`; stdio only (no listener, the process
+  boundary is the transport boundary); `MCP_ACCESS_TOKEN` (at least 32 characters, environment
+  only) must equal the client's `ESHOP_MCP_CLIENT_TOKEN` (`hmac.compare_digest`), and start-up
+  refusals never print a value; the caller kind `external_mcp` holds the public scope only with a
+  fixed allow-list of the five catalog tools, authorized on every call; a per-process token
+  bucket (`MCP_EXTERNAL_CALLS_PER_MINUTE`) returns `rate_limited`; each call is audited (tool,
+  caller kind, outcome, latency) without arguments or results and logged to stderr. The process
+  uses the application database role from its own environment; tool output remains untrusted
+  data for the connected client. Residual risk: the token is a launch guard, not a user
+  credential, and both copies sit in the local client configuration.
 - The DevOps assistant (ADV) only drafts reports and Jira incidents;
   submission and any remediation require explicit human approval and are
   audited (FR-OPSAI-005 to FR-OPSAI-007).
