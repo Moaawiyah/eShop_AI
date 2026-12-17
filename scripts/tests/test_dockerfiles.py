@@ -60,6 +60,16 @@ class DockerfileHardeningTests(unittest.TestCase):
             for line in runtime:
                 self.assertNotRegex(line, r"apt-get install|apk add|pip install|npm (ci|install)", path)
 
+    def test_run_steps_do_not_swallow_failures(self) -> None:
+        """A bare `|| true` after an `&&` chain makes the whole chain optional (fails open)."""
+        for path in DOCKERFILES:
+            for line in instructions(path):
+                if not line.startswith("RUN "):
+                    continue
+                self.assertNotRegex(line, r"\|\|", f"{path}: `||` in a RUN step: {line}")
+                if ";" in line.replace("&&", ""):
+                    self.assertRegex(line, r"^RUN (--\S+ )*set -[a-z]*e", f"{path}: `;` needs set -e: {line}")
+
 
 if __name__ == "__main__":
     unittest.main()
