@@ -743,8 +743,8 @@ Each milestone adds its own criteria below.
 | SHOP-069 | AI evaluation suite (≥ 30 queries) and prompt-injection suite (≥ 20 cases) in CI | MVP | Highest | 3 | SHOP-067 | Done (PR #115) |
 | SHOP-070 | AI telemetry: provider, model, tokens, latency, outcome (no content) | MVP | High | 1 | SHOP-067 | Done (PR #114) |
 | SHOP-071 | Streaming assistant responses | ADV | Medium | 1.5 | SHOP-068 | In review |
-| SHOP-072 | Semantic retrieval with embeddings (ADR required) | ADV | Low | 4 | SHOP-067 | Not started |
-| SHOP-073 | External MCP client access to public catalog tools | ADV | Low | 2 | SHOP-066 | Not started |
+| SHOP-072 | Semantic retrieval with embeddings (ADR required) | ADV | Low | 4 | SHOP-067 | Deferred — evidence in ADR-0023 (PR #118) |
+| SHOP-073 | External MCP client access to public catalog tools | ADV | Low | 2 | SHOP-066 | Done (PR #117) |
 | SHOP-074 | Real-provider evaluation run (requires paid API approval) | ADV | Low | 1 | SHOP-069 | Out of scope (requires paid API approval) |
 
 - **Deliverables:** `backend/app/modules/ai/`, MCP tools, assistant UI,

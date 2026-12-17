@@ -22,15 +22,18 @@ from app.integrations.mcp.errors import (
     ToolInputError,
     ToolNotAllowedError,
     ToolOutputError,
+    ToolRateLimitedError,
     ToolTimeoutError,
     UnknownToolError,
 )
+from app.integrations.mcp.ratelimit import CallRateLimiter
 from app.integrations.mcp.registry import ToolRegistry, ToolResult, TurnCounter
 from app.integrations.mcp.sanitize import sanitize_text
 from app.integrations.mcp.spec import ToolSpec
 
 __all__ = [
     "AuditRecord",
+    "CallRateLimiter",
     "Caller",
     "CallerKind",
     "InsufficientScopeError",
@@ -44,6 +47,7 @@ __all__ = [
     "ToolInputError",
     "ToolNotAllowedError",
     "ToolOutputError",
+    "ToolRateLimitedError",
     "ToolRegistry",
     "ToolResult",
     "ToolSpec",

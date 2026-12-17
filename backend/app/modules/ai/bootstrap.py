@@ -15,14 +15,20 @@ from app.modules.catalog.listing import ProductListing
 from app.modules.inventory import InventoryService
 
 SHOPPING_ASSISTANT = "shopping_assistant"
+EXTERNAL_MCP_ASSISTANT = "external_mcp"  # the local stdio MCP server (SHOP-073)
 
 
-def build_tool_registry(session: AsyncSession, audit: ToolAuditLog | None = None) -> ToolRegistry:
-    """A registry with the five public catalog tools, allow-listed for the shopping assistant.
+def build_tool_registry(
+    session: AsyncSession,
+    audit: ToolAuditLog | None = None,
+    assistant: str = SHOPPING_ASSISTANT,
+) -> ToolRegistry:
+    """A registry with the five public catalog tools, allow-listed for `assistant` (the shopping
+    assistant, or `EXTERNAL_MCP_ASSISTANT` for the stdio server: the same five, nothing else).
     `audit` is the application-wide log (`app.state.tool_audit`) so tests see every call."""
     registry = ToolRegistry(audit)
     register_catalog_tools(
         registry, CatalogService(session), InventoryService(session), ProductListing(session)
     )
-    registry.allow(SHOPPING_ASSISTANT, CATALOG_TOOL_NAMES)
+    registry.allow(assistant, CATALOG_TOOL_NAMES)
     return registry

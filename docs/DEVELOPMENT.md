@@ -278,6 +278,12 @@ omitting `cents`) and denies a real provider whose prices are not both set (`spe
 outbound and AI calls are denied (fail closed). Callers handle a denial with
 `apply_fallback(denied.fallback, {FallbackKind.CACHED: ...})`.
 
+External MCP settings (SHOP-073, default off; guide in [mcp/README.md](mcp/README.md)):
+`FEATURE_EXTERNAL_MCP` (false), `MCP_ACCESS_TOKEN` (empty; at least 32 characters when the
+feature is on) and `MCP_EXTERNAL_CALLS_PER_MINUTE` (60, 1 to 600). The client side
+`ESHOP_MCP_CLIENT_TOKEN` is read from the process environment only. Start the server with
+`cd backend && uv run python -m app.mcp_server`.
+
 AI settings (SHOP-065, ADR-0020; all validated at start-up, defaults are safe): `LLM_PROVIDER`
 (`mock` default | `anthropic`), `LLM_MODEL` (exact ID, default `claude-opus-5-5`, no date suffix),
 `LLM_API_KEY` (optional secret, never logged), `LLM_EFFORT` (`low` default), `AI_REQUEST_TIMEOUT_SECONDS`

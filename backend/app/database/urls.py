@@ -42,9 +42,11 @@ def migration_url(settings: Settings, database: str | None = None) -> URL:
     )
 
 
-def connect_args(settings: Settings) -> dict[str, object]:
-    """libpq options: connect timeout and a server-side statement timeout."""
-    return {
-        "connect_timeout": settings.database_connect_timeout_seconds,
-        "options": f"-c statement_timeout={settings.database_statement_timeout_ms}",
-    }
+def connect_args(settings: Settings, read_only: bool = False) -> dict[str, object]:
+    """libpq options: connect timeout and a server-side statement timeout.
+
+    `read_only` makes every transaction read-only by default (the external MCP process only)."""
+    options = f"-c statement_timeout={settings.database_statement_timeout_ms}"
+    if read_only:
+        options += " -c default_transaction_read_only=on"
+    return {"connect_timeout": settings.database_connect_timeout_seconds, "options": options}

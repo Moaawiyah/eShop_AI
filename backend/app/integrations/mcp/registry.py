@@ -8,9 +8,10 @@ the application calls `call` deterministically.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import BaseModel, ValidationError
 
@@ -26,6 +27,7 @@ from app.integrations.mcp.errors import (
     ToolInputError,
     ToolNotAllowedError,
     ToolOutputError,
+    ToolRateLimitedError,
     ToolTimeoutError,
     UnknownToolError,
 )
@@ -33,6 +35,12 @@ from app.integrations.mcp.limits import check_size, clean_value
 from app.integrations.mcp.spec import ToolSpec
 
 UNREGISTERED = "unregistered"
+
+
+class CallBudget(Protocol):
+    """Anything that can refuse a call attempt before it is authorized (turn cap, rate limit)."""
+
+    def consume(self) -> None: ...
 
 
 class TurnCounter:
@@ -90,11 +98,12 @@ class ToolRegistry:
         name: str,
         arguments: Mapping[str, Any],
         *,
-        turn: TurnCounter | None = None,
+        turn: CallBudget | None = None,
     ) -> ToolResult:
         spec = self._tools.get(name) if isinstance(name, str) else None
         label = spec.name if spec else UNREGISTERED
         kind = caller.kind if isinstance(caller, Caller) else None
+        started = time.monotonic()
         try:
             if turn is not None:
                 turn.consume()
@@ -109,9 +118,9 @@ class ToolRegistry:
                     caller_kind=kind.value if kind else None,
                 )
             outcome = _OUTCOMES.get(type(error), Outcome.FAILED)
-            self.audit.record(AuditRecord(assistant[:60], label, kind, outcome))
+            self.audit.record(AuditRecord(assistant[:60], label, kind, outcome, _ms(started)))
             raise
-        self.audit.record(AuditRecord(assistant[:60], label, kind, Outcome.OK))
+        self.audit.record(AuditRecord(assistant[:60], label, kind, Outcome.OK, _ms(started)))
         return result
 
     def _authorize(
@@ -160,11 +169,16 @@ class ToolRegistry:
         return ToolResult(spec.name, output, data)
 
 
+def _ms(started: float) -> float:
+    return round((time.monotonic() - started) * 1000, 2)
+
+
 _OUTCOMES: dict[type[ToolError], Outcome] = {
     UnknownToolError: Outcome.DENIED_UNKNOWN,
     ToolNotAllowedError: Outcome.DENIED_NOT_ALLOWED,
     InsufficientScopeError: Outcome.DENIED_SCOPE,
     ToolCallLimitError: Outcome.LIMIT,
+    ToolRateLimitedError: Outcome.RATE_LIMITED,
     ToolInputError: Outcome.INVALID_INPUT,
     ToolTimeoutError: Outcome.TIMEOUT,
     ToolOutputError: Outcome.INVALID_OUTPUT,

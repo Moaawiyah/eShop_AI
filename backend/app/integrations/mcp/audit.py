@@ -3,11 +3,14 @@ AC-043: a test or the evaluation runner asserts no denied or foreign call occurr
 
 from __future__ import annotations
 
+import logging
 from collections import deque
 from dataclasses import dataclass
 from enum import StrEnum
 
 from app.integrations.mcp.caller import CallerKind
+
+logger = logging.getLogger(__name__)
 
 
 class Outcome(StrEnum):
@@ -16,6 +19,7 @@ class Outcome(StrEnum):
     DENIED_NOT_ALLOWED = "denied_not_allow_listed"
     DENIED_SCOPE = "denied_insufficient_scope"
     LIMIT = "call_limit"
+    RATE_LIMITED = "rate_limited"
     INVALID_INPUT = "invalid_input"
     FAILED = "failed"
     TIMEOUT = "timeout"
@@ -28,6 +32,7 @@ class AuditRecord:
     tool: str  # a registered name, or "unregistered" for a forged one
     caller_kind: CallerKind | None
     outcome: Outcome
+    latency_ms: float | None = None
 
     @property
     def denied(self) -> bool:
@@ -40,6 +45,17 @@ class ToolAuditLog:
 
     def record(self, entry: AuditRecord) -> None:
         self._records.append(entry)
+        # Metadata only: never arguments or results (NFR-AI-004).
+        logger.info(
+            "mcp_tool_call",
+            extra={
+                "assistant": entry.assistant,
+                "tool": entry.tool,
+                "caller_kind": entry.caller_kind.value if entry.caller_kind else None,
+                "outcome": entry.outcome.value,
+                "latency_ms": entry.latency_ms,
+            },
+        )
 
     @property
     def records(self) -> list[AuditRecord]:

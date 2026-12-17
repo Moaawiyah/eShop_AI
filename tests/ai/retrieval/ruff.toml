@@ -1,0 +1,9 @@
+# Offline benchmark tooling, not production code and not run in CI.
+extend = "../ruff.toml"
+
+[lint.per-file-ignores]
+# T201: command-line scripts print results. S608: SQL fragments are constants and the only
+# interpolated name is a scratch table the script itself creates. S311: seeded benchmark RNG,
+# not cryptography. S603/S607: `ps` reports the resident memory of the embedding process.
+# B023: the timed closures run immediately inside their loop iteration.
+"*" = ["S101", "S105", "S106", "E501", "PT018", "T201", "S608", "S311", "S603", "S607", "B023"]
