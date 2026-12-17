@@ -231,3 +231,61 @@ def test_job_settings_reject_unsafe_values(
 ) -> None:
     with pytest.raises(ValidationError):
         make_settings(**{name: value})
+
+
+SHARED = {"allowed_origins": ["https://shop.example"]}
+
+
+def _shared(make_settings: MakeSettings, **values: object) -> Settings:
+    return make_settings(app_env="production", **SHARED, **values)
+
+
+def test_staff_mfa_is_required_in_production(make_settings: MakeSettings) -> None:
+    with pytest.raises(ValidationError, match="ADMIN_MFA_REQUIRED"):
+        _shared(make_settings, admin_mfa_required=False)
+
+
+def test_production_with_mfa_and_a_fernet_key_is_valid(make_settings: MakeSettings) -> None:
+    settings = _shared(make_settings)
+    assert settings.admin_mfa_required is True
+    assert len(settings.mfa_keys) == 1
+
+
+def test_production_mfa_without_a_key_is_rejected_without_leaking_values(
+    make_settings: MakeSettings,
+) -> None:
+    with pytest.raises(ValidationError) as caught:
+        _shared(make_settings, mfa_encryption_key="")
+    assert "MFA_ENCRYPTION_KEY" in str(caught.value)
+
+
+def test_production_rejects_an_invalid_mfa_key_without_printing_it(
+    make_settings: MakeSettings,
+) -> None:
+    with pytest.raises(ValidationError) as caught:
+        _shared(make_settings, mfa_encryption_key="not-a-fernet-key-value")
+    assert "not-a-fernet-key-value" not in str(caught.value)
+
+
+def test_staging_also_requires_staff_mfa(make_settings: MakeSettings) -> None:
+    with pytest.raises(ValidationError, match="ADMIN_MFA_REQUIRED"):
+        make_settings(app_env="staging", admin_mfa_required=False, **SHARED)
+
+
+@pytest.mark.parametrize("environment", ["development", "test"])
+def test_local_environments_keep_staff_mfa_optional(
+    make_settings: MakeSettings, environment: str
+) -> None:
+    settings = make_settings(app_env=environment, admin_mfa_required=False)
+    assert settings.admin_mfa_required is False
+    assert settings.log_pseudonym_key.get_secret_value() == ""
+
+
+@pytest.mark.parametrize("key", ["", "too-short"])
+def test_log_pseudonym_key_is_required_in_shared_environments(
+    make_settings: MakeSettings, key: str
+) -> None:
+    with pytest.raises(ValidationError) as caught:
+        _shared(make_settings, log_pseudonym_key=key)
+    assert "LOG_PSEUDONYM_KEY" in str(caught.value)
+    assert key == "" or key not in str(caught.value)

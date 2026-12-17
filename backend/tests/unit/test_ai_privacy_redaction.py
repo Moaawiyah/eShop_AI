@@ -249,3 +249,22 @@ def test_clean_or_fully_masked_text_has_no_residual_signals(text: str) -> None:
 
 def test_has_residual_signals_is_pure_on_redacted_text() -> None:
     assert not has_residual_signals("[name] [address] [id] [dob] [account] [reference]")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["For Daniel Smith, a laptop", "To Daniel Smith please", "FOR Daniel Smith", "with Mary Jones"],
+)
+def test_the_first_name_cue_words_match_in_any_case(text: str) -> None:
+    result = redact_text(text)
+    assert result.name
+    assert "Daniel" not in result.text
+    assert "Mary" not in result.text
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["For daniel smith", "For Dell XPS users", "To Mac Pro owners", "with Sony headphones"],
+)
+def test_the_name_list_itself_stays_case_sensitive(text: str) -> None:
+    assert redact_text(text).text == text

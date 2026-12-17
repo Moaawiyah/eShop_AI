@@ -10,7 +10,11 @@ from fastapi.testclient import TestClient
 
 from app.core.settings import Settings
 from app.main import create_app
-from tests.conftest import TEST_ONLY_PASSWORD, random_key_salt
+from tests.conftest import (
+    TEST_ONLY_PASSWORD,
+    random_key_salt,
+    set_shared_environment_secrets,
+)
 
 MakeSettings = Callable[..., Settings]
 
@@ -55,6 +59,7 @@ def test_factory_uses_cached_settings_by_default(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("ALLOWED_ORIGINS", "https://shop.example")
     monkeypatch.setenv("POSTGRES_PASSWORD", TEST_ONLY_PASSWORD)
     monkeypatch.setenv("REDIS_PASSWORD", TEST_ONLY_PASSWORD)
+    set_shared_environment_secrets(monkeypatch)
     monkeypatch.setenv("SESSION_COOKIE_SECURE", "true")
     monkeypatch.setenv("AI_KEY_SALT", random_key_salt())
     app = create_app()

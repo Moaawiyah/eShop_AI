@@ -3,6 +3,7 @@
     export  write corpus.json and queries.json (budget phrase stripped) for embed.py
     load    load vectors from embed.py into `bench.<table>` (pgvector, scratch schema)
     run     compute Recall@10, nDCG@10, MRR and latency for every method; write a JSON report
+    synonyms  SHOP-077: production synonym search against K0, K1 and K2 (tuning and held-out)
     scale   time exact and HNSW vector queries over 10,000 synthetic vectors
 
 Run from `backend/` so the application packages are importable, with the POSTGRES_* variables
@@ -350,11 +351,16 @@ def main() -> None:
     run = sub.add_parser("run")
     run.add_argument("--emb", action="append", required=True, help="FILE:TABLE")
     run.add_argument("--out", type=Path, required=True)
+    sub.add_parser("synonyms").add_argument("--out", type=Path, required=True)
     scale = sub.add_parser("scale")
     scale.add_argument("--emb", type=Path, required=True)
     scale.add_argument("--count", type=int, default=10000)
     args = parser.parse_args()
-    if args.cmd == "scale":
+    if args.cmd == "synonyms":
+        from bench_synonyms import main as synonyms_main
+
+        synonyms_main(args.out)
+    elif args.cmd == "scale":
         cmd_scale(args.emb, args.count)
     elif args.cmd == "export":
         cmd_export(args.out)

@@ -52,6 +52,13 @@ def recall_at_k(ranked: Sequence[int], grades: dict[int, int]) -> float:
     return hit / min(K, len(relevant))
 
 
+def precision_at_k(ranked: Sequence[int], grades: dict[int, int]) -> float:
+    """Fully relevant products among the top K, divided by K (an empty list scores 0)."""
+    if not any(g == 2 for g in grades.values()):
+        return math.nan
+    return sum(grades.get(i, 0) == 2 for i in ranked[:K]) / K
+
+
 def ndcg_at_k(ranked: Sequence[int], grades: dict[int, int]) -> float:
     def dcg(values: Sequence[int]) -> float:
         return sum((2**g - 1) / math.log2(rank + 2) for rank, g in enumerate(values))

@@ -76,7 +76,10 @@ class Conversation(StateModel):
     exchanges: list[Exchange] = Field(default_factory=list)
     last_intent: StoredIntent | None = None
     shown: list[ShownRef] = Field(default_factory=list, max_length=MAX_SHOWN)
-    version: int = 0  # bumped by every write; 0 = never stored
+    version: int = 0  # bumped by every write; 0 = never stored (or stored before versions)
+    # Set by `load`, never stored: True when this object came from the store, so a record written
+    # before versions existed (version 0) still counts as "existed" and is not resurrected.
+    loaded: bool = Field(default=False, exclude=True)
 
     def remember(self, exchange: Exchange, keep: int) -> None:
         self.exchanges = [*self.exchanges, exchange][-keep:]
@@ -161,6 +164,8 @@ class ConversationStore:
         conversation = self._parse(raw)
         if conversation is None:
             await self._redis.delete(key)
+        elif conversation is not None:
+            conversation.loaded = True
         return conversation
 
     async def commit(
@@ -176,7 +181,7 @@ class ConversationStore:
                     await pipe.watch(key)
                     current = self._parse(await pipe.get(key))
                     if current is None:
-                        if base.version > 0:
+                        if base.loaded or base.version > 0:
                             return False  # existed when the turn began: reset or expired since
                         current = base.model_copy(deep=True)  # a new one: this turn creates it
                     delta.apply(current)

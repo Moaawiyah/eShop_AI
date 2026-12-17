@@ -97,3 +97,14 @@ def test_the_rate_limit_key_uses_the_same_network_as_the_budget_key() -> None:
     v4b = Requester.of("s2", "198.51.100.8", None, h)
     assert v4a.rate_ip != v4b.rate_ip  # IPv4: one key per address, as before
     assert v4a.rate_ip == Requester.of("s9", "198.51.100.7", None, h).rate_ip
+
+
+def test_ipv4_mapped_ipv6_clients_are_their_ipv4_address_not_one_shared_network() -> None:
+    h = hasher()
+    mapped = Requester.of("s1", "::ffff:198.51.100.7", None, h)
+    other = Requester.of("s2", "::ffff:198.51.100.8", None, h)
+    plain = Requester.of("s3", "198.51.100.7", None, h)
+    assert mapped.rate_ip != other.rate_ip  # not collapsed into ::/64
+    assert mapped.ip_key != other.ip_key
+    assert mapped.rate_ip == plain.rate_ip  # the same client over either notation
+    assert mapped.ip_key == plain.ip_key

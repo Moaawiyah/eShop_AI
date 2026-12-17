@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -199,6 +200,26 @@ async def test_a_conversation_reset_during_the_turn_is_not_brought_back(
     assert await store.delete(SESSION, cid)  # the shopper pressed "new conversation"
     assert not await store.commit(SESSION, cid, base, delta("late"))
     assert await store.load(SESSION, cid) is None
+
+
+async def test_a_conversation_stored_before_versions_existed_is_not_resurrected(
+    store: ConversationStore,
+) -> None:
+    """Rollout: a record written by the previous release has no `version` (loads as 0)."""
+    cid = store.new_id()
+    await store.commit(SESSION, cid, store.start(), delta("old"))
+    key = store._key(SESSION, cid)
+    redis = store._redis
+    legacy = json.loads(await redis.get(key))
+    del legacy["version"]
+    await redis.set(key, json.dumps(legacy), ex=600)
+    base = await store.load(SESSION, cid)
+    assert base is not None
+    assert (base.version, base.loaded) == (0, True)
+    assert await store.delete(SESSION, cid)  # reset while the turn runs
+    assert not await store.commit(SESSION, cid, base, delta("late"))
+    assert await store.load(SESSION, cid) is None
+    assert "loaded" not in json.dumps(legacy)  # the flag is never persisted
 
 
 async def test_an_expired_conversation_is_not_revived_by_a_late_turn(

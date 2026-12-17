@@ -6,10 +6,11 @@ brands and attribute keys must exist; follow-up phrases use the stored conversat
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 
 from app.modules.ai.intent import MAX_BUDGET_CENTS, AttributeConstraint
 from app.modules.ai.state import ShownRef
+from app.modules.catalog import search_glossary
 
 _NUM = r"\d[\d,]*(?:\.\d{1,2})?"
 # A bare number followed by a physical unit is a quantity, never money ("under 1.3 kg").
@@ -130,8 +131,58 @@ def tokens(text: str) -> set[str]:
 
 def infer_category(text: str, categories: Collection[tuple[str, str]]) -> str | None:
     """The most specific category whose slug words all appear in the text ("gaming laptop"
-    -> gaming-laptops); `categories` are (slug, name) pairs from the live catalog."""
-    words = tokens(text)
+    -> gaming-laptops); `categories` are (slug, name) pairs from the live catalog.
+
+    Glossary aliases ("cellphone", "gaming notebook"; SHOP-077) fill in when the shopper's own
+    words name no category, and a multi-word alias phrase ("flash storage") wins over a
+    broader literal match; a single-word alias never overrides a category the shopper named."""
+    literal = category_from_words(tokens(text), categories)
+    if literal is not None and not search_glossary.has_phrase_alias(text):
+        return literal
+    aliased = category_from_words(tokens(search_glossary.canonical_text(text)), categories)
+    return aliased or literal
+
+
+CONTEXT = re.compile(
+    r"\b(?:for|to|with|without|that|which|who|under|within|in|on|at|by|from|because|so|if|when"
+    r"|while)\b|[,;]",
+    re.IGNORECASE,
+)
+
+
+def head_category(text: str, categories: Collection[tuple[str, str]]) -> str | None:
+    """The category of the product the shopper asks for: the first part of the sentence, split
+    at context words ("for", "to", "with", "that"...), that names one. "a wall charger to power
+    my laptop" -> chargers, not laptops (the thing to be charged is context)."""
+    for part in CONTEXT.split(text):
+        if (category := infer_category(part, categories)) is not None:
+            return category
+    return None
+
+
+def choose_category(
+    proposed: str | None, head: str | None, parents: Mapping[str, str | None]
+) -> str | None:
+    """The proposed category (model or earlier turn) unless the text's head noun names a
+    different one. Related categories keep the more specific one; unrelated ones take the head
+    noun, because code verifies what a model proposes (ADR-0022)."""
+    if head is None or head == proposed:
+        return proposed
+    if proposed is None:
+        return head
+
+    def lineage(slug: str) -> list[str]:
+        chain = [slug]
+        while (parent := parents.get(chain[-1])) is not None and parent not in chain:
+            chain.append(parent)
+        return chain
+
+    if head in lineage(proposed):  # the proposal is already more specific
+        return proposed
+    return head
+
+
+def category_from_words(words: set[str], categories: Collection[tuple[str, str]]) -> str | None:
     best: tuple[int, str] | None = None
     for slug, name in categories:
         parts = tokens(slug.replace("-", " ")) | tokens(name)

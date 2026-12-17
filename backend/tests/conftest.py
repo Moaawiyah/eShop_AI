@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cryptography.fernet import Fernet
 
 from app.core.logging import JsonFormatter
 from app.core.settings import SHARED_ENVIRONMENTS, Settings, get_settings
@@ -67,6 +68,7 @@ SETTING_VARIABLES = (
     "MFA_ENCRYPTION_KEY",
     "REAUTH_WINDOW_MINUTES",
     "ADMIN_MFA_REQUIRED",
+    "LOG_PSEUDONYM_KEY",
     "RATE_LIMIT_BACKOFF_MAX_SECONDS",
     "FORWARDED_ALLOW_IPS",
     "CART_MAX_QUANTITY_PER_ITEM",
@@ -185,6 +187,8 @@ SETTING_VARIABLES = (
 
 
 TEST_ONLY_PASSWORD = "test-only-not-a-secret"  # placeholder, never used to connect
+TEST_ONLY_FERNET_KEY = Fernet.generate_key().decode()  # fresh per test process
+TEST_ONLY_PSEUDONYM_KEY = secrets.token_urlsafe(48)  # fresh per test process, strong
 
 
 def random_key_salt() -> str:
@@ -232,6 +236,14 @@ def stub_database_ping(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
         monkeypatch.setattr(RedisStore, "ping", ping)
 
 
+def set_shared_environment_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Environment variables a valid staging or production configuration also needs."""
+    monkeypatch.setenv("ADMIN_MFA_REQUIRED", "true")
+    monkeypatch.setenv("MFA_ENCRYPTION_KEY", TEST_ONLY_FERNET_KEY)
+    monkeypatch.setenv("LOG_PSEUDONYM_KEY", TEST_ONLY_PSEUDONYM_KEY)
+    monkeypatch.setenv("AI_KEY_SALT", random_key_salt())
+
+
 @pytest.fixture
 def make_settings() -> Callable[..., Settings]:
     """Build settings without reading any `.env` file."""
@@ -243,6 +255,9 @@ def make_settings() -> Callable[..., Settings]:
             values.setdefault("redis_password", TEST_ONLY_PASSWORD)
             values.setdefault("session_cookie_secure", True)
             values.setdefault("ai_key_salt", random_key_salt())
+            values.setdefault("admin_mfa_required", True)
+            values.setdefault("mfa_encryption_key", TEST_ONLY_FERNET_KEY)
+            values.setdefault("log_pseudonym_key", TEST_ONLY_PSEUDONYM_KEY)
         return Settings(_env_file=None, **values)
 
     return build

@@ -65,7 +65,7 @@ NAME_PATTERNS = (
         rf"(?!{_NOT_NAME}\b)(?P<n>{_CAP}(?:\s+{_CAP}){{0,2}})"
     ),
     re.compile(  # "for John Smith", "for my wife Mary": a known first name after for/to/from
-        rf"\b(?:for|to|from|with)\s+(?:my\s+{_RELATION}\s+)?(?P<n>{_FIRST}(?:\s+{_CAP})?)\b"
+        rf"\b(?i:for|to|from|with)\s+(?:(?i:my)\s+(?i:{_RELATION})\s+)?(?P<n>{_FIRST}(?:\s+{_CAP})?)\b"
     ),
 )
 

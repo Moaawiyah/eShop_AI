@@ -1775,6 +1775,18 @@ flowchart TD
   database, never from model text (FR-AI-004, FR-AI-005).
 - Natural-language search falls back to keyword search when AI is
   disabled or unavailable (FR-AI-002).
+- **Search glossary (SHOP-077, ADR-0023 option (a)).** A deterministic, versioned glossary
+  (`catalog/search_glossary_data.py`: category aliases such as notebook to laptops, term synonyms such
+  as gamepad to controller) serves the catalog keyword search and the assistant. In the catalog
+  search (`ProductListing(expand_synonyms=True)`, `parse_keywords(expand=True)`) each term may match
+  as itself or as a bounded set of synonyms (at most 3 per term, 8 per query); matches of the
+  shopper's own words rank first in their previous order, synonym-only matches follow. Filters
+  (price, availability, brand, rating, attributes, category) stay mandatory and are never widened;
+  facets are computed on the same matched set as the list; a query with no glossary word is
+  byte-identical to before. The assistant reads aliases in `resolve.infer_category`, lets the head
+  noun of the sentence replace an unrelated proposed category (`head_category`, `choose_category`) and
+  treats glossary product types as nouns in the keyword fallback. No embeddings, no external service,
+  no migration. Measurements: `docs/evaluations/search-synonyms-2026-12.md`.
 
 ### 9.3 AI behaviour and limits
 

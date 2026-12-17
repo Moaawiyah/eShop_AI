@@ -21,6 +21,7 @@ from app.core.settings_images import ImageSettings
 from app.core.settings_imports import ImportSettings
 from app.core.settings_jobs import JobSettings
 from app.core.settings_llm import REAL_PROVIDER, LlmSettings, real_provider_problems
+from app.core.settings_logging import LogSettings
 from app.core.settings_mcp import McpSettings
 from app.core.settings_notifications import NotificationSettings
 from app.core.settings_price_sync import PriceSyncSettings
@@ -29,6 +30,7 @@ from app.core.tracing_guard import assert_tracing_disabled
 REPOSITORY_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 HOST_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{1,63})+")
 SHARED_ENVIRONMENTS = frozenset({"staging", "production"})
+MIN_PSEUDONYM_KEY_LENGTH = 32
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 Environment = Literal["development", "test", "staging", "production"]
@@ -59,6 +61,7 @@ class Settings(
     ImageSettings,
     LlmSettings,
     McpSettings,
+    LogSettings,
 ):
     """Backend configuration; invalid values stop start-up with a validation error."""
 
@@ -234,6 +237,21 @@ class Settings(
             raise ValueError("POSTGRES_PASSWORD must be set in staging and production")
         if not self.redis_password.get_secret_value():
             raise ValueError("REDIS_PASSWORD must be set in staging and production")
+        return self
+
+    @model_validator(mode="after")
+    def _staff_mfa_and_pseudonym_key_in_shared_environments(self) -> Settings:
+        """SHOP-082 M-2 and L-3: names only the variables, never their values."""
+        if self.app_env not in SHARED_ENVIRONMENTS:
+            return self
+        if not self.admin_mfa_required:
+            raise ValueError("ADMIN_MFA_REQUIRED must be true in staging and production")
+        if not self.mfa_keys:
+            raise ValueError("MFA_ENCRYPTION_KEY must be set in staging and production")
+        if len(self.log_pseudonym_key.get_secret_value()) < MIN_PSEUDONYM_KEY_LENGTH:
+            raise ValueError(
+                "LOG_PSEUDONYM_KEY must be set (at least 32 characters) in staging and production"
+            )
         return self
 
     @property

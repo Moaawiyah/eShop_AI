@@ -12,8 +12,8 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from app.core.secret_strength import secret_problem as key_salt_problem
 from app.core.settings import Settings
-from app.core.settings_ai import key_salt_problem
 from app.modules.ai.keys import KeyHasher
 from tests.conftest import LogCapture, random_key_salt
 
@@ -173,3 +173,19 @@ def test_the_settings_wire_the_turn_budget_into_the_gatekeeper(make_settings: Ma
     assert GatekeeperConfig.from_settings(make_settings()).tokens.per_turn == 12_000
     explicit = make_settings(ai_tokens_per_turn=5_000)
     assert GatekeeperConfig.from_settings(explicit).tokens.per_turn == 5_000
+
+
+def test_the_log_pseudonym_key_is_held_to_the_same_strength_standard(
+    make_settings: MakeSettings,
+) -> None:
+    assert make_settings(log_pseudonym_key=secrets.token_hex(32)).log_pseudonym_key
+    for weak in (
+        "short",
+        "a" * 64,
+        secrets.token_hex(16),
+        "test-only-pseudonym-key-0123456789abcdef",
+    ):
+        with pytest.raises(ValidationError) as caught:
+            make_settings(log_pseudonym_key=weak)
+        assert "LOG_PSEUDONYM_KEY" in str(caught.value)
+        assert weak not in str(caught.value)

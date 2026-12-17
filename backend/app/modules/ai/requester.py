@@ -33,6 +33,8 @@ def _network(client_ip: str) -> str:
         address = ipaddress.ip_address(client_ip)
     except ValueError:
         return client_ip
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped  # ::ffff:a.b.c.d is the IPv4 client, not one shared /64
     if isinstance(address, ipaddress.IPv6Address):
         address = ipaddress.ip_network(f"{address}/64", strict=False).network_address
     return str(address)
