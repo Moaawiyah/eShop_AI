@@ -1,18 +1,20 @@
 """Concurrent-stream caps per session and per client address (SHOP-071 review).
 
 A stream holds a database connection for as long as its turn runs and a request task for its
-lifetime, so the number of open streams is bounded, not only the request rate. Two Redis
-counters (hashed keys, no raw session or address) are taken atomically before anything else is
-charged and given back when the stream ends. Each counter has a TTL a little above the stream
-lifetime, so a slot that is never released (the process died, the client left before the first
-byte) frees itself. A Redis outage fails open, like the other assistant limits: the plain
-admission checks and the keyword fallback still apply.
+lifetime, so the number of open streams is bounded, not only the request rate. Each open
+stream is one member of two Redis sorted sets (session and address; hashed keys, no raw
+identity) scored by its own expiry time. Acquiring (one Lua script, atomic for both sets)
+first drops expired members, then adds the slot to both sets or to neither. Releasing removes
+that one member. A slot that is never released (process death, a body never iterated) expires
+by itself at its own deadline, and later acquires cannot extend it, so no key can stay full
+for good. A Redis outage fails open, like the other assistant limits.
 """
 
 from __future__ import annotations
 
 import hashlib
 import logging
+import secrets
 from dataclasses import dataclass
 
 from redis.asyncio import Redis
@@ -22,27 +24,23 @@ from app.core.errors import AppError
 from app.database.redis import redis_key
 
 logger = logging.getLogger(__name__)
-TTL_SLACK_SECONDS = 30
 RETRY_AFTER_SECONDS = 5
-# KEYS: session counter, address counter. ARGV: session cap, address cap, ttl.
-# Increments both; if either is over its cap both are given back and 0 is returned.
+# KEYS: session set, address set. ARGV: session cap, address cap, ttl ms, slot id.
 ACQUIRE = """
-local s = redis.call('INCR', KEYS[1])
-local a = redis.call('INCR', KEYS[2])
-if s > tonumber(ARGV[1]) or a > tonumber(ARGV[2]) then
-  if s <= 1 then redis.call('DEL', KEYS[1]) else redis.call('DECR', KEYS[1]) end
-  if a <= 1 then redis.call('DEL', KEYS[2]) else redis.call('DECR', KEYS[2]) end
-  return 0
+local t = redis.call('TIME')
+local now = t[1] * 1000 + math.floor(t[2] / 1000)
+for i = 1, 2 do redis.call('ZREMRANGEBYSCORE', KEYS[i], '-inf', now) end
+if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[1]) then return 0 end
+if redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[2]) then return 0 end
+local expiry = now + tonumber(ARGV[3])
+for i = 1, 2 do
+  redis.call('ZADD', KEYS[i], expiry, ARGV[4])
+  redis.call('PEXPIRE', KEYS[i], ARGV[3])
 end
-redis.call('EXPIRE', KEYS[1], ARGV[3])
-redis.call('EXPIRE', KEYS[2], ARGV[3])
 return 1
 """
 RELEASE = """
-for i = 1, 2 do
-  local n = redis.call('DECR', KEYS[i])
-  if n <= 0 then redis.call('DEL', KEYS[i]) end
-end
+for i = 1, 2 do redis.call('ZREM', KEYS[i], ARGV[1]) end
 return 1
 """
 
@@ -61,19 +59,19 @@ class TooManyStreamsError(AppError):
 class StreamCaps:
     per_session: int
     per_address: int
-    ttl_seconds: int  # at least the stream lifetime
+    ttl_seconds: int  # each slot's own lifetime: stream lifetime, cleanup bound and a margin
 
 
 class StreamSlot:
     """One taken slot; `release` is idempotent and never raises."""
 
-    def __init__(self, owner: StreamSlots, keys: list[str] | None) -> None:
-        self._owner, self._keys = owner, keys
+    def __init__(self, owner: StreamSlots, keys: list[str] | None, slot_id: str) -> None:
+        self._owner, self._keys, self._id = owner, keys, slot_id
 
     async def release(self) -> None:
         keys, self._keys = self._keys, None
         if keys is not None:
-            await self._owner.give_back(keys)
+            await self._owner.give_back(keys, self._id)
 
 
 class StreamSlots:
@@ -89,20 +87,21 @@ class StreamSlots:
     async def acquire(self, session_key: str, address_key: str) -> StreamSlot:
         """A slot, or `TooManyStreamsError` (nothing else is charged by then)."""
         keys = [self._key("session", session_key), self._key("ip", address_key)]
-        caps = self._caps
+        caps, slot_id = self._caps, secrets.token_hex(8)
         try:
             taken = await self._acquire(
-                keys=keys, args=[caps.per_session, caps.per_address, caps.ttl_seconds]
+                keys=keys,
+                args=[caps.per_session, caps.per_address, caps.ttl_seconds * 1000, slot_id],
             )
         except RedisError:
             logger.warning("Assistant stream slots unavailable; not limiting")
-            return StreamSlot(self, None)
+            return StreamSlot(self, None, slot_id)
         if not taken:
             raise TooManyStreamsError
-        return StreamSlot(self, keys)
+        return StreamSlot(self, keys, slot_id)
 
-    async def give_back(self, keys: list[str]) -> None:
+    async def give_back(self, keys: list[str], slot_id: str) -> None:
         try:
-            await self._release(keys=keys)
+            await self._release(keys=keys, args=[slot_id])
         except RedisError:
             logger.warning("Assistant stream slot could not be released (it expires)")

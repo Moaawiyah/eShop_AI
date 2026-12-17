@@ -27,6 +27,8 @@ async def test_a_redis_outage_neither_blocks_a_stream_nor_breaks_its_release(
     slots = StreamSlots(DownRedis(), StreamCaps(2, 4, 180))  # type: ignore[arg-type]
     slot = await slots.acquire("session", "address")
     await slot.release()
-    await slots.give_back(["eshop:ai:streams:x"])  # a release failure is only logged
+    await slots.give_back(
+        ["eshop:ai:streams:x", "eshop:ai:streams:y"], "slot"
+    )  # a release failure is only logged
     assert "not limiting" in caplog.text
     assert "expires" in caplog.text

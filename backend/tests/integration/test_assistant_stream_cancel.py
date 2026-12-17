@@ -283,15 +283,15 @@ async def test_streamed_and_cancelled_turns_log_one_content_free_event_each(
 
 
 async def slot_counters(app: FastAPI, client: CsrfClient, ip: str) -> tuple[int, int]:
-    """The open-stream counters of this client's session and of its address."""
+    """The open streams booked for this client's session and for its address."""
     session = hash_token(client.cookies["eshop_session"])
     who = Requester.of(session, ip, None)
     redis = app.state.redis.client
-    values = [
-        await redis.get(StreamSlots._key(kind, key))
+    counts = [
+        await redis.zcard(StreamSlots._key(kind, key))
         for kind, key in (("session", who.budget_key), ("ip", who.ip_key))
     ]
-    return tuple(int(v or 0) for v in values)  # type: ignore[return-value]
+    return counts[0], counts[1]
 
 
 async def test_the_session_stream_cap_refuses_before_charging_anything_and_is_released(
@@ -309,13 +309,13 @@ async def test_the_session_stream_cap_refuses_before_charging_anything_and_is_re
         one, two = await first.__aenter__(), await second.__aenter__()
         await provider.in_flight(2)
         assert await slot_counters(app, client, ip) == (2, 2)
-        ttl = await app.state.redis.client.ttl(
+        ttl = await app.state.redis.client.pttl(
             StreamSlots._key(
                 "session",
                 Requester.of(hash_token(client.cookies["eshop_session"]), ip, None).budget_key,
             )
         )
-        assert 0 < ttl <= 180  # a slot never released frees itself (lifetime 150 s + slack)
+        assert 0 < ttl <= 165_000  # a slot never released frees itself (150 s + 5 s + 10 s)
 
         refused = await stream(client, QUERY)  # a third open stream
         assert refused.status_code == 429
@@ -396,8 +396,31 @@ async def test_the_database_connection_is_released_before_the_paced_tail(
                     await asyncio.sleep(0.01)
             pool = app.state.database.engine.pool
             async with asyncio.timeout(2):  # the turn just ended; the tail takes ~2 s
-                while pool.checkedout():  # noqa: ASYNC110 - polls state of another task  # noqa: ASYNC110 - polls another task's state
+                while pool.checkedout():  # noqa: ASYNC110 - polls another task's state
                     await asyncio.sleep(0.01)
             assert not live.finished  # the connection is back while the reply is still paced out
             await live.wait()
         assert live.parsed.names[-1] == "done"
+
+
+async def test_a_body_that_never_reaches_its_own_cleanup_still_releases_the_slot(
+    database_settings: Settings, catalog: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The response's background task frees the slot when the generator is cancelled before its
+    `finally` (here: during its first await), which is what a client that leaves early does."""
+    from app.modules.ai import router as router_module
+
+    async def slow_start(*_args: Any, **_kwargs: Any) -> Any:
+        await asyncio.sleep(30)  # cancelled here, before any try or finally of the real stream
+        yield b""
+
+    monkeypatch.setattr(router_module, "stream_turn", slow_start)
+    ip = random_ip()
+    async with stream_app(database_settings) as (app, client, _):
+        async with live_stream(app, client, QUERY, ip) as live:
+            async with asyncio.timeout(5):
+                while await slot_counters(app, client, ip) != (1, 1):  # noqa: ASYNC110 - polls another task's state
+                    await asyncio.sleep(0.01)
+            live.disconnect()
+            await live.wait()
+        assert await slot_counters(app, client, ip) == (0, 0)

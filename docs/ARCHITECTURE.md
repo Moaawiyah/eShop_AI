@@ -1758,7 +1758,7 @@ flowchart TD
 | Requests per client IP per hour; all clients per minute | Inbound rate limiter | 120; 600 (SHOP-067: guests cannot rotate sessions around the limit) |
 | Conversation lifetime | Conversation store | 30 minutes idle, 24 hours absolute (`AI_CONVERSATION_*`) |
 | Stream lifetime (SHOP-071) | Stream layer | 150 seconds (`AI_STREAM_MAX_SECONDS`, 10 to 170, below the 180 s proxy and client limit, at least the request timeout); heartbeat 15 s (`AI_STREAM_HEARTBEAT_SECONDS`) |
-| Open streams (SHOP-071) | Redis counters (`stream_slots.py`) | 2 per session, 4 per client address (`AI_STREAM_MAX_PER_SESSION`, `AI_STREAM_MAX_PER_IP`) |
+| Open streams (SHOP-071) | Redis sorted sets (`stream_slots.py`) | 2 per session, 4 per client address (`AI_STREAM_MAX_PER_SESSION`, `AI_STREAM_MAX_PER_IP`) |
 | Daily token budget | Gatekeeper | `AI_TOKENS_PER_DAY` (200,000); real providers: `AI_REAL_PROVIDER_TOKENS_PER_DAY`, default 0 (ADR-0020) |
 
 All limits are configurable and validated at start-up (NFR-AI-017).
@@ -1849,12 +1849,16 @@ Design: streaming reports a turn; it does not change it.
   sent is released. A cancelled turn writes no conversation state, while a turn that had finished is stored
   whole even if the client leaves at that moment (the write is shielded).
 - Concurrent streams: each open stream holds a request task and, while its turn runs, a database connection,
-  so two Redis counters (hashed session and address keys, `stream_slots.py`) cap the open streams (2 per session,
-  4 per address). The slot is taken before `admit`, so a refused stream (429 `too_many_streams`, `Retry-After`,
-  no bytes sent) charges no rate limit or budget; it is released in the `finally` of `stream_turn`, after the
-  turn has settled, and on a refused admission. The counters expire after the stream lifetime plus 30 s, so a
-  slot that is never released (process death, a client that left before the first byte) frees itself. A Redis
-  outage fails open, like the other assistant limits. The database connection goes back to the pool as soon as
+  so two Redis sorted sets (hashed session and address keys, `stream_slots.py`) cap the open streams (2 per
+  session, 4 per address). Every open stream is one member scored by its own expiry (stream lifetime plus the
+  5 s cleanup bound plus a 10 s margin); one Lua script drops expired members, checks both caps and adds the
+  member to both sets or to neither. The slot is taken before `admit`, so a refused stream (429
+  `too_many_streams`, `Retry-After`, no bytes sent) charges no rate limit or budget. Release removes that one
+  member (idempotent) in the `finally` of `stream_turn` after the turn has settled, in a Starlette background
+  task of the response (a body cancelled before its own cleanup), and on a refused admission. A slot that is
+  never released (process death, a body never iterated) expires at its own deadline; later acquires, refused
+  or not, cannot extend it, so a session or address cannot be locked out for good. A Redis outage fails open,
+  like the other assistant limits. The database connection goes back to the pool as soon as
   the turn has ended (`session.close`), before the paced tail of events.
 - Client fallback: the browser retries on the plain POST only when the request provably never reached the
   assistant: a network error with no response, a 404 (`streaming_disabled` or a missing route), a 405, or a 2xx

@@ -14,13 +14,16 @@ from app.modules.ai.components import AssistantComponents, AssistantLimits
 from app.modules.ai.requester import Requester
 from app.modules.ai.requirements import AttributeInfo
 from app.modules.ai.service import AssistantService, TurnObserver
-from app.modules.ai.stream_slots import TTL_SLACK_SECONDS, StreamCaps, StreamSlots
+from app.modules.ai.stream import CLEANUP_SECONDS
+from app.modules.ai.stream_slots import StreamCaps, StreamSlots
 from app.modules.auth.dependencies import CurrentSession
 from app.modules.auth.errors import NotAuthenticatedError
 from app.modules.catalog import CatalogService
 from app.platform.flags import Flag
 from app.platform.rate_limit import RateLimiter, RateRules
 from app.platform.rate_limit_http import client_ip
+
+SLOT_MARGIN_SECONDS = 10
 
 
 class CatalogAttributes:
@@ -61,7 +64,8 @@ def get_assistant_service(request: Request, db: SessionDep) -> AssistantService:
     caps = StreamCaps(
         limits.stream_max_per_session,
         limits.stream_max_per_ip,
-        limits.stream_max_seconds + TTL_SLACK_SECONDS,
+        # The stream's lifetime, the bounded wait for a cancelled turn, and a margin.
+        limits.stream_max_seconds + int(CLEANUP_SECONDS) + SLOT_MARGIN_SECONDS,
     )
     return AssistantService(
         limits=limits,

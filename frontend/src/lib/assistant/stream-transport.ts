@@ -75,6 +75,10 @@ async function readStream(
     for (;;) {
       const { done, value } = await reader.read();
       if (done) throw new StreamProtocolError("ended early");
+      // Checked before the bytes reach the parser buffer.
+      if (value.byteLength > MAX_EVENT_CHARS) {
+        throw new StreamProtocolError("chunk too large");
+      }
       for (const message of parser.feed(
         decoder.decode(value, { stream: true }),
       )) {

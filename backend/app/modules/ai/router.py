@@ -10,6 +10,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path, Request, Response
 from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
 
 from app.database.session import SessionDep
 from app.modules.ai.dependencies import AssistantServiceDep, RequesterDep
@@ -104,7 +105,9 @@ async def stream_message(
         after_turn=db.close,
         release=slot.release if slot is not None else None,
     )
-    return EventStreamResponse(events, headers=STREAM_HEADERS)
+    # Also released when the response ends without the generator having run its own cleanup.
+    background = BackgroundTask(slot.release) if slot is not None else None
+    return EventStreamResponse(events, headers=STREAM_HEADERS, background=background)
 
 
 @router.delete(
