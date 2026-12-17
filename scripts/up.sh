@@ -111,6 +111,9 @@ create_env_file() {
   # The browser origin must be allowed whether the storefront is opened as 127.0.0.1 or localhost.
   set_key ALLOWED_ORIGINS "http://127.0.0.1:${port},http://localhost:${port}" "$tmp"
   set_key APP_PUBLIC_URL "http://127.0.0.1:${port}" "$tmp"
+  # The shopping assistant runs on the deterministic mock provider: no network, no key, no cost.
+  set_key FEATURE_AI_ASSISTANT true "$tmp"
+  set_key LLM_PROVIDER mock "$tmp"
   if [[ "$MAIL" = 1 ]]; then
     set_key FEATURE_NOTIFICATIONS true "$tmp"
     set_key MAIL_CATCHER_HOST mailpit "$tmp"
@@ -190,6 +193,7 @@ fi
 say "Status"
 dc ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
 FRONT="$(env_value FRONTEND_PORT 3000)"
+MODE_HINT="--env-file $(basename "$ENV_FILE") --project $PROJECT"
 case "$MODE" in
   dev|test)
     echo "Infrastructure is up (PostgreSQL 127.0.0.1:$(env_value POSTGRES_PORT 5432), Redis 127.0.0.1:$(env_value REDIS_PORT 6379))."
@@ -198,5 +202,5 @@ case "$MODE" in
     echo "Storefront:  http://127.0.0.1:${FRONT}   (status page: /status)"
     echo "Backend API: http://127.0.0.1:$(env_value BACKEND_PORT 8000)/api/v1/docs"
     [[ "$MAIL" = 1 && "$MODE" != perf ]] && echo "Mailpit:     http://127.0.0.1:$(env_value MAIL_UI_PORT 8025)"
-    echo "Stop:        scripts/up.sh down${ENV_FILE:+ --env-file $(basename "$ENV_FILE")}" ;;
+    echo "Stop:        scripts/up.sh down $MODE_HINT" ;;
 esac

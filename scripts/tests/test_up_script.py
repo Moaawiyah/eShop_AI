@@ -61,6 +61,7 @@ class UpScriptTests(unittest.TestCase):
             self.assertEqual(len(set(secrets)), 4)
             self.assertEqual(len(values["NOTIFICATION_ENCRYPTION_KEY"]), 44)
             self.assertEqual(values["FRONTEND_PORT"], "13999")
+            self.assertEqual((values["FEATURE_AI_ASSISTANT"], values["LLM_PROVIDER"]), ("true", "mock"))
             self.assertIn("http://127.0.0.1:13999", values["ALLOWED_ORIGINS"])
             for secret in secrets:
                 self.assertNotIn(secret, first.stdout + first.stderr)
