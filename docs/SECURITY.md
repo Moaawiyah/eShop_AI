@@ -617,8 +617,12 @@ must never be exposed to the public internet.
   bucket (`MCP_EXTERNAL_CALLS_PER_MINUTE`) returns `rate_limited`; each call is audited (tool,
   caller kind, outcome, latency) without arguments or results and logged to stderr. The process
   uses the application database role from its own environment; tool output remains untrusted
-  data for the connected client. Residual risk: the token is a launch guard, not a user
-  credential, and both copies sit in the local client configuration.
+  data for the connected client. The token must have at least 32
+  characters and 16 distinct ones. Residual risk: the token is a launch gate, not a security
+  boundary; both copies sit in the same process environment, so the operating-system user is the
+  real boundary. The process opens its database connections read-only by default
+  (`default_transaction_read_only=on`; the main application is unchanged), allows a burst of at
+  most 10 calls and 4 concurrent calls, and an unexpected crash prints only the exception type.
 - The DevOps assistant (ADV) only drafts reports and Jira incidents;
   submission and any remediation require explicit human approval and are
   audited (FR-OPSAI-005 to FR-OPSAI-007).

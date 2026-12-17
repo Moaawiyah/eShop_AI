@@ -96,3 +96,70 @@ async def test_server_returns_a_typed_rate_limit_error_and_audits_it(
     text = " ".join(str(r.__dict__) for r in logged)
     assert "SECRET-QUERY" not in text  # metadata only: no arguments, no results
     assert "hihi" not in text
+
+
+def test_burst_is_capped_whatever_the_per_minute_rate() -> None:
+    clock = FakeClock()
+    limiter = CallRateLimiter(600, clock)  # 10 per second sustained, but at most 10 at once
+    for _ in range(10):
+        limiter.consume()
+    with pytest.raises(ToolRateLimitedError):
+        limiter.consume()
+    clock.now += 0.1  # one token refills
+    limiter.consume()
+
+
+async def test_unexpected_failures_become_a_safe_tool_failed_error() -> None:
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def broken_scope():  # type: ignore[no-untyped-def]
+        raise RuntimeError("postgresql://user:pw@host/db is down")
+        yield  # pragma: no cover
+
+    server = build_mcp_server(
+        registry(), assistant=ASSISTANT, caller=Caller.external_mcp(), call_scope=broken_scope
+    )
+    async with Client(server) as client:
+        result = await client.call_tool("echo_text", {"text": "x"})
+    assert result.is_error
+    assert result.content[0].text.startswith("tool_failed")  # type: ignore[union-attr]
+    assert "postgresql" not in result.content[0].text  # type: ignore[union-attr]
+
+
+async def test_concurrent_calls_are_capped() -> None:
+    import asyncio
+
+    from app.integrations.mcp import ToolRegistry, ToolSpec
+    from tests.integrations.mcp_support import EchoInput, EchoOutput
+
+    running = peak = 0
+
+    async def slow(args: EchoInput) -> EchoOutput:
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0.05)
+        running -= 1
+        return EchoOutput(text=args.text)
+
+    reg = ToolRegistry()
+    reg.register(
+        ToolSpec(
+            name="slow_echo",
+            description="Slow.",
+            input_model=EchoInput,
+            output_model=EchoOutput,
+            handler=slow,
+        )
+    )
+    reg.allow(ASSISTANT, {"slow_echo"})
+    server = build_mcp_server(
+        reg, assistant=ASSISTANT, caller=Caller.external_mcp(), max_concurrent_calls=2
+    )
+    async with Client(server) as client:
+        results = await asyncio.gather(
+            *(client.call_tool("slow_echo", {"text": str(i)}) for i in range(6))
+        )
+    assert all(not r.is_error for r in results)
+    assert peak == 2

@@ -8,6 +8,7 @@ Transport (stdio, SHOP-073) is not part of this module.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
@@ -32,11 +33,14 @@ def build_mcp_server(
     calls_per_session: int | None = None,
     call_budget: CallBudget | None = None,
     call_scope: Callable[[], AbstractAsyncContextManager[ToolRegistry]] | None = None,
+    max_concurrent_calls: int | None = None,
 ) -> McpServer:
     """`calls_per_session` caps the total calls the server accepts (hard stop, then errors).
     `call_budget` is any other per-attempt limit (the external rate limiter, SHOP-073).
     `call_scope` yields the registry for one call, for registries bound to a per-call database
-    session; `registry` then only describes the tools and must share the audit log."""
+    session; `registry` then only describes the tools and must share the audit log.
+    `max_concurrent_calls` bounds calls in flight (the rest wait)."""
+    gate = asyncio.Semaphore(max_concurrent_calls) if max_concurrent_calls else None
     turn = call_budget or (TurnCounter(calls_per_session) if calls_per_session else None)
 
     async def list_tools(
@@ -58,9 +62,7 @@ def build_mcp_server(
             )
         return types.ListToolsResult(tools=tools)
 
-    async def call_tool(
-        ctx: ServerRequestContext[Any], params: types.CallToolRequestParams
-    ) -> types.CallToolResult:
+    async def run_call(params: types.CallToolRequestParams) -> types.CallToolResult:
         try:
             if call_scope is None:
                 result = await registry.call(
@@ -74,9 +76,20 @@ def build_mcp_server(
         except ToolError as error:
             message = f"{error.code}: {error.public_message}"
             return types.CallToolResult(content=[types.TextContent(text=message)], is_error=True)
+        except Exception:  # never let an unexpected failure (for example a session) escape
+            message = "tool_failed: The tool could not complete the request."
+            return types.CallToolResult(content=[types.TextContent(text=message)], is_error=True)
         return types.CallToolResult(
             content=[types.TextContent(text=json.dumps(result.data, separators=(",", ":")))],
             structured_content=result.data,
         )
+
+    async def call_tool(
+        ctx: ServerRequestContext[Any], params: types.CallToolRequestParams
+    ) -> types.CallToolResult:
+        if gate is None:
+            return await run_call(params)
+        async with gate:
+            return await run_call(params)
 
     return Server(name, on_list_tools=list_tools, on_call_tool=call_tool)

@@ -13,8 +13,8 @@ from app.core.settings import Settings
 from app.mcp_server.launch import CLIENT_TOKEN_VARIABLE, LaunchRefusedError, check_launch
 
 BACKEND = Path(__file__).resolve().parents[2]
-TOKEN = "unit-test-token-" + "x" * 32  # placeholder, not a credential
-OTHER = "unit-test-other-" + "y" * 32
+TOKEN = "unit-AbCdEfGhIjKlMnOpQrStUvWx0123456789"  # placeholder, not a credential
+OTHER = "unit-ZyXwVuTsRqPoNmLkJiHgFeDc9876543210"
 
 
 def settings_with(make_settings: Callable[..., Settings], **values: object) -> Settings:
@@ -34,6 +34,9 @@ def test_launch_accepts_a_matching_token(make_settings: Callable[..., Settings])
     [
         ({"feature_external_mcp": False}, {CLIENT_TOKEN_VARIABLE: TOKEN}, "FEATURE_EXTERNAL_MCP"),
         ({"mcp_access_token": ""}, {CLIENT_TOKEN_VARIABLE: TOKEN}, "MCP_ACCESS_TOKEN is not set"),
+        ({"mcp_access_token": "a" * 40}, {CLIENT_TOKEN_VARIABLE: "a" * 40}, "distinct"),
+        ({"mcp_access_token": "ab" * 20}, {CLIENT_TOKEN_VARIABLE: "ab" * 20}, "distinct"),
+        ({"app_env": "test"}, {CLIENT_TOKEN_VARIABLE: TOKEN}, "APP_ENV"),
         ({"mcp_access_token": "short"}, {CLIENT_TOKEN_VARIABLE: "short"}, "at least 32"),
         ({}, {}, f"{CLIENT_TOKEN_VARIABLE} is not set"),
         ({}, {CLIENT_TOKEN_VARIABLE: OTHER}, "does not match"),
@@ -51,7 +54,7 @@ def test_launch_refusals_never_contain_a_secret(
     with pytest.raises(LaunchRefusedError) as caught:
         check_launch(settings_with(make_settings, **values), environ)
     assert message in str(caught.value)
-    for secret in (TOKEN, OTHER, "short", *environ.values()):
+    for secret in (TOKEN, OTHER, "short", "a" * 40, *environ.values()):
         if len(secret) > 5:
             assert secret not in str(caught.value)
 
@@ -155,3 +158,23 @@ def test_main_serves_when_every_check_passes(
     assert runner.main() == 0
     assert len(served) == 1
     assert capsys.readouterr().out == ""
+
+
+def test_non_ascii_client_token_is_compared_safely(make_settings: Callable[..., Settings]) -> None:
+    with pytest.raises(LaunchRefusedError, match="does not match"):
+        check_launch(settings_with(make_settings), {CLIENT_TOKEN_VARIABLE: "\ud800" + TOKEN})
+
+
+def test_main_prints_only_the_exception_type_when_something_unexpected_happens(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from app.mcp_server import runner
+
+    def boom() -> int:
+        raise RuntimeError(f"connection failed for password {TOKEN}")
+
+    monkeypatch.setattr(runner, "_main", boom)
+    assert runner.main() == 1
+    captured = capsys.readouterr()
+    assert captured.err.strip() == "eshop-mcp stopped: RuntimeError"
+    assert TOKEN not in captured.err + captured.out

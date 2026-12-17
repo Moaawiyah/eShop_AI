@@ -269,3 +269,25 @@ async def test_serve_wires_the_server_to_stdio_and_releases_the_database(
     monkeypatch.setattr(runner, "serve_stdio", fake_stdio)
     await runner.serve(database_settings)
     assert len(seen) == 1
+
+
+async def test_mcp_database_sessions_are_read_only_and_the_app_database_is_not(
+    catalog: None, database_settings: Settings
+) -> None:
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+
+    from app.database.engine import Database
+
+    read_only, normal = Database(database_settings, read_only=True), Database(database_settings)
+    try:
+        async with read_only.session() as session:
+            assert (await session.execute(text("SELECT 1"))).scalar_one() == 1
+            with pytest.raises(DBAPIError, match="read-only"):
+                await session.execute(text("UPDATE products SET name = 'x'"))
+        async with normal.session() as session:
+            await session.execute(text("UPDATE products SET name = name WHERE false"))
+            await session.rollback()
+    finally:
+        await read_only.dispose()
+        await normal.dispose()

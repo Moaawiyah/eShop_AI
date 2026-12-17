@@ -28,6 +28,8 @@ from app.modules.ai.bootstrap import EXTERNAL_MCP_ASSISTANT, build_tool_registry
 
 logger = logging.getLogger(__name__)
 REFUSED_EXIT_CODE = 2
+CRASHED_EXIT_CODE = 1
+MAX_CONCURRENT_CALLS = 4
 
 
 @asynccontextmanager
@@ -49,13 +51,14 @@ async def external_server(
             caller=Caller.external_mcp(),
             call_budget=CallRateLimiter(settings.mcp_external_calls_per_minute),
             call_scope=call_scope,
+            max_concurrent_calls=MAX_CONCURRENT_CALLS,
         )
     finally:
         await listing_session.close()
 
 
 async def serve(settings: Settings) -> None:
-    database = Database(settings)
+    database = Database(settings, read_only=True)  # defence in depth: no write by default
     try:
         async with external_server(settings, database, ToolAuditLog()) as server:
             logger.info("External MCP server ready (stdio)")
@@ -70,6 +73,15 @@ def refuse(reason: str) -> int:
 
 
 def main() -> int:
+    """Never lets an exception message (which could hold a value) reach the terminal."""
+    try:
+        return _main()
+    except Exception as error:
+        print(f"eshop-mcp stopped: {type(error).__name__}", file=sys.stderr)  # noqa: T201
+        return CRASHED_EXIT_CODE
+
+
+def _main() -> int:
     try:
         settings = get_settings()
     except ValidationError as error:  # locations and rule names only: values may be secrets

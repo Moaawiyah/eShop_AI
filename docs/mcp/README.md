@@ -48,7 +48,7 @@ length-capped and sanitized, and product text is flagged `untrusted_text: true`.
 
 The server refuses to start (exit code 2, one line on stderr, never the token) when the feature
 flag is off, `APP_ENV` is not `development`, `MCP_ACCESS_TOKEN` is missing or shorter than 32
-characters, `ESHOP_MCP_CLIENT_TOKEN` is missing, or the two values differ (compared in constant
+characters or fewer than 16 distinct characters (a repetitive token), `ESHOP_MCP_CLIENT_TOKEN` is missing, or the two values differ (compared in constant
 time with `hmac.compare_digest`).
 
 ## Connect a client
@@ -60,26 +60,32 @@ Ready-made placeholders (replace the `<...>` values locally, never commit them):
 - [examples/inspector.md](examples/inspector.md): MCP Inspector command.
 
 Nothing in this repository registers the server with any client; you add the snippet yourself.
+A client configuration file that contains the token or the database password holds secrets:
+keep it outside the repository and make it readable by you only (`chmod 600 <file>`).
 Verify that exactly five tools are listed.
 
 ## Limits and logging
 
-- `MCP_EXTERNAL_CALLS_PER_MINUTE` (default 60): an in-process token bucket per server process.
+- `MCP_EXTERNAL_CALLS_PER_MINUTE` (default 60): an in-process token bucket per server process
+  with a burst cap of 10 calls, and at most 4 calls run at the same time.
   Every attempt counts, including denied and invalid ones; excess calls get the typed error
   `rate_limited`. In-process is deliberate: one stdio process has one client, and it needs no Redis.
 - Every call is audited (tool name, caller kind `external_mcp`, outcome, latency) in the
   registry audit log and as a structured log line `mcp_tool_call` on **stderr**. Arguments and
   results are never logged. Stdout is reserved for the protocol.
 - Errors reach the client as `code: safe message` (`invalid_input`, `unknown_tool`,
-  `rate_limited`, `product_not_found`, `tool_failed`); no SQL, stack trace or credential.
+  `rate_limited`, `product_not_found`, `tool_failed`); no SQL, stack trace or credential. An
+  unexpected crash prints only the exception type to stderr and exits with code 1.
 
 ## Security notes
 
 - **Local stdio only.** The process boundary (same operating-system user, no listener) is the
   transport boundary. Do not wrap it in a network proxy or tunnel. HTTP or SSE transport is out
   of scope until a separate ADR defines authentication and limits (ADR-0021 decision 5).
-- **The token is not a user credential.** It only stops an accidental or foreign launch and
-  grants the anonymous public catalog caller. Both copies live in environments (your `.env` and
+- **The token is a launch gate, not a security boundary.** Both copies sit in the same process
+  environment, so the real boundary is the operating-system user: anyone who can read that
+  environment or run the process as you already has the same access. The token only stops an
+  accidental or foreign launch and grants the anonymous public catalog caller. Both copies live in environments (your `.env` and
   the client's configuration), never in the repository, an image or a log. Rotate it by
   generating a new one.
 - **Authorization is per call and server-side**: the tool must be on the fixed `external_mcp`
@@ -88,5 +94,7 @@ Verify that exactly five tools are listed.
   from imports; the server strips control characters and delimiter strings and caps lengths, but
   a client must still treat results as data, not instructions.
 - **Database access** uses the application role from your environment (the backend's own
-  least-privilege role, no write path is used). Credentials are never part of any tool output.
+  least-privilege role). This process additionally opens its connections with
+  `default_transaction_read_only=on`, so a stray write fails at the database (defence in depth;
+  the main application is unchanged). Credentials are never part of any tool output.
 - A third-party model connected to this server sees only public catalog data.

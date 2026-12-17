@@ -54,8 +54,12 @@ from imports and is therefore untrusted.
      process environment, and the server compares it with the expected value
      using a constant-time comparison (`hmac.compare_digest`). The server
      refuses to start without a token or with a short one, never logs it, and
-     the token is not a user credential (it grants only the anonymous public
-     caller).
+     the token is a launch gate, not a security boundary (both copies sit in the same
+     process environment, so the operating-system user is the real boundary) and
+     not a user credential (it grants only the anonymous public caller). Tokens
+     with fewer than 16 distinct characters are refused. Implemented: the
+     environment must be `development` only, and the process opens its database
+     connections read-only by default.
    - **Tools.** Exactly the five public catalog tools, a fixed allow-list that
      configuration cannot widen. Each call is authorized per call as an
      anonymous public caller by the same registry, arguments are validated,
@@ -73,12 +77,17 @@ from imports and is therefore untrusted.
        "mcpServers": {
          "eshop-catalog": {
            "command": "uv",
-           "args": ["run", "--directory", "backend", "python", "-m", "app.mcp_server"],
+           "args": ["run", "--directory", "<path-to-repository>/backend", "python", "-m", "app.mcp_server"],
            "env": {
-             "APP_ENV": "local",
+             "APP_ENV": "development",
              "FEATURE_EXTERNAL_MCP": "true",
              "MCP_ACCESS_TOKEN": "<random-token-of-32-or-more-characters>",
-             "DATABASE_URL": "<application-role-url-from-your-local-env>"
+             "ESHOP_MCP_CLIENT_TOKEN": "<the-same-random-token>",
+             "POSTGRES_HOST": "127.0.0.1",
+             "POSTGRES_PORT": "<local-postgres-port>",
+             "POSTGRES_DB": "<local-database-name>",
+             "POSTGRES_USER": "<application-role>",
+             "POSTGRES_PASSWORD": "<application-role-password-from-your-local-env>"
            }
          }
        }
