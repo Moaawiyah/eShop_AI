@@ -86,7 +86,8 @@ def get_requester(request: Request, record: CurrentSession) -> Requester:
     """The caller (guests included): CSRF guarantees a session on every unsafe request."""
     if record is None:
         raise NotAuthenticatedError
-    return Requester.of(record.id_hash, client_ip(request), record.user_id)
+    components: AssistantComponents = request.app.state.assistant
+    return Requester.of(record.id_hash, client_ip(request), record.user_id, components.hasher)
 
 
 AssistantServiceDep = Annotated[AssistantService, Depends(get_assistant_service)]

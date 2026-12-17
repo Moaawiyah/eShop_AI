@@ -32,12 +32,25 @@ def parse_structured[T: BaseModel](schema: type[T], text: str) -> T:
         ) from None
 
 
+def estimate_text_tokens(text: str) -> int:
+    """An upper-bound token estimate for one string (SHOP-082): ASCII at one token per three
+    bytes (English prose averages about four characters per token; this keeps the earlier
+    margin), every other UTF-8 byte as a token of its own. One token per byte is the worst case
+    of byte-level BPE tokenizers, which fall back to single bytes for code points outside
+    their vocabulary; published ratios stay below it (CJK about 1 to 2 tokens per character
+    against 3 bytes, emoji about 2 to 4 against 4 bytes, accented Latin 1 to 2 against 2
+    bytes). Settlement still uses the provider's reported usage."""
+    data = text.encode(errors="surrogatepass")  # a lone surrogate counts as three bytes
+    ascii_bytes = len(text.encode("ascii", "ignore"))
+    return -(-ascii_bytes // 3) + (len(data) - ascii_bytes)
+
+
 def estimate_input_tokens(
     system: str, messages: Sequence[LlmMessage], schema: type[BaseModel] | None
 ) -> int:
-    """Conservative: one token per three UTF-8 bytes (real text averages about four) plus
-    fixed overheads. It only sizes the reservation; settlement uses the real usage."""
-    size = len(system.encode()) + sum(len(m.content.encode()) for m in messages)
+    """Conservative: `estimate_text_tokens` of every part plus fixed overheads. It only sizes
+    the reservation; settlement uses the real usage."""
+    total = estimate_text_tokens(system) + sum(estimate_text_tokens(m.content) for m in messages)
     if schema is not None:
-        size += len(json.dumps(schema.model_json_schema()).encode())
-    return size // 3 + 1 + REQUEST_OVERHEAD_TOKENS + PER_MESSAGE_OVERHEAD_TOKENS * len(messages)
+        total += estimate_text_tokens(json.dumps(schema.model_json_schema()))
+    return total + 1 + REQUEST_OVERHEAD_TOKENS + PER_MESSAGE_OVERHEAD_TOKENS * len(messages)

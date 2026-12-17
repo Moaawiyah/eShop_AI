@@ -28,6 +28,9 @@ _STANDARD_ATTRIBUTES = frozenset(logging.LogRecord("", 0, "", 0, "", None, None)
     "color_message",  # uvicorn adds an ANSI-coloured duplicate of the message
 }
 # Core output fields: `extra=` can never override them.
+# HTTP client libraries log every request URL at INFO, query string included; a signed URL or a
+# token in a query would reach the log (SHOP-082, AC-036), so they only log warnings and errors.
+QUIET_CLIENT_LOGGERS = ("httpx2", "httpcore2")
 RESERVED_FIELDS = frozenset(
     {
         "timestamp",
@@ -129,6 +132,8 @@ def configure_logging(
         root.addHandler(handler)
     handler.setFormatter(formatter)
     root.setLevel(level.upper())
+    for name in QUIET_CLIENT_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
 
     for name in ("uvicorn", "uvicorn.error"):
         uvicorn_logger = logging.getLogger(name)

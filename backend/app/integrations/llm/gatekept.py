@@ -150,7 +150,7 @@ class GatekeptLlm:
                 if self._provider.is_real
                 else 0
             )
-            token_scope = TokenScope(name, scope.session_id, scope.client_key)
+            token_scope = TokenScope(name, scope.session_id, scope.client_key, scope.turn_id)
             reserved = estimated_in + request.max_output_tokens
             reservation = await self._reserve(token_scope, reserved, cents)
             async with reservation:

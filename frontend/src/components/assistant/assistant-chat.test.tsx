@@ -283,6 +283,40 @@ describe("AssistantChat", () => {
     expect(alert).toHaveTextContent("You can try again now.");
   });
 
+  it.each([
+    [409, "parallel messages collided (conversation_busy)"],
+    [503, "the assistant was busy (assistant_busy)"],
+  ])(
+    "keeps the conversation and offers a retry of the same message when %i: %s",
+    async (status) => {
+      const transport = fakeTransport(
+        assistantReply({ conversation_id: "c-1" }),
+        problem(status),
+        assistantReply({ conversation_id: "c-1", message: "Second answer." }),
+      );
+      const user = userEvent.setup();
+      render(<AssistantChat transport={transport} />);
+      await ask(user, "laptop");
+      await screen.findByText(/two laptops/);
+
+      await ask(user, "and a mouse");
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Please try again.");
+      expect(screen.getByText(/two laptops/)).toBeInTheDocument(); // history kept
+      await user.click(
+        within(alert).getByRole("button", { name: "Try again" }),
+      );
+
+      expect(await screen.findByText("Second answer.")).toBeInTheDocument();
+      expect(transport.send).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          conversationId: "c-1", // not a new conversation
+          message: "and a mouse", // the same message, sent once more
+        }),
+      );
+    },
+  );
+
   it("starts a new conversation transparently when the old one expired (404)", async () => {
     const transport = fakeTransport(
       assistantReply({ conversation_id: "c-old" }),

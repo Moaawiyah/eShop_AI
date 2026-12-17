@@ -9243,6 +9243,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Parallel messages collided; nothing was stored. Send it again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Empty or too long message (problem details). */
             422: {
                 headers: {
@@ -9252,6 +9259,13 @@ export interface operations {
             };
             /** @description Assistant rate limit; see `Retry-After` (problem details). */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conversation store unavailable, or the assistant is busy while degraded (`assistant_busy`); see `Retry-After` (problem details). */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
