@@ -760,7 +760,7 @@ transaction), `IMPORT_REPORT_MAX_ROWS` (1000 problems listed per dry run; counts
 `IMPORT_STAGED_RETENTION_HOURS` (24) and `IMPORT_STAGED_MAX_PER_USER` (10) for unconfirmed uploads,
 `IMPORT_FUZZY_THRESHOLD` (0.8, title similarity from which a new product is held for review).
 Measured throughput on a developer laptop (local PostgreSQL): 10,000 records in about 22 s
-(about 27,000 records per minute; AC-026 asks for 1,000); the PE-1 figure is taken in SHOP-081.
+(about 27,000 records per minute; AC-026 asks for 1,000); the PE-1 figure (container limits, loaded machine) is 6,000 to 13,700 records per minute, see `docs/evaluations/performance-baseline-2026-12.md`.
 
 ### 8.1.2 Local fixture product source (SHOP-058)
 
