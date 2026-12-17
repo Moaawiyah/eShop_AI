@@ -32,8 +32,13 @@ RUN /app/.venv/bin/python -m compileall -q -j 0 --invalidation-mode unchecked-ha
 FROM python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
 # No package manager in the runtime image: pip is removed (psycopg[binary] and every other
 # dependency ship as wheels, so nothing is compiled or installed at run time). The app user
-# and the media root are created here too.
-RUN python -m pip uninstall -y pip >/dev/null 2>&1 || true \
+# and the media root are created here too. Security updates of the Debian packages published
+# since the pinned digest are applied at build time (the digest pins the starting point; the
+# lists are removed again, so no apt cache stays in the image).
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y pip >/dev/null 2>&1 || true \
     && groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app \
     && mkdir -p /var/media && chown 10001:10001 /var/media

@@ -25,3 +25,10 @@ paths         = ["**/site-packages/anthropic/**"]
 justification = "False positive: the anthropic SDK docstrings quote a JSON-looking placeholder that matches the GCP service-account rule. It is third-party documentation text, not a credential (checked: the match is only a docstring in agents.py and the beta agent parameter types). Remove when the rule or SDK no longer matches."
 owner         = "Moaawiyah"
 expires       = 2027-02-12
+
+[[exceptions]]
+id            = "CVE-2026-38754"
+scanner       = "trivy"
+justification = "Alpine busybox (also reported for busybox-binsh and ssl_client) in the frontend image: the advisory names 1.37.0-r33, but the Alpine 3.24 repository publishes only r32, which the image build already installs (`apk upgrade`), so no fixed package can be installed yet. The container runs non-root, read-only, with all capabilities dropped and no-new-privileges, and busybox is not exposed by any network service. Remove when Alpine publishes r33; the next image build then picks it up (SHOP-075)."
+owner         = "Moaawiyah"
+expires       = 2027-01-15

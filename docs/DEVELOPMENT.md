@@ -427,8 +427,8 @@ SHOP-022, SHOP-030).** `compose.yaml`
 - The frontend build downloads fonts (`next/font/google`), so
   `docker compose build` needs network access.
 - Images are production-hardened since SHOP-075 (digest-pinned bases, bytecode
-  compiled, no package managers, non-root, read-only; see section 7.2). Scanning
-  in CI is SHOP-079.
+  compiled, no package managers, non-root, read-only, distribution security updates
+  applied at build time; see section 7.2). Trivy scanning in CI is SHOP-079.
 - Image tags: `IMAGE_TAG` (default `local`) selects the tag of both images, for
   example `IMAGE_TAG=m7b docker compose build`, so parallel checkouts and agents
   do not overwrite each other's `eshop-ai-*:local` images.
@@ -515,6 +515,9 @@ changes the command. The frontend is a Next.js `standalone` build.
   platforms were built for SHOP-075 (arm64 natively, amd64 emulated through Docker Desktop:
   `docker buildx build --platform linux/amd64 ./backend`). Publishing a multi-arch manifest
   is part of the CI publishing work (SHOP-080).
+- The base stages run `apt-get upgrade` / `apk upgrade` so the image carries the distribution's
+  security fixes published after the pinned digest; the pin fixes the starting point, not the
+  final package set. Bump the digests regularly (Dependabot) to keep that delta small.
 - **Updating a pin:** `docker buildx imagetools inspect <image>:<tag>` prints the index digest;
   change tag and digest together (Dependabot's `docker` ecosystem does this).
 - Sizes, build times and the measurement method: `docs/evaluations/images-2026-12.md`.

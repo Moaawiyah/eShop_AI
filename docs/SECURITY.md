@@ -92,7 +92,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-12 | AI cost abuse | TB-5 | Medium | Medium | Gatekeeper budgets, per-session limits, mock default | Outbound quotas, spending and concurrency limits and AI token budgets enforced, fail closed, denials logged as `gatekeeper_denied` events (SHOP-054); the LLM wrapper (SHOP-065) reserves tokens and cents atomically before every provider call and fails closed (charges reported usage or the reserved estimate once a request may have been billed; releases only calls that never reached the provider), concurrency-tested. Assistant (SHOP-067): per-session, per-client-IP (trusted-proxy-aware, so rotating guest sessions does not reset it) and global per-minute message limits answer 429 with `Retry-After`; the Gatekeeper token budget is keyed by the real session (hashed user ID when signed in, else hashed session ID), so guests behind one address do not share it, plus a per-address hourly token budget (`AI_TOKENS_PER_IP_PER_HOUR`, IPv6 /64) reserved atomically with the session and day budgets, so rotating sessions never buys more than that cap; the per-IP request limit bounds it further; a Gatekeeper denial degrades to the keyword fallback; with Redis failing, message limits and stream slots fail open to the keyword fallback (no LLM call, at most one catalog search) while the Gatekeeper fails closed; a response that reports zero input or output tokens is settled to the reserved estimate, never refunded (SHOP-067 security review). Known trade-offs: the token budget is per real session (user ID when signed in), keys expire after 24 hours, and session rotation is bounded by the per-IP request limit times the bounded turn cost and the global daily budget; budget keys are unsalted SHA-256 hashes (no dedicated secret exists, follow-up `AI_KEY_SALT`); conversations of sessions revoked elsewhere expire by TTL; DELETE of a conversation is rate limited and answers 503 (not 404) when the store is down |
 | T-13 | Secret committed to Git | Repository | Medium | High | `.gitignore`, Gitleaks in CI, review | Implemented (`.gitignore`; Gitleaks, SHOP-018) |
 | T-14 | Vulnerable or malicious dependency | CI | Medium | High | Lockfiles, Dependabot, pip-audit, npm audit, pinned actions | Implemented (SHOP-018, SHOP-079: Dependabot, blocking audits) |
-| T-15 | Vulnerable container base image | TB-6 | Medium | Medium | Minimal pinned bases, Trivy | Planned, SHOP-075, SHOP-079 |
+| T-15 | Vulnerable container base image | TB-6 | Medium | Medium | Minimal pinned bases, Trivy | Implemented, SHOP-075, SHOP-079 |
 | T-16 | Over-privileged cloud credentials | TB-6 | Low | High | OIDC, least-privilege roles, no long-lived keys | Deferred, SHOP-094 |
 | T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Implemented (SHOP-041): database privileges and trigger, same-transaction writes |
 | T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits implemented (SHOP-054, SHOP-065, SHOP-067, SHOP-071): message length, tool-call cap (one counter per turn shared by the graph and the keyword fallback), provider-call timeout and turn deadline (4 times the call timeout), output tokens, assistant message rate (30 per session and 120 per client IP address per hour, 600 per minute globally), per-address hourly token budget, concurrent streams (2 per session, 4 per address) and Gatekeeper budgets, listed with defaults and bounds in ARCHITECTURE section 9.3 |
@@ -790,10 +790,10 @@ secrets with a cryptographically secure generator, for example
 | Trivy config | `HIGH`, `CRITICAL` misconfigurations | `MEDIUM`, `LOW` |
 
 Rationale: an unfixed HIGH cannot be acted on besides waiting or replacing the base image, so it is
-tracked, not blocking; a CRITICAL is never silently accepted. The HIGH image gate runs in `report`
-mode until SHOP-075 (hardened images) merges, because the current basic images carry fixable HIGH
-findings in their base layers; flipping `high-gate` to `enforce` in `security.yml` is a one-line
-change. Local reproduction and the exact policy: `scripts/trivy_scan.sh`.
+tracked, not blocking; a CRITICAL is never silently accepted. The HIGH image gate is `enforce` since
+SHOP-075: the hardened images apply the base distribution's security updates at build time (`apt-get
+upgrade`, `apk upgrade`) and carry no pip, npm or other package managers, so no fixable HIGH finding
+remains except the one excepted below. Local reproduction and the exact policy: `scripts/trivy_scan.sh`.
 
 ### 15.2 Exceptions
 
@@ -803,8 +803,10 @@ change. Local reproduction and the exact policy: `scripts/trivy_scan.sh`.
   (inline ignores, `.trivyignore`, `--ignore-vuln` in a workflow) may carry an exception.
 - Job "Security exceptions" (`scripts/security_gate.py check`) and every scanner step fail when an entry
   is expired or incomplete. Renewal is a reviewed pull request that restates the justification.
-- Active exceptions: one (Trivy rule `gcp-service-account` under `site-packages/anthropic/**`, a false
-  positive on SDK docstring text; expires 2027-02-12).
+- Active exceptions: two. Trivy rule `gcp-service-account` under `site-packages/anthropic/**`, a false
+  positive on SDK docstring text (expires 2027-02-12). Trivy `CVE-2026-38754` (Alpine busybox in the frontend
+  image): the advisory names a fixed package (r33) that the Alpine 3.24 repository has not published, so it
+  cannot be installed yet (expires 2027-01-15; the next image build picks it up).
 
 ### 15.3 Hygiene
 

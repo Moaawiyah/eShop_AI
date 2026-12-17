@@ -235,7 +235,7 @@ jobs:
     with:
       name: backend
       context: backend
-      high-gate: report # IMAGE_HIGH_GATE: switch to enforce with SHOP-075
+      high-gate: enforce # SHOP-075: 0 fixable HIGH findings in both images
       upload-sarif: ${{ github.event_name != 'pull_request' }}
 
   image-frontend:
@@ -249,7 +249,7 @@ jobs:
     with:
       name: frontend
       context: frontend
-      high-gate: report # IMAGE_HIGH_GATE: switch to enforce with SHOP-075
+      high-gate: enforce # SHOP-075: 0 fixable HIGH findings in both images
       upload-sarif: ${{ github.event_name != 'pull_request' }}
 
   security-result:

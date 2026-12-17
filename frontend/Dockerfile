@@ -22,7 +22,10 @@ RUN --mount=type=cache,target=/app/.next/cache \
 
 FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS base
 # No package managers in the runtime image: the standalone server needs only `node`.
-RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+# Security updates of the Alpine packages published since the pinned digest are applied at
+# build time (`--no-cache`: no package index stays in the image).
+RUN apk upgrade --no-cache \
+    && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
     /usr/local/bin/corepack /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 # Flattened runtime: the cleaned file system is copied into an empty image, so the deleted
