@@ -26,10 +26,10 @@ Architecture Decision Records (ADRs) live in [`docs/adr/`](adr/). Use the
 | [ADR-0017](adr/0017-product-data-sources.md) | Product data sources for import and synchronization | Accepted | 2026-12-16 |
 | [ADR-0018](adr/0018-product-image-storage.md) | Product image storage and safe image ingestion | Accepted | 2026-12-16 |
 | [ADR-0019](adr/0019-local-mail-catcher.md) | Local mail catcher (Mailpit) | Accepted | 2026-12-16 |
-| [ADR-0020](adr/0020-llm-provider-strategy-and-token-budget.md) | LLM provider strategy, SDK choice and token budget (UD-06) | Accepted (deciders: Project owner, M6 scope pre-authorized; confirmation at M6 acceptance) | 2026-12-16 |
-| [ADR-0021](adr/0021-mcp-transport-and-exposure.md) | MCP transport and exposure (UD-10) | Accepted (deciders: Project owner, M6 scope pre-authorized; confirmation at M6 acceptance) | 2026-12-16 |
-| [ADR-0022](adr/0022-ai-assistant-runtime-safety.md) | AI assistant runtime: conversation state, privacy, prompt-injection defences and streaming | Accepted (deciders: Project owner, M6 scope pre-authorized; confirmation at M6 acceptance) | 2026-12-16 |
-| [ADR-0023](adr/0023-semantic-retrieval-for-the-shopping-assistant.md) | Semantic retrieval for the shopping assistant (SHOP-072): defer, evidence recorded | Proposed | 2026-12-17 |
+| [ADR-0020](adr/0020-llm-provider-strategy-and-token-budget.md) | LLM provider strategy, SDK choice and token budget (UD-06) | Accepted (deciders: Project owner; confirmed 2026-12-17 at M6 acceptance; amendments accepted 2026-12-17, subject to the M7 Batch A hardening) | 2026-12-16 |
+| [ADR-0021](adr/0021-mcp-transport-and-exposure.md) | MCP transport and exposure (UD-10) | Accepted (deciders: Project owner; confirmed 2026-12-17 at M6 acceptance) | 2026-12-16 |
+| [ADR-0022](adr/0022-ai-assistant-runtime-safety.md) | AI assistant runtime: conversation state, privacy, prompt-injection defences and streaming | Accepted (deciders: Project owner; confirmed 2026-12-17 at M6 acceptance; amendments accepted 2026-12-17, subject to the M7 Batch A hardening) | 2026-12-16 |
+| [ADR-0023](adr/0023-semantic-retrieval-for-the-shopping-assistant.md) | Semantic retrieval for the shopping assistant (SHOP-072): defer, evidence recorded | Accepted (decision: defer; deciders: Project owner, 2026-12-17) | 2026-12-17 |
 
 The project owner accepted ADR-0016 to ADR-0019 with the conditional M5
 acceptance on 2026-12-16.
