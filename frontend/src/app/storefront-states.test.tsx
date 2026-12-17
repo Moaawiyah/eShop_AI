@@ -32,4 +32,9 @@ describe("storefront route states", () => {
     render(<StorefrontLoading />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading");
   });
+
+  it("loading reserves a viewport of height so the streamed page does not shift the footer", () => {
+    render(<StorefrontLoading />);
+    expect(screen.getByRole("status")).toHaveClass("min-h-dvh");
+  });
 });
