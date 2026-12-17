@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { NavListView } from "./nav-list";
+import { SiteHeader } from "./site-header";
 import { SiteShell } from "./site-shell";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
@@ -28,6 +29,21 @@ describe("SiteShell landmarks", () => {
     expect(screen.getByRole("contentinfo")).toBeInTheDocument();
   });
 
+  it("hides the AI assistant in the header while the flag is off and links it when on", () => {
+    const { rerender } = render(<SiteShell>content</SiteShell>);
+    const primary = () => screen.getByRole("navigation", { name: "Primary" });
+    expect(
+      within(primary()).queryByRole("link", { name: "AI assistant" }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <SiteShell header={<SiteHeader assistantEnabled />}>content</SiteShell>,
+    );
+    expect(
+      within(primary()).getByRole("link", { name: "AI assistant" }),
+    ).toHaveAttribute("href", "/assistant");
+  });
+
   it("states that payments are simulated in the footer", () => {
     render(<SiteShell>content</SiteShell>);
     expect(
@@ -50,7 +66,7 @@ describe("SiteShell landmarks", () => {
 });
 
 describe("NavList", () => {
-  it("marks the current page and exposes only real routes as links", () => {
+  it("marks the current page and hides the assistant while its flag is off", () => {
     render(<NavListView orientation="horizontal" pathname="/" />);
 
     const links = screen.getAllByRole("link");
@@ -61,7 +77,20 @@ describe("NavList", () => {
     expect(links[0]).toHaveAttribute("aria-current", "page");
     expect(links[1]).not.toHaveAttribute("aria-current");
     expect(links[1]).toHaveAttribute("href", "/status");
-    expect(screen.getByText("AI assistant")).toBeInTheDocument();
+    expect(screen.queryByText("AI assistant")).not.toBeInTheDocument();
+  });
+
+  it("shows the AI assistant link when the flag is on", () => {
+    render(
+      <NavListView
+        orientation="horizontal"
+        pathname="/assistant"
+        assistantEnabled
+      />,
+    );
+    const link = screen.getByRole("link", { name: "AI assistant" });
+    expect(link).toHaveAttribute("href", "/assistant");
+    expect(link).toHaveAttribute("aria-current", "page");
   });
 
   it("does not mark Home as current on other paths", () => {

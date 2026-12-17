@@ -21,8 +21,10 @@ import { NavList } from "./nav-list";
 /** Navigation drawer shown below the `lg` breakpoint. */
 export function MobileNav({
   categories = [],
+  assistantEnabled = false,
 }: {
   categories?: readonly CategoryNode[];
+  assistantEnabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -46,7 +48,11 @@ export function MobileNav({
           </SheetDescription>
         </SheetHeader>
         <nav aria-label="Mobile" className="overflow-y-auto px-4 pb-6">
-          <NavList orientation="vertical" onNavigate={() => setOpen(false)} />
+          <NavList
+            orientation="vertical"
+            assistantEnabled={assistantEnabled}
+            onNavigate={() => setOpen(false)}
+          />
           <CategoryNavList
             categories={categories}
             onNavigate={() => setOpen(false)}

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { AskAssistantLink } from "@/components/assistant/ask-assistant-link";
 import { Breadcrumbs } from "@/components/catalog/breadcrumbs";
 import { ListingInvalid } from "@/components/catalog/listing/listing-invalid";
 import { ListingMessage } from "@/components/catalog/listing/listing-message";
@@ -10,6 +11,7 @@ import {
   parseListingState,
   type RawParams,
 } from "@/lib/catalog/listing-state";
+import { loadAssistantFlag } from "@/lib/assistant/flag";
 import { load } from "@/lib/catalog/load";
 import { fetchListing, loadTopLevelMap } from "@/lib/catalog/server";
 
@@ -56,7 +58,10 @@ export default async function SearchPage({ searchParams }: PageProps) {
       topLevel={await loadTopLevelMap()}
       breadcrumbs={<Breadcrumbs path={[]} current="Search results" />}
       heading={
-        <h1 className="text-title font-semibold">Results for “{state.q}”</h1>
+        <>
+          <h1 className="text-title font-semibold">Results for “{state.q}”</h1>
+          {(await loadAssistantFlag()) === true ? <AskAssistantLink /> : null}
+        </>
       }
     />
   );
