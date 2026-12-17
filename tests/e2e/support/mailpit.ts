@@ -1,5 +1,7 @@
 import { expect, type APIRequestContext } from "@playwright/test";
 
+import { recordSecret } from "./leak-capture";
+
 /**
  * Mailpit's HTTP API on the e2e stack (bound to 127.0.0.1 only). The backend and worker send the mail
  * of the notification queue to this catcher; no mail ever leaves the machine.
@@ -46,5 +48,6 @@ export function resetPath(text: string): string {
   const match = /(\/reset-password#token=[A-Za-z0-9_-]+)/.exec(text);
   const path = match?.[1];
   expect(path, "reset link in the email").toBeDefined();
+  recordSecret("reset-token", path?.split("#token=")[1]);
   return path ?? "";
 }
