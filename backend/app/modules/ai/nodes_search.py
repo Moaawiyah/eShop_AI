@@ -80,8 +80,11 @@ async def search(state: TurnState, deps: TurnDeps) -> TurnState:
     listing = await deps.tools.categories()
     categories = [(c.slug, c.name) for c in listing.categories]
     slugs = {slug for slug, _ in categories}
-    category = state.get("category")
-    if category not in slugs:
+    parents = {c.slug: c.parent_slug for c in listing.categories}
+    proposed = state.get("category")
+    head = resolve.head_category(state["text"], categories)
+    category = resolve.choose_category(proposed if proposed in slugs else None, head, parents)
+    if category is None:
         category = resolve.infer_category(state["text"], categories)
     resolved = await usable_attributes(deps, category, state)
     attributes = resolved.applied
