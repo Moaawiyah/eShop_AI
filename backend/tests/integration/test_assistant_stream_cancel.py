@@ -477,7 +477,7 @@ async def test_the_slot_is_held_until_the_cancelled_turn_has_settled(
 async def test_rapid_disconnect_and_reconnect_never_runs_more_turns_than_the_cap(
     database_settings: Settings, catalog: None
 ) -> None:
-    ip, provider = random_ip(), SlowCancelMock(cleanup=0.3)
+    ip, provider = random_ip(), SlowCancelMock(cleanup=0.6)
     async with stream_app(
         database_settings,
         provider=provider,
@@ -489,7 +489,12 @@ async def test_rapid_disconnect_and_reconnect_never_runs_more_turns_than_the_cap
         for _ in range(14):  # connect, leave at once, connect again
             context = live_stream(app, client, QUERY, ip)
             live = await context.__aenter__()
-            await asyncio.sleep(0.03)
+            before = provider.entered
+            async with asyncio.timeout(10):  # admitted and in its provider call, or refused
+                while provider.entered == before and not any(  # noqa: ASYNC110 - polls another task's state
+                    m.get("status") == 429 for m in live.messages
+                ):
+                    await asyncio.sleep(0.005)
             live.disconnect()
             contexts.append(context)
             lives.append(live)
