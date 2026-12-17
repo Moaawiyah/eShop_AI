@@ -10,6 +10,8 @@ type ProductGridProps = {
   wide?: boolean;
   /** Leaf category slug to top-level category, enabling compare toggles. */
   topLevel?: Readonly<Record<string, CategoryRef>>;
+  /** How many leading cards sit above the fold and load their image eagerly. */
+  eagerImages?: number;
 };
 
 export function ProductGrid({
@@ -17,6 +19,7 @@ export function ProductGrid({
   label,
   wide,
   topLevel,
+  eagerImages = 0,
 }: ProductGridProps) {
   return (
     <ul
@@ -26,11 +29,12 @@ export function ProductGrid({
         wide ? "xl:grid-cols-4" : "",
       )}
     >
-      {products.map((product) => (
+      {products.map((product, index) => (
         <li key={product.slug} className="flex">
           <ProductCard
             product={product}
             topCategory={topLevel?.[product.category.slug]}
+            priorityImage={index < eagerImages}
           />
         </li>
       ))}
