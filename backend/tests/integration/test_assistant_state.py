@@ -16,6 +16,7 @@ from tests.integration.assistant_support import (
     second_client,
 )
 from tests.integration.auth_support import FakeClock, register, sign_in
+from tests.integration.conftest import RedisDown
 
 pytestmark = pytest.mark.anyio
 QUERY = "a laptop under $1,500"
@@ -158,17 +159,15 @@ async def test_csrf_protects_both_routes(database_settings: Settings, catalog: N
 
 
 async def test_reset_with_an_unavailable_store_is_a_503_not_a_404(
-    database_settings: Settings, catalog: None, monkeypatch: pytest.MonkeyPatch
+    database_settings: Settings,
+    catalog: None,
+    monkeypatch: pytest.MonkeyPatch,
+    redis_down: RedisDown,
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
-    async def down(*_args: object, **_kwargs: object) -> None:
-        raise RedisConnectionError("down")
-
     async with assistant_app(database_settings) as (app, client, _llm):
         cid = (await ask(client, QUERY)).json()["conversation_id"]
         unknown = await client.delete(f"{CONVERSATIONS}/unknownid_0123456789")
-        monkeypatch.setattr(app.state.assistant.conversations, "delete", down)
+        monkeypatch.setattr(app.state.assistant.conversations, "delete", redis_down)
         failed = await client.delete(f"{CONVERSATIONS}/{cid}")
     assert failed.status_code == 503
     assert failed.json()["code"] == "assistant_unavailable"
