@@ -11,6 +11,7 @@ import pytest
 from app.core.settings import Settings
 from perf import cli
 from perf.guard import RefusedError, ensure_clearable, ensure_perf_target
+from tests.conftest import random_key_salt
 
 
 def explode(*_: object, **__: object) -> None:
@@ -39,6 +40,7 @@ def test_refuses_production(
     monkeypatch.setenv("POSTGRES_DB", "eshop_perf")
     monkeypatch.setenv("POSTGRES_PASSWORD", "x")
     monkeypatch.setenv("REDIS_PASSWORD", "x")  # a valid production configuration
+    monkeypatch.setenv("AI_KEY_SALT", random_key_salt())
     monkeypatch.setenv("SESSION_COOKIE_SECURE", "true")
     monkeypatch.setenv("ALLOWED_ORIGINS", "https://shop.example.test")
     with caplog.at_level(logging.ERROR):

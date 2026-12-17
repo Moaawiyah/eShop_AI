@@ -22,9 +22,14 @@ from app.modules.ai.stream_schemas import AssistantStreamEvent
 PROBLEMS: dict[int | str, dict[str, Any]] = {
     403: {"description": "CSRF validation failed (problem details)."},
     404: {"description": "Unknown, expired or foreign conversation (problem details)."},
+    409: {"description": "Parallel messages collided; nothing was stored. Send it again."},
     422: {"description": "Empty or too long message (problem details)."},
     429: {"description": "Assistant rate limit; see `Retry-After` (problem details)."},
     503: {"description": "Conversation store unavailable; retry (problem details)."},
+}
+BUSY = {  # the POST route also answers while degraded (Redis down), see `DegradedGuard`
+    "description": "Conversation store unavailable, or the assistant is busy while degraded "
+    "(`assistant_busy`); see `Retry-After` (problem details)."
 }
 ConversationPath = Annotated[str, Path(min_length=8, max_length=64, pattern=r"^[\w-]+$")]
 
@@ -60,7 +65,7 @@ router = APIRouter(prefix="/assistant", tags=["assistant"], dependencies=[Depend
     operation_id="assistant_send_message",
     summary="Send a message to the shopping assistant",
     response_model=AssistantReply,
-    responses={code: PROBLEMS[code] for code in (403, 404, 422, 429)},
+    responses={**{code: PROBLEMS[code] for code in (403, 404, 409, 422, 429)}, 503: BUSY},
 )
 async def send_message(
     body: AssistantMessageRequest, who: RequesterDep, service: AssistantServiceDep
@@ -121,5 +126,5 @@ async def stream_message(
 async def reset_conversation(
     conversation_id: ConversationPath, who: RequesterDep, service: AssistantServiceDep
 ) -> Response:
-    await service.reset(who.session_id, conversation_id, who.client_ip)
+    await service.reset(who, conversation_id, rate_limited=True)
     return Response(status_code=204)

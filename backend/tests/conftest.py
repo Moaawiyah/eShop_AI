@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import secrets
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -148,6 +149,12 @@ SETTING_VARIABLES = (
     "AI_TOKENS_PER_SESSION",
     "AI_TOKENS_PER_DAY",
     "AI_TOKENS_PER_IP_PER_HOUR",
+    "AI_TOKENS_PER_TURN",
+    "AI_KEY_SALT",
+    "AI_PRIVACY_STRICT",
+    "AI_DEGRADED_MAX_CONCURRENCY",
+    "AI_DEGRADED_RATE_PER_SECOND",
+    "AI_DEGRADED_BURST",
     "AI_BUDGET_FALLBACK",
     "AI_REAL_PROVIDER_TOKENS_PER_DAY",
     "AI_REAL_PROVIDER_CENTS_PER_DAY",
@@ -175,6 +182,11 @@ SETTING_VARIABLES = (
 
 
 TEST_ONLY_PASSWORD = "test-only-not-a-secret"  # placeholder, never used to connect
+
+
+def random_key_salt() -> str:
+    """A fresh random `AI_KEY_SALT` (48 random bytes, URL-safe): never a fixed value."""
+    return secrets.token_urlsafe(48)
 
 
 @pytest.fixture(autouse=True)
@@ -227,6 +239,7 @@ def make_settings() -> Callable[..., Settings]:
             values.setdefault("postgres_password", TEST_ONLY_PASSWORD)
             values.setdefault("redis_password", TEST_ONLY_PASSWORD)
             values.setdefault("session_cookie_secure", True)
+            values.setdefault("ai_key_salt", random_key_salt())
         return Settings(_env_file=None, **values)
 
     return build

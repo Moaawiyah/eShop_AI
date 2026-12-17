@@ -1669,9 +1669,9 @@ flowchart TD
   over-budget products dropped); model text containing currency amounts, stock quantities, URLs,
   markup, identifiers, the canary or the name of a product that is not shown is regenerated once, then
   replaced by a template. Reasons are validated per product with template fallback.
-- State: Redis `eshop:ai:conv:<sha256(session:id)>`, redacted text only, last `AI_HISTORY_TURNS`
-  exchanges, idle TTL 30 min and absolute 24 h (injected clock), reset endpoint, erased on sign-out
-  and when a guest session is replaced at sign-in (other revocations expire by TTL). Redis down or failing in `admit`: keyword fallback with at most one catalog search and no provider call.
+- State: Redis `eshop:ai:conv:<HMAC-SHA256(session:id)>` (keyed by `AI_KEY_SALT`), redacted text only, last `AI_HISTORY_TURNS`
+  exchanges, a `version` bumped by every write (parallel turns are merged, see below), idle TTL 30 min and absolute 24 h (injected clock), reset endpoint, erased on sign-out
+  and when a guest session is replaced at sign-in (other revocations expire by TTL). Redis down or failing in `admit`: keyword fallback with at most one catalog search and no provider call, bounded per process by `DegradedGuard` (below).
 - Degradation (`mode=keyword_fallback`, `fallback_reason`, notice): flag off (`ai_disabled`),
   provider denied or down (`provider_unavailable`), Gatekeeper token or spend budget (`budget_exhausted`),
   provider or whole-turn timeout (`timeout`; whole turn is four times `AI_REQUEST_TIMEOUT_SECONDS`),
@@ -1680,7 +1680,9 @@ flowchart TD
 - Limits (defaults, bounds and enforcement points): the table in section 9.3.
 
 - Token estimate per provider call (reserved before the call, settled to actual usage): input
-  `bytes / 3 + 1 + 64 + 8 * messages + schema JSON bytes / 3`, plus `AI_MAX_OUTPUT_TOKENS`. With the
+  `ascii bytes / 3 + non-ASCII bytes + 1 + 64 + 8 * messages + schema JSON` (the same rule for every part), plus
+  `AI_MAX_OUTPUT_TOKENS`. Non-ASCII text counts one token per UTF-8 byte, the worst case of byte-level BPE
+  tokenizers (CJK costs 1 to 2 tokens per character, emoji 2 to 4, in practice), so it is never under-reserved. With the
   mock and defaults an intent call reserves about 1,800 tokens (1,000 input + 800 output), an
   explanation call about 1,550; the worst case (2,000-character message plus 2,400 characters of
   history) is about 3,300, below the default `AI_TOKENS_PER_REQUEST` of 4,000. A normal turn makes
@@ -1716,18 +1718,46 @@ flowchart TD
   address 1,000,000,000) that stop start-up when exceeded (`.env.example`). The 30 s timeout
   applies to each provider call; the whole turn has a deadline of four times that (120 s by default).
   Conversations of sessions revoked elsewhere (password change, revoke) become unreachable and expire
-  by their TTL; sign-out and sign-in erase the session's own. The budget keys are plain SHA-256 hashes,
-  not HMACs: the application has no dedicated server secret to key them with (reusing the MFA or
-  notification keys would couple unrelated secrets), so an address could be recovered from a leaked
-  key only by brute force over the address space; they live in Redis behind its ACL (follow-up: an
-  `AI_KEY_SALT` secret).
+  by their TTL; sign-out and sign-in erase the session's own. Every identity-derived key is an
+  HMAC-SHA256 under the dedicated secret `AI_KEY_SALT` (`modules/ai/keys.py`, SHOP-082), one domain per
+  key kind, so an address cannot be recovered from a leaked key by guessing (a plain SHA-256 over the IPv4
+  space can). The keys: the Gatekeeper session, address and per-turn budgets `eshop:gk:ai:<provider>:{session,ip,turn}:...`,
+  the rate-limit counters `eshop:rl:assistant*`, the stream slots `eshop:ai:streams:{session,ip}:...` and the conversation
+  record and session index `eshop:ai:{conv,sess}:...`; the Gatekeeper and the limiter hash the already keyed identifier
+  once more. Rotation resets the counters and conversations (they are short-lived: at most 24 hours).
+- Per-turn budget (`AI_TOKENS_PER_TURN`, SHOP-082): every provider call of a turn (intent, explanation, regeneration
+  and each structured-output retry, streamed or not) carries the turn's random ID in its `LlmScope` and
+  reserves against one Redis counter `eshop:gk:ai:<provider>:turn:<hash>` inside the same atomic reservation script
+  as the request, session, address and day budgets: a denial (`token_budget_turn`, degrades like any budget)
+  consumes none of them, and a turn cannot exceed the cap whatever the concurrency. Choice: the Gatekeeper
+  script rather than an in-process accountant, because the same atomic check already covers every other budget and
+  survives cancellation and settlement unchanged (the settle script adjusts the turn counter by the same delta; the
+  counter expires after 15 minutes). Settlement is unchanged: a sent call that is cancelled or times out is charged its
+  estimate, a retry reserves anew, a real provider reporting zero usage is charged the whole reservation.
+- Conversation writes (SHOP-082): a finished turn is committed with `WATCH`/`MULTI` onto the latest stored state
+  (its exchange appended within the `AI_HISTORY_TURNS` bound, its cards and last intent applied) and a bumped `version`; a write
+  lost to a parallel turn is merged again (jittered, bounded retries: up to eight parallel turns always all succeed), and only if
+  it still keeps losing does the turn answer `409 conversation_busy` (client resends). Choice: merge rather than reject up
+  front, because the shopper keeps both answers, no per-conversation lock (with a TTL to expire) is needed and the API shape is unchanged. A conversation
+  reset or expired while a turn runs is not resurrected.
+- Degraded mode (Redis down, SHOP-082): `DegradedGuard` (`modules/ai/degraded.py`, one per process in `AssistantComponents`)
+  lets at most `AI_DEGRADED_MAX_CONCURRENCY` keyword searches run at once (a semaphore that is never waited on) and spends one
+  token of a bucket (`AI_DEGRADED_RATE_PER_SECOND`, burst `AI_DEGRADED_BURST`) per search; anything above either bound is refused at once with
+  `503 assistant_busy` (`Retry-After: 2`; a stream gets its fixed `assistant_error` event). Database load is at most
+  workers times the concurrency cap. The flag-off fallback is not affected.
 - Model prose is grounded strictly: outside the shown products' names, brands and allowed spec values
   it may contain no number of two or more digits or decimal, no spelled-out amount, no
   model-number-like token or run of capitalised words, and nothing domain-like (only `e.g.`, `i.e.` and
   similar abbreviations are exempt); a failing text is regenerated once, then replaced by the template.
   Message text is redacted of emails, phone-like digit runs (7 or more digits with separators) and
   13 to 19 digit card-like runs with any single separator before it reaches a model, the store or the
-  fallback query; the budget is read from the unredacted text first.
+  fallback query; the budget is read from the unredacted text first. SHOP-082 adds heuristic masks
+  (`core/pii_patterns.py`): names after cue phrases ("my name is", "I'm", "ship to", titles, "for" plus a
+  common first name), street addresses, units, PO boxes and postcodes, SSN-like and national ID numbers, IBANs and
+  bank references, dates of birth and personal order or account references, tested in both directions
+  against product language. `AI_PRIVACY_STRICT` adds the residual check: a message that still carries
+  signals (an unmasked cue, a handle, a long bare number, two capitalised non-product words) is refused by the
+  guard node before any model call and stored as "[message withheld]". The heuristics are limited (SECURITY 11).
 - Test seams: `app.state.tool_audit` (one shared `ToolAuditLog`, `.records` and `.denied`),
   `app.modules.ai.prompts.SYSTEM_PROMPT` and `CANARY` (also `app.state.assistant.canary`), the LLM read per
   request from `app.state.integrations.llm`, and `app.state.assistant_observer` (a callable receiving the
@@ -1788,6 +1818,15 @@ a denial by any budget consumes none of the others; fail closed; denial degrades
 | `AI_REAL_PROVIDER_CENTS_PER_DAY` | 0 (denied) | 0 to 100,000,000 | Gatekeeper, estimated daily spend of non-mock providers (integer cents) |
 | Monthly cap: `budget_cents_per_month` in the `GATEKEEPER_PROVIDERS` policy | unset (no monthly cap) | 0 to 1,000,000,000 | Gatekeeper, same reservation script (reason `spend_budget_month`); counts the shared monthly spend counter |
 
+**SHOP-082 hardening**
+
+| Setting | Default | Bound | Enforced by |
+|---|---|---|---|
+| `AI_TOKENS_PER_TURN` | unset = 3 x `AI_TOKENS_PER_REQUEST` (12,000) | 1 to 1,000,000,000; from `AI_TOKENS_PER_REQUEST` to 6 x it (six provider calls: intent, explanation, regeneration, each with a retry) | Gatekeeper reservation script, per-turn counter (`token_budget_turn`) |
+| `AI_KEY_SALT` | unset (random per-process key in tests and development with the assistant off) | secret; at least 256 bits (64 hex characters, 44 base64 characters); required with the assistant on outside tests and in staging and production | `KeyHasher` (HMAC-SHA256) for every assistant identity key |
+| `AI_PRIVACY_STRICT` | false | boolean; `LLM_PROVIDER=anthropic` requires true | `redact_text` residual signals; the guard node refuses before any model call |
+| `AI_DEGRADED_MAX_CONCURRENCY` / `_RATE_PER_SECOND` / `_BURST` | 4 / 10 / 20 | 1 to 64 / 1 to 1,000 / 1 to 1,000 | `DegradedGuard`, per process (503 `assistant_busy`) |
+
 **Streaming and external MCP**
 
 | Setting | Default | Bound | Enforced by |
@@ -1799,12 +1838,12 @@ a denial by any budget consumes none of the others; fail closed; denial degrades
 | `AI_STREAM_MAX_PER_IP` | 4 | 1 to 100; at least the per-session cap | `stream_slots.py` |
 | `MCP_EXTERNAL_CALLS_PER_MINUTE` | 60 (burst at most 10, 4 concurrent calls) | 1 to 600 | `CallRateLimiter` of the external stdio server (`rate_limited`) |
 
-Cross-field rules checked at start-up: request <= session <= day tokens; `AI_MAX_OUTPUT_TOKENS` <= `AI_TOKENS_PER_REQUEST`;
+Cross-field rules checked at start-up: request <= session <= day tokens; request <= turn <= 6 x request; `AI_MAX_OUTPUT_TOKENS` <= `AI_TOKENS_PER_REQUEST`;
 heartbeat < stream lifetime; address stream cap >= session cap; idle TTL <= absolute age; `AI_REAL_PROVIDER_TOKENS_PER_DAY` <= `AI_TOKENS_PER_DAY`;
 `LLM_PROVIDER=anthropic` additionally needs the external-LLM feature flag, a key, a Gatekeeper policy, both real-provider budgets above 0 and the `LLM_PRICE_*` prices.
 
 Other behaviour of the limits: the feature flag `FEATURE_AI_ASSISTANT` (off: keyword fallback, `ai_disabled`); a daily real-provider
-budget of 0 keeps every paid call denied by default (ADR-0020); the budget keys are plain SHA-256 hashes (follow-up `AI_KEY_SALT`, section 9.1.2);
+budget of 0 keeps every paid call denied by default (ADR-0020); the identity keys are HMACs under `AI_KEY_SALT` (section 9.1.2);
 retention of conversation state is bounded by the TTLs above and by erasure on sign-out.
 
 ### 9.4 Prompt Injection Defences and Output Validation
@@ -2070,7 +2109,7 @@ The complete threat model is maintained in [SECURITY.md](SECURITY.md)
 | PostgreSQL unavailable | Readiness fails; API returns a 503 problem with `Retry-After`; no partial writes |
 | Redis unavailable | Readiness stays up (Redis is a non-critical check, logged); public catalog reads continue; sign-in and registration rate limiting fails closed (503), catalog rate limiting fails open with an alert; session-dependent requests return 503 with `Retry-After` (sessions are in Redis, ADR-0012) |
 | LLM provider unavailable or budget exhausted | Assistant returns a fallback message; keyword search remains available |
-| Redis partially failing (assistant) | Assistant message limits and stream slots fail open to the keyword fallback (no LLM call, at most one catalog search); the Gatekeeper fails closed, so no provider spend is possible |
+| Redis partially failing (assistant) | Assistant message limits and stream slots fail open to the keyword fallback (no LLM call, at most one catalog search), bounded per process (`AI_DEGRADED_*`: excess gets a fast 503 `assistant_busy`); the Gatekeeper fails closed, so no provider spend is possible |
 | External data source failing | Bounded retries, then dead-letter; circuit breaker (ADV); catalog unaffected |
 | Worker down | Jobs remain queued; Watchdog reports queue growth |
 | Unexpected exception | Generic 500 problem with correlation ID; details only in logs |

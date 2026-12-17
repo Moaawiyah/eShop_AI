@@ -14,6 +14,9 @@ describe("classifyFailure", () => {
     expect(classifyFailure(problem(404)).kind).toBe("expired");
     expect(classifyFailure(problem(422)).kind).toBe("invalid");
     expect(classifyFailure(problem(500)).kind).toBe("failed");
+    // SHOP-082: 409 `conversation_busy` and 503 `assistant_busy` are retryable "failed" states.
+    expect(classifyFailure(problem(409)).kind).toBe("failed");
+    expect(classifyFailure(problem(503)).kind).toBe("failed");
     expect(classifyFailure(new Error("boom")).kind).toBe("failed");
   });
 

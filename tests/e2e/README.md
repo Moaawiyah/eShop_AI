@@ -16,7 +16,7 @@ BASE_URL=http://127.0.0.1:3000 npm test
 |---|---|
 | `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `browse`, `assistant`, `filters`, `product`, `compare`, `a11y`, `responsive`, `cart`, `wishlist`, `checkout`, `idempotency`, `concurrency`, `orders`, `account`, `commerce-pages`, `password-reset`; back office (SHOP-046): `admin-products`, `admin-inventory`, `admin-orders`, `admin-audit`, `admin-accounts`, `admin-security`, `admin-a11y`, `admin-responsive` |
 | `support/` | Fixtures (synthetic customer, discovered catalog facts), API helpers, axe scan, overflow, stock and card-field checks (`expectNoCardFields` is reused by the checkout specs) |
-| `compose.e2e.yaml` | Raises the registration, search and password reset limits; caps the back-off at 60 s; enables notifications and the Mailpit catcher for `password-reset` (needs `NOTIFICATION_ENCRYPTION_KEY` in the env file, see below) |
+| `compose.e2e.yaml` | Raises the registration, search and password reset limits; caps the back-off at 60 s; enables notifications and the Mailpit catcher for `password-reset` (needs `NOTIFICATION_ENCRYPTION_KEY` and `AI_KEY_SALT` in the env file, see below) |
 
 `support/commerce.ts` (API shoppers, cart and order helpers) and `support/checkout-ui.ts` (checkout form
 helpers) serve the commerce specs. They use only the eight cheapest in-stock products (random per test; re-seed a long-lived stack); `concurrency` drains one
@@ -37,6 +37,13 @@ sed -i "s|^NOTIFICATION_ENCRYPTION_KEY=.*|NOTIFICATION_ENCRYPTION_KEY=$(openssl 
 ```
 
 CI does the same in the "Create the environment file" step of the End-to-end job.
+
+The assistant's Redis keys are HMAC-derived from `AI_KEY_SALT` (SHOP-082), which the override requires as
+well (Compose refuses to start without it). Generate a throwaway value into the same env file:
+
+```bash
+sed -i "s|^AI_KEY_SALT=.*|AI_KEY_SALT=$(openssl rand -hex 32)|" "$E2E_ENV_FILE"
+```
 
 ## Back-office specs (SHOP-046)
 

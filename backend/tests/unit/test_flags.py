@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from app.api.config import PublicFlagsResponse
 from app.core.settings import Settings
 from app.platform.flags import PUBLIC_FLAGS, FeatureFlags, Flag
+from tests.conftest import random_key_salt
 
 MakeSettings = Callable[..., Settings]
 FIELDS = (
@@ -33,6 +34,7 @@ def test_environment_overrides(
     make_settings: MakeSettings, monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
 ) -> None:
     monkeypatch.setenv("FEATURE_AI_ASSISTANT", raw)
+    monkeypatch.setenv("AI_KEY_SALT", random_key_salt())  # required wherever the assistant is on
     assert make_settings().feature_ai_assistant is expected
 
 
@@ -56,13 +58,15 @@ def test_every_flag_maps_to_a_settings_field() -> None:
 
 @pytest.mark.parametrize("flag", list(Flag))
 def test_is_enabled_per_flag(make_settings: MakeSettings, flag: Flag) -> None:
-    flags = FeatureFlags(make_settings(**{f"feature_{flag.value}": True}))
+    flags = FeatureFlags(
+        make_settings(ai_key_salt=random_key_salt(), **{f"feature_{flag.value}": True})
+    )
     assert {f for f in Flag if flags.is_enabled(f)} == {flag}
     assert flags.enabled_names() == [flag.value]
 
 
 def test_public_flags_contain_only_the_allow_list(make_settings: MakeSettings) -> None:
-    settings = make_settings(**dict.fromkeys(FIELDS, True))
+    settings = make_settings(ai_key_salt=random_key_salt(), **dict.fromkeys(FIELDS, True))
     public = FeatureFlags(settings).public_flags()
     assert public == {"ai_assistant": True, "ai_assistant_streaming": True}
     assert set(public) == {flag.value for flag in PUBLIC_FLAGS}

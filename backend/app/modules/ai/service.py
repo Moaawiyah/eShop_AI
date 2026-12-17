@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -38,7 +39,14 @@ from app.modules.ai.progress import TurnProgress
 from app.modules.ai.reply import comparison_view, product_views
 from app.modules.ai.requester import Requester
 from app.modules.ai.schemas import AssistantMessageRequest, AssistantReply, FallbackReason
-from app.modules.ai.state import MAX_STORED_TEXT, Conversation, Exchange, ShownRef, StoredIntent
+from app.modules.ai.state import (
+    MAX_STORED_TEXT,
+    Conversation,
+    Exchange,
+    ShownRef,
+    StoredIntent,
+    TurnDelta,
+)
 from app.modules.ai.stream import StreamSettings
 from app.modules.ai.stream_slots import StreamSlot, StreamSlots
 from app.modules.ai.turn import TurnDeps, TurnState
@@ -117,19 +125,22 @@ class AssistantService:
         self._store = components.conversations
 
     async def reset(
-        self, session_id: str, conversation_id: str, client_ip: str | None = None
+        self, who: Requester, conversation_id: str, *, rate_limited: bool = False
     ) -> None:
         """Forget a conversation. 404 when it is unknown or not this session's (identical for
-        both); 503 "try again" when the store is unavailable. With `client_ip` the request is
-        charged to the session and IP assistant limits like a message (no probing for free)."""
+        both); 503 "try again" when the store is unavailable. With `rate_limited` the request
+        is charged to the session and IP assistant limits like a message (no probing for free)."""
         try:
-            if client_ip is not None:
+            if rate_limited:
                 await enforce(
                     self._limiter,
-                    [(self._rules.assistant, session_id), (self._rules.assistant_ip, client_ip)],
+                    [
+                        (self._rules.assistant, who.rate_session),
+                        (self._rules.assistant_ip, who.rate_ip),
+                    ],
                     route=CONVERSATION_ROUTE,
                 )
-            deleted = await self._store.delete(session_id, conversation_id)
+            deleted = await self._store.delete(who.session_id, conversation_id)
         except RedisError:
             raise AssistantUnavailableError from None
         if not deleted:
@@ -170,7 +181,10 @@ class AssistantService:
             # allowed, so one flooding client cannot exhaust it for everyone.
             await enforce(
                 self._limiter,
-                [(self._rules.assistant, session_id), (self._rules.assistant_ip, who.client_ip)],
+                [
+                    (self._rules.assistant, who.rate_session),
+                    (self._rules.assistant_ip, who.rate_ip),
+                ],
                 route=ROUTE,
             )
             await enforce(self._limiter, [(self._rules.assistant_global, "all")], route=ROUTE)
@@ -192,20 +206,16 @@ class AssistantService:
         reservation of a provider call in flight is settled by `GatekeptLlm`."""
         streamed = progress is not None
         conversation = admitted.conversation
+        scope = LlmScope(who.budget_key, who.ip_key, turn_id=secrets.token_hex(12))
         runner = LlmRunner(
-            self._llm, LlmScope(who.budget_key, who.ip_key), self._limits.max_output_tokens,
-            self._limits.request_timeout_seconds,
-        )  # fmt: skip
+            self._llm, scope, self._limits.max_output_tokens, self._limits.request_timeout_seconds
+        )
         tools = ToolGateway(
             self._registry, Caller.anonymous(), TurnCounter(self._limits.max_tool_calls)
         )
         try:
             if conversation is None:  # flag off or Redis down: keyword search, nothing stored
-                reply = await self._fallback_reply(
-                    admitted.conversation_id, admitted.text.text,
-                    admitted.reason or "ai_disabled", tools,
-                    max_searches=1 if admitted.error_class == "RedisError" else MAX_SEARCHES,
-                )  # fmt: skip
+                reply = await self._unstored_reply(admitted, tools)
                 error_class = admitted.error_class
             else:
                 reply, state, error_class = await self._answer(
@@ -226,6 +236,20 @@ class AssistantService:
             raise
         self._observe(admitted, reply, runner, tools, error_class, streamed)
         return reply
+
+    async def _unstored_reply(self, admitted: Admitted, tools: ToolGateway) -> AssistantReply:
+        """The keyword answer when the assistant is off or Redis is down. Redis down is the
+        degraded mode: bounded per process (`DegradedGuard`: refused at once above the
+        concurrency or the rate bound, one search at most)."""
+        reason = admitted.reason or "ai_disabled"
+        if admitted.error_class != "RedisError":
+            return await self._fallback_reply(
+                admitted.conversation_id, admitted.text.text, reason, tools
+            )
+        async with self._components.degraded.search():
+            return await self._fallback_reply(
+                admitted.conversation_id, admitted.text.text, reason, tools, max_searches=1
+            )
 
     async def _answer(
         self,
@@ -304,12 +328,18 @@ class AssistantService:
                     {
                         "text": text.text,
                         "card_detected": text.card,
+                        "private_detected": self._withheld(text),
                         "conversation": conversation,
                         "budget_hint": admitted.budget_hint,
                     },
                 )
         except TimeoutError:
             raise AssistantDegraded("timeout", "turn_deadline") from None
+
+    def _withheld(self, text: RedactedText) -> bool:
+        """Strict privacy mode: a message with residual personal-data signals is neither sent
+        to a model nor stored (the turn is refused before any provider call)."""
+        return self._limits.privacy_strict and text.residual
 
     @staticmethod
     def _reply_from(conversation_id: str, state: TurnState) -> AssistantReply:
@@ -335,32 +365,36 @@ class AssistantService:
         reply: AssistantReply,
         state: TurnState,
     ) -> None:
-        """Store the redacted exchange and what follow-ups refer to. Card-like input is never
-        stored (the message is replaced by a placeholder)."""
+        """Store the redacted exchange and what follow-ups refer to, merged into the latest
+        stored state so a parallel turn's exchange is kept (SHOP-082). Card-like input is never
+        stored (the message is replaced by a placeholder). `ConversationBusyError` (409) when
+        the merge keeps losing races; a store failure only loses history, never the reply."""
         conversation_id, text = admitted.conversation_id, admitted.text
-        user = "[message withheld]" if text.card else text.text[:MAX_STORED_TEXT]
-        conversation.remember(
-            Exchange(user=user, assistant=reply.message[:MAX_STORED_TEXT]),
-            self._limits.history_turns,
-        )
-        if reply.products:
-            conversation.shown = [
-                ShownRef(
-                    product_id=p.product_id, slug=p.slug, name=p.name, price_cents=p.price_cents
-                )
-                for p in reply.products
-            ]
+        withheld = text.card or self._withheld(text)
+        user = "[message withheld]" if withheld else text.text[:MAX_STORED_TEXT]
+        shown = [
+            ShownRef(product_id=p.product_id, slug=p.slug, name=p.name, price_cents=p.price_cents)
+            for p in reply.products
+        ]
         kind = state.get("kind")
+        intent = None
         if reply.mode == "assistant" and kind is IntentKind.RECOMMEND:
-            conversation.last_intent = StoredIntent(
+            intent = StoredIntent(
                 kind=kind,
                 category=state.get("category"),
                 budget_cents=state.get("budget_cents"),
                 brands=state.get("brands", []),
                 attributes=state.get("attributes", []),
             )
+        delta = TurnDelta(
+            Exchange(user=user, assistant=reply.message[:MAX_STORED_TEXT]),
+            self._limits.history_turns,
+            shown=shown or None,
+            last_intent=intent,
+        )
         try:
-            await self._store.save(session_id, conversation_id, conversation)
+            if not await self._store.commit(session_id, conversation_id, conversation, delta):
+                logger.info("Assistant conversation was reset during the turn; not stored")
         except RedisError:
             logger.warning("Assistant conversation could not be saved")
 
