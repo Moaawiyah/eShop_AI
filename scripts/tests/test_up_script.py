@@ -132,7 +132,7 @@ class ComposeOverlayTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             env_file = Path(folder) / "render.env"
             text = (REPO / ".env.example").read_text(encoding="utf-8")
-            env_file.write_text(text + "NOTIFICATION_ENCRYPTION_KEY=render-only\n", encoding="utf-8")
+            env_file.write_text(text + "NOTIFICATION_ENCRYPTION_KEY=render-only\nAI_KEY_SALT=render-only\n", encoding="utf-8")
             out = subprocess.run(
                 ["docker", "compose", "--env-file", str(env_file), "config", "--format", "json"],
                 cwd=REPO, capture_output=True, text=True, env=env, check=True,
