@@ -82,6 +82,14 @@ class UpScriptTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(target.read_text(encoding="utf-8"), "POSTGRES_PASSWORD=keep-me\n")
 
+    def test_an_old_env_file_without_ai_key_salt_gets_a_clear_message(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "old.env"
+            target.write_text("FEATURE_AI_ASSISTANT=true\nAI_KEY_SALT=\n", encoding="utf-8")
+            result = run_up("--env-file", str(target))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("AI_KEY_SALT", result.stderr)
+
     def test_secrets_never_travel_in_an_argument_list(self) -> None:
         self.assertNotRegex(UP.read_text(encoding="utf-8"), r"awk\s+-v")
 

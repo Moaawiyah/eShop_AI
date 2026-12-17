@@ -166,6 +166,15 @@ else
   [[ -e "$ENV_FILE" ]] || die "no env file at $ENV_FILE: nothing to stop for this mode"
 fi
 
+# An env file from before SHOP-082 lacks the assistant's HMAC key; say so instead of failing in `migrate`.
+if [[ "$MODE" != down && "$MODE" != dev && "$MODE" != test ]]; then
+  assistant="$(grep -E '^FEATURE_AI_ASSISTANT=' "$ENV_FILE" | tail -1 | cut -d= -f2- || true)"
+  assistant="${FEATURE_AI_ASSISTANT:-$assistant}"
+  if [[ "$assistant" = true ]] && [[ -z "${AI_KEY_SALT:-}" ]] && ! grep -Eq '^AI_KEY_SALT=.+' "$ENV_FILE"; then
+    die "$ENV_FILE enables the assistant but has no AI_KEY_SALT. Add one (never commit it): python3 -c \"import secrets; print('AI_KEY_SALT=' + secrets.token_hex(32))\" >> $ENV_FILE"
+  fi
+fi
+
 command -v docker >/dev/null || die "Docker is required (https://www.docker.com/products/docker-desktop/)"
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is required (docker compose ...)"
 docker info >/dev/null 2>&1 || die "the Docker daemon is not running"
