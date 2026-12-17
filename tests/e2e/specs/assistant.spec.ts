@@ -134,13 +134,25 @@ test("a streamed turn shows progress, then validated cards, and ends like a plai
   expect(at("status:Writing the answer…")).toBeGreaterThan(at("status:Searching the catalog…"));
   expect(at("cards")).toBeGreaterThan(at("status:Writing the answer…"));
   expect(at("final")).toBeGreaterThan(at("cards"));
-  expect(
-    statuses.length,
-    `the live region changes once per stage, not per chunk: ${JSON.stringify(timeline)}`,
-  ).toBeLessThanOrEqual(5);
+  // The status line only ever shows the typing text and the four stage texts: chunks never change it.
+  expect([...new Set(statuses)], JSON.stringify(timeline)).toEqual([
+    "status:The assistant is typing…",
+    "status:Understanding your request…",
+    "status:Searching the catalog…",
+    "status:Writing the answer…",
+  ]);
 
   // The wire order is status, then cards (validated), then text, then done; nothing else.
-  const body = await stream.text();
+  // (Chromium drops the body of a streamed response, so the same request is read in the page.)
+  const body = await page.evaluate(async (message) => {
+    const { csrf_token: token } = await (await fetch("/api/v1/auth/csrf")).json();
+    const res = await fetch("/api/v1/assistant/messages/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
+      body: JSON.stringify({ message }),
+    });
+    return res.text();
+  }, LAPTOP_QUERY);
   const order = [...body.matchAll(/^event: (\w+)$/gm)].map((m) => m[1]);
   expect(order[0]).toBe("status");
   expect(order.at(-1)).toBe("done");
@@ -284,6 +296,8 @@ for (const theme of THEMES) {
       await ask(page, LAPTOP_QUERY);
       // While the answer is streaming (Stop is available) the page is accessible too.
       await expect(stopButton(page)).toBeVisible();
+      // "New conversation" fades from disabled to enabled when a turn starts; scan after it settled.
+      await expect(page.getByRole("button", { name: "New conversation" })).toHaveCSS("opacity", "1");
       await expectNoSeriousViolations(page);
       await expectNoHorizontalOverflow(page);
       await shoot(page, `assistant-${testInfo.project.name}-${theme}-streaming`);
