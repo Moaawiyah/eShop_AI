@@ -176,10 +176,10 @@ esac
 
 if [[ ${#SERVICES[@]} -eq 0 && "$BUILD" = 1 ]]; then
   say "Building the images (tag ${IMAGE_TAG:-local})"
-  dc build
+  dc build --progress=quiet
 fi
 say "Starting the $MODE stack as Compose project '$PROJECT' and waiting for health"
-dc up -d --wait --wait-timeout 300 "${SERVICES[@]}"
+dc up -d --wait --wait-timeout 300 ${SERVICES[@]+"${SERVICES[@]}"}
 
 if [[ "$SEED" = 1 ]]; then
   [[ ${#SERVICES[@]} -eq 0 ]] || die "--seed needs an application stack (modes local, e2e, perf)"
