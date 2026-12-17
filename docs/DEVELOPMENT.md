@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.2 |
 | Jira | SHOP-004; setup and verification commands completed in SHOP-020 |
-| Milestone | M6 — AI Shopping Assistant, MCP Tools, Provider Abstraction and AI Evaluation (implementation complete; awaiting owner acceptance) |
+| Milestone | M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release); M6 accepted 2026-12-17 |
 | Last updated | 2026-12-17 |
 | Related | [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](../CONTRIBUTING.md) |
 
@@ -846,7 +846,8 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Validate Compose file | `docker compose config --quiet` (root; without `.env`: `docker compose --env-file .env.example config --quiet`) | **Available now** |
 | Secret scan (Gitleaks) | `docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --config /repo/.gitleaks.toml --redact` (root; needs Docker; uses `.gitleaks.toml`) | **Available now** once `.gitleaks.toml` is merged |
 | Python dependency audit | See [section 10.2](#102-security-checks) (`backend/`) | **Available now** |
-| npm dependency audit | `npm audit --omit=dev` (`frontend/`) | **Available now** |
+| npm dependency audit | `npm audit --json \| python3 ../scripts/security_gate.py npm-audit` (`frontend/`) | **Available now** |
+| Trivy image and config scans, SBOM | `scripts/trivy_scan.sh image <tar> <out>` / `config <out>` (root; needs Docker; section 10.2) | **Available now** |
 | Start only PostgreSQL | `docker compose up -d postgres` (root; for native backend work and integration tests) | **Available now** |
 | Apply migrations | `uv run alembic upgrade head` (`backend/`; current revision: `uv run alembic current`) | **Available now** |
 | Roll back one migration | `uv run alembic downgrade -1` (`backend/`; local database only) | **Available now** |
@@ -909,18 +910,31 @@ python3 -m unittest discover -s scripts/tests
 ### 10.2 Security Checks
 
 ```bash
-# Gitleaks, full history (blocking in CI); needs Docker
+# Gitleaks, current history (blocking in CI); needs Docker. All refs: add --log-opts="--all"
 docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
   git /repo --config /repo/.gitleaks.toml --redact
+# (inside a git worktree, run it from a normal clone or `git clone --mirror`: the worktree's .git is a pointer file)
 
-# pip-audit (report only)
+# pip-audit, runtime and development (blocking: any vulnerability)
 (cd backend && REQ="$(mktemp)" \
-  && uv export --locked --no-dev --no-hashes --format requirements-txt > "$REQ" \
+  && uv export --locked --no-hashes --format requirements-txt > "$REQ" \
   && uvx pip-audit==2.10.1 -r "$REQ" --no-deps --disable-pip; rm -f "$REQ")
 
-# npm audit (report only)
-(cd frontend && npm audit --omit=dev)
+# npm audit (blocking: high and critical; needs python3)
+(cd frontend && npm audit --json | python3 ../scripts/security_gate.py npm-audit)
+
+# Exceptions are valid and unexpired
+python3 scripts/security_gate.py check
+
+# Trivy image scan, SBOM and reports (needs Docker; reports in ./out; exit code 1 = gate failed)
+docker build -t eshop-backend:scan backend && docker save eshop-backend:scan -o /tmp/backend.tar
+scripts/trivy_scan.sh image /tmp/backend.tar out/backend     # HIGH_GATE=report to warn on HIGH
+# Trivy Dockerfile and IaC scan
+scripts/trivy_scan.sh config out/config
 ```
+
+`out/` holds `trivy.json`, `trivy.sarif`, `sbom.cdx.json` and a cache; keep it out of Git. Policy and
+exception rules: [SECURITY.md section 15](SECURITY.md).
 
 Dependabot proposes grouped weekly updates for uv, npm, Docker and GitHub
 Actions (`.github/dependabot.yml`); review them like any other change.

@@ -1570,7 +1570,7 @@ Status: **Approved** approach ([ADR-0002](adr/0002-ai-inside-backend.md)); provi
 and budget decided in [ADR-0020](adr/0020-llm-provider-strategy-and-token-budget.md) (UD-06),
 MCP transport in [ADR-0021](adr/0021-mcp-transport-and-exposure.md) (UD-10); implementation
 is M6 (SHOP-064 to SHOP-073 implemented except the deferred SHOP-072 and the out-of-scope SHOP-074;
-awaiting owner acceptance). Behaviour and limits: section 9.3.
+accepted by the owner on 2026-12-17). Behaviour and limits: section 9.3.
 
 ### 9.1 Components
 

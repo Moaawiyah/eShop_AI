@@ -6,7 +6,7 @@
 | Version | 0.2 — Draft |
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-002, SHOP-003, SHOP-004, SHOP-006, SHOP-007, SHOP-008, SHOP-009, SHOP-124 |
-| Current milestone | M6 — AI Shopping Assistant, MCP Tools, Provider Abstraction and AI Evaluation |
+| Current milestone | M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release) |
 | Last updated | 2026-12-17 |
 | Related | `docs/PRD.md` v0.3, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/rules/` |
 
@@ -26,12 +26,13 @@
 > project owner approved; AC-026 remains NOT VERIFIED and is deferred to M7
 > (SHOP-081); the owner accepted ADR-0016 to ADR-0019 and approved the
 > start of M6 after the closeout fixes (M5 acceptance record, section 7).
-> M6 implementation is complete (2026-12-17): SHOP-064 to SHOP-071 and SHOP-073
-> are done, SHOP-072 is deferred with evidence (ADR-0023, Proposed) and SHOP-074
-> is out of scope (it needs paid API approval); the track C foundations
-> (dependencies, settings, Gatekeeper token and spend reservations, catalog
-> compare, PR #107) and the monthly spend cap (PR #111) are merged. M6 awaits
-> **owner acceptance**; it is not accepted yet. Everything from M7 onwards is
+> M6 is accepted (2026-12-17) for local operation with the deterministic mock
+> provider: SHOP-064 to SHOP-071 and SHOP-073 are done, SHOP-072 is deferred
+> with evidence (ADR-0023, Accepted: defer) and SHOP-074 stays deferred (it
+> needs paid API approval). The owner accepted ADR-0020 to ADR-0023, with the
+> ADR-0020 and ADR-0022 amendments subject to the M7 Batch A hardening, and
+> authorized the start of M7 (M6 acceptance record, section 7). M7 is **in
+> progress**; no M7 task is done yet. Everything from M8 onwards is
 > **planned**.
 
 ## 1. How to Read This Roadmap
@@ -775,7 +776,7 @@ Each milestone adds its own criteria below.
 
 #### M6 implementation status
 
-M6 implementation is complete and **awaiting owner acceptance** (not accepted). All CI checks
+M6 implementation is complete and **accepted by the owner on 2026-12-17** (see the M6 acceptance record). All CI checks
 were green on every merged M6 pull request: SHOP-064 and ADR-0020 to ADR-0022 (#100, with the M5
 closeout documents #106), track C foundations (#107), monthly spend cap (#111), SHOP-065 (#110),
 SHOP-066 (#109), SHOP-067 (#113, fix #116), SHOP-068 (#112), SHOP-069 (#115), SHOP-070 (#114),
@@ -786,25 +787,57 @@ been called in tests or CI. AI behaviour and limits: `docs/ARCHITECTURE.md` sect
 
 #### M6 deferred and follow-up items
 
-- **Semantic retrieval (SHOP-072, FR-SRCH-009):** deferred with evidence in ADR-0023 (Proposed);
+Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record below).
+
+- **Semantic retrieval (SHOP-072, FR-SRCH-009):** deferred with evidence in ADR-0023 (Accepted: defer);
   reconsidered only when the conditions recorded in ADR-0023 are met.
-- **Option (a), synonym and category-alias improvement** of the requirement extraction: owner
-  decision.
-- **`AI_KEY_SALT`:** HMAC-keyed Gatekeeper budget keys instead of plain SHA-256 hashes: owner
-  decision (no dedicated server secret exists today).
+- **Option (a), synonym and category-alias improvement** of the requirement extraction: approved, **moved to M7 Batch A**.
+- **`AI_KEY_SALT`:** HMAC-keyed Gatekeeper budget keys instead of plain SHA-256 hashes: approved, **moved to M7 Batch A**
+  (no dedicated server secret exists today).
 - **Real-provider evaluation and NFR-PERF-008 (first streamed token latency):** requires SHOP-074
   or another paid API approval; not measurable on the mock provider.
 - **Prometheus AI metrics:** SHOP-088 (M8); `ai_turn` log events exist now (SHOP-070).
 - **External MCP over HTTP or SSE:** out of scope per ADR-0021 (stdio only, development only).
 - **ADR-0022 section 5 wording:** it says a client disconnect "releases" the provider reservation;
   the implementation is fail-closed (a call already sent is charged its reserved estimate, only a
-  call not yet sent is released). The owner is to amend the ADR.
-- **Dedicated SELECT-only database role for the external MCP server:** SHOP-082 (M7). Today the
+  call not yet sent is released). The owner accepted the ADR amendment on 2026-12-17 (subject to Batch A).
+- **Dedicated SELECT-only database role for the external MCP server:** **moved to M7 Batch A** (security review in SHOP-082). Today the
   stdio process uses the application role with read-only transactions (M6 security review).
 - **pip-audit gating of the M6 dependency set** (`langgraph`, `anthropic` and their transitive
   packages): M7 (SHOP-079 to SHOP-082 scanning and CI hardening).
 - **Carried over:** SHOP-009 and SHOP-125 remain deferred; the M5 deferred requirements table
   above is unchanged.
+
+#### M6 acceptance record
+
+- **Decision:** accepted by the project owner on 2026-12-17: "I accept M6 for
+  local operation with the deterministic mock provider, and authorize the
+  start of M7." The acceptance covers local operation on the mock provider
+  only; no real-provider call, paid API, AWS or Kubernetes was used.
+- **Baseline (`main` at `766b170`):** 3,101 backend tests, 736 frontend
+  tests and 294 end-to-end tests passing; 98% backend coverage; 25
+  architecture (import-linter) contracts; 40 of 40 AI evaluation queries and
+  34 of 34 prompt-injection cases passing.
+- **Accepted ADRs:** ADR-0020, ADR-0021, ADR-0022 and ADR-0023 (decision:
+  defer semantic retrieval). The ADR-0020 and ADR-0022 amendments
+  (fail-closed reservation accounting, retry rule, tracing refusal) are
+  accepted **subject to the M7 Batch A hardening** below. Semantic
+  embeddings stay deferred.
+- **Deferred (unless their prerequisites are met):** SHOP-009 and SHOP-125
+  (since M0), SHOP-060 (conditions in the M5 acceptance record), SHOP-072
+  (semantic retrieval, ADR-0023) and SHOP-074 (real-provider evaluation,
+  paid API approval required).
+- **Approved follow-ups, implemented in M7 Batch A (M6 hardening):**
+  synonym and category-alias search improvement (option (a) of ADR-0023);
+  `AI_KEY_SALT` HMAC budget keys; per-turn token budget and accounting;
+  bounding fallback load when Redis is down; concurrent conversation
+  writes; free-text privacy; a dedicated SELECT-only database role for the
+  external MCP server; a real-backend fallback end-to-end test;
+  re-verification of the M5 fixes; and cleanup.
+- **Still tracked elsewhere:** Prometheus AI metrics (SHOP-088, M8);
+  real-provider evaluation and NFR-PERF-008 (SHOP-074, owner approval
+  required); pip-audit gating of the M6 dependency set (SHOP-079 to
+  SHOP-082, M7).
 
 ### M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release)
 
@@ -823,16 +856,16 @@ been called in tests or CI. AI behaviour and limits: `docs/ARCHITECTURE.md` sect
 
 | ID | Task | Track | Priority | Effort | Depends on | Status |
 |---|---|---|---|---|---|---|
-| SHOP-075 | Production-optimized images for backend, worker and frontend: hardening, minimal bases, non-root, size and build-cache optimization | MVP | Highest | 2.5 | SHOP-069 | Done (PR #TBD) |
-| SHOP-076 | Full-stack Docker Compose profiles and one-command verification of the complete local stack | MVP | Highest | 2 | SHOP-122 | Planned |
-| SHOP-077 | Integration and contract test suite expansion | MVP | High | 3 | SHOP-076 | Planned |
-| SHOP-078 | End-to-end tests in CI against the containerized stack | MVP | Highest | 2 | SHOP-076 | Planned |
-| SHOP-079 | Security scanning maturity: Trivy image and IaC scans, blocking thresholds, Gitleaks history scan, SBOM | MVP | Highest | 2 | SHOP-122 | Planned |
-| SHOP-080 | CI/CD maturity: required checks, branch protection, 80% coverage gate on critical modules, image build and publish from `main`, versioning | MVP | High | 2 | SHOP-078, SHOP-079 | Planned |
-| SHOP-081 | Performance baseline on PE-1, Lighthouse CI and accessibility automation | MVP | High | 3 | SHOP-076 | Planned |
-| SHOP-082 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications; log leakage scan | MVP | Highest | 2 | SHOP-079 | Planned |
-| SHOP-083 | MVP release: version tag, release notes, documentation update | MVP | Highest | 1 | SHOP-080, SHOP-081, SHOP-082 | Planned |
-| SHOP-123 | Tier 1 essential portfolio release `v0.1.0-portfolio`: release checklist, notes, demo script, README showcase (added in SHOP-003) | MVP | Highest | 0.5 | SHOP-045, SHOP-069, SHOP-076, SHOP-082 | Planned |
+| SHOP-075 | Production-optimized images for backend, worker and frontend: hardening, minimal bases, non-root, size and build-cache optimization | MVP | Highest | 2.5 | SHOP-069 | In review (PR #TBD) |
+| SHOP-076 | Full-stack Docker Compose profiles and one-command verification of the complete local stack | MVP | Highest | 2 | SHOP-122 | Not started |
+| SHOP-077 | Integration and contract test suite expansion | MVP | High | 3 | SHOP-076 | Not started |
+| SHOP-078 | End-to-end tests in CI against the containerized stack | MVP | Highest | 2 | SHOP-076 | Not started |
+| SHOP-079 | Security scanning maturity: Trivy image and IaC scans, blocking thresholds, Gitleaks history scan, SBOM | MVP | Highest | 2 | SHOP-122 | In review (PR #124) |
+| SHOP-080 | CI/CD maturity: required checks, branch protection, 80% coverage gate on critical modules, image build and publish from `main`, versioning | MVP | High | 2 | SHOP-078, SHOP-079 | Not started |
+| SHOP-081 | Performance baseline on PE-1, Lighthouse CI and accessibility automation | MVP | High | 3 | SHOP-076 | Not started |
+| SHOP-082 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications; log leakage scan | MVP | Highest | 2 | SHOP-079 | Not started |
+| SHOP-083 | MVP release: version tag, release notes, documentation update | MVP | Highest | 1 | SHOP-080, SHOP-081, SHOP-082 | Not started |
+| SHOP-123 | Tier 1 essential portfolio release `v0.1.0-portfolio`: release checklist, notes, demo script, README showcase (added in SHOP-003) | MVP | Highest | 0.5 | SHOP-045, SHOP-069, SHOP-076, SHOP-082 | Not started |
 
 - **Deliverables:** Dockerfiles, Compose profiles, mature workflows,
   performance report, security review, MVP release.
