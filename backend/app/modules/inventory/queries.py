@@ -9,10 +9,9 @@ Products without an inventory row are out of stock (use an outer join and
 
 from __future__ import annotations
 
-from sqlalchemy import Case, ColumnElement, Subquery, case, select
+from sqlalchemy import Case, ColumnElement, Integer, Subquery, Text, case, column, select, table
 
 from app.modules.inventory.domain import Availability
-from app.modules.inventory.models import InventoryItem
 
 
 def availability_case(on_hand: ColumnElement[int], threshold: ColumnElement[int]) -> Case[str]:
@@ -24,8 +23,15 @@ def availability_case(on_hand: ColumnElement[int], threshold: ColumnElement[int]
     )
 
 
+# The view of migration 0023: the same rule in SQL, without the stock count. Catalog reads use it
+# (not `inventory_items`) so the SELECT-only MCP database role needs no access to stock rows.
+# Not part of the ORM metadata (Alembic owns it).
+AVAILABILITY_VIEW = table(
+    "product_availability", column("product_id", Integer), column("availability", Text)
+)
+
+
 def availability_rows() -> Subquery:
     """`(product_id, availability)` for every product with an inventory row."""
-    item = InventoryItem.__table__.c
-    availability = availability_case(item.on_hand, item.low_stock_threshold)
-    return select(item.product_id, availability.label("availability")).subquery("availability")
+    view = AVAILABILITY_VIEW.c
+    return select(view.product_id, view.availability).subquery("availability")
