@@ -12,6 +12,7 @@ from app.integrations.llm.port import LlmPort
 from app.modules.ai.bootstrap import build_tool_registry
 from app.modules.ai.components import AssistantComponents, AssistantLimits
 from app.modules.ai.requester import Requester
+from app.modules.ai.requirements import AttributeInfo
 from app.modules.ai.service import AssistantService, TurnObserver
 from app.modules.auth.dependencies import CurrentSession
 from app.modules.auth.errors import NotAuthenticatedError
@@ -27,12 +28,24 @@ class CatalogAttributes:
     def __init__(self, catalog: CatalogService) -> None:
         self._catalog = catalog
 
-    async def attribute_keys(self, category_slug: str) -> frozenset[str]:
+    async def attributes(self, category_slug: str) -> list[AttributeInfo]:
         try:
             detail = await self._catalog.category(category_slug)
         except Exception:  # unknown category: no attribute filter applies
-            return frozenset()
-        return frozenset(a.key for a in detail.attributes)
+            return []
+        return [
+            AttributeInfo(
+                key=a.key,
+                name=a.name,
+                data_type=a.data_type,
+                unit=a.unit,
+                filterable=a.filterable,
+            )
+            for a in detail.attributes
+        ]
+
+    async def attribute_keys(self, category_slug: str) -> frozenset[str]:
+        return frozenset(a.key for a in await self.attributes(category_slug))
 
 
 def get_assistant_service(request: Request, db: SessionDep) -> AssistantService:
