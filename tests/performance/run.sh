@@ -3,7 +3,7 @@
 # bound to 127.0.0.1, seeds an isolated `eshop_perf` database, runs k6 from a digest-pinned image
 # and collects small JSON summaries. It never deletes volumes or images and never prunes.
 #
-#   tests/performance/run.sh stack-up | seed | load N | assistant N | concurrency N | import N |
+#   tests/performance/run.sh stack-up | rebuild SERVICE | seed | load N | assistant N | concurrency N | import N |
 #                            lighthouse | inp | all | summary | stack-stop
 #
 # Environment (all optional): PERF_PROJECT (Compose project, default eshop-perf), PERF_IMAGE_TAG
@@ -205,6 +205,7 @@ case "${1:-}" in
   all) all ;;
   concurrency) concurrency "${2:?run number}" ;;
   import) import_run "${2:?run number}" ;;
+  rebuild) make_env; dc build "${@:2}"; dc up -d --wait "${@:2}" ;; # e.g. rebuild frontend
   stack-stop) make_env; dc stop ;;
   *) usage; exit 2 ;;
 esac
