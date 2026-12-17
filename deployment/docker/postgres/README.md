@@ -2,6 +2,8 @@
 
 - `initdb/10-eshop.sh` runs once when the Compose data volume is created.
 - `sql/roles.sql` creates the migration and application roles.
+- `sql/mcp_role.sql` and `sql/mcp_access.sql` create the SELECT-only role of the external MCP
+  server (SHOP-082) when `MCP_POSTGRES_PASSWORD` is set; migration 0023 grants it the catalog tables.
 - `sql/database.sql` creates one database owned by the migration role and
   grants the application role data privileges only.
 

@@ -73,8 +73,11 @@ ROLE_PERMISSIONS: Mapping[Role, frozenset[Permission]] = {
         }
     ),
     # No audit access until M7: audit entries hold customer emails and customer changes.
-    # PRD section 5: DevOps reads job state (R), only the administrator changes it (W).
-    Role.DEVOPS_OPERATOR: frozenset({Permission.OPS_READ, Permission.OPS_AI, Permission.JOBS_READ}),
+    # PRD section 5: DevOps reads job state and import history (R, SHOP-082); only the
+    # administrator changes them (W: retry, discard, upload, confirm, approve, run now).
+    Role.DEVOPS_OPERATOR: frozenset(
+        {Permission.OPS_READ, Permission.OPS_AI, Permission.JOBS_READ, Permission.IMPORTS_READ}
+    ),
 }
 
 

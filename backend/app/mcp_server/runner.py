@@ -21,6 +21,7 @@ from app.core.logging import configure_logging
 from app.core.settings import Settings, get_settings
 from app.core.tracing_guard import tracing_problems
 from app.database.engine import Database
+from app.database.urls import mcp_url
 from app.integrations.mcp import Caller, CallRateLimiter, ToolAuditLog, ToolRegistry
 from app.integrations.mcp.server import McpServer, build_mcp_server
 from app.integrations.mcp.stdio import serve_stdio
@@ -59,7 +60,7 @@ async def external_server(
 
 
 async def serve(settings: Settings) -> None:
-    database = Database(settings, read_only=True)  # defence in depth: no write by default
+    database = Database(settings, mcp_url(settings), read_only=True)  # SELECT-only role
     try:
         async with external_server(settings, database, ToolAuditLog()) as server:
             logger.info("External MCP server ready (stdio)")

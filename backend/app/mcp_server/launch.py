@@ -43,3 +43,25 @@ def check_launch(settings: Settings, environ: Mapping[str, str]) -> None:
         supplied.encode(errors="replace"), expected.encode(errors="replace")
     ):
         raise LaunchRefusedError(f"{CLIENT_TOKEN_VARIABLE} does not match MCP_ACCESS_TOKEN.")
+    check_database_role(settings)
+
+
+def check_database_role(settings: Settings) -> None:
+    """The process needs its own SELECT-only role, never the application or migration role."""
+    user = settings.mcp_postgres_user
+    password = settings.mcp_postgres_password.get_secret_value()
+    if not password:
+        raise LaunchRefusedError("MCP_POSTGRES_PASSWORD is not set (the MCP database role).")
+    if user in {settings.postgres_user, settings.postgres_migration_user}:
+        raise LaunchRefusedError(
+            "MCP_POSTGRES_USER must be a dedicated role, not POSTGRES_USER or "
+            "POSTGRES_MIGRATION_USER."
+        )
+    reused = {
+        settings.postgres_password.get_secret_value(),
+        settings.postgres_migration_password.get_secret_value(),
+    }
+    if password in reused:
+        raise LaunchRefusedError(
+            "MCP_POSTGRES_PASSWORD must differ from the application and migration passwords."
+        )

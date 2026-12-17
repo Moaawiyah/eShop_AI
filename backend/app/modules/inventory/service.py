@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.inventory.domain import Availability, availability_of
 from app.modules.inventory.errors import InsufficientStockError
 from app.modules.inventory.models import InventoryItem, InventoryMovement
+from app.modules.inventory.queries import AVAILABILITY_VIEW
 
 
 class InventoryService:
@@ -23,13 +24,12 @@ class InventoryService:
         result: dict[int, Availability] = dict.fromkeys(ids, Availability.OUT_OF_STOCK)
         if not ids:
             return result
+        view = AVAILABILITY_VIEW.c  # category only: no stock count is read (migration 0023)
         rows = await self._session.execute(
-            select(
-                InventoryItem.product_id, InventoryItem.on_hand, InventoryItem.low_stock_threshold
-            ).where(InventoryItem.product_id.in_(ids))
+            select(view.product_id, view.availability).where(view.product_id.in_(ids))
         )
-        for product_id, on_hand, threshold in rows:
-            result[product_id] = availability_of(on_hand, threshold)
+        for product_id, category in rows:
+            result[product_id] = Availability(category)
         return result
 
     async def on_hand_for(self, product_ids: Iterable[int]) -> dict[int, int]:
