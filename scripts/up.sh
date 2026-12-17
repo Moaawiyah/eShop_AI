@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# One-command local launch of the eShop_AI stack (SHOP-076). Local only: it needs Docker and
+# no cloud credentials, and it never deploys anything.
+#
+#   scripts/up.sh [MODE] [OPTIONS]      MODE: local (default) | dev | test | e2e | perf | down
+#
+# What `local` does: creates the git-ignored env file with throwaway random secrets if (and only
+# if) it does not exist, builds the images, starts the stack (the one-shot `migrate` service
+# applies the migrations before the backend starts), optionally seeds the demo catalog and waits
+# until every service is healthy. Re-running it is safe: nothing existing is overwritten.
+# Details and the mode table: docs/DEVELOPMENT.md section 7.3.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/up.sh [MODE] [OPTIONS]
+
+Modes
+  local   (default) full stack from the production images: PostgreSQL, Redis, migrations,
+          backend, worker, frontend, local image storage, Mailpit
+  dev     infrastructure only (PostgreSQL, Redis, Mailpit) for running backend and frontend natively
+  test    disposable PostgreSQL and Redis (data in tmpfs) for integration tests; no applications
+  e2e     full stack with the end-to-end override used by CI (tests/e2e/compose.e2e.yaml)
+  perf    full stack with the PE-1 container limits, an isolated project, volume and database
+  down    stop the stack of the selected mode (keeps data); add --purge to delete its volumes
+
+Options
+  --seed          load the demo catalog after the stack is healthy (idempotent)
+  --no-mail       do not start Mailpit (local, dev, perf: notifications stay off)
+  --no-build      reuse existing images instead of building
+  --env-file F    env file to use or create (default: .env, .env.<mode> for test, e2e, perf)
+  --project NAME  Compose project name (default: eshop, eshop-test, eshop-e2e, eshop-perf)
+  --init-env-only create the env file if it is missing, then stop
+  --purge         with `down`: also delete the named volumes (asks for confirmation)
+  --yes           skip the confirmation of --purge
+  -h, --help      this text
+
+Environment: IMAGE_TAG (default `local`), and any *_PORT, FRONTEND_PROXY_SUBNET and
+FRONTEND_PROXY_IP value exported before the first run is written into a new env file.
+The secrets are generated locally, written with mode 600 and never printed.
+EOF
+}
+
+die() { echo "up.sh: $*" >&2; exit 1; }
+say() { echo "==> $*"; }
+
+MODE=local
+SEED=0 MAIL=1 BUILD=1 INIT_ONLY=0 PURGE=0 YES=0 ENV_FILE="" PROJECT=""
+if [[ $# -gt 0 && "$1" != -* ]]; then MODE="$1"; shift; fi
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --seed) SEED=1 ;;
+    --no-mail) MAIL=0 ;;
+    --no-build) BUILD=0 ;;
+    --init-env-only) INIT_ONLY=1 ;;
+    --purge) PURGE=1 ;;
+    --yes) YES=1 ;;
+    --env-file) ENV_FILE="${2:?--env-file needs a path}"; shift ;;
+    --project) PROJECT="${2:?--project needs a name}"; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; die "unknown option: $1" ;;
+  esac
+  shift
+done
+
+COMPOSE_FILES=(-f compose.yaml)
+case "$MODE" in
+  local|dev) DEFAULT_ENV=.env DEFAULT_PROJECT=eshop ;;
+  test) DEFAULT_ENV=.env.test DEFAULT_PROJECT=eshop-test
+        COMPOSE_FILES+=(-f deployment/compose/compose.test.yaml) ;;
+  e2e) DEFAULT_ENV=.env.e2e DEFAULT_PROJECT=eshop-e2e
+       COMPOSE_FILES+=(-f tests/e2e/compose.e2e.yaml) ;;
+  perf) DEFAULT_ENV=.env.perf DEFAULT_PROJECT=eshop-perf
+        COMPOSE_FILES+=(-f deployment/compose/compose.perf.yaml) ;;
+  down) DEFAULT_ENV=.env DEFAULT_PROJECT=eshop ;;
+  *) usage >&2; die "unknown mode: $MODE" ;;
+esac
+ENV_FILE="${ENV_FILE:-${ESHOP_ENV_FILE:-$DEFAULT_ENV}}"
+PROJECT="${PROJECT:-${COMPOSE_PROJECT_NAME:-$DEFAULT_PROJECT}}"
+[[ "$ENV_FILE" = /* ]] || ENV_FILE="$ROOT/$ENV_FILE"
+
+rand_hex() { head -c "$1" /dev/urandom | od -An -vtx1 | tr -d ' \n'; }
+rand_fernet_key() { head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '\n'; }
+
+# Replace `KEY=...` in the new env file (the value never reaches a command line or the output).
+set_key() {
+  local key="$1" value="$2" file="$3" tmp
+  tmp="$(mktemp "${file}.XXXXXX")"
+  awk -v k="$key" -v v="$value" 'BEGIN{FS=OFS="="} $1==k && !done {print k "=" v; done=1; next} {print}' \
+    "$file" >"$tmp"
+  grep -q "^${key}=" "$tmp" || echo "${key}=${value}" >>"$tmp"
+  mv "$tmp" "$file"
+}
+
+create_env_file() {
+  [[ -f .env.example ]] || die ".env.example not found (run from a repository checkout)"
+  say "Creating $ENV_FILE with throwaway local secrets (never overwritten; git-ignored)"
+  local tmp
+  umask 077
+  tmp="$(mktemp "${ENV_FILE}.XXXXXX")"
+  cp .env.example "$tmp"
+  local name
+  for name in POSTGRES_PASSWORD POSTGRES_MIGRATION_PASSWORD POSTGRES_SUPERUSER_PASSWORD REDIS_PASSWORD; do
+    set_key "$name" "$(rand_hex 24)" "$tmp"
+  done
+  set_key NOTIFICATION_ENCRYPTION_KEY "$(rand_fernet_key)" "$tmp"
+  local port="${FRONTEND_PORT:-3000}"
+  # The browser origin must be allowed whether the storefront is opened as 127.0.0.1 or localhost.
+  set_key ALLOWED_ORIGINS "http://127.0.0.1:${port},http://localhost:${port}" "$tmp"
+  set_key APP_PUBLIC_URL "http://127.0.0.1:${port}" "$tmp"
+  if [[ "$MAIL" = 1 ]]; then
+    set_key FEATURE_NOTIFICATIONS true "$tmp"
+    set_key MAIL_CATCHER_HOST mailpit "$tmp"
+  fi
+  for name in POSTGRES_PORT REDIS_PORT BACKEND_PORT FRONTEND_PORT MAIL_SMTP_PORT MAIL_UI_PORT \
+    FRONTEND_PROXY_SUBNET FRONTEND_PROXY_IP; do
+    if [[ -n "${!name:-}" ]]; then set_key "$name" "${!name}" "$tmp"; fi
+  done
+  if [[ -n "${FRONTEND_PROXY_IP:-}" ]]; then set_key FORWARDED_ALLOW_IPS "$FRONTEND_PROXY_IP" "$tmp"; fi
+  # Atomic, and never over an existing file: `ln` fails if the target appeared meanwhile.
+  if ln "$tmp" "$ENV_FILE" 2>/dev/null; then
+    rm -f "$tmp"
+  else
+    rm -f "$tmp"
+    die "$ENV_FILE appeared while it was being created; not overwriting it"
+  fi
+}
+
+if [[ "$MODE" != down ]]; then
+  if [[ -e "$ENV_FILE" ]]; then say "Using the existing $ENV_FILE (not modified)"; else create_env_file; fi
+  [[ "$INIT_ONLY" = 1 ]] && exit 0
+else
+  [[ -e "$ENV_FILE" ]] || die "no env file at $ENV_FILE: nothing to stop for this mode"
+fi
+
+command -v docker >/dev/null || die "Docker is required (https://www.docker.com/products/docker-desktop/)"
+docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is required (docker compose ...)"
+docker info >/dev/null 2>&1 || die "the Docker daemon is not running"
+
+export ESHOP_ENV_FILE="$ENV_FILE"
+dc() { docker compose -p "$PROJECT" "${COMPOSE_FILES[@]}" --env-file "$ENV_FILE" "$@"; }
+export COMPOSE_PROFILES="${COMPOSE_PROFILES:-}"
+if [[ "$MAIL" = 1 && "$MODE" != test ]]; then
+  export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}mail"
+fi
+
+env_value() { # read one non-secret value from the env file (shell environment wins, as in Compose)
+  local key="$1" default="$2" current
+  current="${!key:-}"
+  if [[ -z "$current" ]]; then current="$(grep -E "^${key}=" "$ENV_FILE" | tail -1 | cut -d= -f2- || true)"; fi
+  echo "${current:-$default}"
+}
+
+if [[ "$MODE" = down ]]; then
+  for m in local; do :; done
+  if [[ "$PURGE" = 1 ]]; then
+    if [[ "$YES" != 1 ]]; then
+      [[ -t 0 ]] || die "--purge deletes the volumes of project '$PROJECT'; pass --yes to confirm non-interactively"
+      read -r -p "Delete ALL data volumes of project '$PROJECT'? Type the project name to confirm: " answer
+      [[ "$answer" = "$PROJECT" ]] || die "not confirmed; nothing deleted"
+    fi
+    dc down --volumes --remove-orphans
+  else
+    dc down --remove-orphans
+  fi
+  exit 0
+fi
+
+SERVICES=()
+case "$MODE" in
+  dev) SERVICES=(postgres redis); [[ "$MAIL" = 1 ]] && SERVICES+=(mailpit) ;;
+  test) SERVICES=(postgres redis) ;;
+esac
+
+if [[ ${#SERVICES[@]} -eq 0 && "$BUILD" = 1 ]]; then
+  say "Building the images (tag ${IMAGE_TAG:-local})"
+  dc build
+fi
+say "Starting the $MODE stack as Compose project '$PROJECT' and waiting for health"
+dc up -d --wait --wait-timeout 300 "${SERVICES[@]}"
+
+if [[ "$SEED" = 1 ]]; then
+  [[ ${#SERVICES[@]} -eq 0 ]] || die "--seed needs an application stack (modes local, e2e, perf)"
+  say "Seeding the demo catalog (idempotent)"
+  dc run --rm --no-deps backend python -m app.seed demo >/dev/null
+fi
+
+say "Status"
+dc ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
+FRONT="$(env_value FRONTEND_PORT 3000)"
+case "$MODE" in
+  dev|test)
+    echo "Infrastructure is up (PostgreSQL 127.0.0.1:$(env_value POSTGRES_PORT 5432), Redis 127.0.0.1:$(env_value REDIS_PORT 6379))."
+    echo "Run the backend and frontend natively: docs/DEVELOPMENT.md sections 2.2 and 7.3." ;;
+  *)
+    echo "Storefront:  http://127.0.0.1:${FRONT}   (status page: /status)"
+    echo "Backend API: http://127.0.0.1:$(env_value BACKEND_PORT 8000)/api/v1/docs"
+    [[ "$MAIL" = 1 && "$MODE" != perf ]] && echo "Mailpit:     http://127.0.0.1:$(env_value MAIL_UI_PORT 8025)"
+    echo "Stop:        scripts/up.sh down${ENV_FILE:+ --env-file $(basename "$ENV_FILE")}" ;;
+esac

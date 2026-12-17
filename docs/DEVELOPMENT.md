@@ -502,7 +502,7 @@ changes the command. The frontend is a Next.js `standalone` build.
 | Runtime contents | venv, `app/`, `migrations/`, `alembic.ini`; no pip, uv, compilers, tests or dev dependencies | `server.js`, traced `node_modules`, `.next/static`, `public/`, `server/*.cjs`; no npm, yarn, corepack, tests |
 | User | `10001:10001` | `node` (1000) |
 | Writable paths | `/tmp` (tmpfs) and the media volume (worker only; backend mounts it read-only) | `/tmp` and `/app/.next/cache` (tmpfs) |
-| Health check | `python -c urllib...` against `/health/ready`; the worker uses `python -m app.worker --healthcheck` | `node -e fetch(...)` against `/` |
+| Health check | `python -c urllib...` against `/health/ready`; the worker uses a stdlib-only heartbeat-file check in `compose.yaml` (the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine) | `node -e fetch(...)` against `/` |
 | Shutdown | `STOPSIGNAL SIGTERM`; uvicorn drains for `SHUTDOWN_TIMEOUT_SECONDS` (20), the worker finishes or releases the current job; Compose `init: true` and `stop_grace_period: 30s` | SIGTERM; `stop_grace_period: 15s` |
 
 - Compose adds `read_only: true`, `cap_drop: [ALL]` and `no-new-privileges` to every
