@@ -57,6 +57,7 @@ class Retriever:
         self.docs = {d.id: d for d in docs}
         self.pairs = [(slug, name) for slug, name, _ in categories]
         parent = {slug: par for slug, _, par in categories}
+        self.parents = parent
         self.subtree: dict[str, set[str]] = {slug: {slug} for slug in parent}
         for slug in parent:
             node = parent[slug]
@@ -98,25 +99,37 @@ class Retriever:
         parsed = parse_keywords(strip_budget(query["text"]))
         return self._keyword_ids(parsed, query["budget_usd"], True) if parsed else []
 
-    def inferred_category(self, query: dict[str, Any]) -> str | None:
+    def inferred_category(self, query: dict[str, Any], aliases: bool = False) -> str | None:
         """The category the assistant's node would use: the deterministic mock intent parser's
-        generic category if the catalog has it, else the slug-word inference (ADR-0022)."""
+        generic category if the catalog has it, else the slug-word inference (ADR-0022).
+        `aliases=False` is the baseline before SHOP-077 (literal slug words only)."""
         proposed = extract_facts(query["text"])["category"]
+        if aliases:  # what `nodes_search.search` does since SHOP-077
+            head = resolve.head_category(query["text"], self.pairs)
+            chosen = resolve.choose_category(
+                proposed if proposed in self.subtree else None, head, self.parents
+            )
+            return chosen or resolve.infer_category(query["text"], self.pairs)
         if proposed in self.subtree:
             return str(proposed)
-        return resolve.infer_category(query["text"], self.pairs)
+        return resolve.category_from_words(resolve.tokens(query["text"]), self.pairs)
 
     def assistant(self, query: dict[str, Any]) -> list[int]:
         """K1: what the assistant does today: inferred category (shop order) or keywords."""
         budget = query["budget_usd"]
         if category := self.inferred_category(query):
-            allowed = self.subtree[category]
-            ids = [i for i in self.eligible(budget) if self.docs[i].category in allowed]
+            ids = self.assistant_in(category, budget)
         else:
             intent = SimpleNamespace(keywords=extract_facts(query["text"])["keywords"])
             words = " ".join(query_words({"text": query["text"], "intent": intent}))  # type: ignore[typeddict-item]
             parsed = parse_keywords(words)
             ids = self._keyword_ids(parsed, budget, True) if parsed else []
+        return sorted(ids, key=lambda i: shop_order(self.docs[i]))
+
+    def assistant_in(self, category: str, budget: int | None) -> list[int]:
+        """The assistant's category listing: eligible products of the subtree, in shop order."""
+        allowed = self.subtree[category]
+        ids = [i for i in self.eligible(budget) if self.docs[i].category in allowed]
         return sorted(ids, key=lambda i: shop_order(self.docs[i]))
 
     def keyword_synonyms(self, query: dict[str, Any]) -> list[int]:

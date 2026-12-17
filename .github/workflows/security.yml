@@ -255,6 +255,7 @@ jobs:
   security-result:
     name: Security result
     needs:
+      - changes
       - gitleaks
       - gitleaks-history
       - exceptions
@@ -268,13 +269,24 @@ jobs:
     timeout-minutes: 2
     permissions: {}
     steps:
-      - name: Evaluate job results
+      - name: Evaluate job results (fail closed)
         env:
           NEEDS: ${{ toJSON(needs) }}
-        # Skipped jobs (history scan on pull requests, image scans when no image input changed) pass.
+          EVENT: ${{ github.event_name }}
+        # Only "success" passes. "skipped" passes in exactly two cases, both pull requests only:
+        # the all-refs history scan (it never runs on pull requests) and an image scan when the
+        # `changes` job succeeded and reported no image changes. Anything else, including a
+        # failed `changes` job or an unexpected skip, fails.
         run: |
           printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          if printf '%s' "$NEEDS" | jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' > /dev/null; then
-            echo "::error::At least one security job failed or was cancelled."
+          if ! printf '%s' "$NEEDS" | jq -e --arg event "$EVENT" '
+            . as $n
+            | def passed($j): $n[$j].result == "success";
+            def pr_skipped($j): $event == "pull_request" and $n[$j].result == "skipped";
+            def image_ok($j): passed($j) or (pr_skipped($j) and passed("changes") and $n.changes.outputs.images != "true");
+            ["changes", "gitleaks", "exceptions", "pip-audit", "npm-audit", "trivy-config"] | all(. as $j | passed($j))
+              and (passed("gitleaks-history") or pr_skipped("gitleaks-history"))
+              and image_ok("image-backend") and image_ok("image-frontend")' > /dev/null; then
+            echo "::error::A security job failed, was cancelled or was skipped unexpectedly."
             exit 1
           fi

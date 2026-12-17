@@ -109,3 +109,24 @@ async def test_a_role_lacking_the_routes_permission_gets_403(
             response = await admin.request(method, url, params={"email": "nobody@example.com"})
             assert response.status_code == 403, (method, url)
             assert response.json()["code"] == "permission_denied"
+
+
+async def test_devops_operator_reaches_only_read_routes_of_its_permissions(
+    database_settings: Settings, clean_tables: Engine
+) -> None:
+    """SHOP-082 sweep: DevOps is allowed exactly where a held permission opens the route
+    (jobs and imports reads), never on a write, and gets 403 everywhere else."""
+    held = permissions.ROLE_PERMISSIONS[Role.DEVOPS_OPERATOR]
+    async with signed_in(
+        database_settings, clean_tables, "devops@example.com", role="devops_operator"
+    ) as (app, devops, _):
+        opened = []
+        for method, url, accepted in operations(app):
+            status = await call(devops, method, url)
+            if accepted & held:
+                opened.append((method, url))
+                assert status not in (401, 403), (method, url, status)
+            else:
+                assert status == 403, (method, url, status)
+        assert opened
+        assert {method for method, _ in opened} == {"GET"}  # nothing that writes is open

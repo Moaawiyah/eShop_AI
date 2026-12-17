@@ -15,16 +15,18 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from pydantic import ValidationError
+from sqlalchemy import text
 
 import app.model_registry  # noqa: F401  (every table must be known to the mapper)
 from app.core.logging import configure_logging
 from app.core.settings import Settings, get_settings
 from app.core.tracing_guard import tracing_problems
 from app.database.engine import Database
+from app.database.urls import mcp_url
 from app.integrations.mcp import Caller, CallRateLimiter, ToolAuditLog, ToolRegistry
 from app.integrations.mcp.server import McpServer, build_mcp_server
 from app.integrations.mcp.stdio import serve_stdio
-from app.mcp_server.launch import LaunchRefusedError, check_launch
+from app.mcp_server.launch import LaunchRefusedError, check_connected_role, check_launch
 from app.modules.ai.bootstrap import EXTERNAL_MCP_ASSISTANT, build_tool_registry
 
 logger = logging.getLogger(__name__)
@@ -58,9 +60,23 @@ async def external_server(
         await listing_session.close()
 
 
+CONNECTED_ROLE_QUERY = text(
+    "SELECT rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls "
+    "FROM pg_roles WHERE rolname = current_user"
+)
+
+
+async def verify_connected_role(database: Database) -> None:
+    """Refuses to serve unless the role actually connected is unprivileged (Low 1, PR #126)."""
+    async with database.session() as session:
+        role = (await session.execute(CONNECTED_ROLE_QUERY)).mappings().one()
+    check_connected_role(dict(role))
+
+
 async def serve(settings: Settings) -> None:
-    database = Database(settings, read_only=True)  # defence in depth: no write by default
+    database = Database(settings, mcp_url(settings), read_only=True)  # SELECT-only role
     try:
+        await verify_connected_role(database)
         async with external_server(settings, database, ToolAuditLog()) as server:
             logger.info("External MCP server ready (stdio)")
             await serve_stdio(server)
@@ -96,5 +112,8 @@ def _main() -> int:
     except LaunchRefusedError as error:
         return refuse(str(error))
     configure_logging(settings.log_level, settings.log_format, "eshop-mcp", stream=sys.stderr)
-    asyncio.run(serve(settings))
+    try:
+        asyncio.run(serve(settings))
+    except LaunchRefusedError as error:
+        return refuse(str(error))
     return 0

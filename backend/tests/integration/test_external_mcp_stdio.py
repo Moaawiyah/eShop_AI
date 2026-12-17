@@ -24,6 +24,7 @@ from app.core.settings import Settings
 from app.modules.catalog.models import Product
 from app.modules.inventory import InventoryService
 from tests.integration.catalog_fixture import build_catalog
+from tests.integration.conftest import REQUIRED
 from tests.integration.test_ai_catalog_tools import (
     ACTIVE,
     SECRET_NUMBERS,
@@ -40,6 +41,14 @@ EXPECTED_TOOLS = {
     "list_categories",
     "get_availability",
 }
+
+
+@pytest.fixture(autouse=True)
+def require_mcp_role(database_settings: Settings) -> None:
+    if not database_settings.mcp_postgres_password.get_secret_value():
+        if REQUIRED:
+            pytest.fail("MCP_POSTGRES_PASSWORD is not set but database tests are required")
+        pytest.skip("MCP_POSTGRES_PASSWORD not set (create the role: docs/mcp/README.md)")
 
 
 @pytest.fixture
@@ -73,6 +82,9 @@ async def stdio_session(
         "POSTGRES_DB": settings.postgres_db,
         "POSTGRES_USER": settings.postgres_user,
         "POSTGRES_PASSWORD": settings.postgres_password.get_secret_value(),
+        # The process connects with its own SELECT-only role (SHOP-082), not the application role.
+        "MCP_POSTGRES_USER": settings.mcp_postgres_user,
+        "MCP_POSTGRES_PASSWORD": settings.mcp_postgres_password.get_secret_value(),
         **extra,
     }
     params = StdioServerParameters(

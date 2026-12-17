@@ -18,7 +18,13 @@ OTHER = "unit-ZyXwVuTsRqPoNmLkJiHgFeDc9876543210"
 
 
 def settings_with(make_settings: Callable[..., Settings], **values: object) -> Settings:
-    base: dict[str, object] = {"feature_external_mcp": True, "mcp_access_token": TOKEN}
+    base: dict[str, object] = {
+        "feature_external_mcp": True,
+        "mcp_access_token": TOKEN,
+        "mcp_postgres_password": "unit-mcp-role-password-placeholder",
+        "postgres_password": "unit-app-password-placeholder",
+        "postgres_migration_password": "unit-migrator-password-placeholder",
+    }
     env = values.pop("app_env", None)
     settings = make_settings(**{**base, **values})
     # Shared environments need their own mandatory settings; only the name matters here.
@@ -59,6 +65,25 @@ def test_launch_refusals_never_contain_a_secret(
             assert secret not in str(caught.value)
 
 
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        ({"mcp_postgres_password": ""}, "MCP_POSTGRES_PASSWORD is not set"),
+        ({"mcp_postgres_user": "eshop_app"}, "dedicated role"),
+        ({"mcp_postgres_user": "eshop_migrator"}, "dedicated role"),
+        ({"mcp_postgres_password": "unit-app-password-placeholder"}, "must differ"),
+        ({"mcp_postgres_password": "unit-migrator-password-placeholder"}, "must differ"),
+    ],
+)
+def test_launch_refuses_a_missing_or_reused_database_role(
+    make_settings: Callable[..., Settings], values: dict[str, object], message: str
+) -> None:
+    with pytest.raises(LaunchRefusedError) as caught:
+        check_launch(settings_with(make_settings, **values), {CLIENT_TOKEN_VARIABLE: TOKEN})
+    assert message in str(caught.value)
+    assert "placeholder" not in str(caught.value)
+
+
 def run_server(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "app.mcp_server"],
@@ -94,6 +119,26 @@ def run_server(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
                 "FEATURE_EXTERNAL_MCP": "true",
                 "MCP_ACCESS_TOKEN": TOKEN,
                 CLIENT_TOKEN_VARIABLE: TOKEN,
+            },
+            "MCP_POSTGRES_PASSWORD is not set",
+        ),
+        (
+            {
+                "FEATURE_EXTERNAL_MCP": "true",
+                "MCP_ACCESS_TOKEN": TOKEN,
+                CLIENT_TOKEN_VARIABLE: TOKEN,
+                "POSTGRES_USER": "eshop_app",
+                "POSTGRES_PASSWORD": "shared-pw-placeholder",
+                "MCP_POSTGRES_USER": "eshop_app",
+                "MCP_POSTGRES_PASSWORD": "shared-pw-placeholder",
+            },
+            "dedicated role",
+        ),
+        (
+            {
+                "FEATURE_EXTERNAL_MCP": "true",
+                "MCP_ACCESS_TOKEN": TOKEN,
+                CLIENT_TOKEN_VARIABLE: TOKEN,
                 "MCP_EXTERNAL_CALLS_PER_MINUTE": "0",
             },
             "mcp_external_calls_per_minute",
@@ -107,7 +152,7 @@ def test_real_process_refuses_to_start_without_printing_secrets(
     assert result.returncode == 2
     assert result.stdout == ""  # stdout carries the protocol and stays empty
     assert message in result.stderr
-    for secret in (TOKEN, OTHER, "tooshort"):
+    for secret in (TOKEN, OTHER, "tooshort", "shared-pw-placeholder"):
         assert secret not in result.stderr
         assert secret not in result.stdout
 
@@ -155,6 +200,7 @@ def test_main_serves_when_every_check_passes(
     monkeypatch.setenv("FEATURE_EXTERNAL_MCP", "true")
     monkeypatch.setenv("MCP_ACCESS_TOKEN", TOKEN)
     monkeypatch.setenv(CLIENT_TOKEN_VARIABLE, TOKEN)
+    monkeypatch.setenv("MCP_POSTGRES_PASSWORD", "unit-mcp-role-password-placeholder")
     assert runner.main() == 0
     assert len(served) == 1
     assert capsys.readouterr().out == ""
@@ -178,3 +224,46 @@ def test_main_prints_only_the_exception_type_when_something_unexpected_happens(
     captured = capsys.readouterr()
     assert captured.err.strip() == "eshop-mcp stopped: RuntimeError"
     assert TOKEN not in captured.err + captured.out
+
+
+@pytest.mark.parametrize(
+    "attribute", ["rolsuper", "rolcreaterole", "rolcreatedb", "rolreplication", "rolbypassrls"]
+)
+def test_a_powerful_connected_role_is_refused(attribute: str) -> None:
+    from app.mcp_server.launch import check_connected_role
+
+    role = dict.fromkeys(
+        ["rolsuper", "rolcreaterole", "rolcreatedb", "rolreplication", "rolbypassrls"], False
+    )
+    role[attribute] = True
+    with pytest.raises(LaunchRefusedError, match=attribute):
+        check_connected_role(role)
+
+
+def test_an_unprivileged_connected_role_is_accepted() -> None:
+    from app.mcp_server.launch import check_connected_role
+
+    check_connected_role(
+        dict.fromkeys(
+            ["rolsuper", "rolcreaterole", "rolcreatedb", "rolreplication", "rolbypassrls"], False
+        )
+    )
+
+
+def test_main_refuses_when_the_connected_role_is_powerful(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from app.mcp_server import runner
+
+    async def refusing_serve(settings: Settings) -> None:
+        raise LaunchRefusedError("MCP_POSTGRES_USER connects as a role with rolsuper")
+
+    monkeypatch.setattr(runner, "serve", refusing_serve)
+    monkeypatch.setenv("FEATURE_EXTERNAL_MCP", "true")
+    monkeypatch.setenv("MCP_ACCESS_TOKEN", TOKEN)
+    monkeypatch.setenv(CLIENT_TOKEN_VARIABLE, TOKEN)
+    monkeypatch.setenv("MCP_POSTGRES_PASSWORD", "unit-mcp-role-password-placeholder")
+    assert runner.main() == runner.REFUSED_EXIT_CODE
+    err = capsys.readouterr().err
+    assert "rolsuper" in err
+    assert TOKEN not in err
