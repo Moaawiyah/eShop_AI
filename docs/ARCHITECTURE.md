@@ -1569,7 +1569,8 @@ asserts that an orders index is used.
 Status: **Approved** approach ([ADR-0002](adr/0002-ai-inside-backend.md)); provider strategy
 and budget decided in [ADR-0020](adr/0020-llm-provider-strategy-and-token-budget.md) (UD-06),
 MCP transport in [ADR-0021](adr/0021-mcp-transport-and-exposure.md) (UD-10); implementation
-is M6 (SHOP-065 onwards; SHOP-065 to SHOP-067 implemented).
+is M6 (SHOP-064 to SHOP-073 implemented except the deferred SHOP-072 and the out-of-scope SHOP-074;
+awaiting owner acceptance). Behaviour and limits: section 9.3.
 
 ### 9.1 Components
 
@@ -1676,8 +1677,7 @@ flowchart TD
   provider or whole-turn timeout (`timeout`; whole turn is four times `AI_REQUEST_TIMEOUT_SECONDS`),
   invalid output after the retry (`invalid_output`), provider 429 (`rate_limited`), tool-call cap
   (`budget_exhausted`). Cards then come from the keyword search; storefront browsing is unaffected.
-- Limits at defaults: 2,000 characters, 5 tool calls per turn, 30 s per provider call, 800 output
-  tokens, 10 history turns, 30 messages per session and 120 per IP per hour, 600 per minute overall.
+- Limits (defaults, bounds and enforcement points): the table in section 9.3.
 
 - Token estimate per provider call (reserved before the call, settled to actual usage): input
   `bytes / 3 + 1 + 64 + 8 * messages + schema JSON bytes / 3`, plus `AI_MAX_OUTPUT_TOKENS`. With the
@@ -1746,22 +1746,66 @@ flowchart TD
 - Natural-language search falls back to keyword search when AI is
   disabled or unavailable (FR-AI-002).
 
-### 9.3 Budgets and Limits
+### 9.3 AI behaviour and limits
 
-| Limit | Enforced by | Default |
-|---|---|---|
-| Message length | Request validation | 2,000 characters (NFR-AI-010) |
-| Tool calls per turn | Graph runtime | 5 (NFR-AI-011) |
-| Request timeout | LLM port | 30 seconds (NFR-AI-012) |
-| Output tokens | LLM port | 800 (NFR-AI-013) |
-| Requests per session per hour | Inbound rate limiter | 30 (NFR-AI-014) |
-| Requests per client IP per hour; all clients per minute | Inbound rate limiter | 120; 600 (SHOP-067: guests cannot rotate sessions around the limit) |
-| Conversation lifetime | Conversation store | 30 minutes idle, 24 hours absolute (`AI_CONVERSATION_*`) |
-| Stream lifetime (SHOP-071) | Stream layer | 150 seconds (`AI_STREAM_MAX_SECONDS`, 10 to 170, below the 180 s proxy and client limit, at least the request timeout); heartbeat 15 s (`AI_STREAM_HEARTBEAT_SECONDS`) |
-| Open streams (SHOP-071) | Redis sorted sets (`stream_slots.py`) | 2 per session, 4 per client address (`AI_STREAM_MAX_PER_SESSION`, `AI_STREAM_MAX_PER_IP`) |
-| Daily token budget | Gatekeeper | `AI_TOKENS_PER_DAY` (200,000); real providers: `AI_REAL_PROVIDER_TOKENS_PER_DAY`, default 0 (ADR-0020) |
+How a turn behaves is described once, in section 9.1.2 (workflow diagram, grounding, fallbacks and
+refusals), 9.5b (streaming) and 9.4 (injection defences). Every limit is a typed, validated setting
+(NFR-AI-017); the table lists defaults and bounds from `backend/app/core/settings_*.py` (the cross-field
+rules follow below it). Violating a bound stops start-up. Examples and the other settings:
+`.env.example` and [DEVELOPMENT.md](DEVELOPMENT.md).
 
-All limits are configurable and validated at start-up (NFR-AI-017).
+**Per-turn limits**
+
+| Setting | Default | Bound | Enforced by |
+|---|---|---|---|
+| `AI_MAX_MESSAGE_CHARS` | 2,000 | 1 to 20,000 | Request validation (422) in `AssistantService.admit` (NFR-AI-010) |
+| `AI_MAX_TOOL_CALLS_PER_TURN` | 5 | 1 to 50 | `TurnCounter` in the tool registry; excess degrades to the keyword fallback (`budget_exhausted`) (NFR-AI-011) |
+| `AI_REQUEST_TIMEOUT_SECONDS` (`LLM_TIMEOUT` per provider call) | 30 s | 1 to 120 | LLM port, each provider call; timeout degrades (`timeout`) (NFR-AI-012) |
+| Turn deadline (not a setting) | 4 x the call timeout, 120 s | follows the call timeout | `AssistantService` (`TURN_DEADLINE_FACTOR = 4`); degrades (`timeout`) |
+| `AI_MAX_OUTPUT_TOKENS` | 800 | 1 to 64,000; at most `AI_TOKENS_PER_REQUEST` | LLM port (NFR-AI-013) |
+| `AI_HISTORY_TURNS` | 10 exchanges | 1 to 100 | Conversation store (redacted text only) (NFR-AI-016) |
+| `AI_CONVERSATION_IDLE_TTL_SECONDS` / `_MAX_AGE_SECONDS` | 1,800 / 86,400 s | 60 to 86,400 / 300 to 604,800; idle at most max age | Conversation store (Redis TTL and absolute age) |
+
+**Inbound rate limits** (429 with `Retry-After`; charged in stages: session and address first, the global ceiling only for
+requests those allowed; a Redis outage fails open)
+
+| Setting | Default | Bound | Enforced by |
+|---|---|---|---|
+| `RATE_LIMIT_ASSISTANT_PER_SESSION_PER_HOUR` | 30 | 1 to 100,000 | Inbound rate limiter, per real session (NFR-AI-014) |
+| `RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR` | 120 | 1 to 1,000,000 | Inbound rate limiter, trusted-proxy-aware client address (guests cannot rotate sessions around it) |
+| `RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE` | 600 | 1 to 1,000,000 | Inbound rate limiter, all clients |
+
+**Gatekeeper token and spend budgets** (reserved atomically in one Redis script before every provider call, settled to actual usage;
+a denial by any budget consumes none of the others; fail closed; denial degrades to the keyword fallback `budget_exhausted`)
+
+| Setting | Default | Bound | Enforced by |
+|---|---|---|---|
+| `AI_TOKENS_PER_REQUEST` | 4,000 | 1 to 1,000,000 | Gatekeeper, per provider call estimate |
+| `AI_TOKENS_PER_SESSION` | 20,000 | 1 to 10,000,000 | Gatekeeper, per real session (hashed user ID when signed in, else hashed session ID), keys expire after 24 h |
+| `AI_TOKENS_PER_DAY` | 200,000 | 1 to 1,000,000,000 | Gatekeeper, global daily budget |
+| `AI_TOKENS_PER_IP_PER_HOUR` | 100,000 | 1 to 1,000,000,000; at least `AI_TOKENS_PER_REQUEST` | Gatekeeper, hashed client address (IPv6 /64 is one address), fixed one-hour window |
+| `AI_REAL_PROVIDER_TOKENS_PER_DAY` | 0 (all real-provider use denied) | 0 to 1,000,000,000; at most `AI_TOKENS_PER_DAY` | Gatekeeper, every non-mock provider |
+| `AI_REAL_PROVIDER_CENTS_PER_DAY` | 0 (denied) | 0 to 100,000,000 | Gatekeeper, estimated daily spend of non-mock providers (integer cents) |
+| Monthly cap: `budget_cents_per_month` in the `GATEKEEPER_PROVIDERS` policy | unset (no monthly cap) | 0 to 1,000,000,000 | Gatekeeper, same reservation script (reason `spend_budget_month`); counts the shared monthly spend counter |
+
+**Streaming and external MCP**
+
+| Setting | Default | Bound | Enforced by |
+|---|---|---|---|
+| `AI_STREAM_MAX_SECONDS` | 150 s | 10 to 170; at least `AI_REQUEST_TIMEOUT_SECONDS` | Stream layer (`stream_timeout`); below the 180 s proxy and client limit |
+| `AI_STREAM_HEARTBEAT_SECONDS` | 15 s | 1 to 60; below the stream lifetime | Stream layer (`: keep-alive`) |
+| `AI_STREAM_PACING_MS` | 20 ms | 0 to 1,000 | Stream layer (presentation only) |
+| `AI_STREAM_MAX_PER_SESSION` | 2 | 1 to 20 | `stream_slots.py` (429 `too_many_streams`) |
+| `AI_STREAM_MAX_PER_IP` | 4 | 1 to 100; at least the per-session cap | `stream_slots.py` |
+| `MCP_EXTERNAL_CALLS_PER_MINUTE` | 60 (burst at most 10, 4 concurrent calls) | 1 to 600 | `CallRateLimiter` of the external stdio server (`rate_limited`) |
+
+Cross-field rules checked at start-up: request <= session <= day tokens; `AI_MAX_OUTPUT_TOKENS` <= `AI_TOKENS_PER_REQUEST`;
+heartbeat < stream lifetime; address stream cap >= session cap; idle TTL <= absolute age; `AI_REAL_PROVIDER_TOKENS_PER_DAY` <= `AI_TOKENS_PER_DAY`;
+`LLM_PROVIDER=anthropic` additionally needs the external-LLM feature flag, a key, a Gatekeeper policy, both real-provider budgets above 0 and the `LLM_PRICE_*` prices.
+
+Other behaviour of the limits: the feature flag `FEATURE_AI_ASSISTANT` (off: keyword fallback, `ai_disabled`); a daily real-provider
+budget of 0 keeps every paid call denied by default (ADR-0020); the budget keys are plain SHA-256 hashes (follow-up `AI_KEY_SALT`, section 9.1.2);
+retention of conversation state is bounded by the TTLs above and by erasure on sign-out.
 
 ### 9.4 Prompt Injection Defences and Output Validation
 
@@ -1782,7 +1826,7 @@ All limits are configurable and validated at start-up (NFR-AI-017).
 |---|---|---|
 | Users | Guests and customers | DevOps operators only |
 | Data | Public catalog and availability categories | Redacted logs, CI results, alerts |
-| Tools | `catalog.*`, `inventory.get_availability` | `ops.*` read-only tools (PRD section 10.3) |
+| Tools | The five catalog tools (`search_products`, `get_product`, `compare_products`, `list_categories`, `get_availability`) | `ops.*` read-only tools (PRD section 10.3) |
 | Outputs | Recommendations and explanations | Summaries, incident reports, remediation suggestions, Jira drafts |
 | Actions | None | None without explicit human approval; never executes remediation |
 | Budgets | Per-session and global token budgets | Separate operator budget |

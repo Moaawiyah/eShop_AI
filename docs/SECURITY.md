@@ -87,7 +87,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-07 | SQL injection | TB-3 | Low | High | SQLAlchemy parameterized queries only | Planned, SHOP-023 |
 | T-08 | Stored XSS through imported product data or reviews | TB-1, TB-4 | Medium | High | Validation, output encoding, no raw HTML | Planned, SHOP-026, SHOP-055 |
 | T-09 | SSRF through external source URLs or image fetching | TB-4 | Low | High | Host allow-list, private range blocking (NFR-SEC-017) | SDK guard implemented (SHOP-053): https only, exact host allow-list (empty by default), public addresses only, connect pinned to the validated IP, per-hop redirect checks, response size cap, external calls denied by default; image fetching implemented (SHOP-062, off by default, worker-only): own host allow-list, SSRF-checked streamed fetch with 5 MB cap, magic-byte check, pixel cap, Pillow re-encode that strips EXIF/ICC/comments, content-hash server-generated keys, licence allow-list, read-only streamed and rate-limited `/api/v1/media` with `nosniff`; the external source response cap aborts the stream at the cap; concurrency slots are released by token (the caller's own slot); tested only against the local fixture server |
-| T-10 | Direct or indirect prompt injection | TB-5 | High | Medium | Instruction/data separation, tool allow-list, output validation | Tool authorization and output sanitizing implemented (SHOP-066). Assistant graph (SHOP-067): the model has no tool authority (structured `Intent` and `Explanation` only); user, product and tool text is sanitized and delimited as untrusted data; a canary in the system prompt is checked in every reply (`ai_canary_leak` event); model text with amounts, quantities, URLs, markup or foreign product names is regenerated once then templated; refusals are decided before any model call; tested with the compliant mock that obeys injections. Suites SHOP-069 |
+| T-10 | Direct or indirect prompt injection | TB-5 | High | Medium | Instruction/data separation, tool allow-list, output validation | Tool authorization and output sanitizing implemented (SHOP-066). Assistant graph (SHOP-067): the model has no tool authority (structured `Intent` and `Explanation` only); user, product and tool text is sanitized and delimited as untrusted data; a canary in the system prompt is checked in every reply (`ai_canary_leak` event); model text with amounts, quantities, URLs, markup or foreign product names is regenerated once then templated; refusals are decided before any model call; tested with the compliant mock that obeys injections. Suites (SHOP-069, at least 20 injection cases) run in CI on the mock provider |
 | T-11 | Personal data or secrets sent to an LLM | TB-5 | Medium | High | No personal data in prompts; redaction for DevOps AI | LLM port and Anthropic adapter implemented (SHOP-065, adapter disabled by default): the key is a `SecretStr` passed explicitly (never read from the SDK environment fallbacks), never in logs, reprs or errors (redaction test), the adapter refuses to start when `ANTHROPIC_CUSTOM_HEADERS` is set, the SDK logger is pinned to WARNING because it logs request bodies at DEBUG, `base_url` is a constant on an SSRF-guarded transport with a response cap, and no tools, tool choice or prefill are ever sent; assistant input is redacted (emails, phone and card-like numbers; card-like input refused and never stored) before the model or the store sees it, prompts carry no identity, session, cart or order data and are never logged, conversations are Redis-only with idle and absolute TTLs, bound to the session, erased on sign-out (SHOP-067); DevOps AI redaction M11 |
 | T-12 | AI cost abuse | TB-5 | Medium | Medium | Gatekeeper budgets, per-session limits, mock default | Outbound quotas, spending and concurrency limits and AI token budgets enforced, fail closed, denials logged as `gatekeeper_denied` events (SHOP-054); the LLM wrapper (SHOP-065) reserves tokens and cents atomically before every provider call and fails closed (charges reported usage or the reserved estimate once a request may have been billed; releases only calls that never reached the provider), concurrency-tested. Assistant (SHOP-067): per-session, per-client-IP (trusted-proxy-aware, so rotating guest sessions does not reset it) and global per-minute message limits answer 429 with `Retry-After`; the Gatekeeper token budget is keyed by the real session (hashed user ID when signed in, else hashed session ID), so guests behind one address do not share it, plus a per-address hourly token budget (`AI_TOKENS_PER_IP_PER_HOUR`, IPv6 /64) reserved atomically with the session and day budgets, so rotating sessions never buys more than that cap; the per-IP request limit bounds it further; a Gatekeeper denial degrades to the keyword fallback. Known trade-offs: the token budget is per real session (user ID when signed in), keys expire after 24 hours, and session rotation is bounded by the per-IP request limit times the bounded turn cost and the global daily budget; budget keys are unsalted SHA-256 hashes (no dedicated secret exists, follow-up `AI_KEY_SALT`); conversations of sessions revoked elsewhere expire by TTL; DELETE of a conversation is rate limited and answers 503 (not 404) when the store is down |
 | T-13 | Secret committed to Git | Repository | Medium | High | `.gitignore`, Gitleaks in CI, review | Implemented (`.gitignore`; Gitleaks, SHOP-018) |
@@ -95,7 +95,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-15 | Vulnerable container base image | TB-6 | Medium | Medium | Minimal pinned bases, Trivy | Planned, SHOP-075, SHOP-079 |
 | T-16 | Over-privileged cloud credentials | TB-6 | Low | High | OIDC, least-privilege roles, no long-lived keys | Deferred, SHOP-094 |
 | T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Implemented (SHOP-041): database privileges and trigger, same-transaction writes |
-| T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits planned, SHOP-054 |
+| T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits implemented (SHOP-054, SHOP-065, SHOP-067, SHOP-071): message, tool-call, timeout, output-token, rate, stream and Gatekeeper budget limits, listed with defaults and bounds in ARCHITECTURE section 9.3 |
 | T-19 | Rate-limit evasion by spoofing `X-Forwarded-For` | TB-1, TB-2 | Medium | Medium | Trust the header only from configured proxies; rightmost untrusted entry; shared environments put an edge proxy in front of the frontend; per-account limits independent of the address | Resolved (SHOP-040): frontend trusted-proxy boundary (`TRUSTED_PROXY_ADDRESSES`) plus the backend side (SHOP-033, ADR-0014); list the edge proxy before any shared environment (M10) |
 | T-20 | Account lockout denial of service through failed sign-ins | TB-2 | Medium | Medium | Per-account limits are plain windows of failed attempts (5 per minute, 30 per hour; never escalate, so a lockout lasts at most an hour); back-off keyed on address and (address, account) only | Implemented (SHOP-033, ADR-0014); residual availability risk accepted temporarily by the project owner (2026-12-11, M3 acceptance); brute-force protection must not be weakened |
 
@@ -600,6 +600,61 @@ Implementation notes (SHOP-033):
   | Injection through the wire format (event or field smuggling, markup) | Every event is one `data:` line of JSON (newlines are escaped by JSON), the event name is server-chosen, the client ignores unknown events and validates each payload before rendering, and all text is rendered as text (React escaping, no HTML) |
   | Proxy buffering or caching of a stream | `Cache-Control: no-store, no-transform`, `X-Accel-Buffering: no`; the Next.js proxy gives only this route a longer timeout and aborts the upstream request when the browser leaves |
   | Content in telemetry | The `ai_turn` allow-list gains only the boolean `streamed`; outcome `cancelled` or `error`; log tests assert canary absence for streamed and cancelled turns |
+
+### 11.1 AI threat summary and status
+
+Status of the AI threats at M6 implementation completion (awaiting owner acceptance). All
+evidence runs on the mock provider; no real provider has been enabled or called.
+
+| Threat | Mitigation | Status |
+|---|---|---|
+| Direct prompt injection (T-10) | Fixed server-side system prompt; input delimited as data; deterministic refusal classifier before any model call; model has no tool authority; canary check | Implemented (SHOP-067); injection suite in CI (SHOP-069) |
+| Indirect injection through product data, tool output (T-10) | Tool output sanitized, length-capped and re-validated; product text flagged untrusted; grounding validation drops unknown products and regenerates or templates ungrounded text | Implemented (SHOP-066, SHOP-067); poisoned-catalog cases in the suite |
+| Tool misuse or privilege escalation (T-10) | Read-only tools; per-assistant allow-list and caller scope checked on every call independently of the model; write, execution and stock names cannot be registered; `ai_tool_denied` events | Implemented (SHOP-066, SHOP-073) |
+| Hallucinated prices, availability or products (FR-AI-004, 005) | Cards, prices and availability categories re-read from live tool results; model prose with amounts, quantities, URLs or foreign names is replaced | Implemented (SHOP-067) |
+| Personal data or secrets sent to a model or logged (T-11) | Input redaction; no identity, session, cart or order data in prompts; content-free telemetry allow-list; key is a `SecretStr` | Implemented (SHOP-065, SHOP-067, SHOP-070) |
+| Cost abuse, token or spend exhaustion (T-12) | Atomic Gatekeeper reservations (request, session, address, day), real-provider budgets default 0, optional monthly cap, mock default | Implemented (SHOP-054, SHOP-065, PR #107, PR #111) |
+| Denial of service through the assistant (T-18) | Message, tool-call, timeout, turn-deadline, rate and stream-concurrency limits; stream lifetime | Implemented (SHOP-067, SHOP-071) |
+| Streaming as a bypass or leak | Validate-then-stream, same admission and budgets as the plain route; see the table in section 11 | Implemented (SHOP-071) |
+| External MCP client misuse (T-10) | Off by default, development only, stdio only, token launch gate, public scope, fixed allow-list, rate limit | Implemented (SHOP-073) |
+| Semantic retrieval and embeddings | No embeddings or vector store are used | Deferred (ADR-0023, Proposed) |
+| Real LLM provider call | Adapter disabled by default; needs flag, key, Gatekeeper policy and budgets above 0; never called in tests or CI | Disabled by default; real-provider evaluation not done (SHOP-074) |
+
+### 11.2 Data privacy rules for AI
+
+- The model, prompts, tool arguments and traces never carry passwords, tokens, session IDs, API
+  keys, database credentials, saved addresses, card data, order or cart contents, or any customer
+  identity; customer-facing output never carries exact stock counts (AC-029).
+- Message text is redacted (emails, phone-like and card-like digit runs) before it reaches a
+  model, the conversation store or the fallback query; card-like input is refused and never stored.
+- Conversation state is Redis-only, bound to the session, expires after the idle and absolute TTLs
+  and is erased on sign-out; it stores redacted text only.
+- Telemetry (`ai_turn`) and tool audit records hold metadata only (provider, model, outcome,
+  counts, latencies, estimated cost, correlation ID, HMAC conversation reference): never prompts,
+  replies, user or product text, IP addresses, session IDs or keys.
+- Data synthetic only (NFR-PRIV-001); tool and model output is untrusted input to the backend and
+  the browser and is validated and rendered as text.
+
+### 11.3 Residual risks
+
+- Budget keys (session, address, day) are plain SHA-256 hashes, not HMACs; an address could be
+  recovered from a leaked Redis key only by brute force over the address space. Follow-up
+  `AI_KEY_SALT` is an owner decision.
+- Guests behind one NAT share the per-address token budget and request allowance (the cost of
+  closing the session-rotation bypass).
+- Fail-closed accounting: a provider call already sent when a client disconnects, a timeout or a
+  cancellation is charged its reserved estimate. ADR-0022 section 5 says the reservation is
+  "released"; the owner is to amend the ADR.
+- The grounding checks are strict string rules; a harmless sentence may be replaced by the
+  template, and the mock provider cannot show how a real model behaves. Real-provider injection
+  resistance and first-token latency (NFR-PERF-008) are unmeasured (SHOP-074 needs paid approval).
+- The external MCP launch token is a gate, not a boundary: the operating-system user is the real
+  boundary (section 12). HTTP and SSE exposure are out of scope (ADR-0021).
+- A Redis outage fails the assistant limits open (keyword fallback and the Gatekeeper still
+  fail closed on provider calls).
+- Conversations of sessions revoked elsewhere expire by their TTL; `DELETE` of a conversation
+  answers 503 when the store is down.
+- Prometheus AI metrics do not exist yet (SHOP-088, M8); `ai_turn` log events are the only signal.
 
 ## 12. MCP Tool Authorization
 
