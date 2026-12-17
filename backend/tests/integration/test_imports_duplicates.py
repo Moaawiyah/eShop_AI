@@ -236,7 +236,10 @@ async def test_review_endpoints_enforce_authorization_and_csrf(
             client,
             _user,
         ):
-            assert (await client.get(duplicates_url(1))).status_code == 403
+            reads = (await client.get(duplicates_url(1))).status_code
+            assert reads == (
+                404 if role == "devops_operator" else 403
+            )  # SHOP-082: read-only access
             assert (await client.post(url, json={"decision": "not_duplicate"})).status_code == 403
             assert (await client.post(f"{IMPORTS}/1/retry-records")).status_code == 403
     async with signed_in(database_settings, clean_tables, "third@example.com") as (_, client, _u):

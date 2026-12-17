@@ -12,7 +12,7 @@
     "POSTGRES_HOST": "127.0.0.1",
     "POSTGRES_PORT": "<local-postgres-port>",
     "POSTGRES_DB": "<local-database-name>",
-    "POSTGRES_USER": "<application-role>",
-    "POSTGRES_PASSWORD": "<application-role-password-from-your-local-env>"
+    "MCP_POSTGRES_USER": "eshop_mcp_reader",
+    "MCP_POSTGRES_PASSWORD": "<mcp-reader-role-password-from-your-local-env>"
   }
 }

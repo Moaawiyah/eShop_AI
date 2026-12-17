@@ -9,7 +9,7 @@ from sqlalchemy import Engine
 
 from app.core.settings import Settings
 from app.database.engine import Database
-from tests.integration.admin_support import signed_in
+from tests.integration.admin_support import ADMIN, signed_in
 from tests.integration.auth_support import API, running_app
 from tests.integration.catalog_admin_support import audit_rows
 from tests.integration.imports_support import (
@@ -32,7 +32,7 @@ def _stores(live_redis: None) -> None:
     """Sessions need Redis next to PostgreSQL."""
 
 
-@pytest.mark.parametrize("role", [None, "order_manager", "devops_operator"])
+@pytest.mark.parametrize("role", [None, "order_manager"])
 async def test_roles_without_import_permissions_get_403(
     role: str | None, database_settings: Settings, clean_tables: Engine
 ) -> None:
@@ -46,6 +46,50 @@ async def test_roles_without_import_permissions_get_403(
         assert (await confirm(client, 1)).status_code == 403
         assert (await client.post(f"{IMPORTS}/1/retry")).status_code == 403
     assert audit_rows(clean_tables) == []
+
+
+async def test_devops_can_read_imports_but_every_write_and_action_is_refused(
+    database_settings: Settings, clean_tables: Engine
+) -> None:
+    """SHOP-082: the DevOps Operator sees import history, errors and the review queues (R only)."""
+    await make_catalog(Database(database_settings))
+    bad = csv_text([row(1, gtin="1234567890123")])
+    async with signed_in(database_settings, clean_tables, "admin@example.com") as (_, admin, _u):
+        import_id = (await confirm(admin, (await upload(admin, bad)).json()["upload_id"])).json()[
+            "id"
+        ]
+        await work(database_settings)  # every row invalid: the import fails
+        staged = (await upload(admin, GOOD)).json()["upload_id"]
+    audited = audit_rows(clean_tables)
+    async with signed_in(
+        database_settings, clean_tables, "devops@example.com", role="devops_operator"
+    ) as (_, devops, _user):
+        reads = [
+            IMPORTS,
+            f"{IMPORTS}/{import_id}",
+            f"{IMPORTS}/{import_id}/errors",
+            f"{IMPORTS}/{import_id}/errors.csv",
+            f"{IMPORTS}/{import_id}/duplicates",
+            f"{ADMIN}/price-sync/runs",
+            f"{ADMIN}/price-sync/approvals",
+            f"{ADMIN}/price-history",
+        ]
+        for url in reads:
+            assert (await devops.get(url)).status_code == 200, url
+        assert (await devops.get(f"{IMPORTS}/{import_id}")).json()["id"] == import_id
+        writes = [
+            await upload(devops, GOOD),
+            await confirm(devops, staged),
+            await devops.post(f"{IMPORTS}/{import_id}/retry"),
+            await devops.post(f"{IMPORTS}/{import_id}/retry-records"),
+            await devops.post(f"{IMPORTS}/{import_id}/duplicates/1/decision", json={}),
+            await devops.post(f"{ADMIN}/price-sync/runs"),
+            await devops.post(f"{ADMIN}/price-sync/approvals/1/approve"),
+            await devops.post(f"{ADMIN}/price-sync/approvals/1/reject"),
+        ]
+        assert [w.status_code for w in writes] == [403] * len(writes)
+        assert {w.json()["code"] for w in writes} == {"permission_denied"}
+    assert audit_rows(clean_tables) == audited  # the refused writes left no trace
 
 
 async def test_anonymous_callers_get_401_and_a_missing_csrf_token_is_refused(

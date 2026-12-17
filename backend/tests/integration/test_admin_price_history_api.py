@@ -45,7 +45,7 @@ async def seed(settings: Settings, engine: Engine) -> tuple[int, int]:
     return ids
 
 
-@pytest.mark.parametrize("role", [None, "order_manager", "devops_operator"])
+@pytest.mark.parametrize("role", [None, "order_manager"])
 async def test_roles_without_import_read_get_403(
     role: str | None, database_settings: Settings, clean_tables: Engine
 ) -> None:

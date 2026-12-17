@@ -14,7 +14,7 @@ import {
   isNavActive,
   visibleNavItems,
 } from "./nav";
-import { auditOwnOnly, isStaff } from "./permissions";
+import { auditOwnOnly, hasPermission, isStaff } from "./permissions";
 import { ROLES, roleLabel } from "./roles";
 
 function problem(status: number, code: string) {
@@ -95,10 +95,22 @@ describe("nav visibility per role", () => {
     expect(labels(held)).not.toContain("Roles");
   });
 
-  it("DevOps Operator sees the jobs page only", () => {
-    const held = ["ops.read", "ops.ai", "jobs.read"];
-    expect(labels(held)).toEqual(["Jobs"]);
-    expect(firstVisibleHref(held)).toBe("/admin/jobs");
+  it("DevOps Operator sees the read-only import and job pages", () => {
+    const held = ["ops.read", "ops.ai", "jobs.read", "imports.read"];
+    expect(labels(held)).toEqual([
+      "Imports",
+      "Price sync",
+      "Price history",
+      "Jobs",
+    ]);
+    expect(firstVisibleHref(held)).toBe("/admin/imports");
+  });
+
+  it("a DevOps Operator never sees write permissions or admin-only pages", () => {
+    const held = ["ops.read", "ops.ai", "jobs.read", "imports.read"];
+    expect(hasPermission(held, "imports.write")).toBe(false);
+    expect(hasPermission(held, "jobs.write")).toBe(false);
+    expect(labels(held)).not.toContain("Roles");
   });
 
   it("a DevOps Operator without jobs access sees nothing", () => {

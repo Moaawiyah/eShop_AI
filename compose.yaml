@@ -35,6 +35,9 @@ services:
       POSTGRES_APP_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_MIGRATION_USER: ${POSTGRES_MIGRATION_USER:-eshop_migrator}
       POSTGRES_MIGRATION_PASSWORD: ${POSTGRES_MIGRATION_PASSWORD:?set POSTGRES_MIGRATION_PASSWORD in .env}
+      # Optional: read-only role of the local MCP server (SHOP-082); not created when empty.
+      MCP_POSTGRES_USER: ${MCP_POSTGRES_USER:-eshop_mcp_reader}
+      MCP_POSTGRES_PASSWORD: ${MCP_POSTGRES_PASSWORD:-}
     volumes:
       - postgres-data:/var/lib/postgresql
       - ./deployment/docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
@@ -129,6 +132,9 @@ services:
       POSTGRES_PASSWORD: ""
       POSTGRES_SUPERUSER_PASSWORD: ""
       REDIS_PASSWORD: ""
+      # Name only (migration 0023 grants this role SELECT when it exists); never its password.
+      MCP_POSTGRES_USER: ${MCP_POSTGRES_USER:-eshop_mcp_reader}
+      MCP_POSTGRES_PASSWORD: ""
     depends_on:
       postgres:
         condition: service_healthy
@@ -153,6 +159,7 @@ services:
       # The application role only: never the migration or superuser password.
       POSTGRES_MIGRATION_PASSWORD: ""
       POSTGRES_SUPERUSER_PASSWORD: ""
+      MCP_POSTGRES_PASSWORD: ""  # only the local MCP process holds it (SHOP-082)
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_USER: ${REDIS_USER:-eshop_app}
@@ -197,6 +204,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_MIGRATION_PASSWORD: ""
       POSTGRES_SUPERUSER_PASSWORD: ""
+      MCP_POSTGRES_PASSWORD: ""  # only the local MCP process holds it (SHOP-082)
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_USER: ${REDIS_USER:-eshop_app}

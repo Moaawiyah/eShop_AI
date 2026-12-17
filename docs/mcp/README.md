@@ -25,17 +25,32 @@ length-capped and sanitized, and product text is flagged `untrusted_text: true`.
 
 ## Launch
 
-1. Run PostgreSQL and the migrated database as usual (`docs/DEVELOPMENT.md`), with the least-privilege application role in the
-   `POSTGRES_*` variables. The server uses the same settings as the backend and adds no credentials.
-2. Generate a token (at least 32 characters; it only gates this local process):
+1. Run PostgreSQL and the migrated database as usual (`docs/DEVELOPMENT.md`). The server connects
+   with its **own SELECT-only role** (below), never the application or migration role.
+2. Create that role and generate its password. The value is never printed: write it straight into
+   your ignored `.env` (do not overwrite an existing file; append the line):
+
+   ```bash
+   printf 'MCP_POSTGRES_USER=eshop_mcp_reader\nMCP_POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+   ```
+
+   - New Compose volume: `docker compose up -d` creates the role (`deployment/docker/postgres/sql/mcp_role.sql`
+     and `mcp_access.sql`) when `MCP_POSTGRES_PASSWORD` is set, and the `migrate` service grants it
+     `SELECT` on the catalog relations (migration 0023).
+   - Existing volume (the init script ran before): as the PostgreSQL superuser run `mcp_role.sql`
+     (`psql -v mcp_user=eshop_mcp_reader -v mcp_password=... -f mcp_role.sql`) and, for each database,
+     `mcp_access.sql` (`-v db=eshop -v mcp_user=eshop_mcp_reader`); then, from `backend/`,
+     `uv run alembic downgrade 0022 && uv run alembic upgrade head` so the grants are applied (the
+     migration grants only when the role exists).
+3. Generate a token (at least 32 characters; it only gates this local process):
 
    ```bash
    python3 -c "import secrets; print(secrets.token_urlsafe(48))"
    ```
 
-3. Put it in your ignored `.env` as `MCP_ACCESS_TOKEN` (or in your shell) together with
+4. Put it in your ignored `.env` as `MCP_ACCESS_TOKEN` (or in your shell) together with
    `FEATURE_EXTERNAL_MCP=true` and `APP_ENV=development`.
-4. The MCP client starts the server as a child process and must pass the **same** value as
+5. The MCP client starts the server as a child process and must pass the **same** value as
    `ESHOP_MCP_CLIENT_TOKEN` in the environment it gives the child:
 
    ```bash
@@ -48,8 +63,9 @@ length-capped and sanitized, and product text is flagged `untrusted_text: true`.
 
 The server refuses to start (exit code 2, one line on stderr, never the token) when the feature
 flag is off, `APP_ENV` is not `development`, `MCP_ACCESS_TOKEN` is missing or shorter than 32
-characters or fewer than 16 distinct characters (a repetitive token), `ESHOP_MCP_CLIENT_TOKEN` is missing, or the two values differ (compared in constant
-time with `hmac.compare_digest`).
+characters or fewer than 16 distinct characters (a repetitive token), `ESHOP_MCP_CLIENT_TOKEN` is missing, the two values differ (compared in constant
+time with `hmac.compare_digest`), `MCP_POSTGRES_PASSWORD` is empty, `MCP_POSTGRES_USER` equals `POSTGRES_USER` or
+`POSTGRES_MIGRATION_USER`, or its password equals the application or migration password.
 
 ## Connect a client
 
@@ -93,8 +109,12 @@ Verify that exactly five tools are listed.
 - **Tool output is untrusted data** for whatever model the client uses. Product text can come
   from imports; the server strips control characters and delimiter strings and caps lengths, but
   a client must still treat results as data, not instructions.
-- **Database access** uses the application role from your environment (the backend's own
-  least-privilege role). This process additionally opens its connections with
-  `default_transaction_read_only=on`, so a stray write fails at the database (defence in depth;
-  the main application is unchanged). Credentials are never part of any tool output.
+- **Database access** uses the dedicated role `MCP_POSTGRES_USER` (default `eshop_mcp_reader`):
+  `LOGIN` only (no superuser, createdb, createrole or replication), `default_transaction_read_only=on`
+  and a 5 second statement timeout as role settings, `CONNECT` and `USAGE` on the `public` schema, and
+  `SELECT` on exactly `products`, `brands`, `categories`, `category_attributes`, `product_specs`,
+  `product_images`, `product_reviews` and the view `product_availability`. Availability comes from
+  that view (category only), so the role cannot read `inventory_items` or any exact stock count, and
+  it cannot read users, orders, carts, payments, audit events, jobs, imports or notifications.
+  The process also opens its sessions read-only. Credentials are never part of any tool output.
 - A third-party model connected to this server sees only public catalog data.

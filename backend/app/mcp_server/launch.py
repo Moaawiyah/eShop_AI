@@ -14,6 +14,14 @@ from app.core.settings_mcp import MCP_TOKEN_MIN_LENGTH
 
 CLIENT_TOKEN_VARIABLE = "ESHOP_MCP_CLIENT_TOKEN"  # noqa: S105 (a variable name, not a secret)
 MIN_DISTINCT_CHARACTERS = 16  # rejects "aaaa..." and other trivially repetitive tokens
+# Role attributes that would let the connected role undo the read-only setting or escalate.
+POWERFUL_ROLE_ATTRIBUTES = (
+    "rolsuper",
+    "rolcreaterole",
+    "rolcreatedb",
+    "rolreplication",
+    "rolbypassrls",
+)
 
 
 class LaunchRefusedError(Exception):
@@ -43,3 +51,42 @@ def check_launch(settings: Settings, environ: Mapping[str, str]) -> None:
         supplied.encode(errors="replace"), expected.encode(errors="replace")
     ):
         raise LaunchRefusedError(f"{CLIENT_TOKEN_VARIABLE} does not match MCP_ACCESS_TOKEN.")
+    check_database_role(settings)
+
+
+def check_database_role(settings: Settings) -> None:
+    """The process needs its own SELECT-only role, never the application or migration role."""
+    user = settings.mcp_postgres_user
+    password = settings.mcp_postgres_password.get_secret_value()
+    if not password:
+        raise LaunchRefusedError("MCP_POSTGRES_PASSWORD is not set (the MCP database role).")
+    if user in {settings.postgres_user, settings.postgres_migration_user}:
+        raise LaunchRefusedError(
+            "MCP_POSTGRES_USER must be a dedicated role, not POSTGRES_USER or "
+            "POSTGRES_MIGRATION_USER."
+        )
+    reused = {
+        settings.postgres_password.get_secret_value(),
+        settings.postgres_migration_password.get_secret_value(),
+    }
+    if password in reused:
+        raise LaunchRefusedError(
+            "MCP_POSTGRES_PASSWORD must differ from the application and migration passwords."
+        )
+
+
+def powerful_attributes(role: Mapping[str, object]) -> list[str]:
+    """The attributes of the connected role (a `pg_roles` row) that a SELECT-only role must lack."""
+    return [name for name in POWERFUL_ROLE_ATTRIBUTES if role.get(name)]
+
+
+def check_connected_role(role: Mapping[str, object]) -> None:
+    """Checked at run time against the real role: the name and password checks above cannot tell
+    whether MCP_POSTGRES_USER names a superuser or another powerful role."""
+    found = powerful_attributes(role)
+    if found:
+        raise LaunchRefusedError(
+            "MCP_POSTGRES_USER connects as a role with "
+            + ", ".join(found)
+            + "; it must be the dedicated SELECT-only role."
+        )

@@ -14,8 +14,8 @@ export ESHOP_MCP_CLIENT_TOKEN="$MCP_ACCESS_TOKEN"
 export POSTGRES_HOST=127.0.0.1
 export POSTGRES_PORT=<local-postgres-port>
 export POSTGRES_DB=<local-database-name>
-export POSTGRES_USER=<application-role>
-export POSTGRES_PASSWORD="<application-role-password-from-your-local-env>"
+export MCP_POSTGRES_USER=eshop_mcp_reader
+export MCP_POSTGRES_PASSWORD="<mcp-reader-role-password-from-your-local-env>"
 
 cd <path-to-repository>/backend
 npx @modelcontextprotocol/inspector@2.19.0 -- uv run python -m app.mcp_server
