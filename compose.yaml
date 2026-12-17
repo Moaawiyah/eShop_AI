@@ -156,6 +156,9 @@ services:
       # X-Forwarded-For is believed only from the frontend proxy (fixed address below),
       # so rate limits see the real client (SHOP-033, SECURITY section 9).
       FORWARDED_ALLOW_IPS: ${FRONTEND_PROXY_IP:-172.29.0.10}
+      # Tracing would ship prompts to a third party; the app also refuses to start with it on.
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -194,6 +197,8 @@ services:
       # The only writer of the media volume (SHOP-062; ingestion is off unless enabled in .env).
       STORAGE_ADAPTER: local
       STORAGE_LOCAL_ROOT: /var/media
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
     volumes:
       - media-data:/var/media
     depends_on:

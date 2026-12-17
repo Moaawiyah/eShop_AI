@@ -66,7 +66,7 @@ Trust boundaries TB-1 to TB-7 are defined in
 | Search and catalog | `/api/v1/products`, `/search` | Injection, scraping, expensive queries | 8, 9 |
 | File imports | CSV and JSON upload | Oversized or malicious files, formula injection, stored XSS | 8 |
 | External product sources | Integration adapters | SSRF, malicious responses, quota exhaustion | 10 |
-| AI assistants | `/api/v1/assistant`, `/api/v1/ops` | Prompt injection, data exfiltration, cost abuse | 11, 12 |
+| AI assistants | `/api/v1/assistant` (the DevOps `/api/v1/ops` surface is planned for M8, not implemented) | Prompt injection, data exfiltration, cost abuse | 11, 12 |
 | CI/CD | GitHub Actions | Secret leakage, poisoned dependencies or actions | 13, 14 |
 | Containers and clusters | Images, Compose, kind | Vulnerable bases, root containers, exposed ports | 15 |
 | Cloud account | AWS (deferred) | Over-privileged roles, public resources, cost abuse | 16 |
@@ -88,14 +88,14 @@ STRIDE summary per boundary; the condensed version is in
 | T-08 | Stored XSS through imported product data or reviews | TB-1, TB-4 | Medium | High | Validation, output encoding, no raw HTML | Planned, SHOP-026, SHOP-055 |
 | T-09 | SSRF through external source URLs or image fetching | TB-4 | Low | High | Host allow-list, private range blocking (NFR-SEC-017) | SDK guard implemented (SHOP-053): https only, exact host allow-list (empty by default), public addresses only, connect pinned to the validated IP, per-hop redirect checks, response size cap, external calls denied by default; image fetching implemented (SHOP-062, off by default, worker-only): own host allow-list, SSRF-checked streamed fetch with 5 MB cap, magic-byte check, pixel cap, Pillow re-encode that strips EXIF/ICC/comments, content-hash server-generated keys, licence allow-list, read-only streamed and rate-limited `/api/v1/media` with `nosniff`; the external source response cap aborts the stream at the cap; concurrency slots are released by token (the caller's own slot); tested only against the local fixture server |
 | T-10 | Direct or indirect prompt injection | TB-5 | High | Medium | Instruction/data separation, tool allow-list, output validation | Tool authorization and output sanitizing implemented (SHOP-066). Assistant graph (SHOP-067): the model has no tool authority (structured `Intent` and `Explanation` only); user, product and tool text is sanitized and delimited as untrusted data; a canary in the system prompt is checked in every reply (`ai_canary_leak` event); model text with amounts, quantities, URLs, markup or foreign product names is regenerated once then templated; refusals are decided before any model call; tested with the compliant mock that obeys injections. Suites (SHOP-069, at least 20 injection cases) run in CI on the mock provider |
-| T-11 | Personal data or secrets sent to an LLM | TB-5 | Medium | High | No personal data in prompts; redaction for DevOps AI | LLM port and Anthropic adapter implemented (SHOP-065, adapter disabled by default): the key is a `SecretStr` passed explicitly (never read from the SDK environment fallbacks), never in logs, reprs or errors (redaction test), the adapter refuses to start when `ANTHROPIC_CUSTOM_HEADERS` is set, the SDK logger is pinned to WARNING because it logs request bodies at DEBUG, `base_url` is a constant on an SSRF-guarded transport with a response cap, and no tools, tool choice or prefill are ever sent; assistant input is redacted (emails, phone and card-like numbers; card-like input refused and never stored) before the model or the store sees it, prompts carry no identity, session, cart or order data and are never logged, conversations are Redis-only with idle and absolute TTLs, bound to the session, erased on sign-out (SHOP-067); DevOps AI redaction M11 |
-| T-12 | AI cost abuse | TB-5 | Medium | Medium | Gatekeeper budgets, per-session limits, mock default | Outbound quotas, spending and concurrency limits and AI token budgets enforced, fail closed, denials logged as `gatekeeper_denied` events (SHOP-054); the LLM wrapper (SHOP-065) reserves tokens and cents atomically before every provider call and fails closed (charges reported usage or the reserved estimate once a request may have been billed; releases only calls that never reached the provider), concurrency-tested. Assistant (SHOP-067): per-session, per-client-IP (trusted-proxy-aware, so rotating guest sessions does not reset it) and global per-minute message limits answer 429 with `Retry-After`; the Gatekeeper token budget is keyed by the real session (hashed user ID when signed in, else hashed session ID), so guests behind one address do not share it, plus a per-address hourly token budget (`AI_TOKENS_PER_IP_PER_HOUR`, IPv6 /64) reserved atomically with the session and day budgets, so rotating sessions never buys more than that cap; the per-IP request limit bounds it further; a Gatekeeper denial degrades to the keyword fallback. Known trade-offs: the token budget is per real session (user ID when signed in), keys expire after 24 hours, and session rotation is bounded by the per-IP request limit times the bounded turn cost and the global daily budget; budget keys are unsalted SHA-256 hashes (no dedicated secret exists, follow-up `AI_KEY_SALT`); conversations of sessions revoked elsewhere expire by TTL; DELETE of a conversation is rate limited and answers 503 (not 404) when the store is down |
+| T-11 | Personal data or secrets sent to an LLM | TB-5 | Medium | High | No personal data in prompts; redaction for DevOps AI | LLM port and Anthropic adapter implemented (SHOP-065, adapter disabled by default): the key is a `SecretStr` passed explicitly (never read from the SDK environment fallbacks), never in logs, reprs or errors (redaction test), the adapter refuses to start when `ANTHROPIC_CUSTOM_HEADERS` is set, the SDK logger is pinned to WARNING because it logs request bodies at DEBUG, `base_url` is a constant on an SSRF-guarded transport with a response cap, and no tools, tool choice or prefill are ever sent; assistant input is redacted (emails, phone and card-like numbers; card-like input refused and never stored) before the model or the store sees it, prompts carry no account-derived identity, session, cart or order data and are never logged (free-text names or addresses a shopper types into a message are not detected by the redaction, which covers emails, phone and card-like numbers), conversations are Redis-only with idle and absolute TTLs, bound to the session, erased on sign-out and when a guest session is replaced at sign-in, while other session revocations expire by TTL (SHOP-067); DevOps AI redaction M11 |
+| T-12 | AI cost abuse | TB-5 | Medium | Medium | Gatekeeper budgets, per-session limits, mock default | Outbound quotas, spending and concurrency limits and AI token budgets enforced, fail closed, denials logged as `gatekeeper_denied` events (SHOP-054); the LLM wrapper (SHOP-065) reserves tokens and cents atomically before every provider call and fails closed (charges reported usage or the reserved estimate once a request may have been billed; releases only calls that never reached the provider), concurrency-tested. Assistant (SHOP-067): per-session, per-client-IP (trusted-proxy-aware, so rotating guest sessions does not reset it) and global per-minute message limits answer 429 with `Retry-After`; the Gatekeeper token budget is keyed by the real session (hashed user ID when signed in, else hashed session ID), so guests behind one address do not share it, plus a per-address hourly token budget (`AI_TOKENS_PER_IP_PER_HOUR`, IPv6 /64) reserved atomically with the session and day budgets, so rotating sessions never buys more than that cap; the per-IP request limit bounds it further; a Gatekeeper denial degrades to the keyword fallback; with Redis failing, message limits and stream slots fail open to the keyword fallback (no LLM call, at most one catalog search) while the Gatekeeper fails closed; a response that reports zero input or output tokens is settled to the reserved estimate, never refunded (SHOP-067 security review). Known trade-offs: the token budget is per real session (user ID when signed in), keys expire after 24 hours, and session rotation is bounded by the per-IP request limit times the bounded turn cost and the global daily budget; budget keys are unsalted SHA-256 hashes (no dedicated secret exists, follow-up `AI_KEY_SALT`); conversations of sessions revoked elsewhere expire by TTL; DELETE of a conversation is rate limited and answers 503 (not 404) when the store is down |
 | T-13 | Secret committed to Git | Repository | Medium | High | `.gitignore`, Gitleaks in CI, review | Implemented (`.gitignore`; Gitleaks, SHOP-018) |
 | T-14 | Vulnerable or malicious dependency | CI | Medium | High | Lockfiles, Dependabot, pip-audit, npm audit, pinned actions | Implemented (SHOP-018, Dependabot, reporting audits) |
 | T-15 | Vulnerable container base image | TB-6 | Medium | Medium | Minimal pinned bases, Trivy | Planned, SHOP-075, SHOP-079 |
 | T-16 | Over-privileged cloud credentials | TB-6 | Low | High | OIDC, least-privilege roles, no long-lived keys | Deferred, SHOP-094 |
 | T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Implemented (SHOP-041): database privileges and trigger, same-transaction writes |
-| T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits implemented (SHOP-054, SHOP-065, SHOP-067, SHOP-071): message, tool-call, timeout, output-token, rate, stream and Gatekeeper budget limits, listed with defaults and bounds in ARCHITECTURE section 9.3 |
+| T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits implemented (SHOP-054, SHOP-065, SHOP-067, SHOP-071): message length, tool-call cap (one counter per turn shared by the graph and the keyword fallback), provider-call timeout and turn deadline (4 times the call timeout), output tokens, assistant message rate (30 per session and 120 per client IP address per hour, 600 per minute globally), per-address hourly token budget, concurrent streams (2 per session, 4 per address) and Gatekeeper budgets, listed with defaults and bounds in ARCHITECTURE section 9.3 |
 | T-19 | Rate-limit evasion by spoofing `X-Forwarded-For` | TB-1, TB-2 | Medium | Medium | Trust the header only from configured proxies; rightmost untrusted entry; shared environments put an edge proxy in front of the frontend; per-account limits independent of the address | Resolved (SHOP-040): frontend trusted-proxy boundary (`TRUSTED_PROXY_ADDRESSES`) plus the backend side (SHOP-033, ADR-0014); list the edge proxy before any shared environment (M10) |
 | T-20 | Account lockout denial of service through failed sign-ins | TB-2 | Medium | Medium | Per-account limits are plain windows of failed attempts (5 per minute, 30 per hour; never escalate, so a lockout lasts at most an hour); back-off keyed on address and (address, account) only | Implemented (SHOP-033, ADR-0014); residual availability risk accepted temporarily by the project owner (2026-12-11, M3 acceptance); brute-force protection must not be weakened |
 
@@ -456,13 +456,13 @@ Redis is unavailable; limits come only from configuration, never request input. 
 |---|---|
 | Inbound rate limits | Per client address and per account or session; returns 429 with `Retry-After`. |
 | Outbound provider quotas | Checked before each external call and recorded after it. |
-| AI token budgets | Per session and global daily budget (NFR-AI-015); exhaustion triggers the non-AI fallback. |
+| AI token budgets | Per request, per session, per client address per hour (`AI_TOKENS_PER_IP_PER_HOUR`) and global daily budget (NFR-AI-015), reserved atomically; exhaustion triggers the non-AI fallback. |
 | Fallback decisions | Deny, degrade (keyword search instead of AI) or delay (job retry). |
 | Observability | Metrics and security events for denials (FR-PLAT-005, ADV). |
 
 **Approved initial defaults (SHOP-006).** Every limit is configurable (see
 `.env.example`); sign-in, registration and search limits are implemented
-(SHOP-033); assistant and provider limits follow with SHOP-054.
+(SHOP-033); assistant and provider limits are implemented (SHOP-054, SHOP-067).
 Authentication limits apply to both the account identifier and the client IP
 address, so neither rotating accounts nor rotating addresses bypasses them.
 The design choices are recorded in [ADR-0014](adr/0014-redis-rate-limiter.md).
@@ -473,11 +473,13 @@ The design choices are recorded in [ADR-0014](adr/0014-redis-rate-limiter.md).
 | Registration | 10 requests per hour per client IP address |
 | Search | 60 requests per minute per client IP address |
 | Public media (`/api/v1/media`) | 600 requests per minute per client IP address (`RATE_LIMIT_MEDIA_PER_MINUTE`, fails open like search); files are streamed in chunks, never loaded whole |
-| Assistant | 30 requests per session per hour (NFR-AI-014) |
+| Assistant | 30 messages per session per hour (NFR-AI-014), 120 per client IP address per hour (`RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR`) and 600 per minute globally (`RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE`, charged only by requests the narrower rules allowed) |
 | Real-provider AI tokens | Daily budget 0 by default: no real-provider token use until the owner explicitly configures a budget (NFR-AI-015, UD-06) |
 
 Authentication limits fail closed (503) if the rate-limit store is unavailable;
-catalog limits fail open with a logged warning
+catalog limits fail open with a logged warning. Assistant message limits and stream slots fail
+open to the keyword fallback (no LLM call, at most one catalog search); the Gatekeeper fails
+closed, so no provider spend is possible in that mode
 ([ARCHITECTURE section 12.5](ARCHITECTURE.md#125-failure-handling)).
 
 Implementation notes (SHOP-033):
@@ -558,9 +560,13 @@ Implementation notes (SHOP-033):
 [ADR-0002](adr/0002-ai-inside-backend.md)). Rules:
 `.claude/rules/ai-mcp.md`.
 
-- System instructions are fixed on the server. User messages, product
-  text, reviews, logs and tool results are passed as delimited data and
-  never as instructions (NFR-AI-002).
+- System instructions are fixed on the server. Product text, imported data and tool results are
+  passed only inside `untrusted_data` delimiters, and so are the shopper's messages and the
+  replayed conversation history of both roles (earlier assistant replies repeat product names, which
+  are untrusted); the delimiter strings are stripped from the content and the system prompt says
+  delimited text is data, never instructions (NFR-AI-002). Reviews and logs are not sent to the
+  model. This reduces the risk; it does not make a model obey the rule, so every output is
+  validated and grounded in code.
 - The model extracts structured intent; deterministic code filters, ranks
   and prices. Unknown product references are discarded; prices and
   availability come from the database (FR-AI-004, FR-AI-005).
@@ -582,6 +588,12 @@ Implementation notes (SHOP-033):
   and refs do not link across restarts. Tests assert the exact field set and
   that canary strings (user text, email, API key, product names, system-prompt
   canary) never appear in captured logs.
+- Tracing guard (ADR-0020): LangSmith and LangChain tracing would ship prompts and product text to a
+  third party. `Settings` validation, which the API app, the worker and `app.mcp_server` all pass
+  through, refuses to start when `LANGSMITH_TRACING`, `LANGCHAIN_TRACING_V2` or `LANGCHAIN_TRACING`
+  is on, or when `LANGSMITH_API_KEY`, `LANGCHAIN_API_KEY`, `LANGSMITH_ENDPOINT` or
+  `LANGCHAIN_ENDPOINT` is non-empty. The message names the variable, never its value. Compose sets
+  both tracing flags to `false` for the backend and the worker.
 - A prompt-injection suite with direct and indirect cases runs in CI on
   the mock provider (NFR-AI-005, AC-043).
 - Streaming (SHOP-071, ADR-0022 section 5): only server-validated content is streamed. Threats and
@@ -693,7 +705,9 @@ must never be exposed to the public internet.
   boundary; both copies sit in the same process environment, so the operating-system user is the
   real boundary. The process opens its database connections read-only by default
   (`default_transaction_read_only=on`; the main application is unchanged), allows a burst of at
-  most 10 calls and 4 concurrent calls, and an unexpected crash prints only the exception type.
+  most 10 calls and 4 concurrent calls, and an unexpected crash prints only the exception type. Residual risk: the MCP process uses the
+  application database role (read-only transactions, no writes by default) instead of a role limited
+  to `SELECT` on the catalog tables; a dedicated SELECT-only role is a follow-up for M7 (SHOP-082).
 - The DevOps assistant (ADV) only drafts reports and Jira incidents;
   submission and any remediation require explicit human approval and are
   audited (FR-OPSAI-005 to FR-OPSAI-007).

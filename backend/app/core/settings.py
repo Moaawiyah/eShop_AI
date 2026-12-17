@@ -24,6 +24,7 @@ from app.core.settings_llm import REAL_PROVIDER, LlmSettings, real_provider_prob
 from app.core.settings_mcp import McpSettings
 from app.core.settings_notifications import NotificationSettings
 from app.core.settings_price_sync import PriceSyncSettings
+from app.core.tracing_guard import assert_tracing_disabled
 
 REPOSITORY_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 HOST_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{1,63})+")
@@ -167,6 +168,12 @@ class Settings(
         )
         if missing:
             raise ValueError("LLM_PROVIDER=anthropic requires: " + "; ".join(missing))
+        return self
+
+    @model_validator(mode="after")
+    def _tracing_stays_disabled(self) -> Settings:
+        """ADR-0020: API, worker and MCP server all load Settings, so none starts with tracing."""
+        assert_tracing_disabled()
         return self
 
     @model_validator(mode="after")

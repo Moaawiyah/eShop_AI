@@ -269,3 +269,20 @@ wheel metadata.
 - `httpx` is imported by a package outside LangGraph, or `pip-audit`
   reports an unfixable advisory in the added packages.
 - A free local runtime is approved (reconsider SHOP-072 and a local adapter).
+
+## Amendments proposed (pending owner acceptance, 2026-12-17)
+
+These corrections come from the M6 security review (SHOP-067). The accepted decision text above is
+unchanged until the owner accepts them. The code and `docs/SECURITY.md` already behave as described.
+
+1. **Reservations on timeout or cancel (decision 4).** A reservation is charged at the reserved
+   estimate when a call times out, is cancelled or is lost after the request was sent, and is
+   released only when the request provably never left (denial, SSRF block, failed connect, HTTP
+   error envelope). The wording "an exception records 0 to release" is replaced by this rule.
+   A real provider response that reports zero input or zero output tokens is settled to the
+   reserved estimate, never refunded.
+2. **Retries (decision 3).** The adapter sets `max_retries=0` and there is no `retry_call`. The only
+   retry is the single structured-output retry in `GatekeptLlm`, a separately budgeted provider
+   call.
+3. **Tracing.** LangSmith and LangChain tracing variables are refused at start-up by `Settings`
+   validation in every entry point (API, worker, `app.mcp_server`), not only forced off in tests.

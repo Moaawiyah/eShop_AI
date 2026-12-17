@@ -308,7 +308,7 @@ the pause between streamed events) and the concurrent-stream caps `AI_STREAM_MAX
 `anthropic` in `INTEGRATION_ENABLED_PROVIDERS`, an enabled
 `{"kind":"llm"}` `anthropic` entry in `GATEKEEPER_PROVIDERS` and
 `AI_REAL_PROVIDER_TOKENS_PER_DAY > 0`, `AI_REAL_PROVIDER_CENTS_PER_DAY > 0` and both prices `> 0` are all set (the message names what is missing, never the key).
-Tests force LangSmith tracing off; no test or default configuration calls a real provider.
+The backend, the worker and `python -m app.mcp_server` refuse to start when any LangSmith/LangChain tracing variable is on or holds a key or endpoint (`LANGSMITH_TRACING`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_TRACING`, `LANGSMITH_API_KEY`, `LANGCHAIN_API_KEY`, `LANGSMITH_ENDPOINT`, `LANGCHAIN_ENDPOINT`; the message names the variable, never its value); Compose sets both tracing flags to `false`, and tests force them off; no test or default configuration calls a real provider.
 
 Accounts and sessions (SHOP-031) need PostgreSQL (migration `0005`) and Redis.
 Try them locally; the session cookie is kept in a cookie jar (`-c`/`-b`):

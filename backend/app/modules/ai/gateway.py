@@ -46,6 +46,11 @@ class ToolGateway:
     def calls(self) -> int:
         return self._turn.used
 
+    @property
+    def remaining(self) -> int:
+        """Tool calls the turn may still make (the cap is shared by the graph and the fallback)."""
+        return self._turn.limit - self._turn.used
+
     async def _call(self, name: str, arguments: dict[str, Any]) -> Any:
         try:
             return (

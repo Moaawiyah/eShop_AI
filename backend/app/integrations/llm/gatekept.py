@@ -4,7 +4,8 @@ Per provider call, in this order:
 1. real providers: `Gatekeeper.check(provider, "generate")` (quota and concurrency slot);
 2. `reserve_tokens` (tokens, and cents for a real provider) atomically, before any request;
 3. the provider call under an `asyncio` timeout;
-4. settle both reservations to the actual usage.
+4. settle both reservations to the billable usage (`_billable`): the reported usage, except that
+   a real provider reporting zero input or zero output is settled to the whole reservation.
 Any error, timeout or cancellation releases the reservations and the slot (shielded), so a
 denial or failure leaves no budget held and a denial makes ZERO provider requests.
 Structured output is validated here: one retry with a fixed correction notice, then
@@ -150,20 +151,20 @@ class GatekeptLlm:
                 else 0
             )
             token_scope = TokenScope(name, scope.session_id, scope.client_key)
-            reservation = await self._reserve(
-                token_scope, estimated_in + request.max_output_tokens, cents
-            )
+            reserved = estimated_in + request.max_output_tokens
+            reservation = await self._reserve(token_scope, reserved, cents)
             async with reservation:
                 if not reservation.decision.allowed:
                     raise _denied(name, reservation.decision)
                 try:
                     completion = await self._timed(request)
                 except BaseException as error:
-                    tokens = estimated_in + request.max_output_tokens
-                    held = self._gate.reserved_cents(token_scope, tokens, cents) or cents
-                    await self._charge_failure(reservation, error, tokens, held)
+                    held = self._gate.reserved_cents(token_scope, reserved, cents) or cents
+                    await self._charge_failure(reservation, error, reserved, held)
                     raise
-                await reservation.settle(completion.usage.total, self._cents_for(completion.usage))
+                await reservation.settle(
+                    *self._billable(completion.usage, tokens=reserved, cents=cents)
+                )
                 succeeded = True
                 return completion
         finally:
@@ -172,13 +173,26 @@ class GatekeptLlm:
                     self._gate.record(name, OPERATION, 1, success=succeeded, slot=slot)
                 )
 
-    def _cents_for(self, usage: LlmUsage) -> int:
+    def _billable(self, usage: LlmUsage, *, tokens: int, cents: int) -> tuple[int, int]:
+        """`(tokens, cents)` to settle for a reported usage. The mock keeps its own accounting.
+        A real provider is settled to what it reports, except that a response
+        reporting zero input or zero output (a missing or tampered usage block, which every
+        normal answer or refusal contradicts) is settled to the whole reservation, so a response
+        can never refund what it consumed. The estimate is deliberately pessimistic (three bytes
+        per token plus fixed overheads), so it is applied as a floor only for such responses and
+        not to every call, which would charge every request roughly its reservation."""
         if not self._provider.is_real:
-            return 0
-        return self._gate.cost_cents(usage.input_total, usage.output_tokens)
+            return usage.total, 0
+        if usage.input_total == 0 or usage.output_tokens == 0:
+            return tokens, cents
+        return usage.total, self._gate.cost_cents(usage.input_total, usage.output_tokens)
 
     async def _charge_failure(
-        self, reservation: TokenReservation, error: BaseException, tokens: int, cents: int
+        self,
+        reservation: TokenReservation,
+        error: BaseException,
+        tokens: int,
+        cents: int,
     ) -> None:
         """Fail closed: a call that may have reached the provider is charged (its reported
         usage, else the reserved estimate); only a call that never left is released."""
@@ -187,7 +201,7 @@ class GatekeptLlm:
         else:
             charge, usage = charge_of(error)
         if charge is Charge.USAGE and usage is not None:
-            task = reservation.settle(usage.total, self._cents_for(usage))
+            task = reservation.settle(*self._billable(usage, tokens=tokens, cents=cents))
         elif charge is Charge.ESTIMATE:
             task = reservation.settle(tokens, cents)
         else:
