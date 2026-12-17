@@ -22,13 +22,15 @@ PING_TIMEOUT_SECONDS = 2.0
 
 
 class Database:
-    def __init__(self, settings: Settings, url: URL | None = None) -> None:
+    def __init__(
+        self, settings: Settings, url: URL | None = None, *, read_only: bool = False
+    ) -> None:
         self.engine = create_async_engine(
             url or application_url(settings),
             pool_size=settings.database_pool_size,
             max_overflow=settings.database_max_overflow,
             pool_pre_ping=True,
-            connect_args=connect_args(settings),
+            connect_args=connect_args(settings, read_only),
         )
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
 

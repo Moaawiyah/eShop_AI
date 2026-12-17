@@ -1,0 +1,18 @@
+{
+  "name": "eshop-catalog",
+  "transport": "stdio",
+  "command": "<path-to-repository>/backend/.venv/bin/python",
+  "args": ["-m", "app.mcp_server"],
+  "cwd": "<path-to-repository>/backend",
+  "env": {
+    "APP_ENV": "development",
+    "FEATURE_EXTERNAL_MCP": "true",
+    "MCP_ACCESS_TOKEN": "<random-token-of-32-or-more-characters>",
+    "ESHOP_MCP_CLIENT_TOKEN": "<the-same-random-token>",
+    "POSTGRES_HOST": "127.0.0.1",
+    "POSTGRES_PORT": "<local-postgres-port>",
+    "POSTGRES_DB": "<local-database-name>",
+    "POSTGRES_USER": "<application-role>",
+    "POSTGRES_PASSWORD": "<application-role-password-from-your-local-env>"
+  }
+}

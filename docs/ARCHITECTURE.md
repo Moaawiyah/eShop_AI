@@ -1594,6 +1594,19 @@ session; the assistant graph calls it deterministically (9.1.2). `search_product
 three mandatory attribute filters (`attributes`: key with minimum, maximum or values), checked by the
 catalog against the category schema.
 
+**External access (SHOP-073, implemented, optional, off by default).** `python -m app.mcp_server`
+(`app/mcp_server/`, outside the layered packages like `app.worker`) serves the same registry and
+the same five tools to a local MCP client over stdio only; no port is opened and HTTP is deferred
+(ADR-0021). `launch.py` refuses to start unless `FEATURE_EXTERNAL_MCP=true`, `APP_ENV` is
+`development`, `MCP_ACCESS_TOKEN` has at least 32 characters (16 distinct) and the client's
+`ESHOP_MCP_CLIENT_TOKEN` matches it (`hmac.compare_digest`; messages never print a value).
+`runner.py` is the composition root: caller kind `external_mcp` (public scope, never higher),
+the fixed `external_mcp` allow-list (`modules/ai/bootstrap.build_tool_registry(..., assistant)`),
+one read-only database session per call (`default_transaction_read_only=on`), at most 4 concurrent calls, a shared `ToolAuditLog` and `CallRateLimiter`
+(`MCP_EXTERNAL_CALLS_PER_MINUTE`, in-process token bucket, burst of at most 10; typed `rate_limited` error). Audit
+records carry tool, caller kind, outcome and latency, also as `mcp_tool_call` log lines on stderr.
+Guide: [mcp/README.md](mcp/README.md).
+
 | Tool | Data source (public interface only) | Output bounds |
 |---|---|---|
 | `search_products` | `ProductListing` (active products) | at most 20 cards per page, page at most 50, query at most 100 characters |

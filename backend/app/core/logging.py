@@ -15,7 +15,7 @@ import logging
 import sys
 import traceback
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, TextIO
 
 from app.core.context import get_request_id
 from app.core.redaction import REDACTED, is_sensitive, redact
@@ -110,15 +110,21 @@ class ConsoleFormatter(logging.Formatter):
         return " ".join(parts)
 
 
-def configure_logging(level: str, log_format: str, service_name: str = "eshop-backend") -> None:
-    """Install exactly one marked stdout handler on the root logger (idempotent)."""
+def configure_logging(
+    level: str,
+    log_format: str,
+    service_name: str = "eshop-backend",
+    stream: TextIO | None = None,
+) -> None:
+    """Install exactly one marked handler on the root logger (idempotent); stdout unless
+    `stream` is given (the stdio MCP server logs to stderr, stdout carries the protocol)."""
     root = logging.getLogger()
     formatter: logging.Formatter = (
         ConsoleFormatter() if log_format == "console" else JsonFormatter(service_name)
     )
     handler = next((h for h in root.handlers if getattr(h, HANDLER_MARKER, False)), None)
     if handler is None:
-        handler = logging.StreamHandler(sys.stdout)
+        handler = logging.StreamHandler(stream or sys.stdout)
         setattr(handler, HANDLER_MARKER, True)
         root.addHandler(handler)
     handler.setFormatter(formatter)
