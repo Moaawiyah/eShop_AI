@@ -186,6 +186,75 @@ describe("API proxy route", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  describe("assistant event stream (SHOP-071)", () => {
+    const STREAM = ["assistant", "messages", "stream"];
+    const sse = () =>
+      new Response("event: status\ndata: {}\n\n", {
+        headers: {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-store, no-transform",
+          "x-accel-buffering": "no",
+        },
+      });
+
+    it("passes the stream through unbuffered with its headers", async () => {
+      fetchMock.mockResolvedValue(sse());
+      const response = await POST(
+        new Request("http://web/api/v1/assistant/messages/stream", {
+          method: "POST",
+          body: "{}",
+          headers: { "content-type": "application/json" },
+        }),
+        context(...STREAM),
+      );
+      expect(response.headers.get("content-type")).toContain(
+        "text/event-stream",
+      );
+      expect(response.headers.get("cache-control")).toBe(
+        "no-store, no-transform",
+      );
+      expect(response.headers.get("x-accel-buffering")).toBe("no");
+      expect(await response.text()).toContain("event: status");
+    });
+
+    it("cancels the backend request when the browser goes away", async () => {
+      fetchMock.mockResolvedValue(sse());
+      const browser = new AbortController();
+      await POST(
+        new Request("http://web/api/v1/assistant/messages/stream", {
+          method: "POST",
+          body: "{}",
+          signal: browser.signal,
+        }),
+        context(...STREAM),
+      );
+      const upstream = fetchMock.mock.calls[0]?.[1]?.signal;
+      expect(upstream?.aborted).toBe(false);
+      browser.abort();
+      expect(upstream?.aborted).toBe(true);
+    });
+
+    it("allows a stream longer than the 10 s of ordinary calls, but not forever", async () => {
+      const timeout = vi.spyOn(AbortSignal, "timeout");
+      fetchMock.mockResolvedValue(sse());
+      await POST(
+        new Request("http://web/api/v1/assistant/messages/stream", {
+          method: "POST",
+          body: "{}",
+        }),
+        context(...STREAM),
+      );
+      await POST(
+        new Request("http://web/api/v1/assistant/messages", {
+          method: "POST",
+          body: "{}",
+        }),
+        context("assistant", "messages"),
+      );
+      expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([180_000, 10_000]);
+    });
+  });
+
   it("returns a 502 problem without internal details when the backend is unreachable", async () => {
     fetchMock.mockRejectedValue(
       new TypeError("connect ECONNREFUSED 10.0.0.5:8000"),

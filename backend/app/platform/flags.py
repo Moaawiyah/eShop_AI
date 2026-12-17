@@ -19,12 +19,13 @@ class Flag(StrEnum):
     """Known flags; the value is the name used in APIs and logs."""
 
     AI_ASSISTANT = "ai_assistant"
+    AI_ASSISTANT_STREAMING = "ai_assistant_streaming"
     EXTERNAL_PRODUCT_SOURCES = "external_product_sources"
     EXTERNAL_LLM = "external_llm"
     NOTIFICATIONS = "notifications"
 
 
-PUBLIC_FLAGS: frozenset[Flag] = frozenset({Flag.AI_ASSISTANT})
+PUBLIC_FLAGS: frozenset[Flag] = frozenset({Flag.AI_ASSISTANT, Flag.AI_ASSISTANT_STREAMING})
 
 
 class FeatureFlags:

@@ -18,6 +18,28 @@ class AiSettings(BaseSettings):
     ai_conversation_idle_ttl_seconds: int = Field(default=1800, ge=60, le=86_400)
     ai_conversation_max_age_seconds: int = Field(default=86_400, ge=300, le=604_800)
 
+    # Streaming (SHOP-071, ADR-0022 section 5): hard lifetime of one stream, keep-alive interval
+    # and the pause between streamed events (presentation only; 0 disables it).
+    # Below the 180 s limit of the frontend proxy and client, which would otherwise cut it first.
+    ai_stream_max_seconds: int = Field(default=150, ge=10, le=170)
+    ai_stream_heartbeat_seconds: int = Field(default=15, ge=1, le=60)
+    ai_stream_pacing_ms: int = Field(default=20, ge=0, le=1000)
+    # Open streams at once (each holds a database connection while its turn runs).
+    ai_stream_max_per_session: int = Field(default=2, ge=1, le=20)
+    ai_stream_max_per_ip: int = Field(default=4, ge=1, le=100)
+
+    @model_validator(mode="after")
+    def _heartbeat_within_stream_lifetime(self) -> AiSettings:
+        if self.ai_stream_heartbeat_seconds >= self.ai_stream_max_seconds:
+            raise ValueError("AI_STREAM_HEARTBEAT_SECONDS must be below AI_STREAM_MAX_SECONDS")
+        return self
+
+    @model_validator(mode="after")
+    def _address_cap_covers_one_session(self) -> AiSettings:
+        if self.ai_stream_max_per_ip < self.ai_stream_max_per_session:
+            raise ValueError("AI_STREAM_MAX_PER_IP must be at least AI_STREAM_MAX_PER_SESSION")
+        return self
+
     @model_validator(mode="after")
     def _idle_ttl_within_max_age(self) -> AiSettings:
         if self.ai_conversation_idle_ttl_seconds > self.ai_conversation_max_age_seconds:

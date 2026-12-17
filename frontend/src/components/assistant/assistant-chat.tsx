@@ -16,20 +16,23 @@ import {
 import { ChatErrorMessage } from "./chat-error";
 import { Composer } from "./composer";
 import { Suggestions } from "./suggestions";
-import { TypingIndicator } from "./typing-indicator";
+import { PendingReply } from "./pending-reply";
 
 type AssistantChatProps = {
   /** Public flag; `false` adds a note that answers fall back to search. */
   assistantEnabled?: boolean;
-  /** Replaceable transport (tests, and the future streaming transport). */
+  /** Replaceable transport (tests). */
   transport?: AssistantTransport;
+  /** Public `ai_assistant_streaming` flag: answers stream (validated content only). */
+  streaming?: boolean;
 };
 
 export function AssistantChat({
   assistantEnabled = true,
   transport,
+  streaming = false,
 }: AssistantChatProps) {
-  const chat = useAssistantChat({ transport });
+  const chat = useAssistantChat({ transport, streaming });
   const composer = useRef<HTMLTextAreaElement>(null);
   const lastEntry = useRef<HTMLLIElement>(null);
   const count = chat.entries.length;
@@ -44,6 +47,11 @@ export function AssistantChat({
     const accepted = chat.send(text);
     composer.current?.focus();
     return accepted;
+  }
+
+  function stop() {
+    chat.stop();
+    composer.current?.focus();
   }
 
   async function reset() {
@@ -127,7 +135,9 @@ export function AssistantChat({
             })}
           </ol>
         )}
-        {chat.loading ? <TypingIndicator /> : null}
+        {chat.loading ? (
+          <PendingReply progress={chat.progress} onStop={stop} />
+        ) : null}
       </div>
       {chat.error ? (
         <ChatErrorMessage error={chat.error} onRetry={chat.retry} />

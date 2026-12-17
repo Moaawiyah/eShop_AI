@@ -23,8 +23,12 @@ x-notifications: &notifications
 
 # AI assistant (SHOP-067, CW-08): on in this stack only, deterministic mock provider; the raised
 # assistant limits (backend) keep repeated runs from one address from locking themselves out.
+# Streaming (SHOP-071) is on here too; the pacing makes each streamed stage observable so the specs
+# can see status, then cards, and press Stop while the answer is still arriving.
 x-assistant: &assistant
   FEATURE_AI_ASSISTANT: "true"
+  FEATURE_AI_ASSISTANT_STREAMING: "true"
+  AI_STREAM_PACING_MS: "300"
   LLM_PROVIDER: mock
 
 services:

@@ -84,6 +84,7 @@ class Settings(
     catalog_image_hosts: Annotated[list[str], NoDecode] = Field(default_factory=list)
     # Feature flags (FR-PLAT-013, ADR-0009): read from FEATURE_<NAME>, off by default.
     feature_ai_assistant: bool = False
+    feature_ai_assistant_streaming: bool = False  # SSE replies (SHOP-071); POST always works
     feature_external_product_sources: bool = False
     feature_external_llm: bool = False  # real LLM providers only (ADR-0020); not a product flag
     feature_notifications: bool = False
@@ -172,6 +173,12 @@ class Settings(
     def _output_cap_fits_the_request_budget(self) -> Settings:
         if self.ai_max_output_tokens > self.ai_tokens_per_request:
             raise ValueError("AI_MAX_OUTPUT_TOKENS must not exceed AI_TOKENS_PER_REQUEST")
+        return self
+
+    @model_validator(mode="after")
+    def _stream_outlives_one_provider_call(self) -> Settings:
+        if self.ai_stream_max_seconds < self.ai_request_timeout_seconds:
+            raise ValueError("AI_STREAM_MAX_SECONDS must not be below AI_REQUEST_TIMEOUT_SECONDS")
         return self
 
     @model_validator(mode="after")

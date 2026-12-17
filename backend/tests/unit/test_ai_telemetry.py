@@ -113,6 +113,26 @@ def test_refusals_and_no_match_are_their_own_outcomes() -> None:
     assert event(replace(META, mode="no_match")).outcome == "no_match"
 
 
+@pytest.mark.parametrize(("outcome", "error_class"), [("cancelled", "client_disconnect"),
+                                                     ("cancelled", "stream_deadline"),
+                                                     ("error", "RuntimeError")])  # fmt: skip
+def test_cancelled_and_failed_streamed_turns_have_their_own_outcome(
+    outcome: str, error_class: str, lines: Lines
+) -> None:
+    meta = replace(META, mode=outcome, intent=None, outcome=outcome, error_class=error_class,
+                   streamed=True)  # fmt: skip
+    e = event(meta)
+    assert (e.outcome, e.error_class, e.streamed, e.intent) == (outcome, error_class, True, None)
+    StructuredLogTelemetry().record(e)
+    [line] = lines.lines()
+    assert (line["outcome"], line["streamed"]) == (outcome, True)
+    assert set(line) == ENVELOPE | ALLOWED_FIELDS  # no content field, whatever the outcome
+
+
+def test_a_plain_turn_is_not_marked_streamed() -> None:
+    assert event().streamed is False
+
+
 def test_cost_uses_the_prices_in_integer_cents_and_is_zero_for_the_mock() -> None:
     # (1.5M input incl. cache) * 300 + 0.5M * 1500 = 450 + 750 = 1,200 cents
     assert event().cost_cents == 1200

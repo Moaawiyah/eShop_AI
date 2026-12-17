@@ -8,6 +8,7 @@ import {
   isSafeSegments,
   REQUEST_HEADERS,
   RESPONSE_HEADERS,
+  STREAM_PATH,
 } from "./upstream";
 
 /**
@@ -17,8 +18,25 @@ import {
  * Only `/api/v1/*` is proxied; `/health/*` is never exposed.
  */
 const UPSTREAM_TIMEOUT_MS = 10_000;
+/** The assistant stream may run up to the backend's lifetime cap (`AI_STREAM_MAX_SECONDS`, at most 170 s). */
+const STREAM_UPSTREAM_TIMEOUT_MS = 180_000;
 
 type Context = { params: Promise<{ path: string[] }> };
+
+/**
+ * A normal call is cut off after 10 s. The event stream gets its own longer
+ * limit and also ends when the browser goes away, which cancels the turn
+ * behind it (the backend stops work for a disconnected client).
+ */
+function upstreamSignal(request: Request, path: string[]): AbortSignal {
+  if (path.join("/") !== STREAM_PATH) {
+    return AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
+  }
+  return AbortSignal.any([
+    request.signal,
+    AbortSignal.timeout(STREAM_UPSTREAM_TIMEOUT_MS),
+  ]);
+}
 
 async function proxy(request: Request, { params }: Context): Promise<Response> {
   const { path } = await params;
@@ -39,7 +57,7 @@ async function proxy(request: Request, { params }: Context): Promise<Response> {
       ...(hasBody ? { duplex: "half" } : {}),
       redirect: "manual",
       cache: "no-store",
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      signal: upstreamSignal(request, path),
     });
     const headers = filterHeaders(upstream.headers, RESPONSE_HEADERS);
     // `Headers` joins multiple Set-Cookie values; keep them separate.

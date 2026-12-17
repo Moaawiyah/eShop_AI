@@ -1,4 +1,4 @@
-import type { AssistantReply } from "./models";
+import type { AssistantReply, StreamProgress } from "./models";
 import type { AssistantFailure } from "./failure";
 
 export type ChatEntry =
@@ -23,11 +23,14 @@ export type ChatError = AssistantFailure & {
 export type ChatState = {
   entries: readonly ChatEntry[];
   loading: boolean;
+  /** What a streamed turn has delivered so far (null when nothing has arrived). */
+  progress: StreamProgress | null;
   error: ChatError | null;
 };
 
 export const INITIAL_CHAT_STATE: ChatState = {
   entries: [],
   loading: false,
+  progress: null,
   error: null,
 };

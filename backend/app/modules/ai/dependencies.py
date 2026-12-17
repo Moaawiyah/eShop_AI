@@ -14,12 +14,16 @@ from app.modules.ai.components import AssistantComponents, AssistantLimits
 from app.modules.ai.requester import Requester
 from app.modules.ai.requirements import AttributeInfo
 from app.modules.ai.service import AssistantService, TurnObserver
+from app.modules.ai.stream import CLEANUP_SECONDS
+from app.modules.ai.stream_slots import StreamCaps, StreamSlots
 from app.modules.auth.dependencies import CurrentSession
 from app.modules.auth.errors import NotAuthenticatedError
 from app.modules.catalog import CatalogService
 from app.platform.flags import Flag
 from app.platform.rate_limit import RateLimiter, RateRules
 from app.platform.rate_limit_http import client_ip
+
+SLOT_MARGIN_SECONDS = 10
 
 
 class CatalogAttributes:
@@ -56,8 +60,15 @@ def get_assistant_service(request: Request, db: SessionDep) -> AssistantService:
     limiter: RateLimiter = state.rate_limiter
     rules: RateRules = state.rate_rules
     observer: TurnObserver | None = getattr(state, "assistant_observer", None)
+    limits = AssistantLimits.from_settings(settings)
+    caps = StreamCaps(
+        limits.stream_max_per_session,
+        limits.stream_max_per_ip,
+        # The stream's lifetime, the bounded wait for a cancelled turn, and a margin.
+        limits.stream_max_seconds + int(CLEANUP_SECONDS) + SLOT_MARGIN_SECONDS,
+    )
     return AssistantService(
-        limits=AssistantLimits.from_settings(settings),
+        limits=limits,
         enabled=state.flags.is_enabled(Flag.AI_ASSISTANT),
         components=components,
         limiter=limiter,
@@ -66,6 +77,8 @@ def get_assistant_service(request: Request, db: SessionDep) -> AssistantService:
         registry=build_tool_registry(db, state.tool_audit),
         reference=CatalogAttributes(CatalogService(db)),
         observer=observer,
+        streaming=state.flags.is_enabled(Flag.AI_ASSISTANT_STREAMING),
+        stream_slots=StreamSlots(state.redis.client, caps),
     )
 
 

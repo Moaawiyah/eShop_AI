@@ -20,6 +20,7 @@ class PublicFlagsResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ai_assistant: bool
+    ai_assistant_streaming: bool
 
 
 @router.get(

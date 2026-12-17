@@ -19,6 +19,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from app.modules.ai import nodes_compare, nodes_ground, nodes_intent, nodes_search, nodes_text
 from app.modules.ai.intent import IntentKind
+from app.modules.ai.progress import NODE_STAGES
 from app.modules.ai.turn import TurnDeps, TurnState
 
 RECURSION_LIMIT = 25  # a normal turn visits at most nine nodes
@@ -44,10 +45,14 @@ ROUTES = {
 }
 
 
-def bind(node: Node, deps: TurnDeps) -> Callable[[TurnState], Awaitable[TurnState]]:
-    """The node as a one-argument coroutine over the graph state (dependencies injected)."""
+def bind(node: Node, deps: TurnDeps, name: str = "") -> Callable[[TurnState], Awaitable[TurnState]]:
+    """The node as a one-argument coroutine over the graph state (dependencies injected).
+    A streamed turn learns which stage the node belongs to (a fixed label, SHOP-071)."""
+    stage = NODE_STAGES.get(name)
 
     async def run(state: TurnState) -> TurnState:
+        if deps.progress is not None and stage is not None:
+            deps.progress.enter(stage)
         return await node(state, deps)
 
     return run
@@ -76,7 +81,7 @@ def after_compare(state: TurnState) -> str:
 def build_graph(deps: TurnDeps) -> CompiledStateGraph[TurnState, Any, TurnState, TurnState]:
     graph = StateGraph(TurnState)
     for name, node in NODES.items():
-        graph.add_node(name, bind(node, deps))  # type: ignore[call-overload]
+        graph.add_node(name, bind(node, deps, name))  # type: ignore[call-overload]
     graph.add_node("route", route_node)  # type: ignore[call-overload]
     graph.add_edge(START, "guard")
     graph.add_conditional_edges("guard", after_guard, ["refuse", "parse_intent"])

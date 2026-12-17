@@ -26,7 +26,12 @@ export const RESPONSE_HEADERS = [
   "allow",
   "retry-after",
   "location",
+  // Tells buffering proxies not to hold a server-sent event stream (SHOP-071).
+  "x-accel-buffering",
 ] as const;
+
+/** The one route whose response is an event stream that outlives a normal call. */
+export const STREAM_PATH = "assistant/messages/stream";
 
 export function filterHeaders(
   source: Headers,

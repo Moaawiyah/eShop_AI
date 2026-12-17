@@ -5841,6 +5841,82 @@
         }
       }
     },
+    "/api/v1/assistant/messages/stream": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Send a message and stream the answer",
+        "description": "Server-sent events: `status` (fixed progress labels), then, only after the answer has been validated against the catalog, `products`, `comparison` and `message` chunks, and finally `done` (the same body as the POST route) or `error` (fixed code and message). Lines starting with `:` are heartbeats. Model output is never streamed unvalidated. Admission problems (403, 404, 422, 429) are ordinary problem responses sent before the stream starts.",
+        "operationId": "assistant_stream_message",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The event stream.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/StatusEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProductsEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ComparisonEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DoneEvent"
+                    }
+                  ],
+                  "type": "string",
+                  "title": "Response 200 Assistant Stream Message",
+                  "discriminator": {
+                    "propertyName": "event",
+                    "mapping": {
+                      "status": "#/components/schemas/StatusEvent",
+                      "products": "#/components/schemas/ProductsEvent",
+                      "comparison": "#/components/schemas/ComparisonEvent",
+                      "message": "#/components/schemas/MessageEvent",
+                      "error": "#/components/schemas/ErrorEvent",
+                      "done": "#/components/schemas/DoneEvent"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed (problem details)."
+          },
+          "404": {
+            "description": "Unknown, expired or foreign conversation (problem details)."
+          },
+          "422": {
+            "description": "Empty or too long message (problem details)."
+          },
+          "429": {
+            "description": "Assistant rate limit; see `Retry-After` (problem details)."
+          }
+        }
+      }
+    },
     "/api/v1/assistant/conversations/{conversation_id}": {
       "delete": {
         "tags": [
@@ -8368,6 +8444,39 @@
         ],
         "title": "Comparison"
       },
+      "ComparisonData": {
+        "properties": {
+          "comparison": {
+            "$ref": "#/components/schemas/AssistantComparison"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "comparison"
+        ],
+        "title": "ComparisonData"
+      },
+      "ComparisonEvent": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "const": "comparison",
+            "title": "Event"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ComparisonData"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event",
+          "data"
+        ],
+        "title": "ComparisonEvent",
+        "description": "The comparison table, after grounding; same object as `done.data.comparison`."
+      },
       "CsrfResponse": {
         "properties": {
           "csrf_token": {
@@ -8651,6 +8760,26 @@
         ],
         "title": "DayRevenue"
       },
+      "DoneEvent": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "const": "done",
+            "title": "Event"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AssistantReply"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event",
+          "data"
+        ],
+        "title": "DoneEvent",
+        "description": "Terminal and authoritative: the complete reply, identical in shape to the POST body."
+      },
       "DryRunResponse": {
         "properties": {
           "upload_id": {
@@ -8910,6 +9039,49 @@
           "pagination"
         ],
         "title": "DuplicateListResponse"
+      },
+      "ErrorData": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "stream_timeout",
+              "assistant_error"
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorData"
+      },
+      "ErrorEvent": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "const": "error",
+            "title": "Event"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ErrorData"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event",
+          "data"
+        ],
+        "title": "ErrorEvent",
+        "description": "Terminal: the stream ends after it and no `done` follows."
       },
       "ExcludedOrders": {
         "properties": {
@@ -10117,6 +10289,41 @@
           "status"
         ],
         "title": "LivenessResponse"
+      },
+      "MessageData": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "A slice of the validated reply text; plain text."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "MessageData"
+      },
+      "MessageEvent": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "const": "message",
+            "title": "Event"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MessageData"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event",
+          "data"
+        ],
+        "title": "MessageEvent",
+        "description": "Consecutive chunks concatenate to exactly `done.data.message`."
       },
       "MfaCodeRequest": {
         "properties": {
@@ -12070,6 +12277,43 @@
         "title": "ProductUpdate",
         "description": "Only the fields present change; `specifications` and `images` replace the full set."
       },
+      "ProductsData": {
+        "properties": {
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantProduct"
+            },
+            "type": "array",
+            "title": "Products"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "products"
+        ],
+        "title": "ProductsData"
+      },
+      "ProductsEvent": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "const": "products",
+            "title": "Event"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ProductsData"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event",
+          "data"
+        ],
+        "title": "ProductsEvent",
+        "description": "Product cards, sent once, after grounding; same objects as `done.data.products`."
+      },
       "ProfileResponse": {
         "properties": {
           "email": {
@@ -12110,12 +12354,17 @@
           "ai_assistant": {
             "type": "boolean",
             "title": "Ai Assistant"
+          },
+          "ai_assistant_streaming": {
+            "type": "boolean",
+            "title": "Ai Assistant Streaming"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "ai_assistant"
+          "ai_assistant",
+          "ai_assistant_streaming"
         ],
         "title": "PublicFlagsResponse",
         "description": "Must list exactly `PUBLIC_FLAGS` (checked by a test)."
@@ -12595,6 +12844,46 @@
           "display"
         ],
         "title": "Specification"
+      },
+      "StatusData": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "understanding",
+              "searching",
+              "comparing",
+              "writing"
+            ],
+            "title": "Stage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stage"
+        ],
+        "title": "StatusData"
+      },
+      "StatusEvent": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "const": "status",
+            "title": "Event"
+          },
+          "data": {
+            "$ref": "#/components/schemas/StatusData"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event",
+          "data"
+        ],
+        "title": "StatusEvent",
+        "description": "Progress label (`understanding`, `searching`, `comparing`, `writing`): fixed values."
       },
       "StockFilter": {
         "type": "string",

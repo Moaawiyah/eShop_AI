@@ -83,6 +83,7 @@ def test_the_routes_and_operation_ids_are_stable(make_settings) -> None:  # type
     }
     assert operations == {
         ("/api/v1/assistant/messages", "POST"): "assistant_send_message",
+        ("/api/v1/assistant/messages/stream", "POST"): "assistant_stream_message",
         (
             "/api/v1/assistant/conversations/{conversation_id}",
             "DELETE",
