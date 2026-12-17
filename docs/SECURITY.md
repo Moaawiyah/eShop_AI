@@ -730,6 +730,7 @@ secrets with a cryptographically secure generator, for example
 | Session signing key | Suspected exposure; before public deployment | Replace the value; all sessions become invalid (users sign in again) |
 | Database passwords | Suspected exposure; staff change; yearly in cloud | Create the new credential, update the secret, restart, then revoke the old credential |
 | LLM and provider API keys | Suspected exposure; provider change | Revoke at the provider, issue a new key with the same narrow scope, update the secret |
+| `LOG_PSEUDONYM_KEY` (log account references) | Suspected exposure; yearly | Generate with `openssl rand -hex 32`, set it, restart. Every `account_ref` in later logs changes, so references no longer correlate with earlier log lines; nothing else depends on it, and it is independent of every other key |
 | Jira API token (ADV) | Suspected exposure; 90 days | Revoke and reissue a read- or draft-scoped token |
 | Cloud credentials | Never long-lived; OIDC short-lived tokens only | Not applicable |
 
@@ -744,6 +745,11 @@ secrets with a cryptographically secure generator, for example
   (implemented in `backend/app/core/redaction.py` and applied by the
   formatters in `backend/app/core/logging.py`; exception messages are never
   logged).
+- Security events identify accounts by `account_ref`: the first 12 hex characters of
+  HMAC-SHA256 over the normalized email under the server-side `LOG_PSEUDONYM_KEY` (SHOP-082 L-3),
+  so a log reader cannot confirm a guessed address. Staging and production refuse to start
+  without a key of at least 32 characters; locally an unset key means a random per-process key
+  (references do not correlate across restarts).
 - Logged security events: sign-in failures, lockouts, CSRF failures,
   authorization denials, role changes, account disabling, import of
   rejected files, AI tool denials and budget exhaustion (NFR-SEC-019).
@@ -908,6 +914,20 @@ history requires a force push, which needs explicit owner approval
 | Prompt-injection and tool-authorization suite | AI evaluation | M6 |
 | Secret, dependency and image scans | CI | M1, M7 |
 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications, plus a log leakage scan, recorded here | Whole system | SHOP-082 (Tier 1 release); repeated before any public deployment (NFR-SEC-020) |
+
+**Shared-environment start-up requirements** (`APP_ENV` staging or production; the application
+refuses to start otherwise, naming the variable and never its value): `APP_DEBUG=false`,
+`SESSION_COOKIE_SECURE=true`, HTTPS allowed origins, `POSTGRES_PASSWORD` and `REDIS_PASSWORD`,
+`ADMIN_MFA_REQUIRED=true` with a valid `MFA_ENCRYPTION_KEY`, and `LOG_PSEUDONYM_KEY`. Local,
+development and test keep staff MFA optional.
+
+**SHOP-082 review findings resolved:**
+
+| Finding | Resolution |
+|---|---|
+| M-2 (Medium): staff MFA optional, not forced in shared environments | Start-up validation requires `ADMIN_MFA_REQUIRED=true` and a valid `MFA_ENCRYPTION_KEY` in staging and production (`backend/app/core/settings.py`) |
+| L-3 (Low): `account_ref` was an unsalted truncated SHA-256 of the email | HMAC-SHA256 under `LOG_PSEUDONYM_KEY`, same 12-character length (`backend/app/core/security_events.py`) |
+| L-2 (Low): `claude.yml` and `claude-code-review.yml` used floating action tags | Pinned to full commit SHAs with version comments; the workflow test now covers every workflow |
 
 Security tests follow `.claude/rules/testing.md`; they are never weakened
 or skipped to make a build pass.

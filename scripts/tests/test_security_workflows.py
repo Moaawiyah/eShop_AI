@@ -8,9 +8,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-# claude.yml and claude-code-review.yml still use version tags (outside SHOP-079, reported to the
-# owner); they join this list once pinned.
-WORKFLOWS = [REPO / ".github" / "workflows" / n for n in ("ci.yml", "security.yml", "image-security.yml")]
+WORKFLOWS = sorted((REPO / ".github" / "workflows").glob("*.yml"))
 USES = re.compile(r"^\s*(?:-\s*)?uses:\s*(\S+)", re.MULTILINE)
 SHA = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 
