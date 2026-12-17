@@ -798,6 +798,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Start only PostgreSQL | `docker compose up -d postgres` (root; for native backend work and integration tests) | **Available now** |
 | Apply migrations | `uv run alembic upgrade head` (`backend/`; current revision: `uv run alembic current`) | **Available now** |
 | Roll back one migration | `uv run alembic downgrade -1` (`backend/`; local database only) | **Available now** |
+| AI evaluation and prompt-injection suites | `uv run pytest ../tests/ai -m ai_eval` (`backend/`; needs PostgreSQL and Redis; JSON report in `tests/ai/report/` or `$AI_EVAL_REPORT`; see `tests/ai/README.md`) | **Available now** |
 | Integration tests only | `uv run pytest tests/integration` (`backend/`; needs PostgreSQL and Redis running) | **Available now** |
 | Generate performance dataset files | `uv run python -m perf generate --output .perf-data` (`backend/`; see section 8.2) | **Available now** |
 | Load performance dataset | `POSTGRES_DB=eshop_perf uv run python -m perf load` (`backend/`; refuses non-`_perf` databases) | **Available now** |
@@ -832,6 +833,10 @@ root; each group stops at the first failure.
   && uv run mypy app perf \
   && uv run lint-imports \
   && REQUIRE_DATABASE_TESTS=1 uv run pytest --cov=app --cov=perf --cov-branch --cov-report=term-missing)
+
+# AI evaluation suites (CI job "AI evaluation suites"; outside the backend coverage count)
+(cd backend && REQUIRE_DATABASE_TESTS=1 uv run pytest ../tests/ai -m ai_eval \
+  && uv run ruff check ../tests/ai && uv run ruff format --check ../tests/ai)
 
 # Frontend (CI job "Frontend")
 (cd frontend && npm ci \

@@ -42,6 +42,7 @@ jobs:
           filters: |
             backend:
               - 'backend/**'
+              - 'tests/ai/**'
               - 'deployment/docker/postgres/**'
               - '.github/workflows/ci.yml'
             frontend:
@@ -108,7 +109,9 @@ jobs:
       fail-fast: false
       matrix:
         # Together the shards cover every test exactly once; `Backend coverage` verifies
-        # the total against `pytest --collect-only`.
+        # the total against `pytest --collect-only`. `tests/ai` (SHOP-069) is outside
+        # `backend/tests`, so it is deliberately not part of that count: it has its own job
+        # (`AI evaluation suites`) and its own pass/fail result.
         include:
           - name: imports-perf and seeding
             id: heavy-data
@@ -271,6 +274,112 @@ jobs:
             uv run coverage report --format=total | sed 's/^/Total line+branch coverage: /; s/$/%/'
             echo "(report only; no gate until SHOP-080)"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # AI evaluation and prompt-injection suites (SHOP-069; AC-040 to AC-045, NFR-PERF-007).
+  # Mock provider only, no network, 100% pass threshold. Same PostgreSQL and Redis setup as
+  # a backend shard; the JSON report is uploaded as an artifact.
+  ai-evals:
+    name: AI evaluation suites
+    needs: changes
+    if: needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:18.7-trixie
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-superuser-not-secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --host=127.0.0.1 --quiet"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: eshop
+      POSTGRES_USER: eshop_app
+      POSTGRES_PASSWORD: ci-app-not-secret
+      POSTGRES_MIGRATION_USER: eshop_migrator
+      POSTGRES_MIGRATION_PASSWORD: ci-migrator-not-secret
+      REDIS_HOST: localhost
+      REDIS_PORT: "6379"
+      REDIS_USER: eshop_app
+      REDIS_PASSWORD: ci-redis-not-secret
+      REQUIRE_DATABASE_TESTS: "1"
+      AI_EVAL_REPORT: ${{ github.workspace }}/ai-eval-report.json
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start Redis with the Compose ACL
+        working-directory: .
+        run: |
+          docker run -d --name redis --user redis --read-only --tmpfs /tmp:mode=1777 \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            -e REDIS_USER -e REDIS_PASSWORD -p 127.0.0.1:6379:6379 \
+            -v "$PWD/deployment/docker/redis:/opt/eshop/redis:ro" \
+            --entrypoint sh redis:8.12.1-trixie /opt/eshop/redis/start-redis.sh
+          for _ in $(seq 1 30); do
+            if docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" redis \
+              redis-cli --user "$REDIS_USER" ping 2>/dev/null | grep -q PONG; then exit 0; fi
+            sleep 1
+          done
+          docker logs redis
+          exit 1
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Create database roles and the test database
+        working-directory: deployment/docker/postgres/sql
+        env:
+          CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          psql_in() { docker exec -i "$CONTAINER" psql -v ON_ERROR_STOP=1 --no-psqlrc -U postgres -d postgres "$@"; }
+          psql_in -v migrator_user="$POSTGRES_MIGRATION_USER" -v migrator_password="$POSTGRES_MIGRATION_PASSWORD" \
+            -v app_user="$POSTGRES_USER" -v app_password="$POSTGRES_PASSWORD" -f - < roles.sql
+          psql_in -v db="${POSTGRES_DB}_test" -v migrator_user="$POSTGRES_MIGRATION_USER" \
+            -v app_user="$POSTGRES_USER" -f - < database.sql
+      - name: Lint the suites
+        run: |
+          uv run ruff check ../tests/ai
+          uv run ruff format --check ../tests/ai
+      - name: AI evaluation suites
+        run: uv run pytest ../tests/ai -m ai_eval --durations=10
+      - name: Upload the AI evaluation report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ai-eval-report
+          path: ai-eval-report.json
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Summarize the report
+        if: always()
+        working-directory: .
+        run: |
+          [ -f ai-eval-report.json ] || exit 0
+          python3 - >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json
+
+          report = json.load(open("ai-eval-report.json"))
+          print("### AI evaluation suites")
+          print(f"Datasets: {report['dataset_versions']}")
+          for name, suite in report["suites"].items():
+              print(f"- {name}: {suite['passed']}/{suite['total']} passed")
+          latency = report["latency"]
+          print(f"- latency p50 {latency['p50_ms']} ms, p95 {latency['p95_ms']} ms, max {latency['max_ms']} ms")
+          PY
 
   frontend:
     name: Frontend
@@ -460,6 +569,7 @@ jobs:
       - backend-lint
       - backend-tests
       - backend-coverage
+      - ai-evals
       - frontend
       - api-types
       - e2e
