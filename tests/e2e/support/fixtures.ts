@@ -4,6 +4,7 @@ import { ANONYMOUS, registerViaApi, signInViaApi } from "./api";
 import { discoverCatalog, type CatalogFacts } from "./catalog";
 import { newCustomer, type Customer } from "./env";
 import { hydrateOnNavigation } from "./hydration";
+import { recordCookies } from "./leak-capture";
 
 type Fixtures = {
   /** A freshly registered synthetic customer (not signed in). */
@@ -14,6 +15,11 @@ type Fixtures = {
 type WorkerFixtures = { catalog: CatalogFacts };
 
 export const test = base.extend<Fixtures, WorkerFixtures>({
+  // Auto fixture (SHOP-082): the session cookies of every browser context are scanned for in the logs.
+  context: async ({ context }, use) => {
+    await use(context);
+    recordCookies(await context.cookies());
+  },
   page: async ({ page }, use) => {
     await use(hydrateOnNavigation(page));
   },

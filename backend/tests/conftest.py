@@ -14,12 +14,12 @@ from typing import Any
 import pytest
 from cryptography.fernet import Fernet
 
-from app.core.logging import JsonFormatter
+from app.core.logging import QUIET_CLIENT_LOGGERS, JsonFormatter
 from app.core.settings import SHARED_ENVIRONMENTS, Settings, get_settings
 from app.database.engine import Database
 from app.database.redis import RedisStore
 
-pytest_plugins = ["tests.no_network"]
+pytest_plugins = ["tests.no_network", "tests.log_leak_capture"]
 
 # The local fixture server (SHOP-058) lives in the repository-level `tests/fixture_server/`.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
@@ -285,7 +285,10 @@ def restore_logging() -> Iterator[None]:
     handlers, level = list(root.handlers), root.level
     names = ("uvicorn", "uvicorn.error", "uvicorn.access")
     saved = {n: (logging.getLogger(n).propagate, logging.getLogger(n).disabled) for n in names}
+    client_levels = {n: logging.getLogger(n).level for n in QUIET_CLIENT_LOGGERS}
     yield
+    for name, client_level in client_levels.items():
+        logging.getLogger(name).setLevel(client_level)
     root.handlers[:] = handlers
     root.setLevel(level)
     for name, (propagate, disabled) in saved.items():

@@ -856,7 +856,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 
 | ID | Task | Track | Priority | Effort | Depends on | Status |
 |---|---|---|---|---|---|---|
-| SHOP-075 | Production-optimized images for backend, worker and frontend: hardening, minimal bases, non-root, size and build-cache optimization | MVP | Highest | 2.5 | SHOP-069 | Not started |
+| SHOP-075 | Production-optimized images for backend, worker and frontend: hardening, minimal bases, non-root, size and build-cache optimization | MVP | Highest | 2.5 | SHOP-069 | In review (PR #127) |
 | SHOP-076 | Full-stack Docker Compose profiles and one-command verification of the complete local stack | MVP | Highest | 2 | SHOP-122 | Not started |
 | SHOP-077 | Integration and contract test suite expansion | MVP | High | 3 | SHOP-076 | Not started |
 | SHOP-078 | End-to-end tests in CI against the containerized stack | MVP | Highest | 2 | SHOP-076 | Not started |

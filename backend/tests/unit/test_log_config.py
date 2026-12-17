@@ -8,7 +8,13 @@ from collections.abc import Callable
 import pytest
 from pydantic import ValidationError
 
-from app.core.logging import HANDLER_MARKER, ConsoleFormatter, JsonFormatter, configure_logging
+from app.core.logging import (
+    HANDLER_MARKER,
+    QUIET_CLIENT_LOGGERS,
+    ConsoleFormatter,
+    JsonFormatter,
+    configure_logging,
+)
 from app.core.settings import Settings
 from app.main import create_app
 
@@ -84,3 +90,11 @@ def test_invalid_log_settings_rejected(
 ) -> None:
     with pytest.raises(ValidationError):
         make_settings(**{field: value})
+
+
+def test_http_client_loggers_never_log_request_urls_at_info() -> None:
+    """Regression (SHOP-082, AC-036): httpx2 logs `HTTP Request: GET <url with query>` at INFO."""
+    configure_logging("INFO", "json")
+    for name in QUIET_CLIENT_LOGGERS:
+        assert not logging.getLogger(name).isEnabledFor(logging.INFO)
+        assert logging.getLogger(name).isEnabledFor(logging.WARNING)

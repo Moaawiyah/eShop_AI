@@ -92,7 +92,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-12 | AI cost abuse | TB-5 | Medium | Medium | Gatekeeper budgets, per-session limits, mock default | Outbound quotas, spending and concurrency limits and AI token budgets enforced, fail closed, denials logged as `gatekeeper_denied` events (SHOP-054); the LLM wrapper (SHOP-065) reserves tokens and cents atomically before every provider call and fails closed (charges reported usage or the reserved estimate once a request may have been billed; releases only calls that never reached the provider), concurrency-tested. Assistant (SHOP-067): per-session, per-client-IP (trusted-proxy-aware, so rotating guest sessions does not reset it) and global per-minute message limits answer 429 with `Retry-After`; the Gatekeeper token budget is keyed by the real session (hashed user ID when signed in, else hashed session ID), so guests behind one address do not share it, plus a per-address hourly token budget (`AI_TOKENS_PER_IP_PER_HOUR`, IPv6 /64) reserved atomically with the session and day budgets, so rotating sessions never buys more than that cap; the per-IP request limit bounds it further; a Gatekeeper denial degrades to the keyword fallback; with Redis failing, message limits and stream slots fail open to the keyword fallback (no LLM call, at most one catalog search) while the Gatekeeper fails closed; a response that reports zero input or output tokens is settled to the reserved estimate, never refunded (SHOP-067 security review). Known trade-offs: the token budget is per real session (user ID when signed in), keys expire after 24 hours, and session rotation is bounded by the per-IP request limit times the bounded turn cost and the global daily budget; identity keys are HMAC-SHA256 under `AI_KEY_SALT` (SHOP-082); every provider call of a turn also reserves against a per-turn budget (`AI_TOKENS_PER_TURN`), and the non-ASCII-safe token estimate over-reserves rather than under-counts; conversations of sessions revoked elsewhere expire by TTL; DELETE of a conversation is rate limited and answers 503 (not 404) when the store is down |
 | T-13 | Secret committed to Git | Repository | Medium | High | `.gitignore`, Gitleaks in CI, review | Implemented (`.gitignore`; Gitleaks, SHOP-018) |
 | T-14 | Vulnerable or malicious dependency | CI | Medium | High | Lockfiles, Dependabot, pip-audit, npm audit, pinned actions | Implemented (SHOP-018, SHOP-079: Dependabot, blocking audits) |
-| T-15 | Vulnerable container base image | TB-6 | Medium | Medium | Minimal pinned bases, Trivy | Planned, SHOP-075, SHOP-079 |
+| T-15 | Vulnerable container base image | TB-6 | Medium | Medium | Minimal pinned bases, Trivy | Implemented, SHOP-075, SHOP-079 |
 | T-16 | Over-privileged cloud credentials | TB-6 | Low | High | OIDC, least-privilege roles, no long-lived keys | Deferred, SHOP-094 |
 | T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Implemented (SHOP-041): database privileges and trigger, same-transaction writes |
 | T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits implemented (SHOP-054, SHOP-065, SHOP-067, SHOP-071): message length, tool-call cap (one counter per turn shared by the graph and the keyword fallback), provider-call timeout and turn deadline (4 times the call timeout), output tokens, assistant message rate (30 per session and 120 per client IP address per hour, 600 per minute globally), per-address hourly token budget, concurrent streams (2 per session, 4 per address) and Gatekeeper budgets, listed with defaults and bounds in ARCHITECTURE section 9.3 |
@@ -421,7 +421,7 @@ command writes an audit entry with the actor `system:cli`. Both refuse
 |---|---|
 | Request validation | Pydantic models for every request; unknown fields rejected; length, range and pattern limits; money as non-negative integer cents. |
 | SQL injection | SQLAlchemy Core/ORM with bound parameters only; no SQL assembled from strings; dynamic sorting and filtering from allow-lists. |
-| XSS | React output encoding; no `dangerouslySetInnerHTML` for user or imported content; Content-Security-Policy without `unsafe-inline` scripts where practical (NFR-SEC-008). |
+| XSS | React output encoding; no `dangerouslySetInnerHTML` for user or imported content; nonce-based Content-Security-Policy without `unsafe-inline` scripts (NFR-SEC-008, SHOP-082). |
 | Mass assignment | Separate create, update and response schemas; server-controlled fields (prices in carts, roles, status) never accepted from clients. |
 | File uploads | Maximum 10 MB by default; CSV and JSON only, checked by content; streamed parsing with row limits; files never executed or served back (NFR-SEC-011). |
 | CSV exports | Cells beginning with `=`, `+`, `-`, `@`, tab or carriage return are prefixed to neutralize formula injection (NFR-SEC-012). |
@@ -463,14 +463,32 @@ max-age=31536000; includeSubDomains` is sent only when `APP_ENV` is `staging` or
 `production`. Uvicorn's `server` header is disabled.
 
 **Frontend (Next.js)**: the same static headers (`Referrer-Policy:
-strict-origin-when-cross-origin`) plus a CSP from `src/lib/security/headers.ts`:
-`default-src 'self'`, `script-src 'self' 'unsafe-inline'`, `style-src 'self'
-'unsafe-inline'`, `img-src 'self' data: blob:`, `connect-src 'self'`,
-`frame-ancestors 'none'`, `object-src 'none'`, `base-uri` and `form-action` `'self'`.
-`next dev` additionally allows `'unsafe-eval'` and `ws:`.
-- Known limitation: the CSP is nonce-free because nonces force dynamic rendering of
-  every page, so inline scripts are allowed (`'unsafe-inline'`). A nonce- or
-  hash-based policy is revisited in the M7 OWASP review (SHOP-082).
+strict-origin-when-cross-origin`) from `next.config.ts`, plus a per-request CSP set by
+`src/proxy.ts` from `src/lib/security/headers.ts` (SHOP-082, OWASP review M-1):
+`default-src 'self'`, `script-src 'self' 'nonce-<per-request>' 'strict-dynamic'`
+(no `'unsafe-inline'`, no `'unsafe-eval'`), `style-src 'self' 'unsafe-inline'`,
+`img-src 'self' data: blob:`, `connect-src 'self'`, `frame-ancestors 'none'`,
+`object-src 'none'`, `base-uri` and `form-action` `'self'`. `next dev` additionally
+allows `'unsafe-eval'` and `ws:` (React debugging and HMR); the difference is explicit in
+`contentSecurityPolicy({ dev, nonce })`.
+
+- Decision (SHOP-082): nonce, not hash. The proxy generates a fresh nonce per request;
+  Next.js stamps it on its bootstrap and flight-data inline scripts and chunk tags, and the
+  root layout passes it to the `next-themes` no-flash script. Hashes were rejected: the
+  flight-data scripts differ on every response, and `experimental.sri` only covers external
+  files, so inline scripts would still need `'unsafe-inline'`. The cost is that every route
+  renders per request (the Partial Prerender static shell cannot carry a nonce; the root
+  layout sets `instant = false`). Measured on the local container stack, TTFB and total time of
+  the home, listing, product, sign-in and assistant pages did not change meaningfully
+  (single-digit milliseconds before and after). A CDN could no longer cache the HTML shell; the
+  MVP has no CDN in front of the frontend.
+- Remaining limitation: `style-src 'unsafe-inline'`. Nonces do not cover style attributes, and
+  React `style` props, Radix/shadcn positioning and Next's font and CSS injection set them.
+  Styles cannot execute script; the residual risk is CSS-based data exfiltration. Revisit if
+  those style attributes are removed.
+- Regression tests: `src/lib/security/headers.test.ts` (no script `'unsafe-inline'`) and
+  `tests/e2e/specs/csp.spec.ts` (header, matching nonces on every script tag, no CSP
+  violation, a nonce-less injected script is blocked, no theme flash).
 - HSTS and `upgrade-insecure-requests` are not set by the app (no TLS locally); the
   TLS-terminating edge sets them in a later stage.
 
@@ -840,6 +858,30 @@ secrets with a cryptographically secure generator, for example
   idempotent and fenced by the job lease, so a worker that lost its lease cannot commit side
   effects (ARCHITECTURE section 3.6); the durable session revocation carries the generation it
   must advance past, so a repeated execution cannot end a session opened with the new password.
+- **Log leakage scan (SHOP-082; AC-036, NFR-SEC-014, NFR-PRIV-002).** CI proves that no log line
+  produced by the test suites contains a password, session ID or token. Capture: every record of each
+  backend test shard and of the AI suites is written through the application's own `JsonFormatter` to
+  a per-shard log (`backend/tests/log_leak_capture.py`, active only with `LOG_LEAK_SCAN_DIR`); the
+  end-to-end job collects `docker compose logs` of every service of the stack (backend, worker, frontend,
+  PostgreSQL, Redis, mail catcher and the degraded pair). Secrets: values captured at run time
+  (everything `secrets.token_urlsafe`/`token_hex` returns, so session IDs, CSRF and reset tokens;
+  sensitive keys of every HTTP request and response body, cookies and auth headers seen by the test
+  clients; secret settings values; the per-process prompt canary; the e2e suite's passwords, e-mails,
+  cookies, CSRF and reset tokens), plus distinctive canaries planted on the auth paths
+  (`tests/integration/test_log_leak_canaries.py`). They are kept in a private file (mode 0600, never
+  uploaded). Scanner: `scripts/log_leak_scan.py` (standard library only) looks for every secret value
+  (also JSON-escaped and URL-encoded), for sensitive keys followed by an unredacted value, bearer and
+  basic tokens, session cookies, private keys and 32+ character tokens next to sensitive key names, and
+  runs Gitleaks over the same files. Any finding fails the step with the file, line number, detector and
+  match length only (never the value); the scanned logs are uploaded as an artifact only when the scan
+  is clean, otherwise only the masked report is. Negative tests prove that the scan fails on a leaked
+  password, session ID and bearer token and masks them (`scripts/tests/test_log_leak_scan.py`,
+  `backend/tests/unit/test_log_leak_scan_negative.py`). Limits: values shorter than 8 characters or with
+  fewer than 4 distinct characters are not searched for (they match ordinary text; the pattern detectors
+  still apply); output of processes the suites spawn outside pytest and the browser console are not
+  captured; a secret the suites never use cannot be found by its value. Finding in SHOP-082: the HTTP
+  client libraries (`httpx2`, `httpcore2`) log every request URL, query string included, at INFO; they
+  are now pinned to WARNING in `configure_logging` (regression test in `tests/unit/test_log_config.py`).
 - Log retention is limited locally and, in the cloud, set per log group
   for cost and privacy.
 
@@ -869,10 +911,10 @@ secrets with a cryptographically secure generator, for example
 | Trivy config | `HIGH`, `CRITICAL` misconfigurations | `MEDIUM`, `LOW` |
 
 Rationale: an unfixed HIGH cannot be acted on besides waiting or replacing the base image, so it is
-tracked, not blocking; a CRITICAL is never silently accepted. The HIGH image gate runs in `report`
-mode until SHOP-075 (hardened images) merges, because the current basic images carry fixable HIGH
-findings in their base layers; flipping `high-gate` to `enforce` in `security.yml` is a one-line
-change. Local reproduction and the exact policy: `scripts/trivy_scan.sh`.
+tracked, not blocking; a CRITICAL is never silently accepted. The HIGH image gate is `enforce` since
+SHOP-075: the hardened images apply the base distribution's security updates at build time (`apt-get
+upgrade`, `apk upgrade`) and carry no pip, npm or other package managers, so no fixable HIGH finding
+remains except the one excepted below. Local reproduction and the exact policy: `scripts/trivy_scan.sh`.
 
 ### 15.2 Exceptions
 
@@ -882,8 +924,10 @@ change. Local reproduction and the exact policy: `scripts/trivy_scan.sh`.
   (inline ignores, `.trivyignore`, `--ignore-vuln` in a workflow) may carry an exception.
 - Job "Security exceptions" (`scripts/security_gate.py check`) and every scanner step fail when an entry
   is expired or incomplete. Renewal is a reviewed pull request that restates the justification.
-- Active exceptions: one (Trivy rule `gcp-service-account` under `site-packages/anthropic/**`, a false
-  positive on SDK docstring text; expires 2027-02-12).
+- Active exceptions: two. Trivy rule `gcp-service-account` under `site-packages/anthropic/**`, a false
+  positive on SDK docstring text (expires 2027-02-12). Trivy `CVE-2026-38754` (Alpine busybox in the frontend
+  image): the advisory names a fixed package (r33) that the Alpine 3.24 repository has not published, so it
+  cannot be installed yet (expires 2027-01-15; the next image build picks it up).
 
 ### 15.3 Hygiene
 
@@ -900,10 +944,10 @@ should be added to the branch ruleset by the owner (SHOP-080).
 
 | Area | Control | Milestone |
 |---|---|---|
-| Images | Multi-stage builds, minimal pinned bases, non-root user, no secrets in layers, `.dockerignore`, health checks | Basic M1 (SHOP-122), hardened M7 (SHOP-075) |
+| Images | Multi-stage builds, bases pinned by tag and digest, non-root user, no secrets in layers, `.dockerignore`, health checks, no package managers, compilers, tests or dev dependencies in runtime images, bytecode compiled at build time (`uv sync --locked --no-dev`, `npm ci`). Implemented in SHOP-075 (verification: `docs/evaluations/images-2026-12.md`); image scanning in CI is SHOP-079 | Basic M1 (SHOP-122), hardened M7 (SHOP-075, implemented) |
 | Compose | Ports bound to `127.0.0.1`; configuration from `.env`; named volumes; each container receives only the database credentials it needs (frontend none; backend the application role; `migrate` the migration role; PostgreSQL the bootstrap values), checked by `scripts/tests/test_compose_credentials.py`. Implemented for PostgreSQL in SHOP-022 | M1–M5 |
 | Database roles | Separate migration role (schema owner, no superuser), application role (data privileges only) and a SELECT-only MCP reader role on the catalog relations (SHOP-082, section 7.7); test and performance databases separate from development data; statement timeout on application connections ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)). Implemented in SHOP-022 and SHOP-023 | M2 |
-| Runtime | Read-only root filesystem where practical; dropped capabilities; no privileged containers (NFR-SEC-018) | M7 |
+| Runtime | `read_only: true` with tmpfs for `/tmp` and the Next.js cache, `cap_drop: [ALL]`, `no-new-privileges`, no privileged containers, `init: true` and graceful SIGTERM shutdown for the backend, worker and frontend; PostgreSQL keeps only the capabilities its entrypoint needs (NFR-SEC-018). Implemented in SHOP-075 | M7 |
 | Kubernetes | Resource requests and limits, probes, `runAsNonRoot`, `allowPrivilegeEscalation: false`, seccomp `RuntimeDefault`, network policies where supported (FR-DEV-019) | M8 |
 | Secrets in Kubernetes | Never committed in plaintext; injected from a secrets mechanism decided in M8 or M10 | M8 |
 | GitOps | Argo CD deploys only from Git; no manual cluster changes (FR-DEV-013) | M8 |

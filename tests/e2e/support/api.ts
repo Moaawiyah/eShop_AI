@@ -1,6 +1,7 @@
 import { expect, type APIRequestContext } from "@playwright/test";
 
 import type { Customer } from "./env";
+import { recordCookies, recordSecret } from "./leak-capture";
 
 /**
  * An empty cookie jar. `playwright.request.newContext` inherits the project's `storageState`, so in
@@ -18,7 +19,10 @@ export function originOf(baseURL: string): string {
 export async function csrfToken(request: APIRequestContext): Promise<string> {
   const response = await request.get("/api/v1/auth/csrf");
   expect(response.status()).toBe(200);
-  return ((await response.json()) as { csrf_token: string }).csrf_token;
+  const token = ((await response.json()) as { csrf_token: string }).csrf_token;
+  recordSecret("csrf-token", token);
+  recordCookies((await request.storageState()).cookies);
+  return token;
 }
 
 /** POST with the CSRF token and Origin, like the browser client does. */
@@ -59,4 +63,5 @@ export async function signInViaApi(
     password: customer.password,
   });
   expect(response.status()).toBe(200);
+  recordCookies((await request.storageState()).cookies); // the rotated session
 }
