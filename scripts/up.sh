@@ -78,6 +78,8 @@ case "$MODE" in
   down) DEFAULT_ENV=.env DEFAULT_PROJECT=eshop ;;
   *) usage >&2; die "unknown mode: $MODE" ;;
 esac
+[[ "$MODE" = test || "$MODE" = perf ]] && MAIL=0  # no mail catcher in these modes
+[[ "$MODE" = perf && "$SEED" = 1 ]] && die "--seed loads the storefront demo data, which the perf database refuses; load the performance dataset instead (docs/DEVELOPMENT.md section 8.2)"
 ENV_FILE="${ENV_FILE:-${ESHOP_ENV_FILE:-$DEFAULT_ENV}}"
 PROJECT="${PROJECT:-${COMPOSE_PROJECT_NAME:-$DEFAULT_PROJECT}}"
 [[ "$ENV_FILE" = /* ]] || ENV_FILE="$ROOT/$ENV_FILE"
@@ -146,7 +148,7 @@ docker info >/dev/null 2>&1 || die "the Docker daemon is not running"
 export ESHOP_ENV_FILE="$ENV_FILE"
 dc() { docker compose -p "$PROJECT" "${COMPOSE_FILES[@]}" --env-file "$ENV_FILE" "$@"; }
 export COMPOSE_PROFILES="${COMPOSE_PROFILES:-}"
-if [[ "$MAIL" = 1 && "$MODE" != test ]]; then
+if [[ ( "$MAIL" = 1 && "$MODE" != test ) || "$MODE" = down ]]; then  # `down` must also see Mailpit
   export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}mail"
 fi
 
@@ -188,7 +190,7 @@ esac
 
 if [[ ${#SERVICES[@]} -eq 0 && "$BUILD" = 1 ]]; then
   say "Building the images (tag ${IMAGE_TAG:-local})"
-  dc build --progress=quiet
+  dc build --quiet >/dev/null
 fi
 say "Starting the $MODE stack as Compose project '$PROJECT' and waiting for health"
 dc up -d --wait --wait-timeout 300 ${SERVICES[@]+"${SERVICES[@]}"}

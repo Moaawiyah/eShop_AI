@@ -78,6 +78,11 @@ class UpScriptTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(target.read_text(encoding="utf-8"), "POSTGRES_PASSWORD=keep-me\n")
 
+    def test_perf_mode_refuses_the_demo_seed(self) -> None:
+        result = run_up("perf", "--seed")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("performance dataset", result.stderr)
+
     def test_no_mail_leaves_notifications_off(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "nomail.env"
