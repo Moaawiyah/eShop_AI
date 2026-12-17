@@ -7,6 +7,7 @@ becomes `AssistantDegraded` with the public fallback reason; nothing here logs c
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -30,11 +31,13 @@ class LlmRunner:
     timeout_seconds: float
     usage: LlmUsage = field(default_factory=LlmUsage)
     calls: int = 0
+    provider_ms: int = 0  # wall time spent in provider calls (telemetry, SHOP-070)
 
     async def structured[T: BaseModel](
         self, schema: type[T], system: str, messages: Sequence[LlmMessage]
     ) -> T:
         self.calls += 1
+        started = time.monotonic()
         try:
             result = await self.llm.generate_structured(
                 schema,
@@ -61,5 +64,7 @@ class LlmRunner:
             raise AssistantDegraded("rate_limited", "provider_rate_limited") from None
         except IntegrationError as error:
             raise AssistantDegraded("provider_unavailable", type(error).__name__) from None
+        finally:
+            self.provider_ms += int((time.monotonic() - started) * 1000)
         self.usage += result.usage
         return result.value

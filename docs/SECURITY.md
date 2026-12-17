@@ -570,6 +570,18 @@ Implementation notes (SHOP-033):
   limited (PRD section 10.6).
 - The assistant receives no personal data, credentials or session data
   (NFR-AI-003). Only metadata is logged (NFR-AI-004).
+- AI telemetry privacy (SHOP-070): one `ai_turn` event per turn with counts,
+  latencies, provider and model, outcome, fallback reason, estimated cost and
+  the request correlation ID. The event type has no field for content, and the
+  log sink drops every key outside an explicit allow-list; label values are
+  restricted to a short identifier alphabet. Never recorded: prompts, replies,
+  user text, product text, customer data, IP addresses, session IDs or keys.
+  The conversation is logged as `conversation_ref`, an HMAC-SHA256 digest
+  (truncated to 64 bits) under a random per-process key: it correlates the
+  turns of one conversation but cannot be reversed or recomputed from the ID,
+  and refs do not link across restarts. Tests assert the exact field set and
+  that canary strings (user text, email, API key, product names, system-prompt
+  canary) never appear in captured logs.
 - A prompt-injection suite with direct and indirect cases runs in CI on
   the mock provider (NFR-AI-005, AC-043).
 
