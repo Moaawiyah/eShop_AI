@@ -21,6 +21,7 @@ from app.core.settings_images import ImageSettings
 from app.core.settings_imports import ImportSettings
 from app.core.settings_jobs import JobSettings
 from app.core.settings_llm import REAL_PROVIDER, LlmSettings, real_provider_problems
+from app.core.settings_mcp import McpSettings
 from app.core.settings_notifications import NotificationSettings
 from app.core.settings_price_sync import PriceSyncSettings
 
@@ -56,6 +57,7 @@ class Settings(
     PriceSyncSettings,
     ImageSettings,
     LlmSettings,
+    McpSettings,
 ):
     """Backend configuration; invalid values stop start-up with a validation error."""
 

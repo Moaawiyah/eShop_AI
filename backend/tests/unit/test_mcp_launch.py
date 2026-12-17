@@ -1,0 +1,157 @@
+"""Start-up refusals of the external MCP server (SHOP-073, ADR-0021): flag, environment, token."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from app.core.settings import Settings
+from app.mcp_server.launch import CLIENT_TOKEN_VARIABLE, LaunchRefusedError, check_launch
+
+BACKEND = Path(__file__).resolve().parents[2]
+TOKEN = "unit-test-token-" + "x" * 32  # placeholder, not a credential
+OTHER = "unit-test-other-" + "y" * 32
+
+
+def settings_with(make_settings: Callable[..., Settings], **values: object) -> Settings:
+    base: dict[str, object] = {"feature_external_mcp": True, "mcp_access_token": TOKEN}
+    env = values.pop("app_env", None)
+    settings = make_settings(**{**base, **values})
+    # Shared environments need their own mandatory settings; only the name matters here.
+    return settings.model_copy(update={"app_env": env}) if env else settings
+
+
+def test_launch_accepts_a_matching_token(make_settings: Callable[..., Settings]) -> None:
+    check_launch(settings_with(make_settings), {CLIENT_TOKEN_VARIABLE: TOKEN})
+
+
+@pytest.mark.parametrize(
+    ("values", "environ", "message"),
+    [
+        ({"feature_external_mcp": False}, {CLIENT_TOKEN_VARIABLE: TOKEN}, "FEATURE_EXTERNAL_MCP"),
+        ({"mcp_access_token": ""}, {CLIENT_TOKEN_VARIABLE: TOKEN}, "MCP_ACCESS_TOKEN is not set"),
+        ({"mcp_access_token": "short"}, {CLIENT_TOKEN_VARIABLE: "short"}, "at least 32"),
+        ({}, {}, f"{CLIENT_TOKEN_VARIABLE} is not set"),
+        ({}, {CLIENT_TOKEN_VARIABLE: OTHER}, "does not match"),
+        ({}, {CLIENT_TOKEN_VARIABLE: TOKEN[:-1]}, "does not match"),
+        ({"app_env": "staging"}, {CLIENT_TOKEN_VARIABLE: TOKEN}, "APP_ENV"),
+        ({"app_env": "production"}, {CLIENT_TOKEN_VARIABLE: TOKEN}, "APP_ENV"),
+    ],
+)
+def test_launch_refusals_never_contain_a_secret(
+    make_settings: Callable[..., Settings],
+    values: dict[str, object],
+    environ: dict[str, str],
+    message: str,
+) -> None:
+    with pytest.raises(LaunchRefusedError) as caught:
+        check_launch(settings_with(make_settings, **values), environ)
+    assert message in str(caught.value)
+    for secret in (TOKEN, OTHER, "short", *environ.values()):
+        if len(secret) > 5:
+            assert secret not in str(caught.value)
+
+
+def run_server(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "app.mcp_server"],
+        cwd=BACKEND,
+        env={"PATH": "/usr/bin:/bin", "APP_ENV": "development", **env},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"MCP_ACCESS_TOKEN": TOKEN, CLIENT_TOKEN_VARIABLE: TOKEN}, "FEATURE_EXTERNAL_MCP"),
+        ({"FEATURE_EXTERNAL_MCP": "true", CLIENT_TOKEN_VARIABLE: TOKEN}, "MCP_ACCESS_TOKEN"),
+        (
+            {"FEATURE_EXTERNAL_MCP": "true", "MCP_ACCESS_TOKEN": "tooshort"},
+            "at least 32",
+        ),
+        (
+            {
+                "FEATURE_EXTERNAL_MCP": "true",
+                "MCP_ACCESS_TOKEN": TOKEN,
+                CLIENT_TOKEN_VARIABLE: OTHER,
+            },
+            "does not match",
+        ),
+        (
+            {
+                "FEATURE_EXTERNAL_MCP": "true",
+                "MCP_ACCESS_TOKEN": TOKEN,
+                CLIENT_TOKEN_VARIABLE: TOKEN,
+                "MCP_EXTERNAL_CALLS_PER_MINUTE": "0",
+            },
+            "mcp_external_calls_per_minute",
+        ),
+    ],
+)
+def test_real_process_refuses_to_start_without_printing_secrets(
+    env: dict[str, str], message: str
+) -> None:
+    result = run_server(env)
+    assert result.returncode == 2
+    assert result.stdout == ""  # stdout carries the protocol and stays empty
+    assert message in result.stderr
+    for secret in (TOKEN, OTHER, "tooshort"):
+        assert secret not in result.stderr
+        assert secret not in result.stdout
+
+
+def test_main_refuses_in_process_and_never_serves(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from app.mcp_server import runner
+
+    async def never(_: object) -> None:
+        raise AssertionError("must not serve")
+
+    monkeypatch.setattr(runner, "serve", never)
+    assert runner.main() == 2  # the feature flag is off by default
+    captured = capsys.readouterr()
+    assert "FEATURE_EXTERNAL_MCP" in captured.err
+    assert captured.out == ""
+
+
+def test_main_reports_invalid_settings_without_values(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from app.mcp_server import runner
+
+    monkeypatch.setenv("MCP_EXTERNAL_CALLS_PER_MINUTE", "9999")
+    monkeypatch.setenv("MCP_ACCESS_TOKEN", TOKEN)
+    assert runner.main() == 2
+    err = capsys.readouterr().err
+    assert "mcp_external_calls_per_minute" in err
+    assert "9999" not in err
+    assert TOKEN not in err
+
+
+def test_main_serves_when_every_check_passes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from app.mcp_server import runner
+
+    served: list[Settings] = []
+
+    async def fake_serve(settings: Settings) -> None:
+        served.append(settings)
+
+    monkeypatch.setattr(runner, "serve", fake_serve)
+    monkeypatch.setenv("FEATURE_EXTERNAL_MCP", "true")
+    monkeypatch.setenv("MCP_ACCESS_TOKEN", TOKEN)
+    monkeypatch.setenv(CLIENT_TOKEN_VARIABLE, TOKEN)
+    assert runner.main() == 0
+    assert len(served) == 1
+    assert capsys.readouterr().out == ""

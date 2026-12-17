@@ -54,6 +54,15 @@ class ToolCallLimitError(ToolError):
         super().__init__("The per-turn tool call limit was reached.")
 
 
+class ToolRateLimitedError(ToolError):
+    """The per-process call rate was exceeded (external MCP access, SHOP-073)."""
+
+    code = "rate_limited"
+
+    def __init__(self) -> None:
+        super().__init__("Too many tool calls; retry in a moment.")
+
+
 class ToolTimeoutError(ToolError):
     code = "tool_timeout"
 

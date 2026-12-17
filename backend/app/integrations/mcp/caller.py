@@ -11,6 +11,7 @@ class CallerKind(StrEnum):
     ANONYMOUS = "anonymous"
     CUSTOMER = "customer"
     STAFF = "staff"
+    EXTERNAL_MCP = "external_mcp"  # a local MCP client over stdio (SHOP-073, ADR-0021)
 
 
 class Scope(IntEnum):
@@ -21,7 +22,11 @@ class Scope(IntEnum):
     STAFF = 3
 
 
-_CEILING = {CallerKind.ANONYMOUS: Scope.PUBLIC, CallerKind.CUSTOMER: Scope.CUSTOMER}
+_CEILING = {
+    CallerKind.ANONYMOUS: Scope.PUBLIC,
+    CallerKind.CUSTOMER: Scope.CUSTOMER,
+    CallerKind.EXTERNAL_MCP: Scope.PUBLIC,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +42,11 @@ class Caller:
     @classmethod
     def anonymous(cls) -> Caller:
         return cls(CallerKind.ANONYMOUS, frozenset({Scope.PUBLIC}))
+
+    @classmethod
+    def external_mcp(cls) -> Caller:
+        """An external local MCP client: public catalog scope only, never more."""
+        return cls(CallerKind.EXTERNAL_MCP, frozenset({Scope.PUBLIC}))
 
     @classmethod
     def customer(cls) -> Caller:

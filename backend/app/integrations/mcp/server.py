@@ -9,6 +9,8 @@ Transport (stdio, SHOP-073) is not part of this module.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 from mcp import types
@@ -16,7 +18,9 @@ from mcp.server import Server, ServerRequestContext
 
 from app.integrations.mcp.caller import Caller
 from app.integrations.mcp.errors import ToolError
-from app.integrations.mcp.registry import ToolRegistry, TurnCounter
+from app.integrations.mcp.registry import CallBudget, ToolRegistry, TurnCounter
+
+McpServer = Server[Any]  # for callers outside this package (the SDK stays confined here)
 
 
 def build_mcp_server(
@@ -26,9 +30,14 @@ def build_mcp_server(
     caller: Caller,
     name: str = "eshop-catalog",
     calls_per_session: int | None = None,
-) -> Server[Any]:
-    """`calls_per_session` caps the total calls the server accepts (hard stop, then errors)."""
-    turn = TurnCounter(calls_per_session) if calls_per_session else None
+    call_budget: CallBudget | None = None,
+    call_scope: Callable[[], AbstractAsyncContextManager[ToolRegistry]] | None = None,
+) -> McpServer:
+    """`calls_per_session` caps the total calls the server accepts (hard stop, then errors).
+    `call_budget` is any other per-attempt limit (the external rate limiter, SHOP-073).
+    `call_scope` yields the registry for one call, for registries bound to a per-call database
+    session; `registry` then only describes the tools and must share the audit log."""
+    turn = call_budget or (TurnCounter(calls_per_session) if calls_per_session else None)
 
     async def list_tools(
         ctx: ServerRequestContext[Any], params: types.PaginatedRequestParams | None
@@ -53,9 +62,15 @@ def build_mcp_server(
         ctx: ServerRequestContext[Any], params: types.CallToolRequestParams
     ) -> types.CallToolResult:
         try:
-            result = await registry.call(
-                assistant, caller, params.name, params.arguments or {}, turn=turn
-            )
+            if call_scope is None:
+                result = await registry.call(
+                    assistant, caller, params.name, params.arguments or {}, turn=turn
+                )
+            else:
+                async with call_scope() as scoped:
+                    result = await scoped.call(
+                        assistant, caller, params.name, params.arguments or {}, turn=turn
+                    )
         except ToolError as error:
             message = f"{error.code}: {error.public_message}"
             return types.CallToolResult(content=[types.TextContent(text=message)], is_error=True)

@@ -1,0 +1,84 @@
+"""Composition root of the stdio MCP server: settings, database, registry, rate limit, serve.
+
+The same `ToolRegistry` and five tools as the shopping assistant, under the `external_mcp`
+allow-list and an `external_mcp` caller. Each call gets its own database session (the registry
+services are session-bound); the audit log and the rate limiter are shared across calls.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from pydantic import ValidationError
+
+import app.model_registry  # noqa: F401  (every table must be known to the mapper)
+from app.core.logging import configure_logging
+from app.core.settings import Settings, get_settings
+from app.database.engine import Database
+from app.integrations.mcp import Caller, CallRateLimiter, ToolAuditLog, ToolRegistry
+from app.integrations.mcp.server import McpServer, build_mcp_server
+from app.integrations.mcp.stdio import serve_stdio
+from app.mcp_server.launch import LaunchRefusedError, check_launch
+from app.modules.ai.bootstrap import EXTERNAL_MCP_ASSISTANT, build_tool_registry
+
+logger = logging.getLogger(__name__)
+REFUSED_EXIT_CODE = 2
+
+
+@asynccontextmanager
+async def external_server(
+    settings: Settings, database: Database, audit: ToolAuditLog
+) -> AsyncIterator[McpServer]:
+    """The MCP server for one external client; also used in-memory by the tests."""
+
+    @asynccontextmanager
+    async def call_scope() -> AsyncIterator[ToolRegistry]:
+        async with database.session() as session:
+            yield build_tool_registry(session, audit, EXTERNAL_MCP_ASSISTANT)
+
+    listing_session = database.session()  # never queried: only describes the tools
+    try:
+        yield build_mcp_server(
+            build_tool_registry(listing_session, audit, EXTERNAL_MCP_ASSISTANT),
+            assistant=EXTERNAL_MCP_ASSISTANT,
+            caller=Caller.external_mcp(),
+            call_budget=CallRateLimiter(settings.mcp_external_calls_per_minute),
+            call_scope=call_scope,
+        )
+    finally:
+        await listing_session.close()
+
+
+async def serve(settings: Settings) -> None:
+    database = Database(settings)
+    try:
+        async with external_server(settings, database, ToolAuditLog()) as server:
+            logger.info("External MCP server ready (stdio)")
+            await serve_stdio(server)
+    finally:
+        await database.dispose()
+
+
+def refuse(reason: str) -> int:
+    print(f"eshop-mcp refused to start: {reason}", file=sys.stderr)  # noqa: T201
+    return REFUSED_EXIT_CODE
+
+
+def main() -> int:
+    try:
+        settings = get_settings()
+    except ValidationError as error:  # locations and rule names only: values may be secrets
+        fields = ", ".join(".".join(str(p) for p in e["loc"]) for e in error.errors())
+        return refuse(f"invalid settings: {fields}")
+    try:
+        check_launch(settings, os.environ)
+    except LaunchRefusedError as error:
+        return refuse(str(error))
+    configure_logging(settings.log_level, settings.log_format, "eshop-mcp", stream=sys.stderr)
+    asyncio.run(serve(settings))
+    return 0
