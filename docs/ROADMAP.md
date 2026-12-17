@@ -799,6 +799,10 @@ been called in tests or CI. AI behaviour and limits: `docs/ARCHITECTURE.md` sect
 - **ADR-0022 section 5 wording:** it says a client disconnect "releases" the provider reservation;
   the implementation is fail-closed (a call already sent is charged its reserved estimate, only a
   call not yet sent is released). The owner is to amend the ADR.
+- **Dedicated SELECT-only database role for the external MCP server:** SHOP-082 (M7). Today the
+  stdio process uses the application role with read-only transactions (M6 security review).
+- **pip-audit gating of the M6 dependency set** (`langgraph`, `anthropic` and their transitive
+  packages): M7 (SHOP-079 to SHOP-082 scanning and CI hardening).
 - **Carried over:** SHOP-009 and SHOP-125 remain deferred; the M5 deferred requirements table
   above is unchanged.
 

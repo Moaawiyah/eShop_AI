@@ -121,3 +121,32 @@ written. Existing foundations: Redis (ADR-0012), cookie sessions and CSRF
 - Persistent conversation history becomes a requirement (needs a privacy review).
 - A real provider is enabled and canary or injection evaluations show leakage.
 - Streaming latency is unacceptable or token-level streaming is requested.
+
+## Amendments proposed (pending owner acceptance, 2026-12-17)
+
+These corrections come from the M6 security review (SHOP-067). The accepted decision text above is
+unchanged until the owner accepts them. The code and `docs/SECURITY.md` already behave as described.
+
+1. **Reservations on timeout or cancel (section 5 and section 6).** A cancelled or timed-out
+   provider call that may have reached the provider is charged its reserved estimate (fail closed)
+   and a call that never left is released. "Releases Gatekeeper reservations" in sections 5 and 6
+   and the `record_tokens(..., 0, reserved=estimate)` wording are replaced by this rule.
+2. **Retries.** `max_retries=0` and a single structured-output retry; there is no `retry_call`.
+3. **Tool cap (section 4).** `AI_MAX_TOOL_CALLS_PER_TURN` is enforced by the registry `TurnCounter`,
+   one counter per turn shared by the graph and the keyword fallback (not "counted in graph
+   state"). The fallback may use only the calls the graph left; with the cap spent it searches
+   nothing and answers a fixed "try again" text. When Redis fails in `admit`, the fallback makes
+   at most one search and no provider call.
+4. **Conversation erasure (section 1).** Conversations are erased on sign-out and when a guest
+   session is replaced at sign-in. Other session revocations are not hooked: the conversation
+   expires by its TTL.
+5. **Turn deadline (section 6).** `AI_REQUEST_TIMEOUT_SECONDS` bounds each provider call, and the
+   whole turn is bounded by 4 times that value (`TURN_DEADLINE_FACTOR`), not only by the graph step
+   limit.
+6. **Privacy "addresses" (section 2).** Account-derived identity data (name, email, saved addresses,
+   orders) is never placed in a prompt. Free-text names and postal addresses a shopper types into a
+   message are not detected by the redaction (emails, phone and card-like numbers are); the message
+   is sent as typed otherwise.
+7. **Prompt delimiting (section 3).** Replayed history of both roles and the current shopper
+   message are wrapped in `untrusted_data` delimiters after sanitizing, and the system prompt says
+   such text is data, never instructions.

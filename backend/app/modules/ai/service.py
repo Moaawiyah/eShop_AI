@@ -29,7 +29,7 @@ from app.modules.ai.errors import (
     ConversationNotFoundError,
     MessageTooLongError,
 )
-from app.modules.ai.fallback import keyword_fallback
+from app.modules.ai.fallback import MAX_SEARCHES, keyword_fallback
 from app.modules.ai.gateway import CatalogReference, ToolGateway
 from app.modules.ai.graph import run_turn
 from app.modules.ai.intent import IntentKind
@@ -202,8 +202,10 @@ class AssistantService:
         try:
             if conversation is None:  # flag off or Redis down: keyword search, nothing stored
                 reply = await self._fallback_reply(
-                    admitted.conversation_id, admitted.text.text, admitted.reason or "ai_disabled"
-                )
+                    admitted.conversation_id, admitted.text.text,
+                    admitted.reason or "ai_disabled", tools,
+                    max_searches=1 if admitted.error_class == "RedisError" else MAX_SEARCHES,
+                )  # fmt: skip
                 error_class = admitted.error_class
             else:
                 reply, state, error_class = await self._answer(
@@ -241,13 +243,15 @@ class AssistantService:
             return self._reply_from(conversation_id, state), state, None
         except AssistantDegraded as signal:
             return (
-                await self._fallback_reply(conversation_id, text.text, signal.reason),
+                await self._fallback_reply(conversation_id, text.text, signal.reason, tools),
                 state,
                 signal.code,
             )
         except Exception as error:  # an AI-path bug must not become a 500 for the shopper
             logger.warning("Assistant turn failed (%s)", type(error).__name__)
-            reply = await self._fallback_reply(conversation_id, text.text, "provider_unavailable")
+            reply = await self._fallback_reply(
+                conversation_id, text.text, "provider_unavailable", tools
+            )
             return reply, state, type(error).__name__
 
     async def _open(self, session_id: str, conversation_id: str | None) -> tuple[str, Conversation]:
@@ -259,9 +263,19 @@ class AssistantService:
         return conversation_id, conversation
 
     async def _fallback_reply(
-        self, conversation_id: str, text: str, reason: FallbackReason
+        self,
+        conversation_id: str,
+        text: str,
+        reason: FallbackReason,
+        tools: ToolGateway,
+        *,
+        max_searches: int = MAX_SEARCHES,
     ) -> AssistantReply:
-        message, products, notice = await keyword_fallback(self._registry, text, reason)
+        """Keyword search under the turn's own tool counter (shared with the graph). With Redis
+        failing (`max_searches=1`) the open-failing path costs at most one catalog search."""
+        message, products, notice = await keyword_fallback(
+            tools, text, reason, max_searches=max_searches
+        )
         return AssistantReply(
             conversation_id=conversation_id, mode="keyword_fallback", intent=None,
             message=message, products=products, comparison=None, notice=notice,

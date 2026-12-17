@@ -54,11 +54,15 @@ services:
       AI_TOKENS_PER_IP_PER_HOUR: "100000000"  # every browser context shares one address
       AI_TOKENS_PER_SESSION: "1000000"
       AI_TOKENS_PER_DAY: "1000000000"
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
   worker:
     environment:
       PRICE_SYNC_SOURCES: e2e-price-sync
       PRICE_SYNC_PRODUCT_STATUSES: draft,active
       PRICE_SYNC_MANUAL_WINDOW_SECONDS: "60"
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
       <<: [*notifications, *assistant]
 
 networks:

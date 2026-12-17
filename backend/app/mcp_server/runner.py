@@ -19,6 +19,7 @@ from pydantic import ValidationError
 import app.model_registry  # noqa: F401  (every table must be known to the mapper)
 from app.core.logging import configure_logging
 from app.core.settings import Settings, get_settings
+from app.core.tracing_guard import tracing_problems
 from app.database.engine import Database
 from app.integrations.mcp import Caller, CallRateLimiter, ToolAuditLog, ToolRegistry
 from app.integrations.mcp.server import McpServer, build_mcp_server
@@ -82,6 +83,9 @@ def main() -> int:
 
 
 def _main() -> int:
+    traced = tracing_problems()
+    if traced:  # names only; the Settings guard repeats this check for every other entry point
+        return refuse("LangSmith/LangChain tracing must stay disabled; unset " + ", ".join(traced))
     try:
         settings = get_settings()
     except ValidationError as error:  # locations and rule names only: values may be secrets

@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import re
 
-from app.integrations.mcp import Caller, ToolError, ToolRegistry, TurnCounter
+from app.integrations.mcp import ToolError
 from app.modules.ai import resolve
 from app.modules.ai.gateway import ToolGateway
 from app.modules.ai.reply import product_views
@@ -43,6 +43,9 @@ MESSAGE_WITH_RESULTS = "Here are the best keyword matches from the catalog for y
 MESSAGE_WITHOUT_RESULTS = (
     "I could not find matching products by keyword. Try different words or browse the categories."
 )
+MESSAGE_TRY_AGAIN = (  # the turn's tool-call cap is spent: no further search is allowed
+    "I could not finish a search for your message this time. Please try again in a moment."
+)
 
 
 def keyword_queries(text: str) -> list[str]:
@@ -58,14 +61,21 @@ def keyword_queries(text: str) -> list[str]:
 
 
 async def keyword_fallback(
-    registry: ToolRegistry, text: str, reason: FallbackReason
+    tools: ToolGateway, text: str, reason: FallbackReason, *, max_searches: int = MAX_SEARCHES
 ) -> tuple[str, list[AssistantProduct], str]:
-    """`(message, products, notice)`; never raises (an unavailable catalog gives no cards)."""
+    """`(message, products, notice)`; never raises (an unavailable catalog gives no cards).
+
+    `tools` carries the turn's counter, so the cap `AI_MAX_TOOL_CALLS_PER_TURN` holds across the
+    graph and this fallback (ADR-0022 decision 4): at most `min(max_searches, remaining)`
+    searches, none when the graph spent the cap (a fixed "try again" reply then)."""
     products: list[AssistantProduct] = []
-    gateway = ToolGateway(registry, Caller.anonymous(), TurnCounter(MAX_SEARCHES))
-    for query in keyword_queries(text):
+    queries = keyword_queries(text)
+    allowed = min(max_searches, tools.remaining)
+    if queries and allowed < 1:
+        return MESSAGE_TRY_AGAIN, products, NOTICES[reason]
+    for query in queries[:allowed]:
         try:
-            result = await gateway.search(query=query, page_size=MAX_PRODUCTS)
+            result = await tools.search(query=query, page_size=MAX_PRODUCTS)
         except Exception as error:  # the fallback must always answer
             if not isinstance(error, ToolError):
                 logger.warning("Keyword fallback search failed (%s)", type(error).__name__)

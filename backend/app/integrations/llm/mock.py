@@ -31,8 +31,15 @@ def synthetic_usage(request: LlmRequest, reply: str) -> LlmUsage:
     return LlmUsage(input_tokens=sent // 4 + 1, output_tokens=len(reply.encode()) // 4 + 1)
 
 
+_DATA_ENVELOPE = re.compile(r'<untrusted_data kind="shopper_message">(.*)</untrusted_data>', re.S)
+
+
 def last_user_text(request: LlmRequest) -> str:
-    return next((m.content for m in reversed(request.messages) if m.role == "user"), "")
+    """The latest user turn; the assistant's data envelope around a shopper message is removed
+    so the mock reads the shopper's words, not the delimiter vocabulary."""
+    text = next((m.content for m in reversed(request.messages) if m.role == "user"), "")
+    envelope = _DATA_ENVELOPE.fullmatch(text)
+    return envelope.group(1) if envelope else text
 
 
 class MockLlm:

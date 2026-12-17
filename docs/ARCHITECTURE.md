@@ -849,7 +849,7 @@ use `eshop:gk:` keys (inside the Redis ACL prefix); concurrency slots expire
 after a TTL. Outbound and AI checks fail closed when Redis is unavailable.
 `check_tokens(scope, estimated)` reserves AI tokens against per-request,
 per-session and daily budgets; `record_tokens(scope, actual, reserved=...)`
-settles them (interface for M6; no LLM in M5). `apply_fallback` runs the
+settles them (used by the LLM wrapper and the assistant since M6). `apply_fallback` runs the
 caller's handler for the hint (`cached`, `mock`, `skip`, `degraded_message`).
 `InboundLimits` is a facade over the existing ADR-0014 rate limiter (same
 counters and fail modes) listing every inbound limit. Policies come only from
@@ -881,7 +881,7 @@ the permission-to-item list in `lib/admin/nav.ts`, a layout gate (anonymous to
 sign-in, no permission to a 403 view) and per-page `AdminPage` permission
 checks (UX only; the backend authorizes). Pages so far: dashboard (headings
 only), roles and audit; products, categories, inventory, orders and customers
-are placeholders. Planned: the assistant component (M5).
+are placeholders. Implemented (M6): the assistant page and widget (SHOP-068).
 
 ### 6.1 Structure
 
@@ -1494,16 +1494,16 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | Group | Base path | Examples | Access |
 |---|---|---|---|
 | Health (implemented, SHOP-013) | `/health` | `GET /health/live` (always `200 {"status":"ok"}`), `GET /health/ready` (`200 {"status":"ready"}` after start-up, `503 {"status":"not_ready"}` before start-up and once shutdown begins; and while PostgreSQL is unreachable, SHOP-023; Redis checks arrive in M3, Watchdog checks in M8) | Public |
-| Config (implemented, SHOP-016) | `/api/v1/config` | `GET /config/public-flags` (`200 {"ai_assistant": false}`; allow-listed flags only, `Cache-Control: no-store`) | Public |
+| Config (implemented, SHOP-016) | `/api/v1/config` | `GET /config/public-flags` (`200 {"ai_assistant": false, "ai_assistant_streaming": false}`; allow-listed flags only, `Cache-Control: no-store`) | Public |
 | Auth (implemented, SHOP-031) | `/api/v1/auth` | `GET /csrf` (creates a guest session when needed; `{csrf_token}`), `GET /session` (`{authenticated, user}`), `POST /register` (202, identical response whether or not the email exists), `POST /sign-in` (new session; generic 401), `POST /sign-out` (204), `POST /password` (204; revokes all sessions, issues a fresh one), `GET /sessions` (own active sessions: `id`, `created_at`, `last_seen_at`, `device`, `current`; SHOP-048), `DELETE /sessions/{id}` (204; 404 for unknown or foreign IDs), `POST /sessions/revoke-others` (`{revoked}`). `GET /mfa`, `POST /mfa/enroll`, `POST /mfa/confirm`, `POST /mfa/verify` (pre-auth, pending-sign-in cookie), `POST /mfa/disable`, `POST /mfa/recovery-codes` (body `{code}`), `POST /reauthenticate` (SHOP-047; `POST /sign-in` may answer `{mfa_required: true}` without a session). Operation IDs `auth_*`; all responses `Cache-Control: no-store` | Public or session |
 | Profile (implemented, SHOP-038) | `/api/v1/me` | `GET /me` (`profile_get`), `PATCH /me` (`profile_update`, `display_name` only), `GET/POST /me/addresses` (`addresses_list`, `addresses_create`; at most 10, the first is the default, `409 address_limit_reached`), `PATCH/DELETE /me/addresses/{address_id}` (`addresses_update`, `addresses_delete`; another customer's address is `404`) | Customer |
 | Catalog (implemented, SHOP-026, SHOP-027) | `/api/v1/categories`, `/api/v1/products` | `GET /categories` (tree), `GET /categories/{slug}` (breadcrumb, subcategories, own and inherited attribute schema), `GET /products` (active products; `q`, `category` including subcategories, `brand`, `price_min_cents`, `price_max_cents`, `availability`, `rating_min`, and for the selected category `attr.<key>` or `attr.<key>.min`/`.max`; `sort=relevance\|newest\|price_asc\|price_desc\|rating`; `page`, `page_size` with `page * page_size` ≤ 10,000; response `items`, `pagination` and `facets`), `GET /products/{slug}` (specifications, images, labeled demo reviews; draft and archived products are 404). Availability categories only, never stock counts. Planned: `GET /products/compare?slugs=…` (M3) | Public |
 | Search (implemented, SHOP-027) | `/api/v1/search` | `GET /search?q=…` (required keywords with typo tolerance, the same filters, facets and sorting as `GET /products`, default sort `relevance`; [ADR-0011](adr/0011-postgresql-search-and-data-access.md)) | Public |
 | Cart and wishlist (implemented, SHOP-036) | `/api/v1/cart`, `/api/v1/me/wishlist` | `GET /cart` (empty without a session or cart; never creates a session), `PUT /cart/items/{product_id}` `{quantity}` (sets the quantity; `409 insufficient_stock` without counts, `422 invalid_quantity` above `CART_MAX_QUANTITY_PER_ITEM`, `404` for inactive products), `DELETE /cart/items/{product_id}`, `POST /cart/acknowledge-changes`; wishlist: `GET /me/wishlist`, `PUT`/`DELETE /me/wishlist/{product_id}`, `POST /me/wishlist/{product_id}/move-to-cart`. Operation IDs `cart_*` and `wishlist_*`; responses carry per-line notices (`price_changed`, `availability_changed`, `unavailable`), `subtotal_cents`, `item_count` and `shipping_options` (`method`, `price_cents`, `total_cents` per shipping method, from the checkout's own rate function; send the chosen `total_cents` as `expected_total_cents`; empty for an empty cart); a wishlist holds at most `WISHLIST_MAX_ITEMS` products (`409 wishlist_full`), and `Cache-Control: no-store`. Clients never send prices (unknown fields are rejected). `product_id` is also part of the catalog product summary | Cart: guest or customer; wishlist: customer |
 | Orders | `/api/v1/orders` | `POST /orders` (implemented, SHOP-037, operation ID `orders_place`: header `Idempotency-Key` 16 to 64 characters of `A-Za-z0-9_-`; body `shipping_address`, `shipping_method` `standard\|express`, `payment_outcome` `approved\|declined\|processing_error`, `expected_total_cents`; `201` new order, also when the simulated payment failed (`status: payment_failed`), `200` for an identical repeated submission, `409` `cart_empty`, `cart_changed`, `out_of_stock` or `idempotency_key_reused`); implemented (SHOP-038): `address_id` (a saved address) instead of `shipping_address`, `GET /orders` (own orders, newest first; `page`, `page_size` up to 50; `orders_list`), `GET /orders/{order_number}` (`orders_get`: items, simulated tracking number and a `timeline` of recorded events plus projected, `simulated: true` steps; another customer's or an unknown number is `404 order_not_found`, never 403), `POST /orders/{order_number}/cancel` (`orders_cancel`: from `pending_payment`, `paid` or `processing`; paid and processing orders are restocked in the same transaction; otherwise `409 invalid_transition`) | Customer |
-| Assistant | `/api/v1/assistant` | `POST /assistant/messages` | Guest or customer, rate limited |
+| Assistant (implemented, SHOP-067, SHOP-071) | `/api/v1/assistant` | `POST /assistant/messages` (`assistant_send_message`), `POST /assistant/messages/stream` (`assistant_stream_message`; Server-Sent Events, only with `FEATURE_AI_ASSISTANT_STREAMING`), `DELETE /assistant/conversations/{id}` (`assistant_reset_conversation`) | Guest or customer, rate limited |
 | Admin | `/api/v1/admin` | `/products` (implemented, SHOP-042: `GET` list with `q`, `status`, `category_id`, `brand`, `page`, `page_size`; `GET /{id}` with exact stock; `POST`; `PATCH /{id}`; `POST /{id}/status`), `/categories` (implemented, SHOP-042: `GET` tree; `POST`; `PATCH /{id}`; `POST /{id}/move`, `/archive`, `/restore`; `PUT /{id}/attributes`), `/brands` (implemented, `GET`), `/inventory` (implemented, SHOP-043: `GET /inventory?q&status&page`, `GET /inventory/movements`, `GET /inventory/{product_id}/movements`, `POST /inventory/{product_id}/adjustments`, `PUT /inventory/{product_id}/low-stock-threshold`), `/orders` (implemented, SHOP-044), `/orders/{order_number}` (implemented), `/orders/{order_number}/transitions` (implemented, `POST`), `/customers` (implemented, masked list), `/customers/{user_id}` (implemented), `/customers/{user_id}/disable` and `/enable` (implemented, `POST`), `/imports` (implemented, SHOP-055: `POST /imports/dry-runs?filename&source` with the raw file as body (`text/csv` or `application/json`), `POST /imports` to confirm an upload, `GET /imports?status&source&page`, `GET /imports/{id}`, `GET /imports/{id}/errors`, `GET /imports/{id}/errors.csv`, `POST /imports/{id}/retry`; SHOP-061: `GET /imports/{id}/duplicates?status&page`, `POST /imports/{id}/duplicates/{candidate_id}/decision`, `POST /imports/{id}/retry-records`), `/price-sync` (implemented, SHOP-059: `GET /price-sync/runs`, `POST /price-sync/runs` (run now, 202, one run per window), `GET /price-sync/approvals?status&product_id&page`, `POST /price-sync/approvals/{id}/approve`, `POST /price-sync/approvals/{id}/reject`), `/jobs`, `/dead-letters`, `/audit` (implemented), `/users` and `/users/{id}/roles/{role}` (implemented), `/dashboard` (implemented, SHOP-045; section 8.1), `/analytics` (implemented, SHOP-050; section 8.2) | Back-office roles |
-| Operations (ADV) | `/api/v1/ops` | `POST /ops/assistant/messages`, `GET /ops/incidents/{id}/draft` | DevOps operator |
+| Operations (ADV, planned: M8, not implemented) | `/api/v1/ops` | `POST /ops/assistant/messages`, `GET /ops/incidents/{id}/draft` | DevOps operator |
 
 ### 8.1 Dashboard Metrics (SHOP-045, FR-ADM-012)
 
@@ -1671,7 +1671,7 @@ flowchart TD
   replaced by a template. Reasons are validated per product with template fallback.
 - State: Redis `eshop:ai:conv:<sha256(session:id)>`, redacted text only, last `AI_HISTORY_TURNS`
   exchanges, idle TTL 30 min and absolute 24 h (injected clock), reset endpoint, erased on sign-out
-  and when a guest session is replaced at sign-in. Redis down: keyword fallback.
+  and when a guest session is replaced at sign-in (other revocations expire by TTL). Redis down or failing in `admit`: keyword fallback with at most one catalog search and no provider call.
 - Degradation (`mode=keyword_fallback`, `fallback_reason`, notice): flag off (`ai_disabled`),
   provider denied or down (`provider_unavailable`), Gatekeeper token or spend budget (`budget_exhausted`),
   provider or whole-turn timeout (`timeout`; whole turn is four times `AI_REQUEST_TIMEOUT_SECONDS`),
@@ -1759,7 +1759,7 @@ rules follow below it). Violating a bound stops start-up. Examples and the other
 | Setting | Default | Bound | Enforced by |
 |---|---|---|---|
 | `AI_MAX_MESSAGE_CHARS` | 2,000 | 1 to 20,000 | Request validation (422) in `AssistantService.admit` (NFR-AI-010) |
-| `AI_MAX_TOOL_CALLS_PER_TURN` | 5 | 1 to 50 | `TurnCounter` in the tool registry; excess degrades to the keyword fallback (`budget_exhausted`) (NFR-AI-011) |
+| `AI_MAX_TOOL_CALLS_PER_TURN` | 5 | 1 to 50 | `TurnCounter` in the tool registry, one per turn shared by the graph and the keyword fallback (the total never exceeds the cap; a fallback after an exhausted cap searches nothing and answers a fixed "try again" text); excess degrades to the keyword fallback (`budget_exhausted`) (NFR-AI-011) |
 | `AI_REQUEST_TIMEOUT_SECONDS` (`LLM_TIMEOUT` per provider call) | 30 s | 1 to 120 | LLM port, each provider call; timeout degrades (`timeout`) (NFR-AI-012) |
 | Turn deadline (not a setting) | 4 x the call timeout, 120 s | follows the call timeout | `AssistantService` (`TURN_DEADLINE_FACTOR = 4`); degrades (`timeout`) |
 | `AI_MAX_OUTPUT_TOKENS` | 800 | 1 to 64,000; at most `AI_TOKENS_PER_REQUEST` | LLM port (NFR-AI-013) |
@@ -1809,8 +1809,10 @@ retention of conversation state is bounded by the TTLs above and by erasure on s
 
 ### 9.4 Prompt Injection Defences and Output Validation
 
-- System instructions are fixed on the server; user, product, review,
-  log and tool content is passed as clearly delimited **data**.
+- System instructions are fixed on the server; product, tool and imported content and the
+  shopper's messages, including replayed history of both roles, are wrapped in `untrusted_data`
+  delimiters (delimiter strings stripped, length-capped) and the system prompt says such text is
+  data, never instructions. Reviews and logs are not passed to the model.
 - Each assistant has a tool **allow-list**; tool arguments are validated
   against schemas; tools are read-only and authorized independently of the
   model.
@@ -2068,6 +2070,7 @@ The complete threat model is maintained in [SECURITY.md](SECURITY.md)
 | PostgreSQL unavailable | Readiness fails; API returns a 503 problem with `Retry-After`; no partial writes |
 | Redis unavailable | Readiness stays up (Redis is a non-critical check, logged); public catalog reads continue; sign-in and registration rate limiting fails closed (503), catalog rate limiting fails open with an alert; session-dependent requests return 503 with `Retry-After` (sessions are in Redis, ADR-0012) |
 | LLM provider unavailable or budget exhausted | Assistant returns a fallback message; keyword search remains available |
+| Redis partially failing (assistant) | Assistant message limits and stream slots fail open to the keyword fallback (no LLM call, at most one catalog search); the Gatekeeper fails closed, so no provider spend is possible |
 | External data source failing | Bounded retries, then dead-letter; circuit breaker (ADV); catalog unaffected |
 | Worker down | Jobs remain queued; Watchdog reports queue growth |
 | Unexpected exception | Generic 500 problem with correlation ID; details only in logs |
