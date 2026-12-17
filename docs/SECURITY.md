@@ -827,6 +827,30 @@ secrets with a cryptographically secure generator, for example
   idempotent and fenced by the job lease, so a worker that lost its lease cannot commit side
   effects (ARCHITECTURE section 3.6); the durable session revocation carries the generation it
   must advance past, so a repeated execution cannot end a session opened with the new password.
+- **Log leakage scan (SHOP-082; AC-036, NFR-SEC-014, NFR-PRIV-002).** CI proves that no log line
+  produced by the test suites contains a password, session ID or token. Capture: every record of each
+  backend test shard and of the AI suites is written through the application's own `JsonFormatter` to
+  a per-shard log (`backend/tests/log_leak_capture.py`, active only with `LOG_LEAK_SCAN_DIR`); the
+  end-to-end job collects `docker compose logs` of every service of the stack (backend, worker, frontend,
+  PostgreSQL, Redis, mail catcher and the degraded pair). Secrets: values captured at run time
+  (everything `secrets.token_urlsafe`/`token_hex` returns, so session IDs, CSRF and reset tokens;
+  sensitive keys of every HTTP request and response body, cookies and auth headers seen by the test
+  clients; secret settings values; the per-process prompt canary; the e2e suite's passwords, e-mails,
+  cookies, CSRF and reset tokens), plus distinctive canaries planted on the auth paths
+  (`tests/integration/test_log_leak_canaries.py`). They are kept in a private file (mode 0600, never
+  uploaded). Scanner: `scripts/log_leak_scan.py` (standard library only) looks for every secret value
+  (also JSON-escaped and URL-encoded), for sensitive keys followed by an unredacted value, bearer and
+  basic tokens, session cookies, private keys and 32+ character tokens next to sensitive key names, and
+  runs Gitleaks over the same files. Any finding fails the step with the file, line number, detector and
+  match length only (never the value); the scanned logs are uploaded as an artifact only when the scan
+  is clean, otherwise only the masked report is. Negative tests prove that the scan fails on a leaked
+  password, session ID and bearer token and masks them (`scripts/tests/test_log_leak_scan.py`,
+  `backend/tests/unit/test_log_leak_scan_negative.py`). Limits: values shorter than 8 characters or with
+  fewer than 4 distinct characters are not searched for (they match ordinary text; the pattern detectors
+  still apply); output of processes the suites spawn outside pytest and the browser console are not
+  captured; a secret the suites never use cannot be found by its value. Finding in SHOP-082: the HTTP
+  client libraries (`httpx2`, `httpcore2`) log every request URL, query string included, at INFO; they
+  are now pinned to WARNING in `configure_logging` (regression test in `tests/unit/test_log_config.py`).
 - Log retention is limited locally and, in the cloud, set per log group
   for cost and privacy.
 
