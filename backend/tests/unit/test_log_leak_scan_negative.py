@@ -1,0 +1,60 @@
+"""Negative test of the log leakage scan (SHOP-082; AC-036): a leak written through the
+application's own formatter is found by `scripts/log_leak_scan.py`, which never prints it."""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import sys
+from contextlib import redirect_stdout
+from pathlib import Path
+
+import pytest
+
+from app.core.logging import JsonFormatter
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+import log_leak_scan
+
+PASSWORD = "Cnry-Pw-9d41c2e87b-leakscan"
+SESSION_ID = "cnry-session-5c0a91d3e7b24f68a1d9"
+BEARER = "cnry-bearer-3e91a5c7d0b84f26a9e1"
+
+
+def test_the_scan_fails_on_leaked_canaries_and_masks_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter())
+    logger = logging.getLogger("tests.leak_scan_negative")
+    logger.addHandler(handler)
+    logger.propagate = False  # the deliberate leaks must not reach the whole-suite scan
+    try:
+        # Redaction is by key; secrets pasted into the message text are exactly what it cannot see.
+        logger.warning("sign-in failed for password %s", PASSWORD)
+        logger.warning("session lookup failed eshop_session=%s", SESSION_ID)
+        logger.warning("upstream rejected Authorization: Bearer %s", BEARER)
+        logger.warning("clean line", extra={"password": PASSWORD})  # redacted by key: no finding
+    finally:
+        logger.removeHandler(handler)
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "leaky.log").write_text(stream.getvalue())
+    secrets = tmp_path / "secrets.txt"
+    secrets.write_text(f"password\t{PASSWORD}\nsession\t{SESSION_ID}\nbearer\t{BEARER}\n")
+    report = tmp_path / "report.json"
+
+    out = io.StringIO()
+    with redirect_stdout(out):
+        code = log_leak_scan.main(
+            ["--secrets-file", str(secrets), "--report", str(report), str(tmp_path / "logs")]
+        )
+
+    assert code == 1
+    findings = json.loads(report.read_text())["findings"]
+    assert {f["line"] for f in findings} == {1, 2, 3}  # the redacted fourth line is clean
+    for secret in (PASSWORD, SESSION_ID, BEARER):
+        assert secret not in out.getvalue()
+        assert secret not in report.read_text()
+    assert capsys.readouterr().out == ""
