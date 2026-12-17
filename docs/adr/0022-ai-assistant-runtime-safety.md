@@ -4,7 +4,7 @@
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-16 |
-| Deciders | Project owner (M6 scope pre-authorized; confirmation at M6 acceptance) |
+| Deciders | Project owner (M6 scope pre-authorized; confirmed at M6 acceptance, 2026-12-17) |
 | Jira | SHOP-064 (applies to SHOP-067, SHOP-066, SHOP-071) |
 
 ## Context
@@ -122,10 +122,10 @@ written. Existing foundations: Redis (ADR-0012), cookie sessions and CSRF
 - A real provider is enabled and canary or injection evaluations show leakage.
 - Streaming latency is unacceptable or token-level streaming is requested.
 
-## Amendments proposed (pending owner acceptance, 2026-12-17)
+## Amendments accepted (2026-12-17, subject to the M7 Batch A hardening)
 
 These corrections come from the M6 security review (SHOP-067). The accepted decision text above is
-unchanged until the owner accepts them. The code and `docs/SECURITY.md` already behave as described.
+unchanged; the owner accepted the amendments on 2026-12-17, subject to the M7 Batch A hardening. The code and `docs/SECURITY.md` already behave as described.
 
 1. **Reservations on timeout or cancel (section 5 and section 6).** A cancelled or timed-out
    provider call that may have reached the provider is charged its reserved estimate (fail closed)

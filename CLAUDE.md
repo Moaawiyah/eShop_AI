@@ -5,13 +5,15 @@ demonstrating software engineering, AWS, DevOps, IaC, observability and agentic 
 Objectives and scope: `docs/PRD.md`. Delivery plan: `docs/ROADMAP.md`.
 
 ## 1. Current Status
-- Milestone: **M6 — AI Shopping Assistant, MCP Tools, Provider Abstraction and AI Evaluation**.
-  M5 was conditionally accepted on 2026-12-16 (AC-026 deferred to M7 under SHOP-081; SHOP-060
-  deferred; M0 closed 2026-11-28, M1 and M2 2026-12-01, M3 2026-12-11, M4 2026-12-16; SHOP-009
-  and SHOP-125 remain deferred). M6 implementation is complete; awaiting owner acceptance.
-  Do not start M7 before the owner accepts M6.
-- Implement only approved M6 tasks (closeout and follow-ups) within their roadmap scope
-  (`docs/ROADMAP.md` section 7); SHOP-074 needs paid API approval and is out of scope.
+- Milestone: **M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release)**.
+  M6 was accepted on 2026-12-17 (deterministic mock provider, local operation) and the owner
+  authorized the start of M7; M5 was conditionally accepted on 2026-12-16 (AC-026 deferred to M7
+  under SHOP-081; M0 closed 2026-11-28, M1 and M2 2026-12-01, M3 2026-12-11, M4 2026-12-16).
+  Deferred unless their prerequisites are met: SHOP-009, SHOP-060, SHOP-072 (semantic retrieval,
+  ADR-0023), SHOP-074 (real provider, paid API approval) and SHOP-125. Do not start M8 before the
+  owner accepts M7.
+- Implement only approved M7 tasks (including the M7 Batch A M6 hardening) within their roadmap
+  scope (`docs/ROADMAP.md` section 7). No AWS, Kubernetes, real-provider calls or paid APIs.
 
 ## 2. Instruction Sources and Precedence
 1. Explicit project owner instructions for the current task.
