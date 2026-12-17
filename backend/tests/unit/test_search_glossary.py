@@ -109,3 +109,26 @@ def test_expanded_queries_stay_free_of_tsquery_syntax(raw: str) -> None:
     allowed = set("abcdefghijklmnopqrstuvwxyz0123456789:*&|() ")
     assert set(query.expanded_tsquery + query.expanded_any_tsquery) <= allowed
     assert all(w.isalnum() for extra in query.synonyms for w in extra)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"Not-Valid": ("x",)},  # the key must be a lowercase word
+        {"gpu": ("a", "b", "c", "d")},  # too many synonyms
+        {"gpu": ("graphics card",)},  # a synonym must be one word
+        {"gpu": ("x" * (glossary.MAX_SYNONYM_LENGTH + 1),)},  # too long
+    ],
+)
+def test_unsafe_glossary_data_is_refused_at_import(
+    bad: dict[str, tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(glossary, "TERM_SYNONYMS", bad)
+    with pytest.raises(ValueError, match=r"glossary|synonyms"):
+        glossary._validate()
+
+
+def test_an_alias_phrase_that_is_too_long_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(glossary, "_ALIASES", {("a", "b", "c", "d"): "x"})
+    with pytest.raises(ValueError, match="too many words"):
+        glossary._validate()
