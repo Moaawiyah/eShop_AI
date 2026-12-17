@@ -822,6 +822,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Apply migrations | `uv run alembic upgrade head` (`backend/`; current revision: `uv run alembic current`) | **Available now** |
 | Roll back one migration | `uv run alembic downgrade -1` (`backend/`; local database only) | **Available now** |
 | AI evaluation and prompt-injection suites | `uv run pytest ../tests/ai -m ai_eval` (`backend/`; needs PostgreSQL and Redis; JSON report in `tests/ai/report/` or `$AI_EVAL_REPORT`; see `tests/ai/README.md`) | **Available now** |
+| Search glossary benchmark (SHOP-077) | `PYTHONPATH=. uv run python ../tests/ai/retrieval/bench.py synonyms --out FILE` (`backend/`; throwaway database with the seeded demo catalog; not run in CI; see `tests/ai/retrieval/README.md` and `docs/evaluations/search-synonyms-2026-12.md`) | **Available now** |
 | Integration tests only | `uv run pytest tests/integration` (`backend/`; needs PostgreSQL and Redis running) | **Available now** |
 | Generate performance dataset files | `uv run python -m perf generate --output .perf-data` (`backend/`; see section 8.2) | **Available now** |
 | Load performance dataset | `POSTGRES_DB=eshop_perf uv run python -m perf load` (`backend/`; refuses non-`_perf` databases) | **Available now** |

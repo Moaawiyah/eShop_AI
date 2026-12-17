@@ -112,7 +112,35 @@ Rules for any later adoption (they bind a superseding ADR):
 
 - FR-SRCH-009 and FR-AI-012 stay unimplemented; the assistant cannot answer free-form
   use-case queries semantically (use-case queries score 0.39 Recall@10 today).
-- Option (a) is not yet implemented; it is a follow-up task.
+- Option (a) was a follow-up task; see "Implementation of option (a)" below.
+
+## Implementation of option (a)
+
+Implemented on 2026-12-17 after the owner approved option (a) as the follow-up; the decision to
+defer semantic retrieval (option d) is unchanged. Evidence:
+`docs/evaluations/search-synonyms-2026-12.md`.
+
+- **Glossary.** `backend/app/modules/catalog/search_glossary_data.py` (versioned, `search-glossary-1`:
+  70 category aliases, 40 term synonyms) and `search_glossary.py` (bounded lookups). Derived from the
+  catalog vocabulary; no customer data, no brand names; synonyms are lowercase `[a-z0-9]` words
+  (at most 3 per term, 8 per query, 20 characters), validated at import time.
+- **Catalog search.** `ProductListing` expands the keyword query (`expand_synonyms`, default on).
+  Every shopper term must still match, as itself or as a synonym; matches of the shopper's own words
+  come first in their previous order (an exact name or SKU stays first), synonym-only matches follow.
+  Filters, facets and pagination are unchanged: facet counts are computed on the same matched set as
+  the list, and queries without glossary words give identical results and facets (tested). No
+  migration: the expanded `tsquery` uses the existing GIN index.
+- **Assistant.** `resolve.infer_category` reads glossary aliases when the shopper names no category
+  (a phrase alias beats a broader literal word); `head_category` and `choose_category` let the head
+  noun of the sentence replace an unrelated proposed category (code verifies the proposal, ADR-0022);
+  the keyword fallback treats glossary product types as product nouns. The tool schema, budgets,
+  Gatekeeper and grounding are unchanged.
+- **Result (held-out, 57 queries).** Assistant Recall@10 0.395 to 0.514 (+0.120, interval +0.053 to
+  +0.196), nDCG@10 0.464 to 0.588; the optimistic K2 ceiling is 0.543. Customer search: neutral on
+  whole sentences, Recall@10 0.34 to 0.78 on short queries that use shopper words (written after the
+  glossary), controls unchanged. Search p95 about 25 to 51 ms on a loaded laptop (target 300 ms).
+- **Still open.** Use-case queries ("for video editing") stay below 0.5 Recall@10; the reconsideration
+  conditions above are unchanged.
 
 ## Related Requirements and Tasks
 

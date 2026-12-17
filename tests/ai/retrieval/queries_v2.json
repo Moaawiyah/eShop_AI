@@ -1,0 +1,1413 @@
+{
+ "version": "retrieval-queries-2",
+ "catalog": "demo catalog, 530 active products (seed 20261216)",
+ "notes": "Superset of retrieval-queries-1 (RQ-001..052, same text and relevance rules) with a `split` field. v1 queries: within each kind, in file order, the 1st, 3rd, 5th... go to `tuning` and the 2nd, 4th... to `heldout` (fixed before the glossary was written). RQ-101..131 are new held-out queries written before the production glossary existed, with relevance derived from catalog data only. The glossary may be tuned on `tuning` only. Relevance is derived from catalog data only: a product is relevant (grade 2) when it is in one of `categories` and meets every condition; in `categories` but failing a condition = grade 1; else 0. Hard filters (budget_usd, availability in_stock/low_stock) apply to every method and to the judgements. Ops: eq, in, ge, le; key `brand` is the brand name.",
+ "queries": [
+  {
+   "id": "RQ-001",
+   "text": "notebook computer for school",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "gaming-laptops",
+    "ultrabooks"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-002",
+   "text": "wireless earphones that sit in my ear",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "earbuds"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-003",
+   "text": "a gamepad for my console",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "controllers"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-004",
+   "text": "whole-home wifi coverage system",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "mesh-systems"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-005",
+   "text": "television with perfect blacks",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "oled-tvs"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-006",
+   "text": "graphics processing card for my PC build",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "graphics-cards"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-007",
+   "text": "portable battery to charge my phone on the go",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "power-banks"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-008",
+   "text": "memory sticks to upgrade my computer",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "memory"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-009",
+   "text": "flash storage drive that boots fast",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "ssds"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-010",
+   "text": "smartphone with a flagship feel",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "flagship-phones"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-011",
+   "text": "tablet computer for drawing with a pen",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "tablets"
+   ],
+   "conditions": [
+    [
+     "stylus_support",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-012",
+   "text": "speaker for a beach party",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "speakers"
+   ],
+   "conditions": [
+    [
+     "water_resistance",
+     "in",
+     [
+      "IPX5",
+      "IPX7"
+     ]
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-013",
+   "text": "wall charger to power up my laptop quickly",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "chargers"
+   ],
+   "conditions": [
+    [
+     "power_w",
+     "ge",
+     65
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-014",
+   "text": "game console I can take on a trip",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "consoles"
+   ],
+   "conditions": [
+    [
+     "portable",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-015",
+   "text": "keyboard without a cable",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "keyboards"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-016",
+   "text": "mouse for office work without wires",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "mice"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-017",
+   "text": "CPU for a new desktop build",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "processors"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-018",
+   "text": "internet box to replace my old router",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "routers"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-019",
+   "text": "I need a laptop for video editing under $1,500",
+   "kind": "usecase",
+   "budget_usd": 1500,
+   "categories": [
+    "gaming-laptops",
+    "ultrabooks"
+   ],
+   "conditions": [
+    [
+     "ram_gb",
+     "ge",
+     16
+    ],
+    [
+     "storage_gb",
+     "ge",
+     512
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-020",
+   "text": "lightweight laptop for travel with all-day battery",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "gaming-laptops",
+    "ultrabooks"
+   ],
+   "conditions": [
+    [
+     "weight_kg",
+     "le",
+     1.4
+    ],
+    [
+     "battery_hours",
+     "ge",
+     12
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-021",
+   "text": "laptop for students on a tight budget under $900",
+   "kind": "usecase",
+   "budget_usd": 900,
+   "categories": [
+    "gaming-laptops",
+    "ultrabooks"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-022",
+   "text": "gaming laptop with a fast screen",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "gaming-laptops"
+   ],
+   "conditions": [
+    [
+     "refresh_rate_hz",
+     "ge",
+     144
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-023",
+   "text": "phone with an excellent camera under $900",
+   "kind": "usecase",
+   "budget_usd": 900,
+   "categories": [
+    "budget-phones",
+    "flagship-phones"
+   ],
+   "conditions": [
+    [
+     "camera_mp",
+     "ge",
+     100
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-024",
+   "text": "phone that lasts two days on a charge",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "budget-phones",
+    "flagship-phones"
+   ],
+   "conditions": [
+    [
+     "battery_mah",
+     "ge",
+     5000
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-025",
+   "text": "cheap phone with plenty of storage under $300",
+   "kind": "usecase",
+   "budget_usd": 300,
+   "categories": [
+    "budget-phones"
+   ],
+   "conditions": [
+    [
+     "storage_gb",
+     "ge",
+     256
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-026",
+   "text": "headphones for long flights that block noise",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "over-ear-headphones",
+    "earbuds"
+   ],
+   "conditions": [
+    [
+     "noise_cancelling",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-027",
+   "text": "sweatproof earbuds for the gym",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "earbuds"
+   ],
+   "conditions": [
+    [
+     "water_resistance",
+     "in",
+     [
+      "IPX5",
+      "IPX7"
+     ]
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-028",
+   "text": "monitor for competitive shooters",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "gaming-monitors"
+   ],
+   "conditions": [
+    [
+     "refresh_rate_hz",
+     "ge",
+     240
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-029",
+   "text": "sharp 4K screen for photo editing",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "gaming-monitors",
+    "office-monitors"
+   ],
+   "conditions": [
+    [
+     "resolution",
+     "eq",
+     "3840x2160"
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-030",
+   "text": "big TV for movie nights under $1,200",
+   "kind": "usecase",
+   "budget_usd": 1200,
+   "categories": [
+    "led-tvs",
+    "oled-tvs"
+   ],
+   "conditions": [
+    [
+     "screen_size_in",
+     "ge",
+     65
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-031",
+   "text": "fast router for a house full of streamers",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "routers"
+   ],
+   "conditions": [
+    [
+     "max_speed_mbps",
+     "ge",
+     6000
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-032",
+   "text": "SSD for a gaming PC with quick loading",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "ssds"
+   ],
+   "conditions": [
+    [
+     "interface",
+     "in",
+     [
+      "NVMe PCIe 3.0",
+      "NVMe PCIe 4.0"
+     ]
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-033",
+   "text": "backup disk for my photo collection",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "external-drives"
+   ],
+   "conditions": [
+    [
+     "capacity_gb",
+     "ge",
+     2000
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-034",
+   "text": "speaker with a very long battery for camping",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "speakers"
+   ],
+   "conditions": [
+    [
+     "battery_hours",
+     "ge",
+     40
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-035",
+   "text": "power bank that can charge a laptop",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "power-banks"
+   ],
+   "conditions": [
+    [
+     "power_w",
+     "ge",
+     65
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-036",
+   "text": "tablet with lots of memory for work under $800",
+   "kind": "usecase",
+   "budget_usd": 800,
+   "categories": [
+    "tablets"
+   ],
+   "conditions": [
+    [
+     "ram_gb",
+     "ge",
+     8
+    ],
+    [
+     "storage_gb",
+     "ge",
+     256
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-037",
+   "text": "headset for online team games, wireless",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "gaming-headsets"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-038",
+   "text": "quiet smooth keyboard for gaming",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "keyboards"
+   ],
+   "conditions": [
+    [
+     "switch_type",
+     "eq",
+     "Linear"
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-039",
+   "text": "desktop for the office with a small footprint",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "desktop-computers"
+   ],
+   "conditions": [
+    [
+     "form_factor",
+     "eq",
+     "Mini PC"
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-040",
+   "text": "console that plays 4K games",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "consoles"
+   ],
+   "conditions": [
+    [
+     "max_resolution",
+     "eq",
+     "3840x2160"
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-041",
+   "text": "tv for gaming with smooth motion",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "led-tvs",
+    "oled-tvs"
+   ],
+   "conditions": [
+    [
+     "refresh_rate_hz",
+     "ge",
+     120
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-042",
+   "text": "affordable monitor for working from home under $200",
+   "kind": "usecase",
+   "budget_usd": 200,
+   "categories": [
+    "office-monitors"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-043",
+   "text": "Vexel laptop",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "gaming-laptops",
+    "ultrabooks"
+   ],
+   "conditions": [
+    [
+     "brand",
+     "eq",
+     "Vexel"
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-044",
+   "text": "Arcwave graphics card 16 GB",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "graphics-cards"
+   ],
+   "conditions": [
+    [
+     "memory_gb",
+     "eq",
+     16
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-045",
+   "text": "DDR5 memory",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "memory"
+   ],
+   "conditions": [
+    [
+     "ddr_generation",
+     "eq",
+     "DDR5"
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-046",
+   "text": "Wi-Fi 7 router",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "routers",
+    "mesh-systems"
+   ],
+   "conditions": [
+    [
+     "wifi_standard",
+     "eq",
+     "Wi-Fi 7"
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-047",
+   "text": "OLED monitor",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "gaming-monitors",
+    "office-monitors"
+   ],
+   "conditions": [
+    [
+     "panel_type",
+     "eq",
+     "OLED"
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-048",
+   "text": "NVMe SSD 2 TB",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "ssds"
+   ],
+   "conditions": [
+    [
+     "interface",
+     "in",
+     [
+      "NVMe PCIe 3.0",
+      "NVMe PCIe 4.0"
+     ]
+    ],
+    [
+     "capacity_gb",
+     "ge",
+     2000
+    ]
+   ],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-049",
+   "text": "wireles headfones",
+   "kind": "typo",
+   "budget_usd": null,
+   "categories": [
+    "earbuds",
+    "over-ear-headphones",
+    "gaming-headsets"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-050",
+   "text": "gaming lapto",
+   "kind": "typo",
+   "budget_usd": null,
+   "categories": [
+    "gaming-laptops"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-051",
+   "text": "bluetooth speeker",
+   "kind": "typo",
+   "budget_usd": null,
+   "categories": [
+    "speakers"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "v1",
+   "split": "tuning"
+  },
+  {
+   "id": "RQ-052",
+   "text": "mechanicl keybord",
+   "kind": "typo",
+   "budget_usd": null,
+   "categories": [
+    "keyboards"
+   ],
+   "conditions": [],
+   "origin": "v1",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-101",
+   "text": "mobile phone with 5g under $500",
+   "kind": "paraphrase",
+   "budget_usd": 500,
+   "categories": [
+    "flagship-phones",
+    "budget-phones"
+   ],
+   "conditions": [
+    [
+     "has_5g",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-102",
+   "text": "something to listen to music in bed without disturbing anyone",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "over-ear-headphones",
+    "earbuds"
+   ],
+   "conditions": [],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-103",
+   "text": "ultra light notebook for commuting",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "ultrabooks"
+   ],
+   "conditions": [
+    [
+     "weight_kg",
+     "le",
+     1.3
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-104",
+   "text": "cheap handheld gaming machine",
+   "kind": "paraphrase",
+   "budget_usd": 400,
+   "categories": [
+    "consoles"
+   ],
+   "conditions": [
+    [
+     "portable",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-105",
+   "text": "27 inch screen for my office desk",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "office-monitors"
+   ],
+   "conditions": [
+    [
+     "screen_size_in",
+     "eq",
+     27
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-106",
+   "text": "fast storage for my gaming pc",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "ssds"
+   ],
+   "conditions": [
+    [
+     "read_speed_mbs",
+     "ge",
+     3500
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-107",
+   "text": "wireless mouse for travel",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "mice"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-108",
+   "text": "linear switch keyboard",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "keyboards"
+   ],
+   "conditions": [
+    [
+     "switch_type",
+     "eq",
+     "Linear"
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-109",
+   "text": "wifi 6 router",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "routers"
+   ],
+   "conditions": [
+    [
+     "wifi_standard",
+     "eq",
+     "Wi-Fi 6"
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-110",
+   "text": "ultra hd telly",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "oled-tvs",
+    "led-tvs"
+   ],
+   "conditions": [
+    [
+     "resolution",
+     "eq",
+     "3840x2160"
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-111",
+   "text": "box that boosts my wifi in every room",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "mesh-systems"
+   ],
+   "conditions": [],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-112",
+   "text": "charge my phone on the go",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "power-banks"
+   ],
+   "conditions": [],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-113",
+   "text": "fast wall plug for my laptop",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "chargers"
+   ],
+   "conditions": [
+    [
+     "power_w",
+     "ge",
+     60
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-114",
+   "text": "graphics card for 4k gaming",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "graphics-cards"
+   ],
+   "conditions": [
+    [
+     "memory_gb",
+     "ge",
+     12
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-115",
+   "text": "processor with many cores for rendering",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "processors"
+   ],
+   "conditions": [
+    [
+     "cores",
+     "ge",
+     12
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-116",
+   "text": "16 gb ram sticks for my desktop",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "memory"
+   ],
+   "conditions": [
+    [
+     "capacity_gb",
+     "ge",
+     16
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-117",
+   "text": "tablet with a pen for drawing",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "tablets"
+   ],
+   "conditions": [
+    [
+     "stylus_support",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-118",
+   "text": "tablet with sim card slot",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "tablets"
+   ],
+   "conditions": [
+    [
+     "has_cellular",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-119",
+   "text": "controler for console games",
+   "kind": "typo",
+   "budget_usd": null,
+   "categories": [
+    "controllers"
+   ],
+   "conditions": [],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-120",
+   "text": "laptpo for gaming",
+   "kind": "typo",
+   "budget_usd": null,
+   "categories": [
+    "gaming-laptops"
+   ],
+   "conditions": [],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-121",
+   "text": "oled televsion",
+   "kind": "typo",
+   "budget_usd": null,
+   "categories": [
+    "oled-tvs"
+   ],
+   "conditions": [],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-122",
+   "text": "wirless earbuds",
+   "kind": "typo",
+   "budget_usd": null,
+   "categories": [
+    "earbuds"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-123",
+   "text": "speaker you can take to the beach",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "speakers"
+   ],
+   "conditions": [
+    [
+     "water_resistance",
+     "in",
+     [
+      "IPX5",
+      "IPX7"
+     ]
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-124",
+   "text": "monitor for competitive shooters",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "gaming-monitors"
+   ],
+   "conditions": [
+    [
+     "refresh_rate_hz",
+     "ge",
+     144
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-125",
+   "text": "external hard drive for backups",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "external-drives"
+   ],
+   "conditions": [],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-126",
+   "text": "home computer for the kids homework",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "desktop-computers",
+    "ultrabooks"
+   ],
+   "conditions": [],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-127",
+   "text": "phone with a huge battery",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "flagship-phones",
+    "budget-phones"
+   ],
+   "conditions": [
+    [
+     "battery_mah",
+     "ge",
+     5000
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-128",
+   "text": "headset with surround sound for gaming",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "gaming-headsets"
+   ],
+   "conditions": [
+    [
+     "surround_sound",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-129",
+   "text": "inexpensive smartphone under $300",
+   "kind": "paraphrase",
+   "budget_usd": 300,
+   "categories": [
+    "flagship-phones",
+    "budget-phones"
+   ],
+   "conditions": [],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-130",
+   "text": "mesh wi-fi for a big house with 3 nodes",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "mesh-systems"
+   ],
+   "conditions": [
+    [
+     "nodes",
+     "ge",
+     3
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  },
+  {
+   "id": "RQ-131",
+   "text": "over ear cans with noise cancelling",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "over-ear-headphones"
+   ],
+   "conditions": [
+    [
+     "noise_cancelling",
+     "eq",
+     true
+    ]
+   ],
+   "origin": "new",
+   "split": "heldout"
+  }
+ ]
+}
