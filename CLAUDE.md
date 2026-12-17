@@ -8,9 +8,10 @@ Objectives and scope: `docs/PRD.md`. Delivery plan: `docs/ROADMAP.md`.
 - Milestone: **M6 — AI Shopping Assistant, MCP Tools, Provider Abstraction and AI Evaluation**.
   M5 was conditionally accepted on 2026-12-16 (AC-026 deferred to M7 under SHOP-081; SHOP-060
   deferred; M0 closed 2026-11-28, M1 and M2 2026-12-01, M3 2026-12-11, M4 2026-12-16; SHOP-009
-  and SHOP-125 remain deferred). Do not start M7 before the owner accepts M6.
-- Implement only approved M6 tasks within their roadmap scope (`docs/ROADMAP.md` section 7);
-  SHOP-074 needs paid API approval and is out of scope.
+  and SHOP-125 remain deferred). M6 implementation is complete; awaiting owner acceptance.
+  Do not start M7 before the owner accepts M6.
+- Implement only approved M6 tasks (closeout and follow-ups) within their roadmap scope
+  (`docs/ROADMAP.md` section 7); SHOP-074 needs paid API approval and is out of scope.
 
 ## 2. Instruction Sources and Precedence
 1. Explicit project owner instructions for the current task.

@@ -4,8 +4,8 @@ A cloud-native, AI-powered electronics e-commerce platform, built as an
 educational, non-commercial portfolio project to demonstrate software
 engineering, DevOps, infrastructure as code, observability, AWS and agentic AI.
 
-> **Status: M6 — AI Shopping Assistant, MCP Tools and AI Evaluation (in
-> progress). M5 was conditionally accepted on 2026-12-16: AC-026 (import
+> **Status: M6 — AI Shopping Assistant, MCP Tools and AI Evaluation
+> (implementation complete, awaiting owner acceptance). M5 was conditionally accepted on 2026-12-16: AC-026 (import
 > throughput on the reference environment) is deferred to M7 (SHOP-081) and
 > the SHOP-060 circuit breaker is deferred.** Requirements, architecture, security
 > baseline, delivery plan and development tooling are documented. The backend
@@ -29,7 +29,7 @@ engineering, DevOps, infrastructure as code, observability, AWS and agentic AI.
 > and price-history administration; seeded price synchronization with approval
 > of large changes; password reset and notifications through a local mail
 > catcher; safe image ingestion (off by default); and a 546-product synthetic
-> demo catalog. **In progress:** the AI shopping assistant (M6). **Planned:** the remaining capabilities below. Payments are always
+> demo catalog. **Implemented (M6, awaiting acceptance):** the AI shopping assistant (see below). **Planned:** the remaining capabilities below. Payments are always
 > simulated and all data is synthetic.
 
 ## Objectives
@@ -49,6 +49,28 @@ engineering, DevOps, infrastructure as code, observability, AWS and agentic AI.
 | Administrators | Product, category and inventory management, order processing, role-based access, audit log, dashboard; CSV/JSON product imports (Advanced) |
 | AI shopping assistant | Natural-language product search, budget-aware recommendations, specification explanations and comparisons, always grounded in catalog data through read-only MCP tools |
 | DevOps AI assistant (Advanced) | Log, CI failure and alert summaries, incident reports and Jira incident drafts; read-only, and nothing is submitted or remediated without human approval |
+
+### AI shopping assistant (M6)
+
+**Implemented, awaiting owner acceptance:**
+
+- A LangGraph assistant that recommends, compares and explains specifications from live catalog
+  data; the model returns only validated structured output and has no tool authority. Prices,
+  availability and images come only from the catalog; customers see availability categories, never
+  stock counts.
+- **Mock provider by default.** The Anthropic adapter is disabled by default, needs explicit owner
+  approval and a budget, and is never called in tests or CI. No paid API is used.
+- Streaming responses (`FEATURE_AI_ASSISTANT_STREAMING`, off by default) with a plain-request
+  fallback, and a keyword-search fallback when AI is disabled, over budget or unavailable.
+- Five read-only MCP catalog tools used in-process, plus an optional local stdio MCP server for
+  development (off by default, public catalog only): [docs/mcp/README.md](docs/mcp/README.md).
+- Gatekeeper token and spend budgets, rate limits and content-free `ai_turn` telemetry.
+- Evaluation and prompt-injection suites in CI on the mock provider (`tests/ai/`).
+
+**Planned or not done:** semantic retrieval (deferred, ADR-0023), real-provider evaluation and
+first-token latency measurement (needs paid API approval, SHOP-074), Prometheus AI metrics (M8),
+MCP over HTTP (out of scope, ADR-0021) and the DevOps AI assistant (M11). Limits and behaviour:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) section 9.3.
 
 ## Architecture
 

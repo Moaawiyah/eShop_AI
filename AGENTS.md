@@ -44,4 +44,5 @@ the agent rules below and never overrides `CLAUDE.md`.
 
 M6 — AI Shopping Assistant, MCP Tools, Provider Abstraction and AI Evaluation. M5 was
 conditionally accepted on 2026-12-16 (AC-026 deferred to M7, SHOP-060 deferred). Implement only
-approved M6 tasks within their roadmap scope; do not start M7 before the owner accepts M6.
+approved M6 tasks within their roadmap scope. M6 implementation is complete; awaiting owner
+acceptance. Do not start M7 before the owner accepts M6.

@@ -7,7 +7,7 @@
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-002, SHOP-003, SHOP-004, SHOP-006, SHOP-007, SHOP-008, SHOP-009, SHOP-124 |
 | Current milestone | M6 — AI Shopping Assistant, MCP Tools, Provider Abstraction and AI Evaluation |
-| Last updated | 2026-12-16 |
+| Last updated | 2026-12-17 |
 | Related | `docs/PRD.md` v0.3, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/rules/` |
 
 > **Implementation status:** M0 is closed (2026-11-28): SHOP-001 to
@@ -26,7 +26,13 @@
 > project owner approved; AC-026 remains NOT VERIFIED and is deferred to M7
 > (SHOP-081); the owner accepted ADR-0016 to ADR-0019 and approved the
 > start of M6 after the closeout fixes (M5 acceptance record, section 7).
-> M6 is in progress; everything from M7 onwards is **planned**.
+> M6 implementation is complete (2026-12-17): SHOP-064 to SHOP-071 and SHOP-073
+> are done, SHOP-072 is deferred with evidence (ADR-0023, Proposed) and SHOP-074
+> is out of scope (it needs paid API approval); the track C foundations
+> (dependencies, settings, Gatekeeper token and spend reservations, catalog
+> compare, PR #107) and the monthly spend cap (PR #111) are merged. M6 awaits
+> **owner acceptance**; it is not accepted yet. Everything from M7 onwards is
+> **planned**.
 
 ## 1. How to Read This Roadmap
 
@@ -735,10 +741,10 @@ Each milestone adds its own criteria below.
 
 | ID | Task | Track | Priority | Effort | Depends on | Status |
 |---|---|---|---|---|---|---|
-| SHOP-064 | ADRs: LLM provider strategy and token budget (UD-06), MCP transport (UD-10) | MVP | Highest | 1 | SHOP-054 | In review (PR #100) |
+| SHOP-064 | ADRs: LLM provider strategy and token budget (UD-06), MCP transport (UD-10) | MVP | Highest | 1 | SHOP-054 | Done (PRs #100, #106) |
 | SHOP-065 | LLM provider abstraction, deterministic mock provider, structured output validation; first real adapter disabled by default | MVP | Highest | 3 | SHOP-064, SHOP-053 | Done (PR #110) |
 | SHOP-066 | MCP catalog tools (search, get, compare, categories, availability) with server-side authorization | MVP | Highest | 3 | SHOP-064 | Done (PR #109) |
-| SHOP-067 | LangGraph shopping assistant: intent parsing, deterministic recommendations, grounding validation, refusals, session state, configurable limits | MVP | Highest | 5 | SHOP-065, SHOP-066 | Done (PR #113) |
+| SHOP-067 | LangGraph shopping assistant: intent parsing, deterministic recommendations, grounding validation, refusals, session state, configurable limits | MVP | Highest | 5 | SHOP-065, SHOP-066 | Done (PRs #113, #116) |
 | SHOP-068 | Assistant UI with product cards rendered from live data; keyword-search fallback | MVP | High | 3 | SHOP-067 | Done (PR #112) |
 | SHOP-069 | AI evaluation suite (≥ 30 queries) and prompt-injection suite (≥ 20 cases) in CI | MVP | Highest | 3 | SHOP-067 | Done (PR #115) |
 | SHOP-070 | AI telemetry: provider, model, tokens, latency, outcome (no content) | MVP | High | 1 | SHOP-067 | Done (PR #114) |
@@ -766,6 +772,35 @@ Each milestone adds its own criteria below.
   in `docs/ARCHITECTURE.md` and `docs/SECURITY.md`.
 - **Exit criteria:** CW-08 passes end to end on the mock provider and all
   AI evaluation suites pass in CI.
+
+#### M6 implementation status
+
+M6 implementation is complete and **awaiting owner acceptance** (not accepted). All CI checks
+were green on every merged M6 pull request: SHOP-064 and ADR-0020 to ADR-0022 (#100, with the M5
+closeout documents #106), track C foundations (#107), monthly spend cap (#111), SHOP-065 (#110),
+SHOP-066 (#109), SHOP-067 (#113, fix #116), SHOP-068 (#112), SHOP-069 (#115), SHOP-070 (#114),
+SHOP-071 (#119), SHOP-072 deferral (#118) and SHOP-073 (#117). The assistant runs on the
+deterministic mock provider by default; the Anthropic adapter is disabled by default and has never
+been called in tests or CI. AI behaviour and limits: `docs/ARCHITECTURE.md` section 9.3 and
+`docs/SECURITY.md` section 11.
+
+#### M6 deferred and follow-up items
+
+- **Semantic retrieval (SHOP-072, FR-SRCH-009):** deferred with evidence in ADR-0023 (Proposed);
+  reconsidered only when the conditions recorded in ADR-0023 are met.
+- **Option (a), synonym and category-alias improvement** of the requirement extraction: owner
+  decision.
+- **`AI_KEY_SALT`:** HMAC-keyed Gatekeeper budget keys instead of plain SHA-256 hashes: owner
+  decision (no dedicated server secret exists today).
+- **Real-provider evaluation and NFR-PERF-008 (first streamed token latency):** requires SHOP-074
+  or another paid API approval; not measurable on the mock provider.
+- **Prometheus AI metrics:** SHOP-088 (M8); `ai_turn` log events exist now (SHOP-070).
+- **External MCP over HTTP or SSE:** out of scope per ADR-0021 (stdio only, development only).
+- **ADR-0022 section 5 wording:** it says a client disconnect "releases" the provider reservation;
+  the implementation is fail-closed (a call already sent is charged its reserved estimate, only a
+  call not yet sent is released). The owner is to amend the ADR.
+- **Carried over:** SHOP-009 and SHOP-125 remain deferred; the M5 deferred requirements table
+  above is unchanged.
 
 ### M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release)
 
