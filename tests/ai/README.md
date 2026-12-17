@@ -40,6 +40,7 @@ through `pytest_plugins` in `tests/ai/conftest.py`; nothing is duplicated. `test
 | `ai_checks.py`, `ai_reply.py`, `ai_truth.py` | pure assertions, a tolerant reply view, and the database truth read with plain SQL |
 | `ai_poison.py` | per-test imported products with hostile text, always removed afterwards |
 | `ai_report.py` | report collector and latency statistics |
+| `retrieval/` | offline semantic-retrieval benchmark (SHOP-072, ADR-0023); not run in CI, see its README |
 
 ## How the suites work
 

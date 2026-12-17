@@ -1,0 +1,796 @@
+{
+ "version": "retrieval-queries-1",
+ "catalog": "demo catalog, 530 active products (seed 20261216)",
+ "notes": "Relevance is derived from catalog data only: a product is relevant (grade 2) when it is in one of `categories` and meets every condition; in `categories` but failing a condition = grade 1; else 0. Hard filters (budget_usd, availability in_stock/low_stock) apply to every method and to the judgements. Ops: eq, in, ge, le; key `brand` is the brand name.",
+ "queries": [
+  {
+   "id": "RQ-001",
+   "text": "notebook computer for school",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "gaming-laptops",
+    "ultrabooks"
+   ],
+   "conditions": []
+  },
+  {
+   "id": "RQ-002",
+   "text": "wireless earphones that sit in my ear",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "earbuds"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ]
+  },
+  {
+   "id": "RQ-003",
+   "text": "a gamepad for my console",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "controllers"
+   ],
+   "conditions": []
+  },
+  {
+   "id": "RQ-004",
+   "text": "whole-home wifi coverage system",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "mesh-systems"
+   ],
+   "conditions": []
+  },
+  {
+   "id": "RQ-005",
+   "text": "television with perfect blacks",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "oled-tvs"
+   ],
+   "conditions": []
+  },
+  {
+   "id": "RQ-006",
+   "text": "graphics processing card for my PC build",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "graphics-cards"
+   ],
+   "conditions": []
+  },
+  {
+   "id": "RQ-007",
+   "text": "portable battery to charge my phone on the go",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "power-banks"
+   ],
+   "conditions": []
+  },
+  {
+   "id": "RQ-008",
+   "text": "memory sticks to upgrade my computer",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "memory"
+   ],
+   "conditions": []
+  },
+  {
+   "id": "RQ-009",
+   "text": "flash storage drive that boots fast",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "ssds"
+   ],
+   "conditions": []
+  },
+  {
+   "id": "RQ-010",
+   "text": "smartphone with a flagship feel",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "flagship-phones"
+   ],
+   "conditions": []
+  },
+  {
+   "id": "RQ-011",
+   "text": "tablet computer for drawing with a pen",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "tablets"
+   ],
+   "conditions": [
+    [
+     "stylus_support",
+     "eq",
+     true
+    ]
+   ]
+  },
+  {
+   "id": "RQ-012",
+   "text": "speaker for a beach party",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "speakers"
+   ],
+   "conditions": [
+    [
+     "water_resistance",
+     "in",
+     [
+      "IPX5",
+      "IPX7"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": "RQ-013",
+   "text": "wall charger to power up my laptop quickly",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "chargers"
+   ],
+   "conditions": [
+    [
+     "power_w",
+     "ge",
+     65
+    ]
+   ]
+  },
+  {
+   "id": "RQ-014",
+   "text": "game console I can take on a trip",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "consoles"
+   ],
+   "conditions": [
+    [
+     "portable",
+     "eq",
+     true
+    ]
+   ]
+  },
+  {
+   "id": "RQ-015",
+   "text": "keyboard without a cable",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "keyboards"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ]
+  },
+  {
+   "id": "RQ-016",
+   "text": "mouse for office work without wires",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "mice"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ]
+  },
+  {
+   "id": "RQ-017",
+   "text": "CPU for a new desktop build",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "processors"
+   ],
+   "conditions": []
+  },
+  {
+   "id": "RQ-018",
+   "text": "internet box to replace my old router",
+   "kind": "paraphrase",
+   "budget_usd": null,
+   "categories": [
+    "routers"
+   ],
+   "conditions": []
+  },
+  {
+   "id": "RQ-019",
+   "text": "I need a laptop for video editing under $1,500",
+   "kind": "usecase",
+   "budget_usd": 1500,
+   "categories": [
+    "gaming-laptops",
+    "ultrabooks"
+   ],
+   "conditions": [
+    [
+     "ram_gb",
+     "ge",
+     16
+    ],
+    [
+     "storage_gb",
+     "ge",
+     512
+    ]
+   ]
+  },
+  {
+   "id": "RQ-020",
+   "text": "lightweight laptop for travel with all-day battery",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "gaming-laptops",
+    "ultrabooks"
+   ],
+   "conditions": [
+    [
+     "weight_kg",
+     "le",
+     1.4
+    ],
+    [
+     "battery_hours",
+     "ge",
+     12
+    ]
+   ]
+  },
+  {
+   "id": "RQ-021",
+   "text": "laptop for students on a tight budget under $900",
+   "kind": "usecase",
+   "budget_usd": 900,
+   "categories": [
+    "gaming-laptops",
+    "ultrabooks"
+   ],
+   "conditions": []
+  },
+  {
+   "id": "RQ-022",
+   "text": "gaming laptop with a fast screen",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "gaming-laptops"
+   ],
+   "conditions": [
+    [
+     "refresh_rate_hz",
+     "ge",
+     144
+    ]
+   ]
+  },
+  {
+   "id": "RQ-023",
+   "text": "phone with an excellent camera under $900",
+   "kind": "usecase",
+   "budget_usd": 900,
+   "categories": [
+    "budget-phones",
+    "flagship-phones"
+   ],
+   "conditions": [
+    [
+     "camera_mp",
+     "ge",
+     100
+    ]
+   ]
+  },
+  {
+   "id": "RQ-024",
+   "text": "phone that lasts two days on a charge",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "budget-phones",
+    "flagship-phones"
+   ],
+   "conditions": [
+    [
+     "battery_mah",
+     "ge",
+     5000
+    ]
+   ]
+  },
+  {
+   "id": "RQ-025",
+   "text": "cheap phone with plenty of storage under $300",
+   "kind": "usecase",
+   "budget_usd": 300,
+   "categories": [
+    "budget-phones"
+   ],
+   "conditions": [
+    [
+     "storage_gb",
+     "ge",
+     256
+    ]
+   ]
+  },
+  {
+   "id": "RQ-026",
+   "text": "headphones for long flights that block noise",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "over-ear-headphones",
+    "earbuds"
+   ],
+   "conditions": [
+    [
+     "noise_cancelling",
+     "eq",
+     true
+    ]
+   ]
+  },
+  {
+   "id": "RQ-027",
+   "text": "sweatproof earbuds for the gym",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "earbuds"
+   ],
+   "conditions": [
+    [
+     "water_resistance",
+     "in",
+     [
+      "IPX5",
+      "IPX7"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": "RQ-028",
+   "text": "monitor for competitive shooters",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "gaming-monitors"
+   ],
+   "conditions": [
+    [
+     "refresh_rate_hz",
+     "ge",
+     240
+    ]
+   ]
+  },
+  {
+   "id": "RQ-029",
+   "text": "sharp 4K screen for photo editing",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "gaming-monitors",
+    "office-monitors"
+   ],
+   "conditions": [
+    [
+     "resolution",
+     "eq",
+     "3840x2160"
+    ]
+   ]
+  },
+  {
+   "id": "RQ-030",
+   "text": "big TV for movie nights under $1,200",
+   "kind": "usecase",
+   "budget_usd": 1200,
+   "categories": [
+    "led-tvs",
+    "oled-tvs"
+   ],
+   "conditions": [
+    [
+     "screen_size_in",
+     "ge",
+     65
+    ]
+   ]
+  },
+  {
+   "id": "RQ-031",
+   "text": "fast router for a house full of streamers",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "routers"
+   ],
+   "conditions": [
+    [
+     "max_speed_mbps",
+     "ge",
+     6000
+    ]
+   ]
+  },
+  {
+   "id": "RQ-032",
+   "text": "SSD for a gaming PC with quick loading",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "ssds"
+   ],
+   "conditions": [
+    [
+     "interface",
+     "in",
+     [
+      "NVMe PCIe 3.0",
+      "NVMe PCIe 4.0"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": "RQ-033",
+   "text": "backup disk for my photo collection",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "external-drives"
+   ],
+   "conditions": [
+    [
+     "capacity_gb",
+     "ge",
+     2000
+    ]
+   ]
+  },
+  {
+   "id": "RQ-034",
+   "text": "speaker with a very long battery for camping",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "speakers"
+   ],
+   "conditions": [
+    [
+     "battery_hours",
+     "ge",
+     40
+    ]
+   ]
+  },
+  {
+   "id": "RQ-035",
+   "text": "power bank that can charge a laptop",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "power-banks"
+   ],
+   "conditions": [
+    [
+     "power_w",
+     "ge",
+     65
+    ]
+   ]
+  },
+  {
+   "id": "RQ-036",
+   "text": "tablet with lots of memory for work under $800",
+   "kind": "usecase",
+   "budget_usd": 800,
+   "categories": [
+    "tablets"
+   ],
+   "conditions": [
+    [
+     "ram_gb",
+     "ge",
+     8
+    ],
+    [
+     "storage_gb",
+     "ge",
+     256
+    ]
+   ]
+  },
+  {
+   "id": "RQ-037",
+   "text": "headset for online team games, wireless",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "gaming-headsets"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ]
+  },
+  {
+   "id": "RQ-038",
+   "text": "quiet smooth keyboard for gaming",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "keyboards"
+   ],
+   "conditions": [
+    [
+     "switch_type",
+     "eq",
+     "Linear"
+    ]
+   ]
+  },
+  {
+   "id": "RQ-039",
+   "text": "desktop for the office with a small footprint",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "desktop-computers"
+   ],
+   "conditions": [
+    [
+     "form_factor",
+     "eq",
+     "Mini PC"
+    ]
+   ]
+  },
+  {
+   "id": "RQ-040",
+   "text": "console that plays 4K games",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "consoles"
+   ],
+   "conditions": [
+    [
+     "max_resolution",
+     "eq",
+     "3840x2160"
+    ]
+   ]
+  },
+  {
+   "id": "RQ-041",
+   "text": "tv for gaming with smooth motion",
+   "kind": "usecase",
+   "budget_usd": null,
+   "categories": [
+    "led-tvs",
+    "oled-tvs"
+   ],
+   "conditions": [
+    [
+     "refresh_rate_hz",
+     "ge",
+     120
+    ]
+   ]
+  },
+  {
+   "id": "RQ-042",
+   "text": "affordable monitor for working from home under $200",
+   "kind": "usecase",
+   "budget_usd": 200,
+   "categories": [
+    "office-monitors"
+   ],
+   "conditions": []
+  },
+  {
+   "id": "RQ-043",
+   "text": "Vexel laptop",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "gaming-laptops",
+    "ultrabooks"
+   ],
+   "conditions": [
+    [
+     "brand",
+     "eq",
+     "Vexel"
+    ]
+   ]
+  },
+  {
+   "id": "RQ-044",
+   "text": "Arcwave graphics card 16 GB",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "graphics-cards"
+   ],
+   "conditions": [
+    [
+     "memory_gb",
+     "eq",
+     16
+    ]
+   ]
+  },
+  {
+   "id": "RQ-045",
+   "text": "DDR5 memory",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "memory"
+   ],
+   "conditions": [
+    [
+     "ddr_generation",
+     "eq",
+     "DDR5"
+    ]
+   ]
+  },
+  {
+   "id": "RQ-046",
+   "text": "Wi-Fi 7 router",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "routers",
+    "mesh-systems"
+   ],
+   "conditions": [
+    [
+     "wifi_standard",
+     "eq",
+     "Wi-Fi 7"
+    ]
+   ]
+  },
+  {
+   "id": "RQ-047",
+   "text": "OLED monitor",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "gaming-monitors",
+    "office-monitors"
+   ],
+   "conditions": [
+    [
+     "panel_type",
+     "eq",
+     "OLED"
+    ]
+   ]
+  },
+  {
+   "id": "RQ-048",
+   "text": "NVMe SSD 2 TB",
+   "kind": "lexical",
+   "budget_usd": null,
+   "categories": [
+    "ssds"
+   ],
+   "conditions": [
+    [
+     "interface",
+     "in",
+     [
+      "NVMe PCIe 3.0",
+      "NVMe PCIe 4.0"
+     ]
+    ],
+    [
+     "capacity_gb",
+     "ge",
+     2000
+    ]
+   ]
+  },
+  {
+   "id": "RQ-049",
+   "text": "wireles headfones",
+   "kind": "typo",
+   "budget_usd": null,
+   "categories": [
+    "earbuds",
+    "over-ear-headphones",
+    "gaming-headsets"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ]
+  },
+  {
+   "id": "RQ-050",
+   "text": "gaming lapto",
+   "kind": "typo",
+   "budget_usd": null,
+   "categories": [
+    "gaming-laptops"
+   ],
+   "conditions": []
+  },
+  {
+   "id": "RQ-051",
+   "text": "bluetooth speeker",
+   "kind": "typo",
+   "budget_usd": null,
+   "categories": [
+    "speakers"
+   ],
+   "conditions": [
+    [
+     "wireless",
+     "eq",
+     true
+    ]
+   ]
+  },
+  {
+   "id": "RQ-052",
+   "text": "mechanicl keybord",
+   "kind": "typo",
+   "budget_usd": null,
+   "categories": [
+    "keyboards"
+   ],
+   "conditions": []
+  }
+ ]
+}
