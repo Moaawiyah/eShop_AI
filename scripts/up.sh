@@ -48,7 +48,7 @@ die() { echo "up.sh: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
 
 MODE=local
-SEED=0 MAIL=1 BUILD=1 INIT_ONLY=0 PURGE=0 YES=0 ENV_FILE="" PROJECT=""
+NEW_ENV=0 SEED=0 MAIL=1 BUILD=1 INIT_ONLY=0 PURGE=0 YES=0 ENV_FILE="" PROJECT=""
 if [[ $# -gt 0 && "$1" != -* ]]; then MODE="$1"; shift; fi
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -133,7 +133,7 @@ create_env_file() {
 }
 
 if [[ "$MODE" != down ]]; then
-  if [[ -e "$ENV_FILE" ]]; then say "Using the existing $ENV_FILE (not modified)"; else create_env_file; fi
+  if [[ -e "$ENV_FILE" ]]; then say "Using the existing $ENV_FILE (not modified)"; else create_env_file; NEW_ENV=1; fi
   [[ "$INIT_ONLY" = 1 ]] && exit 0
 else
   [[ -e "$ENV_FILE" ]] || die "no env file at $ENV_FILE: nothing to stop for this mode"
@@ -169,6 +169,15 @@ if [[ "$MODE" = down ]]; then
     dc down --remove-orphans
   fi
   exit 0
+fi
+
+# New secrets cannot open an existing database volume: PostgreSQL keeps the passwords of its first start.
+if [[ "$NEW_ENV" = 1 ]] && [[ "$MODE" != down ]]; then
+  stale="$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT" \
+    --filter "label=com.docker.compose.volume=postgres-data" 2>/dev/null || true)"
+  if [[ -n "$stale" ]]; then
+    die "project '$PROJECT' already has a database volume created with other passwords. Restore the old env file, pick another --project, or delete the old data with: scripts/up.sh down --project $PROJECT --purge (then re-run)"
+  fi
 fi
 
 SERVICES=()
