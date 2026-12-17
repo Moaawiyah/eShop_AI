@@ -36,8 +36,11 @@ SORTS: dict[str, list[ColumnElement[Any]]] = {
 
 
 class ProductListing:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, expand_synonyms: bool = True) -> None:
+        """`expand_synonyms`: widen the keyword match with the search glossary (SHOP-077). It
+        never touches filters, and facets are computed on the same matched set as the list."""
         self._session = session
+        self._expand = expand_synonyms
         self._repository = CatalogRepository(session)
 
     async def run(self, params: ProductListParams) -> ProductListResponse:
@@ -78,11 +81,10 @@ class ProductListing:
             facets=facets,
         )
 
-    @staticmethod
-    def _keywords(raw: str | None) -> KeywordQuery | None:
+    def _keywords(self, raw: str | None) -> KeywordQuery | None:
         if raw is None:
             return None
-        query = parse_keywords(raw)
+        query = parse_keywords(raw, expand=self._expand)
         if query is None:
             raise InvalidFilterError(
                 "The search query needs a number or a word of at least two letters."

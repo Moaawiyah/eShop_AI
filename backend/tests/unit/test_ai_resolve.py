@@ -114,6 +114,69 @@ def test_the_most_specific_category_named_is_inferred(text: str, slug: str | Non
     assert resolve.infer_category(text, CATEGORIES) == slug
 
 
+ALIAS_CATEGORIES = [
+    *CATEGORIES,
+    ("tvs", "TVs"),
+    ("storage", "Storage"),
+    ("ssds", "SSDs"),
+    ("chargers", "Chargers"),
+    ("earbuds", "Earbuds"),
+    ("desktop-computers", "Desktop Computers"),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "slug"),
+    [
+        ("a notebook for school", "laptops"),  # alias fills in when no category is named
+        ("gaming notebook", "gaming-laptops"),  # composes with the category words
+        ("my first cellphone", "smartphones"),
+        ("a tv for gaming", "tvs"),
+        ("flash storage drive", "ssds"),  # a phrase alias beats the broader literal "storage"
+        ("phone charger", "chargers"),  # a single-word alias never overrides a named category
+        ("earphones please", "earbuds"),
+        ("something for my kitchen", None),
+    ],
+)
+def test_glossary_aliases_complete_the_category_inference(text: str, slug: str | None) -> None:
+    assert resolve.infer_category(text, ALIAS_CATEGORIES) == slug
+
+
+@pytest.mark.parametrize(
+    ("text", "slug"),
+    [
+        ("a wall charger to power up my laptop", "chargers"),
+        ("a power bank for my phone", "smartphones"),  # no head category here: the next part counts
+        ("I want to buy a laptop with 16 GB", "laptops"),
+        ("headphones for the gym, wireless", "headphones"),
+        ("something to listen to music in bed", None),
+    ],
+)
+def test_the_head_noun_is_the_first_part_that_names_a_category(text: str, slug: str | None) -> None:
+    assert resolve.head_category(text, ALIAS_CATEGORIES) == slug
+
+
+PARENTS = {"laptops": "laptops-computers", "gaming-laptops": "laptops", "chargers": None}
+
+
+@pytest.mark.parametrize(
+    ("proposed", "head", "chosen"),
+    [
+        (None, None, None),
+        ("laptops", None, "laptops"),  # no head noun: keep the proposal
+        (None, "chargers", "chargers"),
+        ("laptops", "chargers", "chargers"),  # unrelated: the head noun wins
+        ("gaming-laptops", "laptops", "gaming-laptops"),  # the proposal is more specific
+        ("laptops", "gaming-laptops", "gaming-laptops"),  # the head noun is more specific
+        ("laptops", "laptops", "laptops"),
+    ],
+)
+def test_a_proposal_is_replaced_only_by_an_unrelated_or_more_specific_head_noun(
+    proposed: str | None, head: str | None, chosen: str | None
+) -> None:
+    assert resolve.choose_category(proposed, head, PARENTS) == chosen
+
+
 def test_brands_must_be_named_by_the_shopper() -> None:
     assert resolve.brands_in_text(["vexel", "lumora"], "a Vexel laptop") == ["vexel"]
     assert resolve.brands_in_text(["acme"], "a laptop") == []

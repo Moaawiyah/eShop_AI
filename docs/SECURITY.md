@@ -91,8 +91,8 @@ STRIDE summary per boundary; the condensed version is in
 | T-11 | Personal data or secrets sent to an LLM | TB-5 | Medium | High | No personal data in prompts; redaction for DevOps AI | LLM port and Anthropic adapter implemented (SHOP-065, adapter disabled by default): the key is a `SecretStr` passed explicitly (never read from the SDK environment fallbacks), never in logs, reprs or errors (redaction test), the adapter refuses to start when `ANTHROPIC_CUSTOM_HEADERS` is set, the SDK logger is pinned to WARNING because it logs request bodies at DEBUG, `base_url` is a constant on an SSRF-guarded transport with a response cap, and no tools, tool choice or prefill are ever sent; assistant input is redacted (emails, phone and card-like numbers; card-like input refused and never stored) before the model or the store sees it, prompts carry no account-derived identity, session, cart or order data and are never logged (free-text names or addresses a shopper types into a message are not detected by the redaction, which covers emails, phone and card-like numbers), conversations are Redis-only with idle and absolute TTLs, bound to the session, erased on sign-out and when a guest session is replaced at sign-in, while other session revocations expire by TTL (SHOP-067); DevOps AI redaction M11 |
 | T-12 | AI cost abuse | TB-5 | Medium | Medium | Gatekeeper budgets, per-session limits, mock default | Outbound quotas, spending and concurrency limits and AI token budgets enforced, fail closed, denials logged as `gatekeeper_denied` events (SHOP-054); the LLM wrapper (SHOP-065) reserves tokens and cents atomically before every provider call and fails closed (charges reported usage or the reserved estimate once a request may have been billed; releases only calls that never reached the provider), concurrency-tested. Assistant (SHOP-067): per-session, per-client-IP (trusted-proxy-aware, so rotating guest sessions does not reset it) and global per-minute message limits answer 429 with `Retry-After`; the Gatekeeper token budget is keyed by the real session (hashed user ID when signed in, else hashed session ID), so guests behind one address do not share it, plus a per-address hourly token budget (`AI_TOKENS_PER_IP_PER_HOUR`, IPv6 /64) reserved atomically with the session and day budgets, so rotating sessions never buys more than that cap; the per-IP request limit bounds it further; a Gatekeeper denial degrades to the keyword fallback; with Redis failing, message limits and stream slots fail open to the keyword fallback (no LLM call, at most one catalog search) while the Gatekeeper fails closed; a response that reports zero input or output tokens is settled to the reserved estimate, never refunded (SHOP-067 security review). Known trade-offs: the token budget is per real session (user ID when signed in), keys expire after 24 hours, and session rotation is bounded by the per-IP request limit times the bounded turn cost and the global daily budget; budget keys are unsalted SHA-256 hashes (no dedicated secret exists, follow-up `AI_KEY_SALT`); conversations of sessions revoked elsewhere expire by TTL; DELETE of a conversation is rate limited and answers 503 (not 404) when the store is down |
 | T-13 | Secret committed to Git | Repository | Medium | High | `.gitignore`, Gitleaks in CI, review | Implemented (`.gitignore`; Gitleaks, SHOP-018) |
-| T-14 | Vulnerable or malicious dependency | CI | Medium | High | Lockfiles, Dependabot, pip-audit, npm audit, pinned actions | Implemented (SHOP-018, Dependabot, reporting audits) |
-| T-15 | Vulnerable container base image | TB-6 | Medium | Medium | Minimal pinned bases, Trivy | Planned, SHOP-075, SHOP-079 |
+| T-14 | Vulnerable or malicious dependency | CI | Medium | High | Lockfiles, Dependabot, pip-audit, npm audit, pinned actions | Implemented (SHOP-018, SHOP-079: Dependabot, blocking audits) |
+| T-15 | Vulnerable container base image | TB-6 | Medium | Medium | Minimal pinned bases, Trivy | Implemented, SHOP-075, SHOP-079 |
 | T-16 | Over-privileged cloud credentials | TB-6 | Low | High | OIDC, least-privilege roles, no long-lived keys | Deferred, SHOP-094 |
 | T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Implemented (SHOP-041): database privileges and trigger, same-transaction writes |
 | T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits implemented (SHOP-054, SHOP-065, SHOP-067, SHOP-071): message length, tool-call cap (one counter per turn shared by the graph and the keyword fallback), provider-call timeout and turn deadline (4 times the call timeout), output tokens, assistant message rate (30 per session and 120 per client IP address per hour, 600 per minute globally), per-address hourly token budget, concurrent streams (2 per session, 4 per address) and Gatekeeper budgets, listed with defaults and bounds in ARCHITECTURE section 9.3 |
@@ -233,11 +233,11 @@ fine-grained roles Catalog Manager, Order Manager and DevOps Operator (SHOP-049)
 | `orders.write` | Administrator, Order Manager | `POST /admin/orders/{order_number}/transitions` |
 | `customers.read` | Administrator, Order Manager (masked list and detail) | `GET /admin/customers`, `GET /admin/customers/{user_id}` |
 | `customers.write` | Administrator | `POST /admin/customers/{user_id}/disable` and `/enable` (a back-office target also needs `roles.manage`) |
-| `imports.read` | Administrator, Catalog Manager (PRD section 5 also gives DevOps Operator read access; deferred to the M7 operations pages) | `GET /admin/imports`, `/imports/{id}`, `/imports/{id}/errors`, `/imports/{id}/errors.csv` (SHOP-055), `/imports/{id}/duplicates` (SHOP-061), `GET /admin/price-history` (SHOP-056; old and new price in cents, source, simulated flag) |
+| `imports.read` | Administrator, Catalog Manager, DevOps Operator (read-only, SHOP-082) | `GET /admin/imports`, `/imports/{id}`, `/imports/{id}/errors`, `/imports/{id}/errors.csv` (SHOP-055), `/imports/{id}/duplicates` (SHOP-061), `GET /admin/price-history` (SHOP-056; old and new price in cents, source, simulated flag) |
 | `imports.write` | Administrator, Catalog Manager | `POST /admin/imports/dry-runs`, `POST /admin/imports`, `POST /admin/imports/{id}/retry`, `POST /admin/imports/{id}/retry-records` and `POST /admin/imports/{id}/duplicates/{candidate_id}/decision` (SHOP-061); audited as `import.requested`, `import.confirmed`, `import.retried`, `import.records_retried`, `import.duplicate_decided`, one entry each (a replay records none) |
 | `jobs.read` | Administrator, DevOps Operator (PRD section 5: DevOps reads job state) | `GET /admin/jobs`, `/jobs/dead-letter`, `/jobs/{id}` (SHOP-056): payloads, results and errors are shown redacted (secret-looking keys replaced, errors scrubbed again on output) |
 | `jobs.write` | Administrator | `POST /admin/jobs/{id}/retry`, `POST /admin/jobs/{id}/discard`; audited as `job.retry` and `job.discard`, one entry each (a replay or refusal records none); retrying an import job records `import.retried` instead (it creates the linked import record) |
-| `imports.read` / `imports.write` (price sync, SHOP-059) | Administrator, Catalog Manager | `GET /admin/price-sync/runs`, `/approvals`; `POST /admin/price-sync/runs`, `/approvals/{id}/approve`, `/approvals/{id}/reject`; audited as `price_sync.requested`, `price_change.approved`, `price_change.rejected`, one entry each (a repeated decision or a repeated request in the same window records none) |
+| `imports.read` / `imports.write` (price sync, SHOP-059) | read: Administrator, Catalog Manager, DevOps Operator; write: Administrator, Catalog Manager | `GET /admin/price-sync/runs`, `/approvals`; `POST /admin/price-sync/runs`, `/approvals/{id}/approve`, `/approvals/{id}/reject`; audited as `price_sync.requested`, `price_change.approved`, `price_change.rejected`, one entry each (a repeated decision or a repeated request in the same window records none) |
 | `dashboard.read` | Administrator, Order Manager | `GET /admin/dashboard`, `GET /admin/analytics` (read-only, not audited) |
 | `ops.read`, `ops.ai` | DevOps Operator | none yet: reserved for M7 (operational dashboards) and M8 (DevOps AI) |
 
@@ -262,7 +262,7 @@ deleted; no hard-delete endpoint exists.
 | Administrator | all (`roles.manage`, `audit.read`, `customers.write` and everything below) | Full back office |
 | Catalog Manager | `catalog.read/write`, `inventory.read/write`, `imports.read/write`, `audit.read_own` | Products, categories, stock, product imports. Price tools arrive in M5 |
 | Order Manager | `orders.read/write`, `customers.read`, `catalog.read`, `inventory.read`, `dashboard.read`, `audit.read_own` | Order processing and support; no catalog or stock changes, cannot disable accounts |
-| DevOps Operator | `ops.read`, `ops.ai`, `jobs.read` | Read-only job history and dead-letter queue (SHOP-056); operational dashboards (M7) and the DevOps AI (M8) are reserved, no route uses `ops.*` yet |
+| DevOps Operator | `ops.read`, `ops.ai`, `jobs.read`, `imports.read` | Read-only job history, dead-letter queue (SHOP-056) and import history, row errors and price-sync views (SHOP-082); no write of any kind; operational dashboards and the DevOps AI (M8) are reserved, no route uses `ops.*` yet |
 
 A user may hold several roles and gets the union. The administrator-only rules
 (role grants and revokes, `/admin/users`, disabling any account, the full audit
@@ -302,6 +302,49 @@ revokes the target's sessions. The last-active-administrator protection is
 unchanged. Migration `0014` extends the CHECK additively; its downgrade refuses
 (raises) while any user holds a new role, so no grant is silently deleted:
 revoke those roles first.
+
+### 7.6 Reviewed least-privilege matrix for jobs and imports (SHOP-082)
+
+Reviewed at the M7 hardening; the owner decided that DevOps keeps read access and that every
+action stays Administrator-only (Catalog Manager keeps its import writes).
+
+| Capability | Administrator | Catalog Manager | Order Manager | DevOps Operator | Customer |
+|---|---|---|---|---|---|
+| View jobs, dead-letter queue, attempts (`jobs.read`, redacted payloads) | yes | no | no | yes | no |
+| Retry or discard a job (`jobs.write`) | yes | no | no | no | no |
+| View imports, row errors, error CSV, duplicate queue, price history, price-sync runs and approvals (`imports.read`) | yes | yes | no | yes | no |
+| Upload, confirm, retry, decide duplicates, run price sync, approve or reject a price change (`imports.write`) | yes | yes | no | no | no |
+
+`imports.read` also opens the price-history and price-sync read views (they share the
+permission by design, PRD section 5). The tests are `test_role_permissions.py` (the table and
+"no DevOps write permission"), `test_admin_matrix.py::test_devops_operator_reaches_only_read_routes_of_its_permissions`
+(every admin route, discovered from the application), `test_imports_api.py` (DevOps reads, 403 on
+every write, no audit entry for a refusal) and `test_admin_jobs_api.py` (DevOps cannot retry or
+discard). Frontend gating (navigation, pages and write controls) follows the same permission names
+and is cosmetic only; the server decides.
+
+### 7.7 Database roles and the external MCP reader (SHOP-082)
+
+| Role | Purpose | Privileges |
+|---|---|---|
+| `eshop_migrator` | Alembic; owns schema and tables | DDL; never used by a running service |
+| `eshop_app` | Backend and worker | SELECT/INSERT/UPDATE/DELETE on application tables (default privileges) |
+| `eshop_mcp_reader` (`MCP_POSTGRES_USER`) | The local stdio MCP process only | `LOGIN`, no superuser, createdb, createrole, replication or inherit; connection limit 5; `default_transaction_read_only=on` and `statement_timeout=5s` as role settings; `CONNECT` on the database, `USAGE` on schema `public`; `SELECT` on `products`, `brands`, `categories`, `category_attributes`, `product_specs`, `product_images`, `product_reviews` and the view `product_availability` (migration 0023); nothing else, no sequences, no default privileges. The launcher also checks the connected role at run time and refuses to serve if it has superuser, createrole, createdb, replication or bypassrls. Hiding draft and archived products is enforced by the tools' status filters (application layer), not by the grants |
+
+The five public tools read exactly those eight relations (found by revoking each one and
+re-running the tools: every table above is needed). Stock is reachable only through the view
+`product_availability(product_id, availability)`, which applies the availability rule in SQL and
+returns the category, so the role has no privilege on `inventory_items` and exact counts are
+unreachable even with the credential. It has no access to users, roles, carts,
+orders, payments, audit events, jobs, imports, notifications or price data. The MCP process
+refuses to start (exit code 2, names only) when `MCP_POSTGRES_PASSWORD` is empty, when
+`MCP_POSTGRES_USER` equals `POSTGRES_USER` or `POSTGRES_MIGRATION_USER`, or when its password
+equals the application or migration password. Compose containers never receive its password (the
+backend, worker and migrate services blank it; `scripts/tests/test_compose_credentials.py`).
+`backend/tests/integration/test_mcp_database_role.py` checks the grants, `permission denied` on
+every other table, write refusal and the role-level read-only setting against real PostgreSQL.
+Local generation (the value is never printed): `openssl rand -hex 24`, written straight into your
+ignored `.env` as `MCP_POSTGRES_PASSWORD`.
 
 ### 7.2 Administrator bootstrap
 
@@ -378,7 +421,7 @@ command writes an audit entry with the actor `system:cli`. Both refuse
 |---|---|
 | Request validation | Pydantic models for every request; unknown fields rejected; length, range and pattern limits; money as non-negative integer cents. |
 | SQL injection | SQLAlchemy Core/ORM with bound parameters only; no SQL assembled from strings; dynamic sorting and filtering from allow-lists. |
-| XSS | React output encoding; no `dangerouslySetInnerHTML` for user or imported content; Content-Security-Policy without `unsafe-inline` scripts where practical (NFR-SEC-008). |
+| XSS | React output encoding; no `dangerouslySetInnerHTML` for user or imported content; nonce-based Content-Security-Policy without `unsafe-inline` scripts (NFR-SEC-008, SHOP-082). |
 | Mass assignment | Separate create, update and response schemas; server-controlled fields (prices in carts, roles, status) never accepted from clients. |
 | File uploads | Maximum 10 MB by default; CSV and JSON only, checked by content; streamed parsing with row limits; files never executed or served back (NFR-SEC-011). |
 | CSV exports | Cells beginning with `=`, `+`, `-`, `@`, tab or carriage return are prefixed to neutralize formula injection (NFR-SEC-012). |
@@ -420,14 +463,32 @@ max-age=31536000; includeSubDomains` is sent only when `APP_ENV` is `staging` or
 `production`. Uvicorn's `server` header is disabled.
 
 **Frontend (Next.js)**: the same static headers (`Referrer-Policy:
-strict-origin-when-cross-origin`) plus a CSP from `src/lib/security/headers.ts`:
-`default-src 'self'`, `script-src 'self' 'unsafe-inline'`, `style-src 'self'
-'unsafe-inline'`, `img-src 'self' data: blob:`, `connect-src 'self'`,
-`frame-ancestors 'none'`, `object-src 'none'`, `base-uri` and `form-action` `'self'`.
-`next dev` additionally allows `'unsafe-eval'` and `ws:`.
-- Known limitation: the CSP is nonce-free because nonces force dynamic rendering of
-  every page, so inline scripts are allowed (`'unsafe-inline'`). A nonce- or
-  hash-based policy is revisited in the M7 OWASP review (SHOP-082).
+strict-origin-when-cross-origin`) from `next.config.ts`, plus a per-request CSP set by
+`src/proxy.ts` from `src/lib/security/headers.ts` (SHOP-082, OWASP review M-1):
+`default-src 'self'`, `script-src 'self' 'nonce-<per-request>' 'strict-dynamic'`
+(no `'unsafe-inline'`, no `'unsafe-eval'`), `style-src 'self' 'unsafe-inline'`,
+`img-src 'self' data: blob:`, `connect-src 'self'`, `frame-ancestors 'none'`,
+`object-src 'none'`, `base-uri` and `form-action` `'self'`. `next dev` additionally
+allows `'unsafe-eval'` and `ws:` (React debugging and HMR); the difference is explicit in
+`contentSecurityPolicy({ dev, nonce })`.
+
+- Decision (SHOP-082): nonce, not hash. The proxy generates a fresh nonce per request;
+  Next.js stamps it on its bootstrap and flight-data inline scripts and chunk tags, and the
+  root layout passes it to the `next-themes` no-flash script. Hashes were rejected: the
+  flight-data scripts differ on every response, and `experimental.sri` only covers external
+  files, so inline scripts would still need `'unsafe-inline'`. The cost is that every route
+  renders per request (the Partial Prerender static shell cannot carry a nonce; the root
+  layout sets `instant = false`). Measured on the local container stack, TTFB and total time of
+  the home, listing, product, sign-in and assistant pages did not change meaningfully
+  (single-digit milliseconds before and after). A CDN could no longer cache the HTML shell; the
+  MVP has no CDN in front of the frontend.
+- Remaining limitation: `style-src 'unsafe-inline'`. Nonces do not cover style attributes, and
+  React `style` props, Radix/shadcn positioning and Next's font and CSS injection set them.
+  Styles cannot execute script; the residual risk is CSS-based data exfiltration. Revisit if
+  those style attributes are removed.
+- Regression tests: `src/lib/security/headers.test.ts` (no script `'unsafe-inline'`) and
+  `tests/e2e/specs/csp.spec.ts` (header, matching nonces on every script tag, no CSP
+  violation, a nonce-less injected script is blocked, no theme flash).
 - HSTS and `upgrade-insecure-requests` are not set by the app (no TLS locally); the
   TLS-terminating edge sets them in a later stage.
 
@@ -699,15 +760,14 @@ must never be exposed to the public internet.
   fixed allow-list of the five catalog tools, authorized on every call; a per-process token
   bucket (`MCP_EXTERNAL_CALLS_PER_MINUTE`) returns `rate_limited`; each call is audited (tool,
   caller kind, outcome, latency) without arguments or results and logged to stderr. The process
-  uses the application database role from its own environment; tool output remains untrusted
-  data for the connected client. The token must have at least 32
+  connects with its own SELECT-only database role (`MCP_POSTGRES_USER`, section 7.7); tool output
+  remains untrusted data for the connected client. The token must have at least 32
   characters and 16 distinct ones. Residual risk: the token is a launch gate, not a security
   boundary; both copies sit in the same process environment, so the operating-system user is the
   real boundary. The process opens its database connections read-only by default
   (`default_transaction_read_only=on`; the main application is unchanged), allows a burst of at
-  most 10 calls and 4 concurrent calls, and an unexpected crash prints only the exception type. Residual risk: the MCP process uses the
-  application database role (read-only transactions, no writes by default) instead of a role limited
-  to `SELECT` on the catalog tables; a dedicated SELECT-only role is a follow-up for M7 (SHOP-082).
+  most 10 calls and 4 concurrent calls, and an unexpected crash prints only the exception type. The database role is limited to `SELECT` on the
+  catalog relations and cannot read users, orders, stock counts, audit or jobs (SHOP-082, section 7.7).
 - The DevOps assistant (ADV) only drafts reports and Jira incidents;
   submission and any remediation require explicit human approval and are
   audited (FR-OPSAI-005 to FR-OPSAI-007).
@@ -730,6 +790,7 @@ secrets with a cryptographically secure generator, for example
 | Session signing key | Suspected exposure; before public deployment | Replace the value; all sessions become invalid (users sign in again) |
 | Database passwords | Suspected exposure; staff change; yearly in cloud | Create the new credential, update the secret, restart, then revoke the old credential |
 | LLM and provider API keys | Suspected exposure; provider change | Revoke at the provider, issue a new key with the same narrow scope, update the secret |
+| `LOG_PSEUDONYM_KEY` (log account references) | Suspected exposure; yearly | Generate with `openssl rand -hex 32`, set it, restart. Every `account_ref` in later logs changes, so references no longer correlate with earlier log lines; nothing else depends on it, and it is independent of every other key |
 | Jira API token (ADV) | Suspected exposure; 90 days | Revoke and reissue a read- or draft-scoped token |
 | Cloud credentials | Never long-lived; OIDC short-lived tokens only | Not applicable |
 
@@ -744,6 +805,11 @@ secrets with a cryptographically secure generator, for example
   (implemented in `backend/app/core/redaction.py` and applied by the
   formatters in `backend/app/core/logging.py`; exception messages are never
   logged).
+- Security events identify accounts by `account_ref`: the first 12 hex characters of
+  HMAC-SHA256 over the normalized email under the server-side `LOG_PSEUDONYM_KEY` (SHOP-082 L-3),
+  so a log reader cannot confirm a guessed address. Staging and production refuse to start
+  without a key of at least 32 characters; locally an unset key means a random per-process key
+  (references do not correlate across restarts).
 - Logged security events: sign-in failures, lockouts, CSRF failures,
   authorization denials, role changes, account disabling, import of
   rejected files, AI tool denials and budget exhaustion (NFR-SEC-019).
@@ -770,15 +836,52 @@ secrets with a cryptographically secure generator, for example
 |---|---|---|
 | Lockfiles committed (`uv.lock`, `package-lock.json`); CI uses frozen installs (`uv sync --locked`, `npm ci`) | Backend, frontend | Planned, SHOP-010, SHOP-014 |
 | Dependency justification (purpose, maintenance, license, alternatives) | Every new dependency | Rule in force (`.claude/rules/security.md`) |
-| **Gitleaks** secret scanning on pull requests; full-history scan | Repository | Implemented (SHOP-018): `.github/workflows/security.yml` job "Gitleaks" scans full history, blocking, config `.gitleaks.toml`; scheduled and extended history scan SHOP-079 |
+| **Gitleaks** secret scanning | Repository | Implemented (SHOP-018, SHOP-079): job "Gitleaks" (required check) scans the full checked-out history on every pull request, blocking, config `.gitleaks.toml`; job "Gitleaks (all refs)" scans every branch and tag (`--log-opts=--all`) on push to `main`, weekly and on manual runs. `--redact` everywhere, so findings never print the secret |
 | **Dependabot** version and security updates (pip/uv, npm, GitHub Actions, Docker) | Repository | Implemented (SHOP-018): `.github/dependabot.yml` (uv, npm, Docker, GitHub Actions; weekly, minor+patch grouped) |
-| **pip-audit** against the locked backend dependencies | Backend | Implemented (SHOP-018) as reporting in `security.yml` ("pip-audit (report)"); blocking in M7 |
-| **npm audit** against the lockfile | Frontend | Implemented (SHOP-018) as reporting in `security.yml` ("npm audit (report)"); blocking in M7 |
-| **Trivy** image, filesystem and IaC scanning; fails on unresolved critical findings; SBOM generation | Images, Terraform, Helm | Planned, SHOP-079 (FR-DEV-007) |
-| Third-party GitHub Actions pinned to full commit SHAs; least-privilege `permissions:` | CI | Planned, SHOP-017 |
+| **pip-audit** against the locked backend dependencies (runtime and development) | Backend | Implemented (SHOP-079), blocking: any known vulnerability fails the job unless an active exception exists |
+| **npm audit** against the lockfile (runtime and development) | Frontend | Implemented (SHOP-079), blocking: `high` and `critical` fail the job unless an active exception exists; `moderate` and `low` are reported |
+| **Trivy** configuration scan of Dockerfiles and, as they appear, Helm and Terraform | Repository | Implemented (SHOP-079), blocking on HIGH and CRITICAL. Terraform and Helm do not exist yet; Terraform scanning arrives with SHOP-095 |
+| **Trivy** image scan of the backend and frontend images built in CI | Images | Implemented (SHOP-079): CRITICAL vulnerabilities and any secret block; HIGH with a fix blocks once the HIGH gate is `enforce` (see below) |
+| **SBOM** (CycloneDX JSON) per scanned image | Images | Implemented (SHOP-079): artifact `image-security-<name>` (`sbom.cdx.json`); attached to releases by SHOP-080 and SHOP-083 through the reusable workflow `.github/workflows/image-security.yml` |
+| Third-party GitHub Actions pinned to full commit SHAs; least-privilege `permissions:` | CI | Implemented for `ci.yml`, `security.yml` and `image-security.yml` (checked by `scripts/tests/test_security_workflows.py`) |
 
-Exceptions to a blocking finding require a documented justification with
-an expiry date in the pull request.
+### 15.1 Severity thresholds
+
+| Scanner | Fails the job | Reported only |
+|---|---|---|
+| Gitleaks | Any finding (history and pull requests) | none |
+| pip-audit | Any known vulnerability | none |
+| npm audit | `high`, `critical` | `moderate`, `low` |
+| Trivy image | Any `CRITICAL` vulnerability (fixed or not); any secret of `CRITICAL` severity; `HIGH` vulnerabilities and secrets **that have a fix** (`--ignore-unfixed` applies only to this HIGH gate) | `HIGH` without a fix, `MEDIUM`, `LOW`, `UNKNOWN` (full list in `trivy.json` and the SARIF) |
+| Trivy config | `HIGH`, `CRITICAL` misconfigurations | `MEDIUM`, `LOW` |
+
+Rationale: an unfixed HIGH cannot be acted on besides waiting or replacing the base image, so it is
+tracked, not blocking; a CRITICAL is never silently accepted. The HIGH image gate is `enforce` since
+SHOP-075: the hardened images apply the base distribution's security updates at build time (`apt-get
+upgrade`, `apk upgrade`) and carry no pip, npm or other package managers, so no fixable HIGH finding
+remains except the one excepted below. Local reproduction and the exact policy: `scripts/trivy_scan.sh`.
+
+### 15.2 Exceptions
+
+- A finding is fixed (upgrade, override, replace the base image) before it is excepted.
+- An exception lives only in `security/exceptions.toml` and has an id, scanner, justification, owner and
+  expiry date no more than 90 days away; secret exceptions are limited to file paths. Nothing else
+  (inline ignores, `.trivyignore`, `--ignore-vuln` in a workflow) may carry an exception.
+- Job "Security exceptions" (`scripts/security_gate.py check`) and every scanner step fail when an entry
+  is expired or incomplete. Renewal is a reviewed pull request that restates the justification.
+- Active exceptions: two. Trivy rule `gcp-service-account` under `site-packages/anthropic/**`, a false
+  positive on SDK docstring text (expires 2027-02-12). Trivy `CVE-2026-38754` (Alpine busybox in the frontend
+  image): the advisory names a fixed package (r33) that the Alpine 3.24 repository has not published, so it
+  cannot be installed yet (expires 2027-01-15; the next image build picks it up).
+
+### 15.3 Hygiene
+
+Reports and SBOMs are uploaded from an explicit file list (never environment files, the exported image
+or the Trivy cache); Trivy runs from a digest-pinned container with telemetry off; the Gitleaks binary is
+checksum-verified; scanners receive no secrets. Dependency advisories can appear without a code change,
+so an unrelated pull request can start failing the audits: fix forward or add an expiring exception.
+Required checks: `Gitleaks` is required today; `Security result` (aggregates every job in `security.yml`)
+should be added to the branch ruleset by the owner (SHOP-080).
 
 ## 16. Docker and Kubernetes Security
 
@@ -786,10 +889,10 @@ an expiry date in the pull request.
 
 | Area | Control | Milestone |
 |---|---|---|
-| Images | Multi-stage builds, minimal pinned bases, non-root user, no secrets in layers, `.dockerignore`, health checks | Basic M1 (SHOP-122), hardened M7 (SHOP-075) |
+| Images | Multi-stage builds, bases pinned by tag and digest, non-root user, no secrets in layers, `.dockerignore`, health checks, no package managers, compilers, tests or dev dependencies in runtime images, bytecode compiled at build time (`uv sync --locked --no-dev`, `npm ci`). Implemented in SHOP-075 (verification: `docs/evaluations/images-2026-12.md`); image scanning in CI is SHOP-079 | Basic M1 (SHOP-122), hardened M7 (SHOP-075, implemented) |
 | Compose | Ports bound to `127.0.0.1`; configuration from `.env`; named volumes; each container receives only the database credentials it needs (frontend none; backend the application role; `migrate` the migration role; PostgreSQL the bootstrap values), checked by `scripts/tests/test_compose_credentials.py`. Implemented for PostgreSQL in SHOP-022 | M1–M5 |
-| Database roles | Separate migration role (schema owner, no superuser) and application role (data privileges only); test and performance databases separate from development data; statement timeout on application connections ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)). Implemented in SHOP-022 and SHOP-023 | M2 |
-| Runtime | Read-only root filesystem where practical; dropped capabilities; no privileged containers (NFR-SEC-018) | M7 |
+| Database roles | Separate migration role (schema owner, no superuser), application role (data privileges only) and a SELECT-only MCP reader role on the catalog relations (SHOP-082, section 7.7); test and performance databases separate from development data; statement timeout on application connections ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)). Implemented in SHOP-022 and SHOP-023 | M2 |
+| Runtime | `read_only: true` with tmpfs for `/tmp` and the Next.js cache, `cap_drop: [ALL]`, `no-new-privileges`, no privileged containers, `init: true` and graceful SIGTERM shutdown for the backend, worker and frontend; PostgreSQL keeps only the capabilities its entrypoint needs (NFR-SEC-018). Implemented in SHOP-075 | M7 |
 | Kubernetes | Resource requests and limits, probes, `runAsNonRoot`, `allowPrivilegeEscalation: false`, seccomp `RuntimeDefault`, network policies where supported (FR-DEV-019) | M8 |
 | Secrets in Kubernetes | Never committed in plaintext; injected from a secrets mechanism decided in M8 or M10 | M8 |
 | GitOps | Argo CD deploys only from Git; no manual cluster changes (FR-DEV-013) | M8 |
@@ -873,6 +976,20 @@ history requires a force push, which needs explicit owner approval
 | Prompt-injection and tool-authorization suite | AI evaluation | M6 |
 | Secret, dependency and image scans | CI | M1, M7 |
 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications, plus a log leakage scan, recorded here | Whole system | SHOP-082 (Tier 1 release); repeated before any public deployment (NFR-SEC-020) |
+
+**Shared-environment start-up requirements** (`APP_ENV` staging or production; the application
+refuses to start otherwise, naming the variable and never its value): `APP_DEBUG=false`,
+`SESSION_COOKIE_SECURE=true`, HTTPS allowed origins, `POSTGRES_PASSWORD` and `REDIS_PASSWORD`,
+`ADMIN_MFA_REQUIRED=true` with a valid `MFA_ENCRYPTION_KEY`, and `LOG_PSEUDONYM_KEY`. Local,
+development and test keep staff MFA optional.
+
+**SHOP-082 review findings resolved:**
+
+| Finding | Resolution |
+|---|---|
+| M-2 (Medium): staff MFA optional, not forced in shared environments | Start-up validation requires `ADMIN_MFA_REQUIRED=true` and a valid `MFA_ENCRYPTION_KEY` in staging and production (`backend/app/core/settings.py`) |
+| L-3 (Low): `account_ref` was an unsalted truncated SHA-256 of the email | HMAC-SHA256 under `LOG_PSEUDONYM_KEY`, same 12-character length (`backend/app/core/security_events.py`) |
+| L-2 (Low): `claude.yml` and `claude-code-review.yml` used floating action tags | Pinned to full commit SHAs with version comments; the workflow test now covers every workflow |
 
 Security tests follow `.claude/rules/testing.md`; they are never weakened
 or skipped to make a build pass.

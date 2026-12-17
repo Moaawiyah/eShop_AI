@@ -201,7 +201,7 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
   `LOG_FORMAT`, `FEATURE_*`, `POSTGRES_*`, `DATABASE_*`, `REDIS_*`,
   `SESSION_*`, `ADMIN_SESSION_IDLE_TIMEOUT_MINUTES` (default 15, 1 to 240) and
   `ADMIN_SESSION_ABSOLUTE_TIMEOUT_HOURS` (default 8, 1 to 72; both never above the
-  customer limits; SHOP-040), `MFA_ENCRYPTION_KEY`, `REAUTH_WINDOW_MINUTES` (default 10) and `ADMIN_MFA_REQUIRED` (default false; SHOP-047, see below), `RATE_LIMIT_SESSION_WRITE_PER_MINUTE` (SHOP-048), `CART_MAX_QUANTITY_PER_ITEM`, `WISHLIST_MAX_ITEMS`, `SHIPPING_STANDARD_CENTS`, `SHIPPING_EXPRESS_CENTS`, `FREE_SHIPPING_THRESHOLD_CENTS`, `BACKEND_INTERNAL_URL` and `TRUSTED_PROXY_ADDRESSES` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
+  customer limits; SHOP-040), `MFA_ENCRYPTION_KEY`, `REAUTH_WINDOW_MINUTES` (default 10) and `ADMIN_MFA_REQUIRED` (default false locally, must be true in staging and production; SHOP-047, SHOP-082), `LOG_PSEUDONYM_KEY` (keys `account_ref` in security-event logs; required in staging and production, see below), `RATE_LIMIT_SESSION_WRITE_PER_MINUTE` (SHOP-048), `CART_MAX_QUANTITY_PER_ITEM`, `WISHLIST_MAX_ITEMS`, `SHIPPING_STANDARD_CENTS`, `SHIPPING_EXPRESS_CENTS`, `FREE_SHIPPING_THRESHOLD_CENTS`, `BACKEND_INTERNAL_URL` and `TRUSTED_PROXY_ADDRESSES` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
 - Replace placeholder secrets with generated values:
   `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
 - Back-office MFA (SHOP-047) needs an encryption key for the stored TOTP secrets. Generate
@@ -213,9 +213,15 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
   key decrypts), restart, then re-enroll or drop the old key once no stored secret needs
   it; dropping a key that still protects a stored secret makes that user's MFA unusable
   (they need a recovery by an operator, who can delete the `user_mfa` row). A malformed
-  key stops start-up. `ADMIN_MFA_REQUIRED=true` also requires the key. Windows: a password
+  key stops start-up. `ADMIN_MFA_REQUIRED=true` also requires the key; staging and production
+  require both. Windows: a password
   or code check counts for `REAUTH_WINDOW_MINUTES` (default 10) for role grants and
   revokes, account disabling, MFA disabling and recovery-code regeneration.
+- `LOG_PSEUDONYM_KEY` (SHOP-082): the HMAC key behind `account_ref` in security-event logs.
+  Generate it with `openssl rand -hex 32` into your ignored `.env`; required (32+ characters)
+  in staging and production. Unset locally, a random per-process key is used, so references do
+  not correlate across restarts. Rotating the key changes all later references only. It is
+  separate from every other key.
 - Never commit `.env`, paste its contents into issues or prompts, or
   print secrets in logs.
 - Defaults are safe: AI uses the mock provider, external sources and
@@ -280,7 +286,13 @@ outbound and AI calls are denied (fail closed). Callers handle a denial with
 
 External MCP settings (SHOP-073, default off; guide in [mcp/README.md](mcp/README.md)):
 `FEATURE_EXTERNAL_MCP` (false), `MCP_ACCESS_TOKEN` (empty; at least 32 characters when the
-feature is on) and `MCP_EXTERNAL_CALLS_PER_MINUTE` (60, 1 to 600). The client side
+feature is on), `MCP_EXTERNAL_CALLS_PER_MINUTE` (60, 1 to 600) and, since SHOP-082, the dedicated
+SELECT-only database role `MCP_POSTGRES_USER` (`eshop_mcp_reader`) with `MCP_POSTGRES_PASSWORD`
+(no default; the server refuses to start without it). Create the role once per cluster: set
+`MCP_POSTGRES_PASSWORD` in `.env` before the first `docker compose up` (the init script creates the
+role), or on an existing volume run `sql/mcp_role.sql` and, per database, `sql/mcp_access.sql` as the
+superuser, then `alembic downgrade 0022 && alembic upgrade head` to apply the grants (details in
+[mcp/README.md](mcp/README.md)). CI creates the role with the same SQL files. The client side
 `ESHOP_MCP_CLIENT_TOKEN` is read from the process environment only. Start the server with
 `cd backend && uv run python -m app.mcp_server`.
 
@@ -426,8 +438,12 @@ SHOP-022, SHOP-030).** `compose.yaml`
   the `postgres` user.
 - The frontend build downloads fonts (`next/font/google`), so
   `docker compose build` needs network access.
-- Images are basic (pinned tags, no digest pins, no scanning); production
-  hardening is M7 (SHOP-075).
+- Images are production-hardened since SHOP-075 (digest-pinned bases, bytecode
+  compiled, no package managers, non-root, read-only, distribution security updates
+  applied at build time; see section 7.2). Trivy scanning in CI is SHOP-079.
+- Image tags: `IMAGE_TAG` (default `local`) selects the tag of both images, for
+  example `IMAGE_TAG=m7b docker compose build`, so parallel checkouts and agents
+  do not overwrite each other's `eshop-ai-*:local` images.
 
 ```bash
 docker compose up --build -d   # build and start in the background
@@ -484,6 +500,41 @@ message in Mailpit and follow the link. Other settings: `MAIL_CATCHER_PORT`,
 `RATE_LIMIT_PASSWORD_RESET_ACCOUNT_PER_HOUR` / `..._IP_PER_HOUR`. Public mail
 hosts are refused at start-up. In-app notifications are listed by
 `GET /api/v1/me/notifications` (no frontend list yet).
+
+### 7.2 Production images (SHOP-075)
+
+One backend image serves the API (`python -m app`), the one-shot migration
+(`alembic upgrade head`) and the worker (`python -m app.worker`): Compose only
+changes the command. The frontend is a Next.js `standalone` build.
+
+| Property | Backend (and worker) | Frontend |
+|---|---|---|
+| Bases (tag and digest) | `python:3.13.18-slim-trixie@sha256:168d3a5d...`, `uv:0.11.10@sha256:bca7f695...` (builder only) | `node:26.13.1-alpine@sha256:6bd9ab43...` |
+| Dependencies | `uv sync --locked --no-dev`; bytecode compiled for dependencies and application (hash-based, valid on a read-only file system) | `npm ci` (lockfile-exact); standalone output only |
+| Runtime contents | venv, `app/`, `migrations/`, `alembic.ini`; no pip, uv, compilers, tests or dev dependencies | `server.js`, traced `node_modules`, `.next/static`, `public/`, `server/*.cjs`; no npm, yarn, corepack, tests |
+| User | `10001:10001` | `node` (1000) |
+| Writable paths | `/tmp` (tmpfs) and the media volume (worker only; backend mounts it read-only) | `/tmp` and `/app/.next/cache` (tmpfs) |
+| Health check | `python -c urllib...` against `/health/ready`; the worker uses a stdlib-only heartbeat-file check in `compose.yaml` (the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine) | `node -e fetch(...)` against `/` |
+| Shutdown | `STOPSIGNAL SIGTERM`; uvicorn drains for `SHUTDOWN_TIMEOUT_SECONDS` (20), the worker finishes or releases the current job; Compose `init: true` and `stop_grace_period: 30s` | SIGTERM; `stop_grace_period: 15s` |
+
+- Compose adds `read_only: true`, `cap_drop: [ALL]` and `no-new-privileges` to every
+  application container (PostgreSQL keeps the five capabilities its entrypoint needs).
+- No secret is in any layer: configuration and credentials arrive as environment
+  variables at run time (`.env`, section 6); the build contexts exclude `.env*`, tests
+  and caches (`.dockerignore`).
+- **Target architecture:** `linux/arm64` (Apple Silicon, local) and `linux/amd64` (CI and
+  cloud). Both bases are multi-arch indexes and the digests pin every platform. Both
+  platforms were built for SHOP-075 (arm64 natively, amd64 emulated through Docker Desktop:
+  `docker buildx build --platform linux/amd64 ./backend`). Publishing a multi-arch manifest
+  is part of the CI publishing work (SHOP-080).
+- The base stages run `apt-get upgrade` / `apk upgrade` so the image carries the distribution's
+  security fixes published after the pinned digest; the pin fixes the starting point, not the
+  final package set. Bump the digests regularly (Dependabot) to keep that delta small.
+- **Updating a pin:** `docker buildx imagetools inspect <image>:<tag>` prints the index digest;
+  change tag and digest together (Dependabot's `docker` ecosystem does this).
+- Sizes, build times and the measurement method: `docs/evaluations/images-2026-12.md`.
+- Check an image yourself: `docker history --no-trunc <image>`, and
+  `docker run --rm --entrypoint sh <image> -c 'id; touch /app/x'` (must fail: read-only).
 
 ### 7.1 Planned Local Ports (Approved in SHOP-006)
 
@@ -813,11 +864,13 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Validate Compose file | `docker compose config --quiet` (root; without `.env`: `docker compose --env-file .env.example config --quiet`) | **Available now** |
 | Secret scan (Gitleaks) | `docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --config /repo/.gitleaks.toml --redact` (root; needs Docker; uses `.gitleaks.toml`) | **Available now** once `.gitleaks.toml` is merged |
 | Python dependency audit | See [section 10.2](#102-security-checks) (`backend/`) | **Available now** |
-| npm dependency audit | `npm audit --omit=dev` (`frontend/`) | **Available now** |
+| npm dependency audit | `npm audit --json \| python3 ../scripts/security_gate.py npm-audit` (`frontend/`) | **Available now** |
+| Trivy image and config scans, SBOM | `scripts/trivy_scan.sh image <tar> <out>` / `config <out>` (root; needs Docker; section 10.2) | **Available now** |
 | Start only PostgreSQL | `docker compose up -d postgres` (root; for native backend work and integration tests) | **Available now** |
 | Apply migrations | `uv run alembic upgrade head` (`backend/`; current revision: `uv run alembic current`) | **Available now** |
 | Roll back one migration | `uv run alembic downgrade -1` (`backend/`; local database only) | **Available now** |
 | AI evaluation and prompt-injection suites | `uv run pytest ../tests/ai -m ai_eval` (`backend/`; needs PostgreSQL and Redis; JSON report in `tests/ai/report/` or `$AI_EVAL_REPORT`; see `tests/ai/README.md`) | **Available now** |
+| Search glossary benchmark (SHOP-077) | `PYTHONPATH=. uv run python ../tests/ai/retrieval/bench.py synonyms --out FILE` (`backend/`; throwaway database with the seeded demo catalog; not run in CI; see `tests/ai/retrieval/README.md` and `docs/evaluations/search-synonyms-2026-12.md`) | **Available now** |
 | Integration tests only | `uv run pytest tests/integration` (`backend/`; needs PostgreSQL and Redis running) | **Available now** |
 | Generate performance dataset files | `uv run python -m perf generate --output .perf-data` (`backend/`; see section 8.2) | **Available now** |
 | Load performance dataset | `POSTGRES_DB=eshop_perf uv run python -m perf load` (`backend/`; refuses non-`_perf` databases) | **Available now** |
@@ -876,18 +929,31 @@ python3 -m unittest discover -s scripts/tests
 ### 10.2 Security Checks
 
 ```bash
-# Gitleaks, full history (blocking in CI); needs Docker
+# Gitleaks, current history (blocking in CI); needs Docker. All refs: add --log-opts="--all"
 docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
   git /repo --config /repo/.gitleaks.toml --redact
+# (inside a git worktree, run it from a normal clone or `git clone --mirror`: the worktree's .git is a pointer file)
 
-# pip-audit (report only)
+# pip-audit, runtime and development (blocking: any vulnerability)
 (cd backend && REQ="$(mktemp)" \
-  && uv export --locked --no-dev --no-hashes --format requirements-txt > "$REQ" \
+  && uv export --locked --no-hashes --format requirements-txt > "$REQ" \
   && uvx pip-audit==2.10.1 -r "$REQ" --no-deps --disable-pip; rm -f "$REQ")
 
-# npm audit (report only)
-(cd frontend && npm audit --omit=dev)
+# npm audit (blocking: high and critical; needs python3)
+(cd frontend && npm audit --json | python3 ../scripts/security_gate.py npm-audit)
+
+# Exceptions are valid and unexpired
+python3 scripts/security_gate.py check
+
+# Trivy image scan, SBOM and reports (needs Docker; reports in ./out; exit code 1 = gate failed)
+docker build -t eshop-backend:scan backend && docker save eshop-backend:scan -o /tmp/backend.tar
+scripts/trivy_scan.sh image /tmp/backend.tar out/backend     # HIGH_GATE=report to warn on HIGH
+# Trivy Dockerfile and IaC scan
+scripts/trivy_scan.sh config out/config
 ```
+
+`out/` holds `trivy.json`, `trivy.sarif`, `sbom.cdx.json` and a cache; keep it out of Git. Policy and
+exception rules: [SECURITY.md section 15](SECURITY.md).
 
 Dependabot proposes grouped weekly updates for uv, npm, Docker and GitHub
 Actions (`.github/dependabot.yml`); review them like any other change.

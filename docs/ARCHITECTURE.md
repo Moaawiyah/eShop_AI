@@ -1603,7 +1603,7 @@ the same five tools to a local MCP client over stdio only; no port is opened and
 `ESHOP_MCP_CLIENT_TOKEN` matches it (`hmac.compare_digest`; messages never print a value).
 `runner.py` is the composition root: caller kind `external_mcp` (public scope, never higher),
 the fixed `external_mcp` allow-list (`modules/ai/bootstrap.build_tool_registry(..., assistant)`),
-one read-only database session per call (`default_transaction_read_only=on`), at most 4 concurrent calls, a shared `ToolAuditLog` and `CallRateLimiter`
+one read-only database session per call, opened with the dedicated SELECT-only role `MCP_POSTGRES_USER` (`mcp_url`; SHOP-082: `SELECT` on the catalog relations and the `product_availability` view only, migration 0023, no stock-table access; start-up refuses a missing password or a role equal to the application or migration role) and `default_transaction_read_only=on`, at most 4 concurrent calls, a shared `ToolAuditLog` and `CallRateLimiter`
 (`MCP_EXTERNAL_CALLS_PER_MINUTE`, in-process token bucket, burst of at most 10; typed `rate_limited` error). Audit
 records carry tool, caller kind, outcome and latency, also as `mcp_tool_call` log lines on stderr.
 Guide: [mcp/README.md](mcp/README.md).
@@ -1745,6 +1745,18 @@ flowchart TD
   database, never from model text (FR-AI-004, FR-AI-005).
 - Natural-language search falls back to keyword search when AI is
   disabled or unavailable (FR-AI-002).
+- **Search glossary (SHOP-077, ADR-0023 option (a)).** A deterministic, versioned glossary
+  (`catalog/search_glossary_data.py`: category aliases such as notebook to laptops, term synonyms such
+  as gamepad to controller) serves the catalog keyword search and the assistant. In the catalog
+  search (`ProductListing(expand_synonyms=True)`, `parse_keywords(expand=True)`) each term may match
+  as itself or as a bounded set of synonyms (at most 3 per term, 8 per query); matches of the
+  shopper's own words rank first in their previous order, synonym-only matches follow. Filters
+  (price, availability, brand, rating, attributes, category) stay mandatory and are never widened;
+  facets are computed on the same matched set as the list; a query with no glossary word is
+  byte-identical to before. The assistant reads aliases in `resolve.infer_category`, lets the head
+  noun of the sentence replace an unrelated proposed category (`head_category`, `choose_category`) and
+  treats glossary product types as nouns in the keyword fallback. No embeddings, no external service,
+  no migration. Measurements: `docs/evaluations/search-synonyms-2026-12.md`.
 
 ### 9.3 AI behaviour and limits
 
@@ -1942,7 +1954,7 @@ Design: streaming reports a turn; it does not change it.
 
 | Capability | Introduced | Matured | Status |
 |---|---|---|---|
-| Docker | Basic Dockerfiles, M1 (SHOP-122, implemented) | Production-optimized images, M7 (SHOP-075) | Approved |
+| Docker | Basic Dockerfiles, M1 (SHOP-122, implemented) | Production-optimized, digest-pinned, hardened images, M7 (SHOP-075, implemented) | Approved |
 | Docker Compose | Backend and frontend, M1 (SHOP-122, implemented); PostgreSQL and a migration step, M2 (SHOP-022, implemented); Redis M3; worker M5 (SHOP-052, implemented) | Profiles and full-stack verification, M7 (SHOP-076) | Approved |
 | GitHub Actions | Lint, type checks, tests, M1 | E2E, gates, publishing, M7; Terraform checks, M9; promotion, M10 | Approved |
 | Automated testing | Unit M1; integration M2; E2E (Playwright and axe-core, `tests/e2e/`) locally and in CI from M3 (SHOP-039, ADR-0013) | E2E in CI, coverage gate, performance baseline, M7 | Approved |
@@ -1979,7 +1991,22 @@ Design: streaming reports a turn; it does not change it.
    Images are never rebuilt per environment.
 5. Rollback re-deploys the previous digest (Git revert in GitOps).
 
-### 10.4 Performance Testing (SHOP-081, ADR-0024)
+### 10.4 Container Images (SHOP-075)
+
+| Image | Build | Runtime base | Commands |
+|---|---|---|---|
+| `eshop-ai-backend` | `uv sync --locked --no-dev`, bytecode compiled in the builder stage | `python:3.13.18-slim-trixie` pinned by digest, no pip | API `python -m app`, migration `alembic upgrade head`, worker `python -m app.worker` (one image, three commands) |
+| `eshop-ai-frontend` | `npm ci`, `next build` (`output: "standalone"`) | `node:26.13.1-alpine` pinned by digest, no npm | `node --require ./server/trusted-proxy.cjs server.js` |
+
+All three application containers run non-root with a read-only root file system, `/tmp`
+(and for the frontend `/app/.next/cache`) as tmpfs, all capabilities dropped and
+`no-new-privileges`; they receive configuration only through environment variables at run
+time. Base images are multi-arch (`linux/arm64`, `linux/amd64`) and pinned by index digest,
+so the same Dockerfile gives the same base on a Mac and on CI. A separate worker image is
+not justified: it would duplicate the dependency layer and add a second artifact to scan,
+sign and promote (section 10.3). Evidence: `docs/evaluations/images-2026-12.md`.
+
+### 10.5 Performance Testing (SHOP-081, ADR-0024)
 
 The baseline measures the PRD 14.1 reference environment PE-1 locally: the full Compose stack
 (production images, `APP_DEBUG=false`, `INFO` logging) with the container limits backend 2 vCPU /

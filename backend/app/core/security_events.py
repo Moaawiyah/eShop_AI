@@ -8,15 +8,31 @@ raw email addresses. Use `account_ref` for an account identifier.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
+import secrets
+
+from app.core.settings import get_settings
 
 security_logger = logging.getLogger("app.security")
 REF_LENGTH = 12
 
 
+# Used when LOG_PSEUDONYM_KEY is unset (local and test only): refs then differ per process.
+_PROCESS_KEY = secrets.token_bytes(32)
+
+
 def account_ref(normalized_email: str) -> str:
-    """Short, non-reversible-at-a-glance reference for correlating events of one account."""
-    return hashlib.sha256(normalized_email.encode()).hexdigest()[:REF_LENGTH]
+    """Keyed (HMAC-SHA256) short reference for correlating events of one account.
+
+    Without the server-side key a log reader cannot confirm a guessed email address.
+    """
+    configured = get_settings().log_pseudonym_key.get_secret_value()
+    return pseudonym(normalized_email, configured.encode() if configured else _PROCESS_KEY)
+
+
+def pseudonym(value: str, key: bytes) -> str:
+    return hmac.new(key, value.encode(), hashlib.sha256).hexdigest()[:REF_LENGTH]
 
 
 def security_event(
