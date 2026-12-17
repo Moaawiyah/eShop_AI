@@ -951,7 +951,30 @@ Actions (`.github/dependabot.yml`); review them like any other change.
 - Timeouts keep typical durations at or below about 60% of the limit: lint and types 10 minutes, each test
   shard 12, coverage 8, Frontend 10, End-to-end 20. The CI target for the backend is under 8 minutes of
   wall-clock time; dependency caches are used for uv, npm and mypy.
+- SHOP-082 adds a `Log leakage scan (AC-036)` step to each backend shard, `AI evaluation suites` and
+  `End-to-end`: it runs after failed tests too (never when cancelled), fails on any finding, and uploads the
+  scanned logs only when clean (the masked report always); see section 10.3.1.
 - Reproduce a failure locally with the matching command in section 10.1.
+
+### 10.3.1 Log leakage scan (SHOP-082, AC-036)
+
+CI scans the logs of every backend shard, the AI suites and the end-to-end stack for secrets
+(docs/SECURITY.md section 14). To run it locally (from `backend/`, with PostgreSQL and Redis configured as
+in section 10.1; the scan directory and secrets file are outside the repository and the secrets file
+holds real test values, so keep it private and delete it yourself when done):
+
+```bash
+export LOG_LEAK_SCAN_DIR=/tmp/leak/logs LOG_LEAK_SECRETS_FILE=/tmp/leak/secrets.txt
+uv run pytest tests            # or ../tests/ai -m ai_eval; the capture also covers tests/ai
+python3 ../scripts/log_leak_scan.py --secrets-file "$LOG_LEAK_SECRETS_FILE" --report /tmp/leak/report.json "$LOG_LEAK_SCAN_DIR"
+# optional: scripts/ci_log_leak_scan.sh <logs> <secrets> <report> also runs the pinned Gitleaks (Linux x64)
+```
+
+For the end-to-end stack, `export E2E_SECRETS_FILE=/tmp/leak/e2e-secrets.txt` before `npm test` in
+`tests/e2e/`, then save each service's `docker compose logs --no-color --no-log-prefix <service>` into a
+directory and scan it with `--secrets-file "$E2E_SECRETS_FILE"` as above. The exit status is 1 on any
+finding; output shows file, line, detector and match length, never the secret. Unit tests:
+`python3 -m unittest discover -s scripts/tests`.
 
 ### 10.4 End-to-End and Accessibility Tests (SHOP-039, SHOP-046, ADR-0013)
 
