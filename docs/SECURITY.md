@@ -91,7 +91,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-11 | Personal data or secrets sent to an LLM | TB-5 | Medium | High | No personal data in prompts; redaction for DevOps AI | LLM port and Anthropic adapter implemented (SHOP-065, adapter disabled by default): the key is a `SecretStr` passed explicitly (never read from the SDK environment fallbacks), never in logs, reprs or errors (redaction test), the adapter refuses to start when `ANTHROPIC_CUSTOM_HEADERS` is set, the SDK logger is pinned to WARNING because it logs request bodies at DEBUG, `base_url` is a constant on an SSRF-guarded transport with a response cap, and no tools, tool choice or prefill are ever sent; assistant input is redacted (emails, phone and card-like numbers; card-like input refused and never stored) before the model or the store sees it, prompts carry no account-derived identity, session, cart or order data and are never logged (free-text names or addresses a shopper types into a message are not detected by the redaction, which covers emails, phone and card-like numbers), conversations are Redis-only with idle and absolute TTLs, bound to the session, erased on sign-out and when a guest session is replaced at sign-in, while other session revocations expire by TTL (SHOP-067); DevOps AI redaction M11 |
 | T-12 | AI cost abuse | TB-5 | Medium | Medium | Gatekeeper budgets, per-session limits, mock default | Outbound quotas, spending and concurrency limits and AI token budgets enforced, fail closed, denials logged as `gatekeeper_denied` events (SHOP-054); the LLM wrapper (SHOP-065) reserves tokens and cents atomically before every provider call and fails closed (charges reported usage or the reserved estimate once a request may have been billed; releases only calls that never reached the provider), concurrency-tested. Assistant (SHOP-067): per-session, per-client-IP (trusted-proxy-aware, so rotating guest sessions does not reset it) and global per-minute message limits answer 429 with `Retry-After`; the Gatekeeper token budget is keyed by the real session (hashed user ID when signed in, else hashed session ID), so guests behind one address do not share it, plus a per-address hourly token budget (`AI_TOKENS_PER_IP_PER_HOUR`, IPv6 /64) reserved atomically with the session and day budgets, so rotating sessions never buys more than that cap; the per-IP request limit bounds it further; a Gatekeeper denial degrades to the keyword fallback; with Redis failing, message limits and stream slots fail open to the keyword fallback (no LLM call, at most one catalog search) while the Gatekeeper fails closed; a response that reports zero input or output tokens is settled to the reserved estimate, never refunded (SHOP-067 security review). Known trade-offs: the token budget is per real session (user ID when signed in), keys expire after 24 hours, and session rotation is bounded by the per-IP request limit times the bounded turn cost and the global daily budget; budget keys are unsalted SHA-256 hashes (no dedicated secret exists, follow-up `AI_KEY_SALT`); conversations of sessions revoked elsewhere expire by TTL; DELETE of a conversation is rate limited and answers 503 (not 404) when the store is down |
 | T-13 | Secret committed to Git | Repository | Medium | High | `.gitignore`, Gitleaks in CI, review | Implemented (`.gitignore`; Gitleaks, SHOP-018) |
-| T-14 | Vulnerable or malicious dependency | CI | Medium | High | Lockfiles, Dependabot, pip-audit, npm audit, pinned actions | Implemented (SHOP-018, Dependabot, reporting audits) |
+| T-14 | Vulnerable or malicious dependency | CI | Medium | High | Lockfiles, Dependabot, pip-audit, npm audit, pinned actions | Implemented (SHOP-018, SHOP-079: Dependabot, blocking audits) |
 | T-15 | Vulnerable container base image | TB-6 | Medium | Medium | Minimal pinned bases, Trivy | Planned, SHOP-075, SHOP-079 |
 | T-16 | Over-privileged cloud credentials | TB-6 | Low | High | OIDC, least-privilege roles, no long-lived keys | Deferred, SHOP-094 |
 | T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Implemented (SHOP-041): database privileges and trigger, same-transaction writes |
@@ -658,7 +658,7 @@ Implementation notes (SHOP-033):
 
 ### 11.1 AI threat summary and status
 
-Status of the AI threats at M6 implementation completion (awaiting owner acceptance). All
+Status of the AI threats at M6 acceptance (2026-12-17, mock provider, local operation). All
 evidence runs on the mock provider; no real provider has been enabled or called.
 
 | Threat | Mitigation | Status |
@@ -672,7 +672,7 @@ evidence runs on the mock provider; no real provider has been enabled or called.
 | Denial of service through the assistant (T-18) | Message, tool-call, timeout, turn-deadline, rate and stream-concurrency limits; stream lifetime | Implemented (SHOP-067, SHOP-071) |
 | Streaming as a bypass or leak | Validate-then-stream, same admission and budgets as the plain route; see the table in section 11 | Implemented (SHOP-071) |
 | External MCP client misuse (T-10) | Off by default, development only, stdio only, token launch gate, public scope, fixed allow-list, rate limit | Implemented (SHOP-073) |
-| Semantic retrieval and embeddings | No embeddings or vector store are used | Deferred (ADR-0023, Proposed) |
+| Semantic retrieval and embeddings | No embeddings or vector store are used | Deferred (ADR-0023, Accepted: defer) |
 | Real LLM provider call | Adapter disabled by default; needs flag, key, Gatekeeper policy and budgets above 0; never called in tests or CI | Disabled by default; real-provider evaluation not done (SHOP-074) |
 
 ### 11.2 Data privacy rules for AI
@@ -694,12 +694,12 @@ evidence runs on the mock provider; no real provider has been enabled or called.
 
 - Budget keys (session, address, day) are plain SHA-256 hashes, not HMACs; an address could be
   recovered from a leaked Redis key only by brute force over the address space. Follow-up
-  `AI_KEY_SALT` is an owner decision.
+  `AI_KEY_SALT` (HMAC keys) is approved for M7 Batch A.
 - Guests behind one NAT share the per-address token budget and request allowance (the cost of
   closing the session-rotation bypass).
 - Fail-closed accounting: a provider call already sent when a client disconnects, a timeout or a
   cancellation is charged its reserved estimate. ADR-0022 section 5 says the reservation is
-  "released"; the owner is to amend the ADR.
+  "released"; the owner accepted the ADR-0022 amendment on 2026-12-17 (subject to the M7 Batch A hardening).
 - The grounding checks are strict string rules; a harmless sentence may be replaced by the
   template, and the mock provider cannot show how a real model behaves. Real-provider injection
   resistance and first-token latency (NFR-PERF-008) are unmeasured (SHOP-074 needs paid approval).
@@ -812,15 +812,50 @@ secrets with a cryptographically secure generator, for example
 |---|---|---|
 | Lockfiles committed (`uv.lock`, `package-lock.json`); CI uses frozen installs (`uv sync --locked`, `npm ci`) | Backend, frontend | Planned, SHOP-010, SHOP-014 |
 | Dependency justification (purpose, maintenance, license, alternatives) | Every new dependency | Rule in force (`.claude/rules/security.md`) |
-| **Gitleaks** secret scanning on pull requests; full-history scan | Repository | Implemented (SHOP-018): `.github/workflows/security.yml` job "Gitleaks" scans full history, blocking, config `.gitleaks.toml`; scheduled and extended history scan SHOP-079 |
+| **Gitleaks** secret scanning | Repository | Implemented (SHOP-018, SHOP-079): job "Gitleaks" (required check) scans the full checked-out history on every pull request, blocking, config `.gitleaks.toml`; job "Gitleaks (all refs)" scans every branch and tag (`--log-opts=--all`) on push to `main`, weekly and on manual runs. `--redact` everywhere, so findings never print the secret |
 | **Dependabot** version and security updates (pip/uv, npm, GitHub Actions, Docker) | Repository | Implemented (SHOP-018): `.github/dependabot.yml` (uv, npm, Docker, GitHub Actions; weekly, minor+patch grouped) |
-| **pip-audit** against the locked backend dependencies | Backend | Implemented (SHOP-018) as reporting in `security.yml` ("pip-audit (report)"); blocking in M7 |
-| **npm audit** against the lockfile | Frontend | Implemented (SHOP-018) as reporting in `security.yml` ("npm audit (report)"); blocking in M7 |
-| **Trivy** image, filesystem and IaC scanning; fails on unresolved critical findings; SBOM generation | Images, Terraform, Helm | Planned, SHOP-079 (FR-DEV-007) |
-| Third-party GitHub Actions pinned to full commit SHAs; least-privilege `permissions:` | CI | Planned, SHOP-017 |
+| **pip-audit** against the locked backend dependencies (runtime and development) | Backend | Implemented (SHOP-079), blocking: any known vulnerability fails the job unless an active exception exists |
+| **npm audit** against the lockfile (runtime and development) | Frontend | Implemented (SHOP-079), blocking: `high` and `critical` fail the job unless an active exception exists; `moderate` and `low` are reported |
+| **Trivy** configuration scan of Dockerfiles and, as they appear, Helm and Terraform | Repository | Implemented (SHOP-079), blocking on HIGH and CRITICAL. Terraform and Helm do not exist yet; Terraform scanning arrives with SHOP-095 |
+| **Trivy** image scan of the backend and frontend images built in CI | Images | Implemented (SHOP-079): CRITICAL vulnerabilities and any secret block; HIGH with a fix blocks once the HIGH gate is `enforce` (see below) |
+| **SBOM** (CycloneDX JSON) per scanned image | Images | Implemented (SHOP-079): artifact `image-security-<name>` (`sbom.cdx.json`); attached to releases by SHOP-080 and SHOP-083 through the reusable workflow `.github/workflows/image-security.yml` |
+| Third-party GitHub Actions pinned to full commit SHAs; least-privilege `permissions:` | CI | Implemented for `ci.yml`, `security.yml` and `image-security.yml` (checked by `scripts/tests/test_security_workflows.py`) |
 
-Exceptions to a blocking finding require a documented justification with
-an expiry date in the pull request.
+### 15.1 Severity thresholds
+
+| Scanner | Fails the job | Reported only |
+|---|---|---|
+| Gitleaks | Any finding (history and pull requests) | none |
+| pip-audit | Any known vulnerability | none |
+| npm audit | `high`, `critical` | `moderate`, `low` |
+| Trivy image | Any `CRITICAL` vulnerability (fixed or not); any secret of `CRITICAL` severity; `HIGH` vulnerabilities and secrets **that have a fix** (`--ignore-unfixed` applies only to this HIGH gate) | `HIGH` without a fix, `MEDIUM`, `LOW`, `UNKNOWN` (full list in `trivy.json` and the SARIF) |
+| Trivy config | `HIGH`, `CRITICAL` misconfigurations | `MEDIUM`, `LOW` |
+
+Rationale: an unfixed HIGH cannot be acted on besides waiting or replacing the base image, so it is
+tracked, not blocking; a CRITICAL is never silently accepted. The HIGH image gate runs in `report`
+mode until SHOP-075 (hardened images) merges, because the current basic images carry fixable HIGH
+findings in their base layers; flipping `high-gate` to `enforce` in `security.yml` is a one-line
+change. Local reproduction and the exact policy: `scripts/trivy_scan.sh`.
+
+### 15.2 Exceptions
+
+- A finding is fixed (upgrade, override, replace the base image) before it is excepted.
+- An exception lives only in `security/exceptions.toml` and has an id, scanner, justification, owner and
+  expiry date no more than 90 days away; secret exceptions are limited to file paths. Nothing else
+  (inline ignores, `.trivyignore`, `--ignore-vuln` in a workflow) may carry an exception.
+- Job "Security exceptions" (`scripts/security_gate.py check`) and every scanner step fail when an entry
+  is expired or incomplete. Renewal is a reviewed pull request that restates the justification.
+- Active exceptions: one (Trivy rule `gcp-service-account` under `site-packages/anthropic/**`, a false
+  positive on SDK docstring text; expires 2027-02-12).
+
+### 15.3 Hygiene
+
+Reports and SBOMs are uploaded from an explicit file list (never environment files, the exported image
+or the Trivy cache); Trivy runs from a digest-pinned container with telemetry off; the Gitleaks binary is
+checksum-verified; scanners receive no secrets. Dependency advisories can appear without a code change,
+so an unrelated pull request can start failing the audits: fix forward or add an expiring exception.
+Required checks: `Gitleaks` is required today; `Security result` (aggregates every job in `security.yml`)
+should be added to the branch ruleset by the owner (SHOP-080).
 
 ## 16. Docker and Kubernetes Security
 

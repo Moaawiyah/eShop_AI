@@ -10,6 +10,11 @@ const RATE_LIMIT_SPEC = /security-rate-limit\.spec\.ts/;
 // Specs that must also pass on a 360 px touch viewport (NFR-USE-001).
 const MOBILE_SPECS = /(browse|assistant|filters|product|responsive|cart|checkout|orders|account|wishlist|commerce-pages|admin-products|admin-orders|admin-responsive)\.spec\.ts/;
 
+// Real degradation (SHOP-078): runs against `frontend-degraded` (compose profile `degraded`), whose
+// backend refuses every assistant turn on the token cap. Other projects must not run it.
+const FALLBACK_SPEC = /assistant-fallback\.spec\.ts/;
+const fallbackURL = process.env.FALLBACK_BASE_URL ?? "http://127.0.0.1:3100";
+
 const desktopViewport = { width: 1280, height: 800 };
 
 export default defineConfig({
@@ -32,12 +37,17 @@ export default defineConfig({
     {
       name: "desktop",
       use: { ...devices["Desktop Chrome"], viewport: desktopViewport },
-      testIgnore: RATE_LIMIT_SPEC,
+      testIgnore: [RATE_LIMIT_SPEC, FALLBACK_SPEC],
     },
     {
       name: "mobile",
       use: { ...devices["Pixel 5"], viewport: { width: 360, height: 740 } },
       testMatch: MOBILE_SPECS,
+    },
+    {
+      name: "fallback",
+      use: { ...devices["Desktop Chrome"], viewport: desktopViewport, baseURL: fallbackURL },
+      testMatch: FALLBACK_SPEC,
     },
     {
       name: "ratelimit",

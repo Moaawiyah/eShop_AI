@@ -474,6 +474,8 @@ jobs:
       # from .env.example with throwaway random passwords; nothing here is a secret
       # and it never leaves the runner.
       COMPOSE_FILE: ${{ github.workspace }}/compose.yaml:${{ github.workspace }}/tests/e2e/compose.e2e.yaml
+      # Also starts `frontend-degraded` and `backend-degraded` (assistant-fallback spec, SHOP-078).
+      COMPOSE_PROFILES: degraded
       BASE_URL: http://127.0.0.1:3000
       E2E_FRONTEND_ORIGIN: http://127.0.0.1:3000
       CI: "true"
