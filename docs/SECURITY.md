@@ -421,7 +421,7 @@ command writes an audit entry with the actor `system:cli`. Both refuse
 |---|---|
 | Request validation | Pydantic models for every request; unknown fields rejected; length, range and pattern limits; money as non-negative integer cents. |
 | SQL injection | SQLAlchemy Core/ORM with bound parameters only; no SQL assembled from strings; dynamic sorting and filtering from allow-lists. |
-| XSS | React output encoding; no `dangerouslySetInnerHTML` for user or imported content; Content-Security-Policy without `unsafe-inline` scripts where practical (NFR-SEC-008). |
+| XSS | React output encoding; no `dangerouslySetInnerHTML` for user or imported content; nonce-based Content-Security-Policy without `unsafe-inline` scripts (NFR-SEC-008, SHOP-082). |
 | Mass assignment | Separate create, update and response schemas; server-controlled fields (prices in carts, roles, status) never accepted from clients. |
 | File uploads | Maximum 10 MB by default; CSV and JSON only, checked by content; streamed parsing with row limits; files never executed or served back (NFR-SEC-011). |
 | CSV exports | Cells beginning with `=`, `+`, `-`, `@`, tab or carriage return are prefixed to neutralize formula injection (NFR-SEC-012). |
@@ -463,14 +463,32 @@ max-age=31536000; includeSubDomains` is sent only when `APP_ENV` is `staging` or
 `production`. Uvicorn's `server` header is disabled.
 
 **Frontend (Next.js)**: the same static headers (`Referrer-Policy:
-strict-origin-when-cross-origin`) plus a CSP from `src/lib/security/headers.ts`:
-`default-src 'self'`, `script-src 'self' 'unsafe-inline'`, `style-src 'self'
-'unsafe-inline'`, `img-src 'self' data: blob:`, `connect-src 'self'`,
-`frame-ancestors 'none'`, `object-src 'none'`, `base-uri` and `form-action` `'self'`.
-`next dev` additionally allows `'unsafe-eval'` and `ws:`.
-- Known limitation: the CSP is nonce-free because nonces force dynamic rendering of
-  every page, so inline scripts are allowed (`'unsafe-inline'`). A nonce- or
-  hash-based policy is revisited in the M7 OWASP review (SHOP-082).
+strict-origin-when-cross-origin`) from `next.config.ts`, plus a per-request CSP set by
+`src/proxy.ts` from `src/lib/security/headers.ts` (SHOP-082, OWASP review M-1):
+`default-src 'self'`, `script-src 'self' 'nonce-<per-request>' 'strict-dynamic'`
+(no `'unsafe-inline'`, no `'unsafe-eval'`), `style-src 'self' 'unsafe-inline'`,
+`img-src 'self' data: blob:`, `connect-src 'self'`, `frame-ancestors 'none'`,
+`object-src 'none'`, `base-uri` and `form-action` `'self'`. `next dev` additionally
+allows `'unsafe-eval'` and `ws:` (React debugging and HMR); the difference is explicit in
+`contentSecurityPolicy({ dev, nonce })`.
+
+- Decision (SHOP-082): nonce, not hash. The proxy generates a fresh nonce per request;
+  Next.js stamps it on its bootstrap and flight-data inline scripts and chunk tags, and the
+  root layout passes it to the `next-themes` no-flash script. Hashes were rejected: the
+  flight-data scripts differ on every response, and `experimental.sri` only covers external
+  files, so inline scripts would still need `'unsafe-inline'`. The cost is that every route
+  renders per request (the Partial Prerender static shell cannot carry a nonce; the root
+  layout sets `instant = false`). Measured on the local container stack, TTFB and total time of
+  the home, listing, product, sign-in and assistant pages did not change meaningfully
+  (single-digit milliseconds before and after). A CDN could no longer cache the HTML shell; the
+  MVP has no CDN in front of the frontend.
+- Remaining limitation: `style-src 'unsafe-inline'`. Nonces do not cover style attributes, and
+  React `style` props, Radix/shadcn positioning and Next's font and CSS injection set them.
+  Styles cannot execute script; the residual risk is CSS-based data exfiltration. Revisit if
+  those style attributes are removed.
+- Regression tests: `src/lib/security/headers.test.ts` (no script `'unsafe-inline'`) and
+  `tests/e2e/specs/csp.spec.ts` (header, matching nonces on every script tag, no CSP
+  violation, a nonce-less injected script is blocked, no theme flash).
 - HSTS and `upgrade-insecure-requests` are not set by the app (no TLS locally); the
   TLS-terminating edge sets them in a later stage.
 

@@ -14,9 +14,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/:path*",
-        headers: securityHeaders({
-          dev: process.env.NODE_ENV !== "production",
-        }),
+        headers: securityHeaders(),
       },
     ];
   },
