@@ -31,6 +31,11 @@ x-assistant: &assistant
   AI_STREAM_PACING_MS: "300"
   LLM_PROVIDER: mock
 
+# Admin MFA (admin-mfa spec): the Fernet key that seals TOTP secrets. Generate a throwaway one into the
+# env file like the notification key (never stored); empty leaves the MFA endpoints answering 503.
+x-mfa: &mfa
+  MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+
 # The backend settings of this stack, shared by `backend` and the degraded variant below.
 x-backend-e2e: &backend-e2e
   RATE_LIMIT_REGISTRATION_PER_HOUR: "100000"
@@ -43,7 +48,7 @@ x-backend-e2e: &backend-e2e
   # is active only). The source scope above still keeps the demo catalog untouched.
   PRICE_SYNC_PRODUCT_STATUSES: draft,active
   PRICE_SYNC_MANUAL_WINDOW_SECONDS: "60"
-  <<: [*notifications, *assistant]
+  <<: [*notifications, *assistant, *mfa]
   APP_PUBLIC_URL: ${E2E_FRONTEND_ORIGIN:-http://127.0.0.1:3000}
   RATE_LIMIT_PASSWORD_RESET_ACCOUNT_PER_HOUR: "100000"
   RATE_LIMIT_PASSWORD_RESET_IP_PER_HOUR: "100000"
