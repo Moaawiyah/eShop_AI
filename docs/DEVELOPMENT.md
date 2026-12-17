@@ -606,6 +606,16 @@ committed files for personal convenience.
   reachable database they are skipped locally; CI sets
   `REQUIRE_DATABASE_TESTS=1` so they fail instead. CI verifies upgrade,
   downgrade and upgrade again, and that the models match the migrations.
+  Further migration tests prove that rows written before `0022` survive the
+  upgrade with their defaults and constraints and that a second
+  `upgrade head` changes nothing (SHOP-077).
+- Outage tests (`tests/integration/test_database_outage.py`) use a real
+  refused PostgreSQL connection, and a stoppable TCP forwarder to show that
+  requests and readiness recover without restarting the app. Redis outages in
+  integration tests use the shared `redis_down` fixture
+  (`tests/integration/conftest.py`). Tests wait out TTLs through
+  `tests/integration/clock_support.py` (Redis expiry and slot deadlines moved
+  forward) or events and bounded polling, not fixed sleeps.
 - The demo seeder is deterministic (fixed seed) and creates synthetic
   data only; it is safe to re-run on a local database (SHOP-025).
 - Dropping or resetting a shared or cloud database is a destructive

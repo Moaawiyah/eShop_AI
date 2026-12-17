@@ -4,7 +4,6 @@ and a Redis failure in `admit` costs at most one catalog search and no provider 
 from __future__ import annotations
 
 import pytest
-from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import Settings
@@ -13,6 +12,7 @@ from app.modules.ai.fallback import MESSAGE_TRY_AGAIN
 from app.modules.ai.turn import TurnDeps, TurnState
 from tests.integration.assistant_catalog import build_assistant_catalog
 from tests.integration.assistant_support import ask, assistant_app, observe
+from tests.integration.conftest import RedisDown
 
 pytestmark = pytest.mark.anyio
 QUERY = "I need a laptop under $1,500"  # the graph needs two calls: categories and one search
@@ -108,14 +108,14 @@ async def test_a_denied_provider_leaves_the_whole_cap_to_the_fallback(
 
 
 async def test_a_redis_failure_in_admit_costs_one_search_and_no_provider_call(
-    database_settings: Settings, catalog: None, monkeypatch: pytest.MonkeyPatch
+    database_settings: Settings,
+    catalog: None,
+    monkeypatch: pytest.MonkeyPatch,
+    redis_down: RedisDown,
 ) -> None:
-    async def down(*_args: object, **_kwargs: object) -> None:
-        raise RedisConnectionError("down")
-
     async with assistant_app(database_settings) as (app, client, llm):
         metas = observe(app)
-        monkeypatch.setattr(app.state.rate_limiter, "hit", down)
+        monkeypatch.setattr(app.state.rate_limiter, "hit", redis_down)
         body = (await ask(client, "a zzzz qqqq lumora laptop")).json()  # three queries possible
         assert llm.requests == []  # type: ignore[attr-defined]  # no provider call
     assert body["mode"] == "keyword_fallback"
@@ -126,14 +126,14 @@ async def test_a_redis_failure_in_admit_costs_one_search_and_no_provider_call(
 
 
 async def test_a_redis_failure_still_gives_cards_with_one_search(
-    database_settings: Settings, catalog: None, monkeypatch: pytest.MonkeyPatch
+    database_settings: Settings,
+    catalog: None,
+    monkeypatch: pytest.MonkeyPatch,
+    redis_down: RedisDown,
 ) -> None:
-    async def down(*_args: object, **_kwargs: object) -> None:
-        raise RedisConnectionError("down")
-
     async with assistant_app(database_settings) as (app, client, _llm):
         metas = observe(app)
-        monkeypatch.setattr(app.state.rate_limiter, "hit", down)
+        monkeypatch.setattr(app.state.rate_limiter, "hit", redis_down)
         body = (await ask(client, "laptop")).json()
     assert 0 < len(body["products"]) <= 6
     assert metas[-1].tool_calls == 1
