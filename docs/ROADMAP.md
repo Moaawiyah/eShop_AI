@@ -821,18 +821,18 @@ been called in tests or CI. AI behaviour and limits: `docs/ARCHITECTURE.md` sect
   thresholds, quality gates, performance baseline, security review,
   releases. Out: Kubernetes, cloud.
 
-| ID | Task | Track | Priority | Effort | Depends on |
-|---|---|---|---|---|---|
-| SHOP-075 | Production-optimized images for backend, worker and frontend: hardening, minimal bases, non-root, size and build-cache optimization | MVP | Highest | 2.5 | SHOP-069 |
-| SHOP-076 | Full-stack Docker Compose profiles and one-command verification of the complete local stack | MVP | Highest | 2 | SHOP-122 |
-| SHOP-077 | Integration and contract test suite expansion | MVP | High | 3 | SHOP-076 |
-| SHOP-078 | End-to-end tests in CI against the containerized stack | MVP | Highest | 2 | SHOP-076 |
-| SHOP-079 | Security scanning maturity: Trivy image and IaC scans, blocking thresholds, Gitleaks history scan, SBOM | MVP | Highest | 2 | SHOP-122 |
-| SHOP-080 | CI/CD maturity: required checks, branch protection, 80% coverage gate on critical modules, image build and publish from `main`, versioning | MVP | High | 2 | SHOP-078, SHOP-079 |
-| SHOP-081 | Performance baseline on PE-1, Lighthouse CI and accessibility automation | MVP | High | 3 | SHOP-076 |
-| SHOP-082 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications; log leakage scan | MVP | Highest | 2 | SHOP-079 |
-| SHOP-083 | MVP release: version tag, release notes, documentation update | MVP | Highest | 1 | SHOP-080, SHOP-081, SHOP-082 |
-| SHOP-123 | Tier 1 essential portfolio release `v0.1.0-portfolio`: release checklist, notes, demo script, README showcase (added in SHOP-003) | MVP | Highest | 0.5 | SHOP-045, SHOP-069, SHOP-076, SHOP-082 |
+| ID | Task | Track | Priority | Effort | Depends on | Status |
+|---|---|---|---|---|---|---|
+| SHOP-075 | Production-optimized images for backend, worker and frontend: hardening, minimal bases, non-root, size and build-cache optimization | MVP | Highest | 2.5 | SHOP-069 | Done (PR #TBD) |
+| SHOP-076 | Full-stack Docker Compose profiles and one-command verification of the complete local stack | MVP | Highest | 2 | SHOP-122 | Planned |
+| SHOP-077 | Integration and contract test suite expansion | MVP | High | 3 | SHOP-076 | Planned |
+| SHOP-078 | End-to-end tests in CI against the containerized stack | MVP | Highest | 2 | SHOP-076 | Planned |
+| SHOP-079 | Security scanning maturity: Trivy image and IaC scans, blocking thresholds, Gitleaks history scan, SBOM | MVP | Highest | 2 | SHOP-122 | Planned |
+| SHOP-080 | CI/CD maturity: required checks, branch protection, 80% coverage gate on critical modules, image build and publish from `main`, versioning | MVP | High | 2 | SHOP-078, SHOP-079 | Planned |
+| SHOP-081 | Performance baseline on PE-1, Lighthouse CI and accessibility automation | MVP | High | 3 | SHOP-076 | Planned |
+| SHOP-082 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications; log leakage scan | MVP | Highest | 2 | SHOP-079 | Planned |
+| SHOP-083 | MVP release: version tag, release notes, documentation update | MVP | Highest | 1 | SHOP-080, SHOP-081, SHOP-082 | Planned |
+| SHOP-123 | Tier 1 essential portfolio release `v0.1.0-portfolio`: release checklist, notes, demo script, README showcase (added in SHOP-003) | MVP | Highest | 0.5 | SHOP-045, SHOP-069, SHOP-076, SHOP-082 | Planned |
 
 - **Deliverables:** Dockerfiles, Compose profiles, mature workflows,
   performance report, security review, MVP release.

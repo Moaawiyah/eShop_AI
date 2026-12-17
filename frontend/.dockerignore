@@ -8,3 +8,8 @@ npm-debug.log*
 tsconfig.tsbuildinfo
 Dockerfile
 .dockerignore
+**/*.pem
+**/*.key
+credentials.json
+*.tfstate*
+.vscode

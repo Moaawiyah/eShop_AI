@@ -786,10 +786,10 @@ an expiry date in the pull request.
 
 | Area | Control | Milestone |
 |---|---|---|
-| Images | Multi-stage builds, minimal pinned bases, non-root user, no secrets in layers, `.dockerignore`, health checks | Basic M1 (SHOP-122), hardened M7 (SHOP-075) |
+| Images | Multi-stage builds, bases pinned by tag and digest, non-root user, no secrets in layers, `.dockerignore`, health checks, no package managers, compilers, tests or dev dependencies in runtime images, bytecode compiled at build time (`uv sync --locked --no-dev`, `npm ci`). Implemented in SHOP-075 (verification: `docs/evaluations/images-2026-12.md`); image scanning in CI is SHOP-079 | Basic M1 (SHOP-122), hardened M7 (SHOP-075, implemented) |
 | Compose | Ports bound to `127.0.0.1`; configuration from `.env`; named volumes; each container receives only the database credentials it needs (frontend none; backend the application role; `migrate` the migration role; PostgreSQL the bootstrap values), checked by `scripts/tests/test_compose_credentials.py`. Implemented for PostgreSQL in SHOP-022 | M1–M5 |
 | Database roles | Separate migration role (schema owner, no superuser) and application role (data privileges only); test and performance databases separate from development data; statement timeout on application connections ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)). Implemented in SHOP-022 and SHOP-023 | M2 |
-| Runtime | Read-only root filesystem where practical; dropped capabilities; no privileged containers (NFR-SEC-018) | M7 |
+| Runtime | `read_only: true` with tmpfs for `/tmp` and the Next.js cache, `cap_drop: [ALL]`, `no-new-privileges`, no privileged containers, `init: true` and graceful SIGTERM shutdown for the backend, worker and frontend; PostgreSQL keeps only the capabilities its entrypoint needs (NFR-SEC-018). Implemented in SHOP-075 | M7 |
 | Kubernetes | Resource requests and limits, probes, `runAsNonRoot`, `allowPrivilegeEscalation: false`, seccomp `RuntimeDefault`, network policies where supported (FR-DEV-019) | M8 |
 | Secrets in Kubernetes | Never committed in plaintext; injected from a secrets mechanism decided in M8 or M10 | M8 |
 | GitOps | Argo CD deploys only from Git; no manual cluster changes (FR-DEV-013) | M8 |
