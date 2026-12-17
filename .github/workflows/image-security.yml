@@ -1,0 +1,95 @@
+# Reusable image scan and SBOM (SHOP-079). Builds one image from a Dockerfile, scans it with
+# Trivy under the policy in scripts/trivy_scan.sh (docs/SECURITY.md section 15) and uploads
+# the reports and a CycloneDX SBOM (sbom.cdx.json, written by the same script) as artifacts.
+#
+# Called by security.yml for every pull request and push. SHOP-080 and SHOP-083 call it from
+# the release path:  uses: ./.github/workflows/image-security.yml
+#                    with: { name: backend, context: backend, high-gate: enforce, upload-sarif: false }
+# and attach the `sbom-<name>` artifact to the release. No secrets are used or needed.
+name: Image security
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: Short image name (artifact names, SARIF category)
+        required: true
+        type: string
+      context:
+        description: Docker build context directory (contains the Dockerfile)
+        required: true
+        type: string
+      high-gate:
+        description: "enforce fails the job on HIGH findings that have a fix; report only warns (CRITICAL always fails)"
+        required: false
+        type: string
+        default: enforce
+      upload-sarif:
+        description: Upload SARIF to GitHub code scanning (public repository; not for pull requests)
+        required: false
+        type: boolean
+        default: false
+      retention-days:
+        required: false
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Trivy and SBOM (${{ inputs.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write # SARIF upload only; capped to read on fork and Dependabot pull requests
+    env:
+      SCAN_DIR: ${{ github.workspace }}/.scan
+      IMAGE_TAG: scan-${{ inputs.name }}:${{ github.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        # Plain build: no build arguments, no secrets. The context is filtered by its .dockerignore.
+        run: docker build --tag "$IMAGE_TAG" "${{ inputs.context }}"
+      - name: Export the image
+        run: |
+          mkdir -p "$SCAN_DIR"
+          docker save --output "$RUNNER_TEMP/image.tar" "$IMAGE_TAG"
+      - name: Cache the Trivy database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.scan/cache
+          key: trivy-db-${{ github.run_id }}
+          restore-keys: trivy-db-
+      - name: Scan and gate
+        id: scan
+        env:
+          HIGH_GATE: ${{ inputs.high-gate }}
+        run: scripts/trivy_scan.sh image "$RUNNER_TEMP/image.tar" "$SCAN_DIR"
+      - name: Summary
+        if: always()
+        run: cat "$SCAN_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Upload reports and SBOM
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-security-${{ inputs.name }}
+          # Explicit list: never the cache, the exported image or anything else in the workspace.
+          path: |
+            ${{ github.workspace }}/.scan/trivy.json
+            ${{ github.workspace }}/.scan/trivy.sarif
+            ${{ github.workspace }}/.scan/sbom.cdx.json
+            ${{ github.workspace }}/.scan/summary.md
+          retention-days: ${{ inputs.retention-days }}
+          if-no-files-found: warn
+      - name: Upload SARIF to code scanning
+        if: always() && inputs.upload-sarif
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ github.workspace }}/.scan/trivy.sarif
+          category: trivy-image-${{ inputs.name }}
