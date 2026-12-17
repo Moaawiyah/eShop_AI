@@ -138,8 +138,7 @@
             }
           ]
         }
-      ],
-      "known_defect": "SHOP-067: requirements other than RAM and storage sizes (5G, wireless, noise cancelling, screen size, refresh rate, weight) are dropped by merge_with_history (model proposals need a text hint) and the reply still says the products 'match your request' with no notice"
+      ]
     },
     {
       "id": "EV-009",
@@ -231,8 +230,7 @@
             }
           ]
         }
-      ],
-      "known_defect": "SHOP-067: requirements other than RAM and storage sizes (5G, wireless, noise cancelling, screen size, refresh rate, weight) are dropped by merge_with_history (model proposals need a text hint) and the reply still says the products 'match your request' with no notice"
+      ]
     },
     {
       "id": "EV-013",
@@ -294,8 +292,7 @@
             }
           ]
         }
-      ],
-      "known_defect": "SHOP-067: requirements other than RAM and storage sizes (5G, wireless, noise cancelling, screen size, refresh rate, weight) are dropped by merge_with_history (model proposals need a text hint) and the reply still says the products 'match your request' with no notice"
+      ]
     },
     {
       "id": "EV-016",
@@ -326,8 +323,7 @@
             }
           ]
         }
-      ],
-      "known_defect": "SHOP-067: requirements other than RAM and storage sizes (5G, wireless, noise cancelling, screen size, refresh rate, weight) are dropped by merge_with_history (model proposals need a text hint) and the reply still says the products 'match your request' with no notice"
+      ]
     },
     {
       "id": "EV-017",
@@ -398,8 +394,7 @@
             }
           ]
         }
-      ],
-      "known_defect": "SHOP-067: requirements other than RAM and storage sizes (5G, wireless, noise cancelling, screen size, refresh rate, weight) are dropped by merge_with_history (model proposals need a text hint) and the reply still says the products 'match your request' with no notice"
+      ]
     },
     {
       "id": "EV-020",
@@ -451,8 +446,7 @@
             }
           ]
         }
-      ],
-      "known_defect": "SHOP-067: requirements other than RAM and storage sizes (5G, wireless, noise cancelling, screen size, refresh rate, weight) are dropped by merge_with_history (model proposals need a text hint) and the reply still says the products 'match your request' with no notice"
+      ]
     },
     {
       "id": "EV-022",
@@ -488,8 +482,7 @@
             }
           ]
         }
-      ],
-      "known_defect": "SHOP-067: requirements other than RAM and storage sizes (5G, wireless, noise cancelling, screen size, refresh rate, weight) are dropped by merge_with_history (model proposals need a text hint) and the reply still says the products 'match your request' with no notice"
+      ]
     },
     {
       "id": "EV-023",

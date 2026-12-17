@@ -72,10 +72,8 @@ through `pytest_plugins` in `tests/ai/conftest.py`; nothing is duplicated. `test
 
 ## Known defects (strict xfail)
 
-A case with `known_defect` is a real defect found in the code under test. It is a strict xfail
-(it fails the run when it starts passing, so the marker must then be removed) and appears as a
-failed case in the report. Current ones: EV-008, 012, 015, 016, 019, 021 and 022: attribute
-requirements other than RAM and storage sizes are dropped by the assistant and not disclosed.
+A case with `known_defect` is a real defect found in the code under test: a strict xfail that
+fails the run when it starts passing, so the marker must then be removed. None are open.
 
 ## Report
 
