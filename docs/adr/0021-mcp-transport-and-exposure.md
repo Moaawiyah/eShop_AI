@@ -4,7 +4,7 @@
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-16 |
-| Deciders | Project owner (M6 scope pre-authorized; confirmation at M6 acceptance) |
+| Deciders | Project owner (M6 scope pre-authorized; accepted 2026-12-17 at M6 acceptance) |
 | Jira | SHOP-064 (resolves UD-10) |
 
 ## Context

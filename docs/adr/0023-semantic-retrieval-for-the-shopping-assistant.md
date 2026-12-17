@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Status | Proposed |
+| Status | Accepted (decision: defer) |
 | Date | 2026-12-17 |
-| Deciders | Project owner |
+| Deciders | Project owner (accepted 2026-12-17) |
 | Jira | SHOP-072 |
 
 ## Context

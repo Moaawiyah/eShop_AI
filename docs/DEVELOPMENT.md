@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.2 |
 | Jira | SHOP-004; setup and verification commands completed in SHOP-020 |
-| Milestone | M6 — AI Shopping Assistant, MCP Tools, Provider Abstraction and AI Evaluation (implementation complete; awaiting owner acceptance) |
+| Milestone | M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release); M6 accepted 2026-12-17 |
 | Last updated | 2026-12-17 |
 | Related | [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](../CONTRIBUTING.md) |
 

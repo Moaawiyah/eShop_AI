@@ -615,7 +615,7 @@ Implementation notes (SHOP-033):
 
 ### 11.1 AI threat summary and status
 
-Status of the AI threats at M6 implementation completion (awaiting owner acceptance). All
+Status of the AI threats at M6 acceptance (2026-12-17, mock provider, local operation). All
 evidence runs on the mock provider; no real provider has been enabled or called.
 
 | Threat | Mitigation | Status |
@@ -629,7 +629,7 @@ evidence runs on the mock provider; no real provider has been enabled or called.
 | Denial of service through the assistant (T-18) | Message, tool-call, timeout, turn-deadline, rate and stream-concurrency limits; stream lifetime | Implemented (SHOP-067, SHOP-071) |
 | Streaming as a bypass or leak | Validate-then-stream, same admission and budgets as the plain route; see the table in section 11 | Implemented (SHOP-071) |
 | External MCP client misuse (T-10) | Off by default, development only, stdio only, token launch gate, public scope, fixed allow-list, rate limit | Implemented (SHOP-073) |
-| Semantic retrieval and embeddings | No embeddings or vector store are used | Deferred (ADR-0023, Proposed) |
+| Semantic retrieval and embeddings | No embeddings or vector store are used | Deferred (ADR-0023, Accepted: defer) |
 | Real LLM provider call | Adapter disabled by default; needs flag, key, Gatekeeper policy and budgets above 0; never called in tests or CI | Disabled by default; real-provider evaluation not done (SHOP-074) |
 
 ### 11.2 Data privacy rules for AI
@@ -651,12 +651,12 @@ evidence runs on the mock provider; no real provider has been enabled or called.
 
 - Budget keys (session, address, day) are plain SHA-256 hashes, not HMACs; an address could be
   recovered from a leaked Redis key only by brute force over the address space. Follow-up
-  `AI_KEY_SALT` is an owner decision.
+  `AI_KEY_SALT` (HMAC keys) is approved for M7 Batch A.
 - Guests behind one NAT share the per-address token budget and request allowance (the cost of
   closing the session-rotation bypass).
 - Fail-closed accounting: a provider call already sent when a client disconnects, a timeout or a
   cancellation is charged its reserved estimate. ADR-0022 section 5 says the reservation is
-  "released"; the owner is to amend the ADR.
+  "released"; the owner accepted the ADR-0022 amendment on 2026-12-17 (subject to the M7 Batch A hardening).
 - The grounding checks are strict string rules; a harmless sentence may be replaced by the
   template, and the mock provider cannot show how a real model behaves. Real-provider injection
   resistance and first-token latency (NFR-PERF-008) are unmeasured (SHOP-074 needs paid approval).
