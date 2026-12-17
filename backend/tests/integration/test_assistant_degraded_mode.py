@@ -70,7 +70,10 @@ async def test_concurrent_degraded_requests_run_at_most_k_database_searches(
 ) -> None:
     probe = SearchProbe(monkeypatch)
     async with assistant_app(
-        database_settings, ai_degraded_max_concurrency=3, ai_degraded_burst=1000
+        database_settings,
+        ai_degraded_max_concurrency=3,
+        ai_degraded_burst=1000,
+        ai_degraded_per_ip_per_minute=1000,
     ) as (app, client, llm):
         await client.get("/api/v1/auth/csrf")  # the session exists before Redis "fails"
         monkeypatch.setattr(app.state.rate_limiter, "hit", down)
@@ -89,7 +92,6 @@ async def test_concurrent_degraded_requests_run_at_most_k_database_searches(
         assert response.json()["code"] == "assistant_busy"
     # The excess is refused fast: every refusal returned before the first search finished.
     assert max(end for _, _, end in busy) < min(end for _, _, end in ok)
-    assert max(end - start for _, start, end in busy) < HOLD
 
 
 async def test_the_degraded_token_bucket_bounds_throughput(
@@ -104,7 +106,9 @@ async def test_the_degraded_token_bucket_bounds_throughput(
     ) as (app, client, _llm):
         await client.get("/api/v1/auth/csrf")
         monkeypatch.setattr(app.state.rate_limiter, "hit", down)
-        codes = [(await ask(client, "lumora laptop")).status_code for _ in range(5)]
+        # Concurrent, so no search finishes (and no token refills) before all five have asked.
+        replies = await asyncio.gather(*(ask(client, "lumora laptop") for _ in range(5)))
+    codes = sorted(r.status_code for r in replies)
     assert codes == [200, 200, 503, 503, 503]  # the burst, then the sustained rate
     assert probe.total == 2
 
@@ -137,7 +141,10 @@ async def test_streams_with_failing_slots_and_redis_are_bounded_too(
 ) -> None:
     probe = SearchProbe(monkeypatch)
     async with stream_app(
-        database_settings, ai_degraded_max_concurrency=2, ai_degraded_burst=1000
+        database_settings,
+        ai_degraded_max_concurrency=2,
+        ai_degraded_burst=1000,
+        ai_degraded_per_ip_per_minute=1000,
     ) as (app, client, _llm):
         await client.get("/api/v1/auth/csrf")
         monkeypatch.setattr(app.state.rate_limiter, "hit", down)

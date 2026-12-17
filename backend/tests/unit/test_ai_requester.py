@@ -82,3 +82,18 @@ def test_the_hasher_refuses_a_short_secret_and_hides_it_in_repr() -> None:
         KeyHasher(b"short")
     secret = random_key_salt()
     assert secret not in repr(KeyHasher(secret.encode()))
+
+
+def test_the_rate_limit_key_uses_the_same_network_as_the_budget_key() -> None:
+    h = hasher()
+    same_a = Requester.of("s1", "2001:db8:1:2:aaaa::1", None, h)
+    same_b = Requester.of("s2", "2001:db8:1:2:bbbb:cccc:dddd:1", None, h)
+    other = Requester.of("s3", "2001:db8:1:3::1", None, h)
+    assert same_a.rate_ip == same_b.rate_ip  # rotating inside one /64 buys nothing
+    assert same_a.ip_key == same_b.ip_key
+    assert same_a.rate_ip != other.rate_ip  # another /64 is another client
+    assert same_a.ip_key != other.ip_key
+    v4a = Requester.of("s1", "198.51.100.7", None, h)
+    v4b = Requester.of("s2", "198.51.100.8", None, h)
+    assert v4a.rate_ip != v4b.rate_ip  # IPv4: one key per address, as before
+    assert v4a.rate_ip == Requester.of("s9", "198.51.100.7", None, h).rate_ip

@@ -1742,7 +1742,7 @@ flowchart TD
   reset or expired while a turn runs is not resurrected.
 - Degraded mode (Redis down, SHOP-082): `DegradedGuard` (`modules/ai/degraded.py`, one per process in `AssistantComponents`)
   lets at most `AI_DEGRADED_MAX_CONCURRENCY` keyword searches run at once (a semaphore that is never waited on) and spends one
-  token of a bucket (`AI_DEGRADED_RATE_PER_SECOND`, burst `AI_DEGRADED_BURST`) per search; anything above either bound is refused at once with
+  token of a bucket (`AI_DEGRADED_RATE_PER_SECOND`, burst `AI_DEGRADED_BURST`) per search, and gives each client network (IPv6 /64, IPv4 address; at most 10,000 tracked) `AI_DEGRADED_PER_IP_PER_MINUTE` searches a minute in process (`429 rate_limited`, `Retry-After: 30`), because the shared limiters are down; anything above either bound is refused at once with
   `503 assistant_busy` (`Retry-After: 2`; a stream gets its fixed `assistant_error` event). Database load is at most
   workers times the concurrency cap. The flag-off fallback is not affected.
 - Model prose is grounded strictly: outside the shown products' names, brands and allowed spec values
@@ -1825,7 +1825,7 @@ a denial by any budget consumes none of the others; fail closed; denial degrades
 | `AI_TOKENS_PER_TURN` | unset = 3 x `AI_TOKENS_PER_REQUEST` (12,000) | 1 to 1,000,000,000; from `AI_TOKENS_PER_REQUEST` to 6 x it (six provider calls: intent, explanation, regeneration, each with a retry) | Gatekeeper reservation script, per-turn counter (`token_budget_turn`) |
 | `AI_KEY_SALT` | unset (random per-process key in tests and development with the assistant off) | secret; at least 256 bits (64 hex characters, 44 base64 characters); required with the assistant on outside tests and in staging and production | `KeyHasher` (HMAC-SHA256) for every assistant identity key |
 | `AI_PRIVACY_STRICT` | false | boolean; `LLM_PROVIDER=anthropic` requires true | `redact_text` residual signals; the guard node refuses before any model call |
-| `AI_DEGRADED_MAX_CONCURRENCY` / `_RATE_PER_SECOND` / `_BURST` | 4 / 10 / 20 | 1 to 64 / 1 to 1,000 / 1 to 1,000 | `DegradedGuard`, per process (503 `assistant_busy`) |
+| `AI_DEGRADED_MAX_CONCURRENCY` / `_RATE_PER_SECOND` / `_BURST` / `_PER_IP_PER_MINUTE` | 4 / 10 / 20 / 12 | 1 to 64 / 1 to 1,000 / 1 to 1,000 / 1 to 10,000 | `DegradedGuard`, per process (503 `assistant_busy`) |
 
 **Streaming and external MCP**
 

@@ -61,6 +61,7 @@ class AiSettings(BaseSettings):
     ai_degraded_max_concurrency: int = Field(default=4, ge=1, le=64)
     ai_degraded_rate_per_second: int = Field(default=10, ge=1, le=1000)
     ai_degraded_burst: int = Field(default=20, ge=1, le=1000)
+    ai_degraded_per_ip_per_minute: int = Field(default=12, ge=1, le=10_000)
 
     @field_validator("ai_key_salt")
     @classmethod

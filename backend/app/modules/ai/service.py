@@ -215,7 +215,7 @@ class AssistantService:
         )
         try:
             if conversation is None:  # flag off or Redis down: keyword search, nothing stored
-                reply = await self._unstored_reply(admitted, tools)
+                reply = await self._unstored_reply(admitted, tools, who)
                 error_class = admitted.error_class
             else:
                 reply, state, error_class = await self._answer(
@@ -237,7 +237,9 @@ class AssistantService:
         self._observe(admitted, reply, runner, tools, error_class, streamed)
         return reply
 
-    async def _unstored_reply(self, admitted: Admitted, tools: ToolGateway) -> AssistantReply:
+    async def _unstored_reply(
+        self, admitted: Admitted, tools: ToolGateway, who: Requester
+    ) -> AssistantReply:
         """The keyword answer when the assistant is off or Redis is down. Redis down is the
         degraded mode: bounded per process (`DegradedGuard`: refused at once above the
         concurrency or the rate bound, one search at most)."""
@@ -246,7 +248,7 @@ class AssistantService:
             return await self._fallback_reply(
                 admitted.conversation_id, admitted.text.text, reason, tools
             )
-        async with self._components.degraded.search():
+        async with self._components.degraded.search(who.rate_ip):
             return await self._fallback_reply(
                 admitted.conversation_id, admitted.text.text, reason, tools, max_searches=1
             )

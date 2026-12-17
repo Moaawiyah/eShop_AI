@@ -21,7 +21,7 @@ class Clock:
 
 
 async def test_at_most_k_searches_run_at_once_and_the_excess_is_refused_at_once() -> None:
-    guard = DegradedGuard(3, 1000, 1000)
+    guard = DegradedGuard(3, 1000, 1000, per_client_per_minute=1000)
     release = asyncio.Event()
     running = peak = 0
 
@@ -48,7 +48,7 @@ async def test_at_most_k_searches_run_at_once_and_the_excess_is_refused_at_once(
 
 
 async def test_the_slot_is_released_when_the_search_fails_or_is_cancelled() -> None:
-    guard = DegradedGuard(1, 1000, 1000)
+    guard = DegradedGuard(1, 1000, 1000, per_client_per_minute=1000)
     with pytest.raises(RuntimeError):
         async with guard.search():
             raise RuntimeError("catalog down")
@@ -76,7 +76,7 @@ async def test_the_slot_is_released_when_the_search_fails_or_is_cancelled() -> N
 
 async def test_the_token_bucket_bounds_throughput_and_refills_with_time() -> None:
     clock = Clock()
-    guard = DegradedGuard(50, 2, 3, clock)  # 2 per second, burst of 3
+    guard = DegradedGuard(50, 2, 3, clock, per_client_per_minute=1000)  # 2 per second, burst of 3
     for _ in range(3):
         async with guard.search():
             pass

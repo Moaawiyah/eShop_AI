@@ -69,5 +69,6 @@ def build_assistant_components(
             settings.ai_degraded_max_concurrency,
             settings.ai_degraded_rate_per_second,
             settings.ai_degraded_burst,
+            per_client_per_minute=settings.ai_degraded_per_ip_per_minute,
         ),
     )

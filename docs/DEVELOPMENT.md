@@ -298,7 +298,7 @@ provider calls a turn can make) caps the tokens of all provider calls of one tur
 by the Gatekeeper; `AI_KEY_SALT` (secret, at least 32 random bytes) keys every identity-derived assistant key
 in Redis with HMAC-SHA256; `AI_PRIVACY_STRICT` (false; a real provider needs it true) refuses a message that
 still has personal-data signals after redaction before any model call; `AI_DEGRADED_MAX_CONCURRENCY` (4),
-`AI_DEGRADED_RATE_PER_SECOND` (10) and `AI_DEGRADED_BURST` (20) bound the keyword fallback per process while
+`AI_DEGRADED_RATE_PER_SECOND` (10), `AI_DEGRADED_BURST` (20) and `AI_DEGRADED_PER_IP_PER_MINUTE` (12; per client /64 or IPv4 address and process, `429` above it) bound the keyword fallback per process while
 Redis is down (excess: a fast `503 assistant_busy`). Two messages sent at once in one conversation are both kept
 (optimistic `WATCH`/`MULTI` merge); if parallel turns keep colliding the later one gets `409 conversation_busy`
 and the client sends it again. **`AI_KEY_SALT` is required** when `FEATURE_AI_ASSISTANT=true` outside tests and

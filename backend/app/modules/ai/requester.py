@@ -60,5 +60,5 @@ class Requester:
         return cls(
             session_id, client_ip, key, ip_key,
             rate_session=hasher.digest("rate-session", session_id),
-            rate_ip=hasher.digest("rate-ip", client_ip),
+            rate_ip=hasher.digest("rate-ip", _network(client_ip)),
         )  # fmt: skip
