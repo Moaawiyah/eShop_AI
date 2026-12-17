@@ -5832,11 +5832,17 @@
           "404": {
             "description": "Unknown, expired or foreign conversation (problem details)."
           },
+          "409": {
+            "description": "Parallel messages collided; nothing was stored. Send it again."
+          },
           "422": {
             "description": "Empty or too long message (problem details)."
           },
           "429": {
             "description": "Assistant rate limit; see `Retry-After` (problem details)."
+          },
+          "503": {
+            "description": "Conversation store unavailable, or the assistant is busy while degraded (`assistant_busy`); see `Retry-After` (problem details)."
           }
         }
       }

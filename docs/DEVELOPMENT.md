@@ -227,7 +227,7 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
   require both. Windows: a password
   or code check counts for `REAUTH_WINDOW_MINUTES` (default 10) for role grants and
   revokes, account disabling, MFA disabling and recovery-code regeneration.
-- `LOG_PSEUDONYM_KEY` (SHOP-082): the HMAC key behind `account_ref` in security-event logs.
+- `LOG_PSEUDONYM_KEY` (SHOP-082): the HMAC key behind `account_ref` in security-event logs. It and `AI_KEY_SALT` share one strength rule (`app/core/secret_strength.py`): at least 256 bits (64 hex characters or 44 base64 characters), printable ASCII, not repetitive; a weak value stops start-up, in every environment, without echoing it.
   Generate it with `openssl rand -hex 32` into your ignored `.env`; required (32+ characters)
   in staging and production. Unset locally, a random per-process key is used, so references do
   not correlate across restarts. Rotating the key changes all later references only. It is
@@ -314,7 +314,26 @@ AI settings (SHOP-065, ADR-0020; all validated at start-up, defaults are safe): 
 `RATE_LIMIT_ASSISTANT_PER_SESSION_PER_HOUR` (30; the `assistant` rule of `RateRules`),
 `RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR` (120), `AI_TOKENS_PER_IP_PER_HOUR` (100000, at least `AI_TOKENS_PER_REQUEST`), `RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE` (600) and, for the
 conversation store (SHOP-067), `AI_CONVERSATION_IDLE_TTL_SECONDS` (1800) and
-`AI_CONVERSATION_MAX_AGE_SECONDS` (86400, at least the idle value). The assistant endpoint is
+`AI_CONVERSATION_MAX_AGE_SECONDS` (86400, at least the idle value). Hardening (SHOP-082):
+`AI_TOKENS_PER_TURN` (unset = three times `AI_TOKENS_PER_REQUEST`; between one and six times it: the most
+provider calls a turn can make) caps the tokens of all provider calls of one turn together, reserved atomically
+by the Gatekeeper; `AI_KEY_SALT` (secret, at least 32 random bytes) keys every identity-derived assistant key
+in Redis with HMAC-SHA256; `AI_PRIVACY_STRICT` (false; a real provider needs it true) refuses a message that
+still has personal-data signals after redaction before any model call; `AI_DEGRADED_MAX_CONCURRENCY` (4),
+`AI_DEGRADED_RATE_PER_SECOND` (10), `AI_DEGRADED_BURST` (20) and `AI_DEGRADED_PER_IP_PER_MINUTE` (12; per client /64 or IPv4 address and process, `429` above it) bound the keyword fallback per process while
+Redis is down (excess: a fast `503 assistant_busy`). Two messages sent at once in one conversation are both kept
+(optimistic `WATCH`/`MULTI` merge); if parallel turns keep colliding the later one gets `409 conversation_busy`
+and the client sends it again. **`AI_KEY_SALT` is required** when `FEATURE_AI_ASSISTANT=true` outside tests and
+always in staging and production (start-up refuses to run without it); with the assistant off in development an
+unset value falls back to a random per-process key. Generate a local value into your ignored `.env` (never into
+`.env.example`, never into the repository, and do not paste it into a terminal log):
+`python3 -c "import secrets; print(secrets.token_urlsafe(48))"`. Compose passes `.env` to the backend and the worker,
+so one line `AI_KEY_SALT=<value>` is enough for the dev stack; the e2e and CI stacks generate a throwaway value
+at run time (section 10.4). Rotation: replace the value and restart every backend and worker process together; the
+budget, rate-limit and stream counters and the conversations keyed by the old value are no longer found (counters
+reset, open conversations start over; the shopper sees the "conversation expired" notice), and the old keys expire by
+their own TTLs (at most 24 hours). Rotate when the value may have leaked or when someone who knew it leaves; it is
+safe at any time because nothing durable depends on it. The assistant endpoint is
 `/api/v1/assistant/messages`; with `FEATURE_AI_ASSISTANT=false` it answers with the keyword fallback.
 Streaming (SHOP-071): with `FEATURE_AI_ASSISTANT_STREAMING=true` (and the assistant on) the chat uses
 `POST /api/v1/assistant/messages/stream` (server-sent events; 404 `streaming_disabled` when the flag is off).
@@ -1051,7 +1070,30 @@ Actions (`.github/dependabot.yml`); review them like any other change.
 - Timeouts keep typical durations at or below about 60% of the limit: lint and types 10 minutes, each test
   shard 12, coverage 8, Frontend 10, End-to-end 20. The CI target for the backend is under 8 minutes of
   wall-clock time; dependency caches are used for uv, npm and mypy.
+- SHOP-082 adds a `Log leakage scan (AC-036)` step to each backend shard, `AI evaluation suites` and
+  `End-to-end`: it runs after failed tests too (never when cancelled), fails on any finding, and uploads the
+  scanned logs only when clean (the masked report always); see section 10.3.1.
 - Reproduce a failure locally with the matching command in section 10.1.
+
+### 10.3.1 Log leakage scan (SHOP-082, AC-036)
+
+CI scans the logs of every backend shard, the AI suites and the end-to-end stack for secrets
+(docs/SECURITY.md section 14). To run it locally (from `backend/`, with PostgreSQL and Redis configured as
+in section 10.1; the scan directory and secrets file are outside the repository and the secrets file
+holds real test values, so keep it private and delete it yourself when done):
+
+```bash
+export LOG_LEAK_SCAN_DIR=/tmp/leak/logs LOG_LEAK_SECRETS_FILE=/tmp/leak/secrets.txt
+uv run pytest tests            # or ../tests/ai -m ai_eval; the capture also covers tests/ai
+python3 ../scripts/log_leak_scan.py --secrets-file "$LOG_LEAK_SECRETS_FILE" --report /tmp/leak/report.json "$LOG_LEAK_SCAN_DIR"
+# optional: scripts/ci_log_leak_scan.sh <logs> <secrets> <report> also runs the pinned Gitleaks (Linux x64)
+```
+
+For the end-to-end stack, `export E2E_SECRETS_FILE=/tmp/leak/e2e-secrets.txt` before `npm test` in
+`tests/e2e/`, then save each service's `docker compose logs --no-color --no-log-prefix <service>` into a
+directory and scan it with `--secrets-file "$E2E_SECRETS_FILE"` as above. The exit status is 1 on any
+finding; output shows file, line, detector and match length, never the secret. Unit tests:
+`python3 -m unittest discover -s scripts/tests`.
 
 ### 10.4 End-to-End and Accessibility Tests (SHOP-039, SHOP-046, ADR-0013)
 
@@ -1066,6 +1108,7 @@ alone, because exhausting the sign-in limit locks the client address for a minut
 #    needs a throwaway sealing key in the env file the stack starts with (generate one per run, never commit it):
 cp .env.example /tmp/e2e.env   # then set the passwords as in section 7, plus:
 sed -i "s|^NOTIFICATION_ENCRYPTION_KEY=.*|NOTIFICATION_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')|" /tmp/e2e.env
+sed -i "s|^AI_KEY_SALT=.*|AI_KEY_SALT=$(openssl rand -hex 32)|" /tmp/e2e.env   # assistant key HMAC (SHOP-082)
 export COMPOSE_ENV_FILES=/tmp/e2e.env
 docker compose -f compose.yaml -f tests/e2e/compose.e2e.yaml up -d --build --wait
 docker compose -f compose.yaml -f tests/e2e/compose.e2e.yaml run --rm backend python -m app.seed demo

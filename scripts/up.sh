@@ -129,7 +129,11 @@ create_env_file() {
     set_key "$name" "$(rand_hex 24)" "$tmp"
   done
   set_key NOTIFICATION_ENCRYPTION_KEY "$(rand_fernet_key)" "$tmp"
-  set_key AI_KEY_SALT "$(rand_hex 32)" "$tmp"  # 256 bits, required when the assistant is enabled
+  # 256 bits, required when the assistant is enabled; the backend also wants at least 12 distinct characters.
+  local salt
+  salt="$(rand_hex 32)"
+  while [[ "$(printf '%s' "$salt" | fold -w1 | sort -u | wc -l)" -lt 12 ]]; do salt="$(rand_hex 32)"; done
+  set_key AI_KEY_SALT "$salt" "$tmp"
   local port="${FRONTEND_PORT:-3000}"
   # The browser origin must be allowed whether the storefront is opened as 127.0.0.1 or localhost.
   set_key ALLOWED_ORIGINS "http://127.0.0.1:${port},http://localhost:${port}" "$tmp"

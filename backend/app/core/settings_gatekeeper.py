@@ -17,6 +17,9 @@ from pydantic_settings import BaseSettings
 from app.core.settings_integrations import IntegrationSettings
 
 PROVIDER_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
+# Intent, explanation and one regeneration, each with one structured-output retry.
+MAX_PROVIDER_CALLS_PER_TURN = 6
+DEFAULT_TURN_FACTOR = 3
 
 
 class FallbackKind(StrEnum):
@@ -79,6 +82,10 @@ class GatekeeperSettings(IntegrationSettings, BaseSettings):
     # Tokens one client address (an IPv6 /64 counts as one) may spend per hour, whatever its
     # sessions: rotating guest sessions cannot buy more (SHOP-067).
     ai_tokens_per_ip_per_hour: int = Field(default=100_000, ge=1, le=1_000_000_000)
+    # Tokens all provider calls of ONE turn may reserve together (intent, explanation,
+    # regeneration and structured retries; SHOP-082). Unset: AI_TOKENS_PER_REQUEST times
+    # DEFAULT_TURN_FACTOR. At least one request, at most MAX_PROVIDER_CALLS_PER_TURN requests.
+    ai_tokens_per_turn: int | None = Field(default=None, ge=1, le=1_000_000_000)
     ai_budget_fallback: FallbackKind = FallbackKind.DEGRADED_MESSAGE
     # Daily cap for every non-mock provider; 0 (default) denies all real-provider spend and
     # may not exceed AI_TOKENS_PER_DAY (ADR-0020).
@@ -104,6 +111,26 @@ class GatekeeperSettings(IntegrationSettings, BaseSettings):
         if not self.ai_tokens_per_request <= self.ai_tokens_per_session <= self.ai_tokens_per_day:
             raise ValueError("AI token budgets must satisfy request <= session <= day")
         return self
+
+    @model_validator(mode="after")
+    def _turn_budget_fits_the_calls_of_a_turn(self) -> GatekeeperSettings:
+        turn = self.ai_tokens_per_turn
+        if turn is None:
+            return self
+        if turn < self.ai_tokens_per_request:
+            raise ValueError("AI_TOKENS_PER_TURN must be at least AI_TOKENS_PER_REQUEST")
+        if turn > self.ai_tokens_per_request * MAX_PROVIDER_CALLS_PER_TURN:
+            raise ValueError(
+                f"AI_TOKENS_PER_TURN must not exceed AI_TOKENS_PER_REQUEST times "
+                f"{MAX_PROVIDER_CALLS_PER_TURN} (the most provider calls one turn can make)"
+            )
+        return self
+
+    @property
+    def effective_tokens_per_turn(self) -> int:
+        if self.ai_tokens_per_turn is not None:
+            return self.ai_tokens_per_turn
+        return self.ai_tokens_per_request * DEFAULT_TURN_FACTOR
 
     @model_validator(mode="after")
     def _address_budget_fits_a_request(self) -> GatekeeperSettings:

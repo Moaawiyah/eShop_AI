@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import secrets
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -13,12 +14,12 @@ from typing import Any
 import pytest
 from cryptography.fernet import Fernet
 
-from app.core.logging import JsonFormatter
+from app.core.logging import QUIET_CLIENT_LOGGERS, JsonFormatter
 from app.core.settings import SHARED_ENVIRONMENTS, Settings, get_settings
 from app.database.engine import Database
 from app.database.redis import RedisStore
 
-pytest_plugins = ["tests.no_network"]
+pytest_plugins = ["tests.no_network", "tests.log_leak_capture"]
 
 # The local fixture server (SHOP-058) lives in the repository-level `tests/fixture_server/`.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
@@ -150,6 +151,13 @@ SETTING_VARIABLES = (
     "AI_TOKENS_PER_SESSION",
     "AI_TOKENS_PER_DAY",
     "AI_TOKENS_PER_IP_PER_HOUR",
+    "AI_TOKENS_PER_TURN",
+    "AI_KEY_SALT",
+    "AI_PRIVACY_STRICT",
+    "AI_DEGRADED_MAX_CONCURRENCY",
+    "AI_DEGRADED_RATE_PER_SECOND",
+    "AI_DEGRADED_BURST",
+    "AI_DEGRADED_PER_IP_PER_MINUTE",
     "AI_BUDGET_FALLBACK",
     "AI_REAL_PROVIDER_TOKENS_PER_DAY",
     "AI_REAL_PROVIDER_CENTS_PER_DAY",
@@ -180,7 +188,12 @@ SETTING_VARIABLES = (
 
 TEST_ONLY_PASSWORD = "test-only-not-a-secret"  # placeholder, never used to connect
 TEST_ONLY_FERNET_KEY = Fernet.generate_key().decode()  # fresh per test process
-TEST_ONLY_PSEUDONYM_KEY = "test-only-pseudonym-key-0123456789abcdef"  # placeholder, not a secret
+TEST_ONLY_PSEUDONYM_KEY = secrets.token_urlsafe(48)  # fresh per test process, strong
+
+
+def random_key_salt() -> str:
+    """A fresh random `AI_KEY_SALT` (48 random bytes, URL-safe): never a fixed value."""
+    return secrets.token_urlsafe(48)
 
 
 @pytest.fixture(autouse=True)
@@ -228,6 +241,7 @@ def set_shared_environment_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ADMIN_MFA_REQUIRED", "true")
     monkeypatch.setenv("MFA_ENCRYPTION_KEY", TEST_ONLY_FERNET_KEY)
     monkeypatch.setenv("LOG_PSEUDONYM_KEY", TEST_ONLY_PSEUDONYM_KEY)
+    monkeypatch.setenv("AI_KEY_SALT", random_key_salt())
 
 
 @pytest.fixture
@@ -240,6 +254,7 @@ def make_settings() -> Callable[..., Settings]:
             values.setdefault("postgres_password", TEST_ONLY_PASSWORD)
             values.setdefault("redis_password", TEST_ONLY_PASSWORD)
             values.setdefault("session_cookie_secure", True)
+            values.setdefault("ai_key_salt", random_key_salt())
             values.setdefault("admin_mfa_required", True)
             values.setdefault("mfa_encryption_key", TEST_ONLY_FERNET_KEY)
             values.setdefault("log_pseudonym_key", TEST_ONLY_PSEUDONYM_KEY)
@@ -270,7 +285,10 @@ def restore_logging() -> Iterator[None]:
     handlers, level = list(root.handlers), root.level
     names = ("uvicorn", "uvicorn.error", "uvicorn.access")
     saved = {n: (logging.getLogger(n).propagate, logging.getLogger(n).disabled) for n in names}
+    client_levels = {n: logging.getLogger(n).level for n in QUIET_CLIENT_LOGGERS}
     yield
+    for name, client_level in client_levels.items():
+        logging.getLogger(name).setLevel(client_level)
     root.handlers[:] = handlers
     root.setLevel(level)
     for name, (propagate, disabled) in saved.items():

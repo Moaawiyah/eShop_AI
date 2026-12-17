@@ -44,6 +44,8 @@ jobs:
               - 'backend/**'
               - 'tests/ai/**'
               - 'deployment/docker/postgres/**'
+              - 'scripts/log_leak_scan.py'
+              - 'scripts/ci_log_leak_scan.sh'
               - '.github/workflows/ci.yml'
             frontend:
               - 'frontend/**'
@@ -55,6 +57,8 @@ jobs:
               - '.env.example'
               - 'deployment/docker/**'
               - 'tests/e2e/**'
+              - 'scripts/log_leak_scan.py'
+              - 'scripts/ci_log_leak_scan.sh'
               - '.github/workflows/ci.yml'
 
   # The backend suite is split in three jobs so they run in parallel (SHOP-063 closeout):
@@ -205,11 +209,39 @@ jobs:
           psql_in -v mcp_user="$MCP_POSTGRES_USER" -v mcp_password="$MCP_POSTGRES_PASSWORD" -f - < mcp_role.sql
           psql_in -v db="${POSTGRES_DB}_test" -v mcp_user="$MCP_POSTGRES_USER" -f - < mcp_access.sql
       - name: Tests with coverage (${{ matrix.name }})
+        env:
+          # SHOP-082: capture every log line and the secrets seen at run time (backend/tests/log_leak_capture.py).
+          LOG_LEAK_SCAN_DIR: ${{ runner.temp }}/log-scan/${{ matrix.id }}
+          LOG_LEAK_SECRETS_FILE: ${{ runner.temp }}/log-scan-secrets/${{ matrix.id }}.txt
         # shellcheck disable=SC2086 -- word splitting and globbing of the shard paths is intended
         run: >-
           uv run pytest ${{ matrix.args }}
           --durations=15 --junitxml=junit-${{ matrix.id }}.xml
           --cov=app --cov=perf --cov-branch --cov-report=
+      # SHOP-082 (AC-036): log leakage scan. Runs after failed tests too (never when cancelled), in its
+      # own step, so it cannot hide a test failure. Logs are uploaded only when the scan found nothing;
+      # the masked report (no secret values) is always uploaded.
+      - name: Log leakage scan (AC-036)
+        id: log-scan
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/${{ matrix.id }}" "${{ runner.temp }}/log-scan-secrets/${{ matrix.id }}.txt" "${{ runner.temp }}/log-scan-report-${{ matrix.id }}.json"
+      - name: Upload the masked log scan report
+        if: ${{ !cancelled() && steps.log-scan.conclusion != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: log-scan-report-backend-${{ matrix.id }}
+          path: ${{ runner.temp }}/log-scan-report-${{ matrix.id }}.json
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Upload the scanned logs (clean scans only)
+        if: ${{ !cancelled() && steps.log-scan.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: log-scan-logs-backend-${{ matrix.id }}
+          path: ${{ runner.temp }}/log-scan/${{ matrix.id }}
+          retention-days: 3
+          if-no-files-found: ignore
       - name: Upload coverage data and results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -363,7 +395,35 @@ jobs:
           uv run ruff check ../tests/ai
           uv run ruff format --check ../tests/ai
       - name: AI evaluation suites
+        env:
+          # SHOP-082: log capture for the scan below (backend/tests/log_leak_capture.py).
+          LOG_LEAK_SCAN_DIR: ${{ runner.temp }}/log-scan/ai-evals
+          LOG_LEAK_SECRETS_FILE: ${{ runner.temp }}/log-scan-secrets/ai-evals.txt
         run: uv run pytest ../tests/ai -m ai_eval --durations=10
+      # SHOP-082 (AC-036): log leakage scan. Runs after failed tests too (never when cancelled), in its
+      # own step, so it cannot hide a test failure. Logs are uploaded only when the scan found nothing;
+      # the masked report (no secret values) is always uploaded.
+      - name: Log leakage scan (AC-036)
+        id: log-scan
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/ai-evals" "${{ runner.temp }}/log-scan-secrets/ai-evals.txt" "${{ runner.temp }}/log-scan-report-ai-evals.json"
+      - name: Upload the masked log scan report
+        if: ${{ !cancelled() && steps.log-scan.conclusion != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: log-scan-report-ai-evals
+          path: ${{ runner.temp }}/log-scan-report-ai-evals.json
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Upload the scanned logs (clean scans only)
+        if: ${{ !cancelled() && steps.log-scan.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: log-scan-logs-ai-evals
+          path: ${{ runner.temp }}/log-scan/ai-evals
+          retention-days: 3
+          if-no-files-found: ignore
       - name: Upload the AI evaluation report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -499,6 +559,9 @@ jobs:
           # Throwaway Fernet key (32 random bytes, URL-safe base64) that seals reset links in the
           # queue (tests/e2e/compose.e2e.yaml, password-reset spec); generated per run, never stored.
           sed -i "s|^NOTIFICATION_ENCRYPTION_KEY=.*|NOTIFICATION_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')|" "$E2E_ENV_FILE"
+          # Throwaway HMAC secret of the assistant's Redis keys (SHOP-082): 32 random bytes as
+          # hex, generated per run, never stored.
+          sed -i "s|^AI_KEY_SALT=.*|AI_KEY_SALT=$(openssl rand -hex 32)|" "$E2E_ENV_FILE"
       - name: Start the stack
         working-directory: .
         run: docker compose --env-file "$E2E_ENV_FILE" up -d --build --wait --wait-timeout 300
@@ -530,7 +593,45 @@ jobs:
       - name: Type check
         run: npm run typecheck
       - name: Run the suite (Chromium projects)
+        env:
+          # SHOP-082: the suite records the passwords, e-mails, cookies and tokens it uses (support/leak-capture.ts).
+          E2E_SECRETS_FILE: ${{ runner.temp }}/log-scan-secrets/e2e.txt
         run: npm run test:ci
+      # SHOP-082 (AC-036): collect the logs of every service of the stack (PostgreSQL and Redis included;
+      # statement parameters are not logged by default), then scan them. See the backend shards for the rules.
+      - name: Collect the stack logs
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: |
+          mkdir -p "$RUNNER_TEMP/log-scan/e2e"
+          for service in $(docker compose --env-file "$E2E_ENV_FILE" config --services); do
+            docker compose --env-file "$E2E_ENV_FILE" logs --no-color --no-log-prefix "$service" \
+              > "$RUNNER_TEMP/log-scan/e2e/$service.log" 2>&1 || true
+          done
+      # SHOP-082 (AC-036): log leakage scan. Runs after failed tests too (never when cancelled), in its
+      # own step, so it cannot hide a test failure. Logs are uploaded only when the scan found nothing;
+      # the masked report (no secret values) is always uploaded.
+      - name: Log leakage scan (AC-036)
+        id: log-scan
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/e2e" "${{ runner.temp }}/log-scan-secrets/e2e.txt" "${{ runner.temp }}/log-scan-report-e2e.json"
+      - name: Upload the masked log scan report
+        if: ${{ !cancelled() && steps.log-scan.conclusion != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: log-scan-report-e2e
+          path: ${{ runner.temp }}/log-scan-report-e2e.json
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Upload the scanned logs (clean scans only)
+        if: ${{ !cancelled() && steps.log-scan.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: log-scan-logs-e2e
+          path: ${{ runner.temp }}/log-scan/e2e
+          retention-days: 3
+          if-no-files-found: ignore
       - name: Upload report and traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
