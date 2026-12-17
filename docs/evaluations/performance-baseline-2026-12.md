@@ -1,6 +1,6 @@
 # Performance Baseline on PE-1 (SHOP-081)
 
-**Status: PARTIAL.** AC-030 (NFR-PERF-001 to 004) is measured and passes. AC-026, the checkout
+**Status: PROVISIONAL AND PARTIAL.** All numbers below are provisional: they were measured on images built before PR #127 (hardened images) and #133 (nonce CSP, all routes dynamic) merged, on a shared machine that was not idle, and with an interim limits file instead of the Compose perf profile. AC-030 (NFR-PERF-001 to 004) is measured and passes. AC-026, the checkout
 concurrency check, Lighthouse and INP were measured while the shared machine was heavily loaded
 (load average 25 to 35): a "pass" there is conservative, but they are not quiet-machine figures.
 The assistant test (NFR-PERF-007) is NOT VERIFIED. Everything must be re-run on the final `main`

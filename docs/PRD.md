@@ -945,7 +945,7 @@ owner decision before the milestone that depends on it (mapped in
 | UD-09 | **Local decided (ADR-0018, SHOP-051); cloud open (SHOP-093).** Local and cloud object storage for images | Filesystem, S3-compatible local storage, Amazon S3 | Before image import |
 | UD-10 | **Decided (ADR-0021, SHOP-064):** in-process for the assistant; stdio local-only for the public tools; HTTP deferred. MCP transport and external exposure | In-process only; stdio for local clients; HTTP transport with authentication | Before MCP implementation |
 | UD-11 | Repository visibility | Public; private until MVP | Before first push |
-| UD-12 | Load-testing and end-to-end testing tools | To be selected by ADR | Before performance and E2E testing |
+| UD-12 | Load-testing and end-to-end testing tools | Resolved: end-to-end ADR-0013; load testing ADR-0024 (k6, Lighthouse, Playwright with web-vitals) | Before performance and E2E testing |
 | UD-13 | Feature flag implementation | Typed settings only; database-backed flags; OpenFeature-compatible library | Before feature flag implementation |
 | UD-14 | OpenAPI-to-TypeScript generator | To be selected by ADR | Before typed API client implementation |
 | UD-15 | **Decided (ADR-0019, SHOP-057):** Mailpit. Local mail catcher for notifications | To be selected by ADR | Before notification implementation |

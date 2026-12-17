@@ -1258,7 +1258,7 @@ and no stage that costs money starts without explicit approval.
 | UD-14 OpenAPI type generator | M1 | SHOP-015 |
 | UD-07 Search implementation | M2 | SHOP-021 |
 | UD-08 Session store | M3 | SHOP-030 |
-| UD-12 E2E tool (M3), load-testing tool (M7) | M3, M7 | SHOP-030, SHOP-081 |
+| UD-12 E2E tool (M3), load-testing tool (M7); resolved by ADR-0013 and ADR-0024 | M3, M7 | SHOP-030, SHOP-081 |
 | UD-03 Data sources, UD-04 job runner, UD-09 image storage (local) | M5 | SHOP-051 (decided: ADR-0016 to ADR-0018); UD-09 cloud in SHOP-093 |
 | UD-15 Local mail catcher | M5 | SHOP-057 (decided: ADR-0019, Mailpit) |
 | UD-06 LLM providers and budget, UD-10 MCP transport | M6 | SHOP-064 |

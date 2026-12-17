@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Status | Proposed (awaiting project owner acceptance) |
+| Status | Accepted |
 | Date | 2026-12-17 |
-| Deciders | Project owner |
+| Deciders | Project owner (M7 direction: prefer k6), accepted 2026-12-17 |
 | Jira | SHOP-081 |
 
 ## Context
