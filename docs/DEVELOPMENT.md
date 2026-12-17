@@ -438,8 +438,12 @@ SHOP-022, SHOP-030).** `compose.yaml`
   the `postgres` user.
 - The frontend build downloads fonts (`next/font/google`), so
   `docker compose build` needs network access.
-- Images are basic (pinned tags, no digest pins, no scanning); production
-  hardening is M7 (SHOP-075).
+- Images are production-hardened since SHOP-075 (digest-pinned bases, bytecode
+  compiled, no package managers, non-root, read-only, distribution security updates
+  applied at build time; see section 7.2). Trivy scanning in CI is SHOP-079.
+- Image tags: `IMAGE_TAG` (default `local`) selects the tag of both images, for
+  example `IMAGE_TAG=m7b docker compose build`, so parallel checkouts and agents
+  do not overwrite each other's `eshop-ai-*:local` images.
 
 ```bash
 docker compose up --build -d   # build and start in the background
@@ -496,6 +500,41 @@ message in Mailpit and follow the link. Other settings: `MAIL_CATCHER_PORT`,
 `RATE_LIMIT_PASSWORD_RESET_ACCOUNT_PER_HOUR` / `..._IP_PER_HOUR`. Public mail
 hosts are refused at start-up. In-app notifications are listed by
 `GET /api/v1/me/notifications` (no frontend list yet).
+
+### 7.2 Production images (SHOP-075)
+
+One backend image serves the API (`python -m app`), the one-shot migration
+(`alembic upgrade head`) and the worker (`python -m app.worker`): Compose only
+changes the command. The frontend is a Next.js `standalone` build.
+
+| Property | Backend (and worker) | Frontend |
+|---|---|---|
+| Bases (tag and digest) | `python:3.13.18-slim-trixie@sha256:168d3a5d...`, `uv:0.11.10@sha256:bca7f695...` (builder only) | `node:26.13.1-alpine@sha256:6bd9ab43...` |
+| Dependencies | `uv sync --locked --no-dev`; bytecode compiled for dependencies and application (hash-based, valid on a read-only file system) | `npm ci` (lockfile-exact); standalone output only |
+| Runtime contents | venv, `app/`, `migrations/`, `alembic.ini`; no pip, uv, compilers, tests or dev dependencies | `server.js`, traced `node_modules`, `.next/static`, `public/`, `server/*.cjs`; no npm, yarn, corepack, tests |
+| User | `10001:10001` | `node` (1000) |
+| Writable paths | `/tmp` (tmpfs) and the media volume (worker only; backend mounts it read-only) | `/tmp` and `/app/.next/cache` (tmpfs) |
+| Health check | `python -c urllib...` against `/health/ready`; the worker uses a stdlib-only heartbeat-file check in `compose.yaml` (the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine) | `node -e fetch(...)` against `/` |
+| Shutdown | `STOPSIGNAL SIGTERM`; uvicorn drains for `SHUTDOWN_TIMEOUT_SECONDS` (20), the worker finishes or releases the current job; Compose `init: true` and `stop_grace_period: 30s` | SIGTERM; `stop_grace_period: 15s` |
+
+- Compose adds `read_only: true`, `cap_drop: [ALL]` and `no-new-privileges` to every
+  application container (PostgreSQL keeps the five capabilities its entrypoint needs).
+- No secret is in any layer: configuration and credentials arrive as environment
+  variables at run time (`.env`, section 6); the build contexts exclude `.env*`, tests
+  and caches (`.dockerignore`).
+- **Target architecture:** `linux/arm64` (Apple Silicon, local) and `linux/amd64` (CI and
+  cloud). Both bases are multi-arch indexes and the digests pin every platform. Both
+  platforms were built for SHOP-075 (arm64 natively, amd64 emulated through Docker Desktop:
+  `docker buildx build --platform linux/amd64 ./backend`). Publishing a multi-arch manifest
+  is part of the CI publishing work (SHOP-080).
+- The base stages run `apt-get upgrade` / `apk upgrade` so the image carries the distribution's
+  security fixes published after the pinned digest; the pin fixes the starting point, not the
+  final package set. Bump the digests regularly (Dependabot) to keep that delta small.
+- **Updating a pin:** `docker buildx imagetools inspect <image>:<tag>` prints the index digest;
+  change tag and digest together (Dependabot's `docker` ecosystem does this).
+- Sizes, build times and the measurement method: `docs/evaluations/images-2026-12.md`.
+- Check an image yourself: `docker history --no-trunc <image>`, and
+  `docker run --rm --entrypoint sh <image> -c 'id; touch /app/x'` (must fail: read-only).
 
 ### 7.1 Planned Local Ports (Approved in SHOP-006)
 

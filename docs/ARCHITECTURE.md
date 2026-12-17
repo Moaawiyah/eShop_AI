@@ -1954,7 +1954,7 @@ Design: streaming reports a turn; it does not change it.
 
 | Capability | Introduced | Matured | Status |
 |---|---|---|---|
-| Docker | Basic Dockerfiles, M1 (SHOP-122, implemented) | Production-optimized images, M7 (SHOP-075) | Approved |
+| Docker | Basic Dockerfiles, M1 (SHOP-122, implemented) | Production-optimized, digest-pinned, hardened images, M7 (SHOP-075, implemented) | Approved |
 | Docker Compose | Backend and frontend, M1 (SHOP-122, implemented); PostgreSQL and a migration step, M2 (SHOP-022, implemented); Redis M3; worker M5 (SHOP-052, implemented) | Profiles and full-stack verification, M7 (SHOP-076) | Approved |
 | GitHub Actions | Lint, type checks, tests, M1 | E2E, gates, publishing, M7; Terraform checks, M9; promotion, M10 | Approved |
 | Automated testing | Unit M1; integration M2; E2E (Playwright and axe-core, `tests/e2e/`) locally and in CI from M3 (SHOP-039, ADR-0013) | E2E in CI, coverage gate, performance baseline, M7 | Approved |
@@ -1990,6 +1990,21 @@ Design: streaming reports a turn; it does not change it.
 4. Environment differences come only from configuration and secrets.
    Images are never rebuilt per environment.
 5. Rollback re-deploys the previous digest (Git revert in GitOps).
+
+### 10.4 Container Images (SHOP-075)
+
+| Image | Build | Runtime base | Commands |
+|---|---|---|---|
+| `eshop-ai-backend` | `uv sync --locked --no-dev`, bytecode compiled in the builder stage | `python:3.13.18-slim-trixie` pinned by digest, no pip | API `python -m app`, migration `alembic upgrade head`, worker `python -m app.worker` (one image, three commands) |
+| `eshop-ai-frontend` | `npm ci`, `next build` (`output: "standalone"`) | `node:26.13.1-alpine` pinned by digest, no npm | `node --require ./server/trusted-proxy.cjs server.js` |
+
+All three application containers run non-root with a read-only root file system, `/tmp`
+(and for the frontend `/app/.next/cache`) as tmpfs, all capabilities dropped and
+`no-new-privileges`; they receive configuration only through environment variables at run
+time. Base images are multi-arch (`linux/arm64`, `linux/amd64`) and pinned by index digest,
+so the same Dockerfile gives the same base on a Mac and on CI. A separate worker image is
+not justified: it would duplicate the dependency layer and add a second artifact to scan,
+sign and promote (section 10.3). Evidence: `docs/evaluations/images-2026-12.md`.
 
 ## 11. AWS Architecture
 

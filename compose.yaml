@@ -7,7 +7,7 @@
 x-backend-image: &backend-image
   build:
     context: ./backend
-  image: eshop-ai-backend:local
+  image: eshop-ai-backend:${IMAGE_TAG:-local}
   # Non-database settings come from .env. Each service below blanks the
   # database credentials it must not hold (`environment` overrides `env_file`).
   env_file:
@@ -135,6 +135,8 @@ services:
         condition: service_healthy
     restart: "no"
     read_only: true
+    healthcheck:
+      disable: true  # one-shot: the image's HTTP healthcheck does not apply
 
   backend:
     <<: *backend-image
@@ -215,9 +217,22 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-m", "app.worker", "--healthcheck"]
+      # Same rule as `python -m app.worker --healthcheck` (a fresh heartbeat file), without importing
+      # the application: that import took 5 to 8 s on a loaded machine and exceeded the timeout.
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import os, sys, time
+          p = os.environ.get("WORKER_HEARTBEAT_FILE", "/tmp/eshop-worker-heartbeat")
+          a = float(os.environ.get("WORKER_HEALTH_MAX_AGE_SECONDS", "60"))
+          try:
+              sys.exit(0 if time.time() - os.stat(p).st_mtime <= a else 1)
+          except OSError:
+              sys.exit(1)
       interval: 15s
-      timeout: 5s
+      timeout: 10s
       retries: 3
       start_period: 20s
     init: true
@@ -231,7 +246,7 @@ services:
   frontend:
     build:
       context: ./frontend
-    image: eshop-ai-frontend:local
+    image: eshop-ai-frontend:${IMAGE_TAG:-local}
     # No env_file: the frontend receives only the variables it needs, so
     # backend settings and database credentials in .env never reach it.
     environment:
@@ -251,7 +266,9 @@ services:
     restart: unless-stopped
     read_only: true
     tmpfs:
+      # /tmp and the Next.js image/data cache are the only writable paths (SHOP-075).
       - /tmp
+      - /app/.next/cache:uid=1000,gid=1000,mode=0700
     security_opt:
       - no-new-privileges:true
     cap_drop:
