@@ -28,9 +28,18 @@ NOT_ENOUGH_TO_COMPARE = (
 )
 
 
-def recommendation_text(count: int, *, budget: bool, attributes: bool) -> str:
+def recommendation_text(
+    count: int, *, budget: bool, attributes: bool, partial: bool = False
+) -> str:
     noun = "product" if count == 1 else "products"
     verb = "fits" if count == 1 else "fit"
+    if partial:  # some requirement could not be applied: never claim a full match
+        return (
+            f"I found {count} {noun} that {verb} the requirements I could apply"
+            f"{' and your budget' if budget else ''}. "
+            "Check the note below for what I could not apply. "
+            "They are ranked by rating and availability."
+        )
     extras = (" within your budget" if budget else "") + (
         " and your requirements" if attributes else ""
     )

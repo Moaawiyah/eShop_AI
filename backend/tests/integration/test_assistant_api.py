@@ -112,7 +112,7 @@ async def test_explicit_attribute_requirements_are_mandatory(
     assert {p["slug"] for p in body["products"]} == {"vexel-strider", "lumora-pro"}
     assert none["mode"] == "no_match"
     assert moot["notice"]
-    assert "does not apply" in moot["notice"]
+    assert "could not apply" in moot["notice"]
     assert {p["slug"] for p in moot["products"]} <= {"vexel-buds", "lumora-pods"}
 
 

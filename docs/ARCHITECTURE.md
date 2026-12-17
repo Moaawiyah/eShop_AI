@@ -1681,6 +1681,15 @@ flowchart TD
   action (place an order, check out, add to cart, pay, use a saved card, cancel or return an order);
   the assistant performs no actions. Budgets exclude amounts followed by a physical unit ("under 1.3 kg")
   and prefer currency-marked amounts attached to a budget word.
+- Requirements (`requirements.py`): the model may propose attribute filters, but a filter is applied
+  only when the shopper's words support it, derived from the category's own attribute schema: a boolean
+  by its name or a synonym ("5G", "wireless", "noise cancelling"), a number by a typed value with a
+  compatible unit ("27 inch", "144 Hz", "1.3 kg", "3 lb"). Constraints stated in the text are applied even
+  when the model proposed nothing; a unit shared by several attributes (GB) is left to the explicit RAM
+  and storage phrasings. Attributes the catalog cannot filter are checked on the specs of the best
+  twelve candidates (at most three comparison calls, inside the tool-call cap). Anything that cannot be
+  applied is named in a fixed `notice` ("I could not apply these requirements: ...") and the summary
+  stops claiming a full match.
 - Token budgets: the Gatekeeper reserves, atomically in one script, the request, the session, the
   per-address hourly and the daily token budgets (`AI_TOKENS_PER_REQUEST`, `_PER_SESSION`,
   `_PER_IP_PER_HOUR` default 100,000, `_PER_DAY`); a denial by any budget consumes none of the others.

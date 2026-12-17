@@ -38,11 +38,9 @@ def merge_with_history(
         exclude = [s.slug for s in conversation.shown]
     inherited = previous.attributes if refinement and previous else []
     hints = resolve.attribute_hints(text)
-    supported = {a.key for a in (*inherited, *hints)}  # the shopper said it, or it was said before
-    proposed = [a for a in intent.attributes if a.key in supported]
     attributes = resolve.merge_attributes(
-        inherited, proposed, hints, resolve.raise_minimum(text, inherited)
-    )
+        inherited, hints, resolve.raise_minimum(text, inherited)
+    )  # trusted; the model's proposals are checked against the category schema in `search`
     brands = resolve.brands_in_text(intent.brands, text) or (
         previous.brands if refinement and previous else []
     )
@@ -54,6 +52,7 @@ def merge_with_history(
         "budget_cents": budget,
         "brands": brands,
         "attributes": attributes,
+        "proposed_attributes": list(intent.attributes),
         "exclude": exclude,
         "prefer_low_price": resolve.wants_cheaper(text),
     }
