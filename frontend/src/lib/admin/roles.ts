@@ -24,7 +24,7 @@ export const ROLES: readonly RoleInfo[] = [
     value: "devops_operator",
     label: "DevOps Operator",
     description:
-      "Operational dashboards and the DevOps assistant (future milestones). No customer, order, catalog, audit or role access.",
+      "Read-only view of background jobs and import history, plus operational dashboards and the DevOps assistant (future milestones). Cannot retry, discard or change anything. No customer, order, catalog, audit or role access.",
   },
 ];
 

@@ -20,6 +20,7 @@ DUMMY_ENV = {
     "POSTGRES_MIGRATION_PASSWORD": "dummy-migrator",
     "POSTGRES_SUPERUSER_PASSWORD": "dummy-superuser",
     "REDIS_PASSWORD": "dummy-redis",
+    "MCP_POSTGRES_PASSWORD": "dummy-mcp-reader",
 }
 
 
@@ -54,6 +55,13 @@ class ComposeCredentialTests(unittest.TestCase):
 
     def test_migrate_holds_only_the_migration_password(self) -> None:
         self.assertEqual(self.secrets_of("migrate"), {"dummy-migrator"})
+
+    def test_only_postgres_holds_the_mcp_reader_password(self) -> None:
+        """SHOP-082: the MCP role belongs to the local stdio process, not to any container."""
+        self.assertIn("dummy-mcp-reader", self.secrets_of("postgres"))
+        for service in ("backend", "migrate", "worker", "frontend", "redis"):
+            if service in self.services:
+                self.assertNotIn("dummy-mcp-reader", self.secrets_of(service), service)
 
     def test_frontend_holds_no_database_password(self) -> None:
         self.assertEqual(self.secrets_of("frontend"), set())
