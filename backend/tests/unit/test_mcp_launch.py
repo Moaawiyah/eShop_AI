@@ -224,3 +224,46 @@ def test_main_prints_only_the_exception_type_when_something_unexpected_happens(
     captured = capsys.readouterr()
     assert captured.err.strip() == "eshop-mcp stopped: RuntimeError"
     assert TOKEN not in captured.err + captured.out
+
+
+@pytest.mark.parametrize(
+    "attribute", ["rolsuper", "rolcreaterole", "rolcreatedb", "rolreplication", "rolbypassrls"]
+)
+def test_a_powerful_connected_role_is_refused(attribute: str) -> None:
+    from app.mcp_server.launch import check_connected_role
+
+    role = dict.fromkeys(
+        ["rolsuper", "rolcreaterole", "rolcreatedb", "rolreplication", "rolbypassrls"], False
+    )
+    role[attribute] = True
+    with pytest.raises(LaunchRefusedError, match=attribute):
+        check_connected_role(role)
+
+
+def test_an_unprivileged_connected_role_is_accepted() -> None:
+    from app.mcp_server.launch import check_connected_role
+
+    check_connected_role(
+        dict.fromkeys(
+            ["rolsuper", "rolcreaterole", "rolcreatedb", "rolreplication", "rolbypassrls"], False
+        )
+    )
+
+
+def test_main_refuses_when_the_connected_role_is_powerful(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from app.mcp_server import runner
+
+    async def refusing_serve(settings: Settings) -> None:
+        raise LaunchRefusedError("MCP_POSTGRES_USER connects as a role with rolsuper")
+
+    monkeypatch.setattr(runner, "serve", refusing_serve)
+    monkeypatch.setenv("FEATURE_EXTERNAL_MCP", "true")
+    monkeypatch.setenv("MCP_ACCESS_TOKEN", TOKEN)
+    monkeypatch.setenv(CLIENT_TOKEN_VARIABLE, TOKEN)
+    monkeypatch.setenv("MCP_POSTGRES_PASSWORD", "unit-mcp-role-password-placeholder")
+    assert runner.main() == runner.REFUSED_EXIT_CODE
+    err = capsys.readouterr().err
+    assert "rolsuper" in err
+    assert TOKEN not in err

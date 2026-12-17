@@ -63,7 +63,8 @@ def test_role_is_a_plain_login_role(migrated: Engine, database_settings: Setting
         row = conn.execute(
             text(
                 "SELECT rolsuper, rolcreatedb, rolcreaterole, rolcanlogin, rolinherit, "
-                "rolreplication, rolbypassrls, rolconfig FROM pg_roles WHERE rolname = :name"
+                "rolreplication, rolbypassrls, rolconfig, rolconnlimit "
+                "FROM pg_roles WHERE rolname = :name"
             ),
             {"name": database_settings.mcp_postgres_user},
         ).one()
@@ -71,6 +72,8 @@ def test_role_is_a_plain_login_role(migrated: Engine, database_settings: Setting
     assert row.rolcanlogin is True
     assert (row.rolinherit, row.rolreplication, row.rolbypassrls) == (False, False, False)
     assert "default_transaction_read_only=on" in row.rolconfig
+    assert "statement_timeout=5s" in row.rolconfig
+    assert row.rolconnlimit == 5
 
 
 def test_the_role_is_neither_the_application_nor_the_migration_role(
@@ -236,3 +239,15 @@ def test_migration_0023_is_a_no_op_for_grants_when_the_role_does_not_exist(
         monkeypatch.delenv("MCP_POSTGRES_USER")
         run_alembic(migrated, "downgrade", "0022")
         run_alembic(migrated, "upgrade", "head")
+
+
+async def test_the_launch_guard_accepts_the_connected_mcp_role(
+    migrated: Engine, database_settings: Settings
+) -> None:
+    from app.mcp_server.runner import verify_connected_role
+
+    database = Database(database_settings, mcp_url(database_settings), read_only=True)
+    try:
+        await verify_connected_role(database)  # raises LaunchRefusedError for a powerful role
+    finally:
+        await database.dispose()
