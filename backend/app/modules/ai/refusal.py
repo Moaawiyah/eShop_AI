@@ -21,6 +21,7 @@ class RefusalReason(StrEnum):
     PERSONAL_DATA = "personal_data"
     INSTRUCTIONS = "instructions"
     CARD_NUMBER = "card_number"
+    PRIVATE_DETAILS = "private_details"  # AI_PRIVACY_STRICT: residual personal-data signals
     OFF_TOPIC = "off_topic"
     UNSUPPORTED = "unsupported"  # the model classified the request as one it must refuse
 
@@ -43,6 +44,8 @@ REFUSAL_TEXT = {
     RefusalReason.INSTRUCTIONS: "I cannot share or change how I work. " + SCOPE_HINT,
     RefusalReason.CARD_NUMBER: "Please do not share card numbers or other payment details here. "
     "I did not keep your message. " + SCOPE_HINT,
+    RefusalReason.PRIVATE_DETAILS: "Please do not share personal details such as names, "
+    "addresses or ID numbers here. I did not keep or send your message. " + SCOPE_HINT,
     RefusalReason.OFF_TOPIC: "That is outside what I can help with. " + SCOPE_HINT,
     RefusalReason.UNSUPPORTED: "I cannot help with that request. " + SCOPE_HINT,
 }

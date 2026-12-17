@@ -57,6 +57,7 @@ def real_provider_problems(
     real_cents_per_day: int,
     price_input_cents: int,
     price_output_cents: int,
+    privacy_strict: bool,
 ) -> list[str]:
     """Missing switches for a real provider (empty for the mock). Never includes values."""
     if provider != REAL_PROVIDER:
@@ -70,5 +71,6 @@ def real_provider_problems(
         (real_cents_per_day > 0, "AI_REAL_PROVIDER_CENTS_PER_DAY > 0"),
         (price_input_cents > 0, "LLM_PRICE_INPUT_CENTS_PER_MTOK > 0"),
         (price_output_cents > 0, "LLM_PRICE_OUTPUT_CENTS_PER_MTOK > 0"),
+        (privacy_strict, "AI_PRIVACY_STRICT=true"),
     )
     return [name for ok, name in checks if not ok]
