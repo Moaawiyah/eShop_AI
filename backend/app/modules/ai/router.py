@@ -104,6 +104,7 @@ async def stream_message(
         request.is_disconnected,
         after_turn=db.close,
         release=slot.release if slot is not None else None,
+        on_turn=slot.watch if slot is not None else None,
     )
     # Also released when the response ends without the generator having run its own cleanup.
     background = BackgroundTask(slot.release) if slot is not None else None

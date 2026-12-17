@@ -104,3 +104,60 @@ async def test_a_slot_that_is_never_released_expires_on_its_own_despite_later_ac
     await asyncio.sleep(1.1)
     await wide.acquire(session2, address2)
     assert await count(wide, redis, "session", session2) == 1  # the old member is gone
+
+
+async def test_release_waits_for_a_watched_turn_to_settle_before_freeing_the_slot(
+    redis: RedisStore,
+) -> None:
+    slots = StreamSlots(redis.client, StreamCaps(1, 5, 60))
+    session, address = ids()
+    slot = await slots.acquire(session, address)
+    settled = asyncio.Event()
+
+    async def turn() -> None:
+        try:
+            await asyncio.sleep(60)
+        finally:
+            await asyncio.sleep(0.3)  # settling takes a moment
+            settled.set()
+
+    task = asyncio.create_task(turn())
+    await asyncio.sleep(0)
+    slot.watch(task)
+    release = asyncio.create_task(slot.release())
+    await asyncio.sleep(0.1)
+    assert not settled.is_set()
+    assert not release.done()
+    assert await count(slots, redis, "session", session) == 1  # still held while it settles
+    await release
+    assert settled.is_set()
+    assert task.done()
+    assert await count(slots, redis, "session", session) == 0
+    await slot.release()  # idempotent
+
+
+async def test_a_turn_that_never_settles_keeps_the_slot_until_it_expires(
+    redis: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.ai import stream
+
+    monkeypatch.setattr(stream, "CLEANUP_SECONDS", 0.2)
+    slots = StreamSlots(redis.client, StreamCaps(1, 5, 60))
+    session, address = ids()
+    slot = await slots.acquire(session, address)
+    stop = asyncio.Event()
+
+    async def stubborn() -> None:
+        while not stop.is_set():
+            try:
+                await asyncio.sleep(0.05)
+            except asyncio.CancelledError:
+                continue  # swallows cancellation
+
+    task = asyncio.create_task(stubborn())
+    await asyncio.sleep(0)
+    slot.watch(task)
+    await slot.release()
+    assert await count(slots, redis, "session", session) == 1  # fails closed: not freed early
+    stop.set()
+    await task

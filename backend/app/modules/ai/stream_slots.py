@@ -12,16 +12,19 @@ for good. A Redis outage fails open, like the other assistant limits.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import secrets
 from dataclasses import dataclass
 
+import anyio
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.core.errors import AppError
 from app.database.redis import redis_key
+from app.modules.ai import stream
 
 logger = logging.getLogger(__name__)
 RETRY_AFTER_SECONDS = 5
@@ -63,15 +66,33 @@ class StreamCaps:
 
 
 class StreamSlot:
-    """One taken slot; `release` is idempotent and never raises."""
+    """One taken slot. The slot is freed only after the turn it covers has settled: `release`
+    cancels a watched turn that is still running and waits for it (shielded, bounded), then
+    removes the slot. Idempotent, never raises; if the turn does not settle in time the slot is
+    kept and expires at its own deadline (the cap fails closed)."""
 
     def __init__(self, owner: StreamSlots, keys: list[str] | None, slot_id: str) -> None:
         self._owner, self._keys, self._id = owner, keys, slot_id
+        self._turn: asyncio.Task[object] | None = None
+
+    def watch(self, turn: asyncio.Task[object]) -> None:
+        """The turn task this slot stands for."""
+        self._turn = turn
 
     async def release(self) -> None:
         keys, self._keys = self._keys, None
-        if keys is not None:
-            await self._owner.give_back(keys, self._id)
+        if keys is None:
+            return
+        turn = self._turn
+        if turn is not None and not turn.done():
+            turn.cancel()
+            bound = stream.CLEANUP_SECONDS
+            with anyio.CancelScope(shield=True), anyio.move_on_after(bound):
+                await asyncio.shield(asyncio.wait({turn}, timeout=bound))
+            if not turn.done():
+                logger.warning("Assistant stream slot kept: its turn has not settled (it expires)")
+                return
+        await self._owner.give_back(keys, self._id)
 
 
 class StreamSlots:

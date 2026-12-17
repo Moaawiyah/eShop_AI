@@ -105,11 +105,13 @@ async def stream_turn(
     *,
     after_turn: Callable[[], Awaitable[None]] | None = None,
     release: Callable[[], Awaitable[None]] | None = None,
+    on_turn: Callable[[asyncio.Task[AssistantReply]], None] | None = None,
 ) -> AsyncIterator[bytes]:
     """Events of one turn. `turn` runs the admitted turn with the given progress; `disconnected`
     tells whether the client has gone (checked while the stream is quiet). `after_turn` runs once
     the turn has ended, before the reply is paced out (it gives the database connection back);
-    `release` runs last, whatever ended the stream (it frees the stream slot)."""
+    `release` runs last, whatever ended the stream (it frees the stream slot); `on_turn` receives
+    the turn task so the slot can also be freed, after the turn settled, by someone else."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + settings.max_seconds
     progress = TurnProgress()
@@ -121,6 +123,8 @@ async def stream_turn(
             progress.close()  # wakes the stream when the turn ends, however it ends
 
     task = asyncio.create_task(run())
+    if on_turn is not None:
+        on_turn(task)  # lets the stream slot wait for this turn before it is freed
     try:
         # Sent at once so proxies and clients see the stream open before any work is done.
         progress.enter("understanding")

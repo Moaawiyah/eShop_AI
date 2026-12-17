@@ -424,3 +424,80 @@ async def test_a_body_that_never_reaches_its_own_cleanup_still_releases_the_slot
             live.disconnect()
             await live.wait()
         assert await slot_counters(app, client, ip) == (0, 0)
+
+
+class SlowCancelMock(MockLlm):
+    """Blocks in the provider call; cancelling it takes `cleanup` seconds (settling work).
+    Tracks the calls in flight, including the time spent settling."""
+
+    def __init__(self, cleanup: float = 0.4) -> None:
+        super().__init__()
+        self.cleanup, self.active, self.max_active, self.cleaned = cleanup, 0, 0, 0
+        self.entered = 0
+
+    async def complete(self, request: LlmRequest):  # type: ignore[no-untyped-def]
+        self.entered += 1
+        self.active += 1
+        self.max_active = max(self.max_active, self.active)
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            await asyncio.sleep(self.cleanup)
+            self.cleaned += 1
+            raise
+        finally:
+            self.active -= 1
+        return await super().complete(request)
+
+
+async def test_the_slot_is_held_until_the_cancelled_turn_has_settled(
+    database_settings: Settings, catalog: None
+) -> None:
+    ip, provider = random_ip(), SlowCancelMock(cleanup=0.5)
+    async with (
+        stream_app(database_settings, provider=provider) as (app, client, _),
+        live_stream(app, client, QUERY, ip) as live,
+    ):
+        async with asyncio.timeout(5):
+            while not provider.entered:  # noqa: ASYNC110 - polls another task's state
+                await asyncio.sleep(0.01)
+        live.disconnect()
+        freed_after_cleanup: list[bool] = []
+        async with asyncio.timeout(10):
+            while True:
+                if await slot_counters(app, client, ip) == (0, 0):
+                    freed_after_cleanup.append(provider.cleaned == 1)
+                    break
+                assert provider.active <= 1
+                await asyncio.sleep(0.02)
+        await live.wait()
+    assert freed_after_cleanup == [True]  # never freed while the turn was still settling
+
+
+async def test_rapid_disconnect_and_reconnect_never_runs_more_turns_than_the_cap(
+    database_settings: Settings, catalog: None
+) -> None:
+    ip, provider = random_ip(), SlowCancelMock(cleanup=0.3)
+    async with stream_app(
+        database_settings,
+        provider=provider,
+        ai_stream_max_per_session=2,
+        ai_stream_max_per_ip=4,
+        rate_limit_assistant_per_session_per_hour=1000,
+    ) as (app, client, _):
+        contexts, lives = [], []
+        for _ in range(14):  # connect, leave at once, connect again
+            context = live_stream(app, client, QUERY, ip)
+            live = await context.__aenter__()
+            await asyncio.sleep(0.03)
+            live.disconnect()
+            contexts.append(context)
+            lives.append(live)
+        await asyncio.gather(*(live.wait() for live in lives))
+        for context in contexts:
+            await context.__aexit__(None, None, None)
+        refused = sum(1 for live in lives if live.status == 429)
+        assert await slot_counters(app, client, ip) == (0, 0)
+    assert provider.max_active <= 2  # the session cap, whatever the reconnect timing
+    assert refused >= 1  # and the cap did engage
+    assert provider.entered <= len(lives) - refused  # a stream may leave before its call
