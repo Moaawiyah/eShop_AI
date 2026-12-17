@@ -1853,9 +1853,11 @@ Design: streaming reports a turn; it does not change it.
   session, 4 per address). Every open stream is one member scored by its own expiry (stream lifetime plus the
   5 s cleanup bound plus a 10 s margin); one Lua script drops expired members, checks both caps and adds the
   member to both sets or to neither. The slot is taken before `admit`, so a refused stream (429
-  `too_many_streams`, `Retry-After`, no bytes sent) charges no rate limit or budget. Release removes that one
-  member (idempotent) in the `finally` of `stream_turn` after the turn has settled, in a Starlette background
-  task of the response (a body cancelled before its own cleanup), and on a refused admission. A slot that is
+  `too_many_streams`, `Retry-After`, no bytes sent) charges no rate limit or budget. Release (idempotent, on
+  every path: the `finally` of `stream_turn`, a Starlette background task of the response, a refused admission)
+  first cancels the watched turn task if it still runs and waits for it (shielded, bounded by the cleanup
+  bound), and only then removes the member; if the turn does not settle in time the slot is kept until it
+  expires, so the cap bounds running turns, not only open connections. A slot that is
   never released (process death, a body never iterated) expires at its own deadline; later acquires, refused
   or not, cannot extend it, so a session or address cannot be locked out for good. A Redis outage fails open,
   like the other assistant limits. The database connection goes back to the pool as soon as
