@@ -1767,6 +1767,26 @@ Neither assistant receives database credentials, raw SQL access, shell
 access, or unrestricted infrastructure tools (Kubernetes, AWS or GitHub
 write access). Both reach data only through backend services.
 
+### 9.5a AI Observability (SHOP-070)
+
+`modules/ai/telemetry.py` defines the `AiTelemetry` port. The assistant service
+hands a metadata-only `TurnMeta` to `app.state.assistant_observer`, which builds
+one `AiTurnEvent` per turn (including the keyword fallbacks for a disabled flag
+or a Redis outage) and passes it to the port. `StructuredLogTelemetry` emits the
+event `ai_turn` through the JSON logger (logger `app.ai.telemetry`); the
+`correlation_id` comes from the request context. `InMemoryTelemetry` serves
+tests. Prometheus counters (SHOP-088, M8) will be another implementation.
+
+Fields (an explicit allow-list, unknown keys are dropped): `provider`, `model`,
+`mode`, `outcome` (`ok`, `refused`, `no_match`, `fallback`), `intent`,
+`fallback_reason`, `error_class`, `tool_calls`, `llm_calls`, `usage_in`,
+`usage_out`, `usage_cache_write`, `usage_cache_read`, `latency_ms`,
+`provider_latency_ms`, `cost_cents` and `conversation_ref`. Cost is the
+Gatekeeper's `cost_cents` from `LLM_PRICE_*` (integer cents, 0 for the mock).
+Token fields are named `usage_*` because the log redaction replaces values of
+keys containing `token`, `session` or `hash`. Telemetry failures are logged by
+exception type and never affect the turn.
+
 ### 9.6 Evaluation
 
 - The mock provider makes CI evaluation deterministic; it verifies the
