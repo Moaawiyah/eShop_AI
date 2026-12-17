@@ -10,7 +10,7 @@ import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from app.core.settings import Settings
 from app.database.engine import Database
@@ -142,6 +142,17 @@ async def test_a_retry_after_a_transient_error_applies_the_change_once(
     assert len(history(clean_tables, ids["A"])) == 1
 
 
+async def wait_for_lock_waiter(engine: Engine) -> None:
+    """Return once some database session is waiting for a lock (polls; no guessed delay)."""
+    async with asyncio.timeout(10):
+        while True:
+            with engine.connect() as conn:
+                waiting = conn.execute(text("SELECT count(*) FROM pg_locks WHERE NOT granted"))
+                if waiting.scalar_one() > 0:
+                    return
+            await asyncio.sleep(0.02)
+
+
 async def test_two_concurrent_executions_of_one_slot_change_nothing_twice(
     database: Database, clean_tables: Engine
 ) -> None:
@@ -162,7 +173,7 @@ async def test_two_concurrent_executions_of_one_slot_change_nothing_twice(
     first = asyncio.create_task(slow(context))
     await entered.wait()
     second = asyncio.create_task(quick(context))  # waits on the slot row the first one holds
-    await asyncio.sleep(0.3)
+    await wait_for_lock_waiter(clean_tables)  # the second execution is blocked on the slot row
     assert not second.done()
     release.set()
     results = [await first, await second]

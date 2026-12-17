@@ -8,12 +8,14 @@ must end in `_test`, so these tests can never touch development data.
 from __future__ import annotations
 
 import os
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from pathlib import Path
+from typing import Any, NoReturn
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +28,8 @@ from app.model_registry import metadata
 
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 REQUIRED = os.environ.get("REQUIRE_DATABASE_TESTS") == "1"
+
+RedisDown = Callable[..., Coroutine[Any, Any, NoReturn]]
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -124,3 +128,17 @@ async def live_redis(database_settings: Settings) -> None:
         if REQUIRED:
             pytest.fail("Redis unreachable but REQUIRE_DATABASE_TESTS=1")
         pytest.skip("Redis unreachable (start it with docker compose)")
+
+
+@pytest.fixture
+def redis_down() -> RedisDown:
+    """An async stand-in for any Redis-backed call: it raises a Redis connection error.
+
+    Patch it over the call under test (`monkeypatch.setattr(target, "name", redis_down)`); it
+    accepts any arguments, including `self` when it replaces a method on the class.
+    """
+
+    async def down(*_args: object, **_kwargs: object) -> NoReturn:
+        raise RedisConnectionError("down")
+
+    return down

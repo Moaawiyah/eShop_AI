@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, create_engine, inspect, text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from app.core.settings import Settings
 from app.database.urls import application_url
@@ -140,3 +141,81 @@ def test_restriction_is_reverted_by_downgrade(
     assert not app_role_can(
         database_settings, "UPDATE alembic_version SET version_num = version_num"
     )
+
+
+def test_upgrading_to_head_twice_is_a_no_op(migrated: Engine) -> None:
+    head = ScriptDirectory.from_config(Config(str(ALEMBIC_INI))).get_current_head()
+    run_alembic(migrated, "upgrade", "head")  # already at head: must not raise
+    run_alembic(migrated, "upgrade", "head")
+    assert current_revision(migrated) == head
+    with migrated.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM alembic_version")).scalar_one() == 1
+
+
+def seed_user(engine: Engine, email: str, marker: str) -> None:
+    """A user as an older release stored it (no `credential_version` column yet)."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO users (email, display_name, password_hash)"
+                " VALUES (:email, :name, :hash)"
+            ),
+            {"email": email, "name": "Existing User", "hash": f"placeholder-{marker}"},
+        )
+
+
+def test_existing_users_survive_the_credential_version_migration(migrated: Engine) -> None:
+    """0022 is additive: rows written before it keep their data and get the default of 0."""
+    marker = secrets.token_hex(16)
+    first, second = f"old-{marker[:8]}@example.com", f"old-{marker[8:16]}@example.com"
+    run_alembic(migrated, "downgrade", "0021")
+    try:
+        with migrated.connect() as conn:
+            columns = {c["name"] for c in inspect(conn).get_columns("users")}
+        assert "credential_version" not in columns
+        seed_user(migrated, first, marker)
+        seed_user(migrated, second, marker)
+
+        run_alembic(migrated, "upgrade", "head")
+        assert (
+            current_revision(migrated)
+            == ScriptDirectory.from_config(Config(str(ALEMBIC_INI))).get_current_head()
+        )
+
+        with migrated.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT email, display_name, password_hash, is_active, credential_version"
+                    " FROM users WHERE email IN (:a, :b) ORDER BY email"
+                ),
+                {"a": first, "b": second},
+            ).all()
+            column = next(
+                c for c in inspect(conn).get_columns("users") if c["name"] == "credential_version"
+            )
+        assert [row.email for row in rows] == sorted([first, second])
+        assert {row.display_name for row in rows} == {"Existing User"}
+        assert {row.password_hash for row in rows} == {f"placeholder-{marker}"}
+        assert all(row.is_active is True for row in rows)
+        assert [row.credential_version for row in rows] == [0, 0]  # backfilled by the default
+        assert column["nullable"] is False
+
+        # Constraints still hold on the migrated rows, and new rows get the default too.
+        with pytest.raises(IntegrityError):
+            seed_user(migrated, first.upper(), marker)  # case-insensitive unique email
+        seed_user(migrated, f"new-{marker[:8]}@example.com", marker)
+        with migrated.connect() as conn:
+            version = conn.execute(
+                text("SELECT credential_version FROM users WHERE email = :e"),
+                {"e": f"new-{marker[:8]}@example.com"},
+            ).scalar_one()
+        assert version == 0
+    finally:
+        with migrated.begin() as conn:
+            conn.execute(
+                text("DELETE FROM users WHERE password_hash = :h"), {"h": f"placeholder-{marker}"}
+            )
+            conn.execute(
+                text("DELETE FROM users WHERE email = :e"), {"e": f"new-{marker[:8]}@example.com"}
+            )
+        run_alembic(migrated, "upgrade", "head")

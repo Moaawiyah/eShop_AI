@@ -10,6 +10,7 @@ import pytest
 from app.core.settings import Settings
 from app.database.redis import RedisStore
 from app.modules.ai.stream_slots import StreamCaps, StreamSlots, TooManyStreamsError
+from tests.integration.clock_support import age_slots
 
 pytestmark = pytest.mark.anyio
 
@@ -23,6 +24,15 @@ async def redis(database_settings: Settings, live_redis: None):  # type: ignore[
 
 def ids() -> tuple[str, str]:
     return f"s-{secrets.token_hex(6)}", f"a-{secrets.token_hex(6)}"
+
+
+async def pass_time(
+    slots: StreamSlots, redis: RedisStore, identities: tuple[str, str], ms: int
+) -> None:
+    """Let `ms` milliseconds pass for the slots of one session and address."""
+    session, address = identities
+    await age_slots(redis.client, slots._key("session", session), ms)
+    await age_slots(redis.client, slots._key("ip", address), ms)
 
 
 async def count(slots: StreamSlots, redis: RedisStore, kind: str, identity: str) -> int:
@@ -90,7 +100,7 @@ async def test_a_slot_that_is_never_released_expires_on_its_own_despite_later_ac
     await slots.acquire(session, address)  # leaked: never released
     with pytest.raises(TooManyStreamsError):
         await slots.acquire(session, address)  # refused hits must not extend it
-    await asyncio.sleep(1.2)
+    await pass_time(slots, redis, (session, address), 1200)  # past its own 1 s deadline
     fresh = await slots.acquire(session, address)  # the leaked slot expired at its own deadline
     await fresh.release()
     # Acquires that succeed on other slots of the same key do not keep a leaked one alive either.
@@ -98,10 +108,10 @@ async def test_a_slot_that_is_never_released_expires_on_its_own_despite_later_ac
     session2, address2 = ids()
     await wide.acquire(session2, address2)  # leaked
     for _ in range(4):
-        await asyncio.sleep(0.4)
+        await pass_time(wide, redis, (session2, address2), 400)
         await (await wide.acquire(session2, address2)).release()
     assert await count(wide, redis, "session", session2) <= 1
-    await asyncio.sleep(1.1)
+    await pass_time(wide, redis, (session2, address2), 1100)
     await wide.acquire(session2, address2)
     assert await count(wide, redis, "session", session2) == 1  # the old member is gone
 
@@ -112,23 +122,25 @@ async def test_release_waits_for_a_watched_turn_to_settle_before_freeing_the_slo
     slots = StreamSlots(redis.client, StreamCaps(1, 5, 60))
     session, address = ids()
     slot = await slots.acquire(session, address)
-    settled = asyncio.Event()
+    settled, may_settle = asyncio.Event(), asyncio.Event()
 
     async def turn() -> None:
         try:
             await asyncio.sleep(60)
         finally:
-            await asyncio.sleep(0.3)  # settling takes a moment
+            await may_settle.wait()  # settling takes as long as the test decides
             settled.set()
 
     task = asyncio.create_task(turn())
     await asyncio.sleep(0)
     slot.watch(task)
     release = asyncio.create_task(slot.release())
-    await asyncio.sleep(0.1)
+    for _ in range(5):  # let the cancellation reach the turn's `finally`
+        await asyncio.sleep(0)
     assert not settled.is_set()
     assert not release.done()
     assert await count(slots, redis, "session", session) == 1  # still held while it settles
+    may_settle.set()
     await release
     assert settled.is_set()
     assert task.done()
