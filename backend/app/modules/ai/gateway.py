@@ -7,6 +7,7 @@ graph does. Retries use the same counter, so they cannot bypass the cap (ADR-002
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, Protocol
 
 from app.integrations.mcp import (
@@ -19,10 +20,12 @@ from app.integrations.mcp import (
 )
 from app.modules.ai.bootstrap import SHOPPING_ASSISTANT
 from app.modules.ai.errors import AssistantDegraded
+from app.modules.ai.requirements import AttributeInfo
 from app.modules.ai.tools.schemas import (
     AttributeFilterInput,
     CompareProductsOutput,
     ListCategoriesOutput,
+    ProductDetailOutput,
     SearchProductsOutput,
 )
 
@@ -31,6 +34,8 @@ class CatalogReference(Protocol):
     """Read-only catalog reference data (no products): which attribute keys a category has."""
 
     async def attribute_keys(self, category_slug: str) -> frozenset[str]: ...
+
+    async def attributes(self, category_slug: str) -> Sequence[AttributeInfo]: ...
 
 
 class ToolGateway:
@@ -82,6 +87,25 @@ class ToolGateway:
         arguments.update({k: v for k, v in optional.items() if v is not None})
         out: SearchProductsOutput = await self._call("search_products", arguments)
         return out
+
+    async def specs(self, slugs: list[str]) -> dict[str, dict[str, bool | float | str]]:
+        """Specification values by product slug and attribute key (up to four products per
+        call, through the comparison tool); empty when the catalog cannot answer."""
+        if len(slugs) == 1:  # a comparison needs two products: read the one product instead
+            try:
+                detail: ProductDetailOutput = await self._call("get_product", {"slug": slugs[0]})
+            except ToolError:
+                return {}
+            return {slugs[0]: {s.key: s.value for s in detail.specifications}}
+        result = await self.compare(slugs)
+        if result is None:
+            return {}
+        table: dict[str, dict[str, bool | float | str]] = {p.slug: {} for p in result.products}
+        for row in result.rows:
+            for product, cell in zip(result.products, row.cells, strict=False):
+                if cell is not None:
+                    table[product.slug][row.key] = cell.value
+        return table
 
     async def compare(self, slugs: list[str]) -> CompareProductsOutput | None:
         """None when a slug is unknown or inactive (a safe, expected tool failure)."""

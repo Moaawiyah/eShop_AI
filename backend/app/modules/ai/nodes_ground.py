@@ -64,6 +64,7 @@ def _template(state: TurnState, shown_count: int) -> str:
         shown_count,
         budget=state.get("budget_cents") is not None,
         attributes=bool(state.get("attributes")),
+        partial=bool(state.get("unapplied")),
     )
 
 
@@ -85,7 +86,9 @@ async def validate_grounding(state: TurnState, deps: TurnDeps) -> TurnState:
         }
     text = state.get("explanation") or ""
     reasons = dict(state.get("reasons", {}))
-    if state.get("model_text"):
+    if state.get("unapplied") and not comparing and not spec:
+        text, reasons = _template(state, len(shown)), {}  # model prose would claim a full match
+    elif state.get("model_text"):
         allowed = _shown_names(shown)
         if _bad(state, deps, text, allowed):
             retry = await _regenerate(state, deps)

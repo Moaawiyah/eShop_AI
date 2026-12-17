@@ -39,7 +39,10 @@ class TurnState(TypedDict, total=False):
     category: str | None
     budget_cents: int | None
     brands: list[str]
-    attributes: list[AttributeConstraint]
+    attributes: list[AttributeConstraint]  # trusted: the shopper's sizes and the stored ones
+    proposed_attributes: list[AttributeConstraint]  # the model's, applied only with support
+    post_filters: list[AttributeConstraint]  # the catalog cannot filter these: checked on specs
+    unapplied: list[str]  # requirements that could not be applied (fixed labels)
     prefer_low_price: bool
     exclude: list[str]
     # catalog results (live tool output only)
