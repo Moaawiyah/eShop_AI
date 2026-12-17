@@ -81,3 +81,14 @@ machine, and permissively licensed (CLAUDE.md sections 4 and 6, `security.md` su
 - Tasks: SHOP-081 (SHOP-112 reuses the scripts at scale).
 - Documents: `docs/PRD.md` section 14, `docs/ARCHITECTURE.md` section 10,
   `tests/performance/README.md`.
+
+## Reconsideration Conditions
+
+- The load model outgrows one generator on one machine (SHOP-112 at scale, a staging environment):
+  move to k6 Cloud or distributed k6 (a paid option needs owner approval) or to the Kubernetes
+  operator in kind.
+- The k6 licence or image provenance changes, or the pinned digest stops being available.
+- Lighthouse or `web-vitals` change the INP definition or the mobile profile enough to invalidate
+  the recorded baseline (rerun the baseline and record both).
+- Real-user data exists (a public deployment with owner approval): prefer field INP over the lab
+  value.

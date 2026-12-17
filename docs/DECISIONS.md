@@ -47,7 +47,7 @@ they are made. Decided: UD-06 (ADR-0020) and UD-10 (ADR-0021), SHOP-064.
 | UD-05 | Monthly AWS budget ceiling | Before cloud deployment |
 | UD-09 | Cloud object storage for images (local storage decided in ADR-0018) | SHOP-093 |
 | UD-11 | Repository visibility | Public, verified 2026-11-25 (SHOP-006); recorded in SHOP-008 |
-| UD-12 | Load-testing tool (end-to-end tool decided in ADR-0013) | SHOP-081 (proposed in ADR-0024) |
+| UD-12 | Load-testing tool (end-to-end tool decided in ADR-0013) | SHOP-081 |
 
 ## Process
 
