@@ -18,8 +18,12 @@ import json
 import secrets
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
+
+
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 class Client:
@@ -58,7 +62,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--base", default="http://127.0.0.1:3000", help="frontend origin")
     parser.add_argument("--backend", default="", help="backend origin for the readiness probe (optional)")
+    parser.add_argument("--allow-remote", action="store_true",
+                        help="allow hosts other than localhost (it creates a customer and an order)")
     args = parser.parse_args()
+    for origin in (args.base, args.backend):
+        host = urllib.parse.urlsplit(origin).hostname if origin else "localhost"
+        if host not in LOCAL_HOSTS and not args.allow_remote:
+            parser.error(f"refusing {host!r}: this test registers a customer and places an order; "
+                         "use --allow-remote only for a stack you own")
     failures: list[str] = []
 
     def check(name: str, ok: bool, detail: str = "") -> None:

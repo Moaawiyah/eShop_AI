@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 from collections.abc import AsyncIterator
 from datetime import timedelta
 
@@ -327,3 +328,20 @@ async def test_run_loop_survives_a_failing_iteration(
     monkeypatch.setattr(worker, "run_once", flaky)
     await asyncio.wait_for(worker.run(stop), timeout=5)
     assert calls == 2
+
+
+async def test_a_long_job_keeps_the_worker_heartbeat_fresh(harness: Harness) -> None:
+    """The heartbeat is written during a job too, so a long job stays healthy."""
+    beats: list[float] = []
+
+    async def handler(_: JobContext) -> None:
+        await asyncio.sleep(0.8)
+
+    harness.handle("demo", handler)
+    await harness.enqueue()
+    loop = asyncio.get_running_loop()
+    worker = harness.worker(lease_seconds=0.3, on_beat=lambda: beats.append(loop.time()))
+    await worker.run_once()
+    assert len(beats) >= 3, "the keep-alive must beat while the handler is still running"
+    gaps = [later - earlier for earlier, later in itertools.pairwise(beats)]
+    assert max(gaps) < 0.3

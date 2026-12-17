@@ -524,7 +524,7 @@ changes the command. The frontend is a Next.js `standalone` build.
 | Runtime contents | venv, `app/`, `migrations/`, `alembic.ini`; no pip, uv, compilers, tests or dev dependencies | `server.js`, traced `node_modules`, `.next/static`, `public/`, `server/*.cjs`; no npm, yarn, corepack, tests |
 | User | `10001:10001` | `node` (1000) |
 | Writable paths | `/tmp` (tmpfs) and the media volume (worker only; backend mounts it read-only) | `/tmp` and `/app/.next/cache` (tmpfs) |
-| Health check | `python -c urllib...` against `/health/ready`; the worker uses a stdlib-only heartbeat-file check in `compose.yaml` (the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine) | `node -e fetch(...)` against `/` |
+| Health check | `python -c urllib...` against `/health/ready`; the worker runs `python -m app.worker_health` (standard library only, about 0.1 s; the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine): the job-loop and the scheduler heartbeat must both be fresh | `node -e fetch(...)` against `/` |
 | Shutdown | `STOPSIGNAL SIGTERM`; uvicorn drains for `SHUTDOWN_TIMEOUT_SECONDS` (20), the worker finishes or releases the current job; Compose `init: true` and `stop_grace_period: 30s` | SIGTERM; `stop_grace_period: 15s` |
 
 - Compose adds `read_only: true`, `cap_drop: [ALL]` and `no-new-privileges` to every
@@ -558,10 +558,10 @@ changes the command. The frontend is a Next.js `standalone` build.
 | `test` | `scripts/up.sh test` | Integration tests: disposable PostgreSQL (data in tmpfs, `eshop_test` database) and Redis with the CI roles and ACL; no applications | + `deployment/compose/compose.test.yaml` | `.env.test`, `eshop-test` |
 | `e2e` | `scripts/up.sh e2e --seed` | The end-to-end stack CI uses (raised limits, notifications and mock assistant on, Mailpit) | + `tests/e2e/compose.e2e.yaml` | `.env.e2e`, `eshop-e2e` |
 | `perf` | `scripts/up.sh perf` (no `--seed`: the perf database refuses demo data; load the dataset, section 8.2) | The local performance reference environment PE-1 (PRD 14.1): container limits backend 2 vCPU / 2 GB, worker 1 / 1 GB, PostgreSQL 2 / 2 GB, Redis 0.5 / 512 MB, frontend 1 / 1 GB; no Mailpit; own project, network and PostgreSQL volume; the `eshop_perf` database for migrations, backend and worker | + `deployment/compose/compose.perf.yaml` | `.env.perf`, `eshop-perf` |
-| `down` | `scripts/up.sh down [--purge]` | Stops the selected stack; `--purge` also deletes its volumes after you type the project name (or pass `--yes`) | as selected | |
+| `down` | `scripts/up.sh down [MODE] [--purge]` | Stops the stack of MODE (default `local`); `--purge` also deletes its volumes after you type the project name (or pass `--yes`); it ignores an ambient `COMPOSE_PROJECT_NAME` and refuses project names other than `eshop` or `eshop-<word>` unless `--force-project` | as selected | |
 
 What `local` does, in order: (1) creates the env file **only if it does not exist** (copy of
-`.env.example`, random passwords and sealing key generated locally, mode 600, git-ignored, never printed, never
+`.env.example`, random passwords, the notification sealing key and `AI_KEY_SALT` (64 hex characters, 256 bits, required by the assistant) generated locally, mode 600, git-ignored, never printed, never
 overwritten; the mock assistant and, with Mailpit, notifications are switched on); (2) `docker compose build`;
 (3) `up -d --wait`: PostgreSQL and Redis start, the one-shot `migrate` service applies the migrations, then
 backend, worker and frontend start, and the script waits until every service is healthy; (4) with `--seed`
@@ -580,6 +580,9 @@ Notes:
   `docker compose up` alone starts no mail catcher; `COMPOSE_PROFILES=mail docker compose up -d` (and the script)
   does, and the e2e override keeps it always on. The e2e override also defines the `degraded` profile (SHOP-078).
   The `test` overlay puts the application services in an `apps` profile that it never enables.
+- **Existing env files.** The script never edits an env file that exists. Add new required secrets by hand, for
+  example `AI_KEY_SALT` (needed when `FEATURE_AI_ASSISTANT=true`; `python3 -c "import secrets; print(secrets.token_hex(32))"`).
+  An `--env-file` inside the checkout must be git-ignored (`.env`, `.env.<name>`), or the script refuses it.
 - **Stale volumes.** PostgreSQL keeps the passwords of its first start. If you delete the env file but not the
   volume, the script stops with a message instead of failing in the migration; restore the file or run
   `scripts/up.sh down --purge`.
@@ -589,7 +592,7 @@ Notes:
   section 8.2 (`POSTGRES_DB=eshop_perf`, `POSTGRES_HOST=127.0.0.1`, the port from `.env.perf`). Verify the limits with
   `docker inspect <container> --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}'`. Rate limits are the
   defaults; the load test raises them where it needs to.
-- **Smoke test** of a running stack: `python3 scripts/smoke_stack.py --base http://127.0.0.1:3000` (health,
+- **Smoke test** of a running stack: `python3 scripts/smoke_stack.py --base http://127.0.0.1:3000` (localhost only unless `--allow-remote`; health,
   storefront, registration, sign-in, cart, simulated checkout, assistant on the mock provider).
 - Manual equivalent of `local`: copy `.env.example` to `.env`, set the four passwords, then
   `COMPOSE_PROFILES=mail docker compose up --build -d --wait` and `docker compose run --rm backend python -m app.seed demo`.
@@ -902,7 +905,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Backend type check | `uv run mypy app` (`backend/`) | **Available now** |
 | Backend import contracts | `uv run lint-imports` (`backend/`; contracts in `pyproject.toml`) | **Available now** |
 | Run the background worker | `uv run python -m app.worker` (`backend/`; needs PostgreSQL migrated to head and Redis; Compose runs it as the `worker` service) | **Available now** |
-| Worker health probe | `uv run python -m app.worker --healthcheck` (exit 0 while the heartbeat file is fresh; the Compose healthcheck) | **Available now** |
+| Worker health probe | `uv run python -m app.worker --healthcheck` or `python -m app.worker_health` (exit 0 while the job-loop and scheduler heartbeat files are fresh; the Compose healthcheck uses the latter) | **Available now** |
 | Inspect jobs | `docker compose exec postgres psql -U postgres -d eshop -c "select id, job_type, status, attempts from jobs order by id desc limit 20"` (dead letters: `where dead_lettered_at is not null`) | **Available now** |
 | Install frontend dependencies | `npm ci` (`frontend/`) | **Available now** |
 | Run the frontend | `npm run dev` (`frontend/`; http://127.0.0.1:3000, status page `/status`) | **Available now** |

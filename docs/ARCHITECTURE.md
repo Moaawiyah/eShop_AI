@@ -608,9 +608,11 @@ module from depending on `imports`; only the composition root (`app.api.router`,
   each worker ticks, the unique slot row lets exactly one fire). SIGTERM or
   SIGINT stop new claims, let the current job finish for up to
   `SHUTDOWN_TIMEOUT_SECONDS`, then release it back to the queue without
-  counting the attempt. Health: the loop touches a heartbeat file and
-  `python -m app.worker --healthcheck` (the Compose healthcheck) fails when it
-  is older than `WORKER_HEALTH_MAX_AGE_SECONDS`. Handlers are registered only
+  counting the attempt. Health: the job loop (and the lease keep-alive of a
+  long job) touches a heartbeat file and the schedule loop touches a second one (`<file>.scheduler`) after each
+  successful tick; `python -m app.worker_health` (the Compose healthcheck, standard library only) and
+  `python -m app.worker --healthcheck` share one rule (`app/worker_health.py`) and fail when either file is
+  older than `WORKER_HEALTH_MAX_AGE_SECONDS`, so a long job stays healthy and a dead scheduler does not. Handlers are registered only
   in `app/handlers.py`; `app.platform` never imports modules. Cleanup jobs:
   `cleanup.sessions` removes dangling members of the Redis per-user session index
   (`eshop:user-sessions:<id>`; the session records themselves expire by TTL and no

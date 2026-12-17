@@ -60,6 +60,10 @@ class UpScriptTests(unittest.TestCase):
             self.assertTrue(all(re.fullmatch(r"[0-9a-f]{48}", secret) for secret in secrets))
             self.assertEqual(len(set(secrets)), 4)
             self.assertEqual(len(values["NOTIFICATION_ENCRYPTION_KEY"]), 44)
+            salt = values["AI_KEY_SALT"]  # 256 bits for the assistant key HMAC (SHOP-082)
+            self.assertRegex(salt, r"^[0-9a-f]{64}$")
+            self.assertNotIn(salt, secrets)
+            self.assertNotIn(salt, first.stdout + first.stderr)
             self.assertEqual(values["FRONTEND_PORT"], "13999")
             self.assertEqual((values["FEATURE_AI_ASSISTANT"], values["LLM_PROVIDER"]), ("true", "mock"))
             self.assertIn("http://127.0.0.1:13999", values["ALLOWED_ORIGINS"])
@@ -77,6 +81,36 @@ class UpScriptTests(unittest.TestCase):
             result = run_up("--env-file", str(target), "--init-env-only")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(target.read_text(encoding="utf-8"), "POSTGRES_PASSWORD=keep-me\n")
+
+    def test_secrets_never_travel_in_an_argument_list(self) -> None:
+        self.assertNotRegex(UP.read_text(encoding="utf-8"), r"awk\s+-v")
+
+    def test_an_env_file_inside_the_repository_must_be_git_ignored(self) -> None:
+        target = REPO / "scripts" / "tests" / "not-ignored.cfg"
+        self.assertFalse(target.exists())
+        result = run_up("--env-file", str(target), "--init-env-only")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not ignored by Git", result.stderr)
+        self.assertFalse(target.exists())
+
+    def test_purge_refuses_unexpected_projects_and_ignores_the_ambient_one(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            missing = str(Path(folder) / "missing.env")
+            refused = run_up("down", "--purge", "--project", "other", "--env-file", missing)
+            self.assertIn("--purge refuses project 'other'", refused.stderr)
+            forced = run_up("down", "--purge", "--project", "other", "--force-project", "--env-file", missing)
+            self.assertIn("no env file", forced.stderr)
+            ambient = run_up("down", "--purge", "--env-file", missing, env={"COMPOSE_PROJECT_NAME": "Not Mine"})
+            self.assertNotIn("refuses", ambient.stderr)  # the ambient name was not used
+            self.assertIn("no env file", ambient.stderr)
+
+    def test_down_accepts_a_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            missing = str(Path(folder) / "missing.env")
+            result = run_up("down", "test", "--env-file", missing)
+            self.assertIn("no env file", result.stderr)
+            self.assertNotIn("unknown", result.stderr)
+            self.assertIn("unknown mode", run_up("down", "nonsense").stderr)
 
     def test_perf_mode_refuses_the_demo_seed(self) -> None:
         result = run_up("perf", "--seed")

@@ -17,6 +17,7 @@ cd "$ROOT"
 usage() {
   cat <<'EOF'
 Usage: scripts/up.sh [MODE] [OPTIONS]
+       scripts/up.sh down [MODE] [OPTIONS]
 
 Modes
   local   (default) full stack from the production images: PostgreSQL, Redis, migrations,
@@ -25,7 +26,7 @@ Modes
   test    disposable PostgreSQL and Redis (data in tmpfs) for integration tests; no applications
   e2e     full stack with the end-to-end override used by CI (tests/e2e/compose.e2e.yaml)
   perf    full stack with the PE-1 container limits, an isolated project, volume and database
-  down    stop the stack of the selected mode (keeps data); add --purge to delete its volumes
+  down    stop a stack (keeps data): `down` = local, or `down test|e2e|perf|dev`; --purge deletes its volumes
 
 Options
   --seed          load the demo catalog after the stack is healthy (idempotent)
@@ -33,9 +34,12 @@ Options
   --no-build      reuse existing images instead of building
   --env-file F    env file to use or create (default: .env, .env.<mode> for test, e2e, perf)
   --project NAME  Compose project name (default: eshop, eshop-test, eshop-e2e, eshop-perf)
+  --force-project allow --purge on a project name that is not eshop or eshop-<word>
   --init-env-only create the env file if it is missing, then stop
   --purge         with `down`: also delete the named volumes (asks for confirmation)
   --yes           skip the confirmation of --purge
+  (--env-file inside the repository must be git-ignored; the project of --purge is never taken from
+   an ambient COMPOSE_PROJECT_NAME)
   -h, --help      this text
 
 Environment: IMAGE_TAG (default `local`), and any *_PORT, FRONTEND_PROXY_SUBNET and
@@ -48,8 +52,10 @@ die() { echo "up.sh: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
 
 MODE=local
-NEW_ENV=0 SEED=0 MAIL=1 BUILD=1 INIT_ONLY=0 PURGE=0 YES=0 ENV_FILE="" PROJECT=""
+NEW_ENV=0 SEED=0 MAIL=1 BUILD=1 INIT_ONLY=0 PURGE=0 YES=0 FORCE_PROJECT=0 ENV_FILE="" PROJECT=""
+TARGET=""  # the mode `down` applies to
 if [[ $# -gt 0 && "$1" != -* ]]; then MODE="$1"; shift; fi
+if [[ "$MODE" = down && $# -gt 0 && "$1" != -* ]]; then TARGET="$1"; shift; fi
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --seed) SEED=1 ;;
@@ -58,6 +64,7 @@ while [[ $# -gt 0 ]]; do
     --init-env-only) INIT_ONLY=1 ;;
     --purge) PURGE=1 ;;
     --yes) YES=1 ;;
+    --force-project) FORCE_PROJECT=1 ;;
     --env-file) ENV_FILE="${2:?--env-file needs a path}"; shift ;;
     --project) PROJECT="${2:?--project needs a name}"; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -67,7 +74,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 COMPOSE_FILES=(-f compose.yaml)
-case "$MODE" in
+SELECTED="$MODE"
+[[ "$MODE" = down ]] && SELECTED="${TARGET:-local}"
+case "$SELECTED" in
   local|dev) DEFAULT_ENV=.env DEFAULT_PROJECT=eshop ;;
   test) DEFAULT_ENV=.env.test DEFAULT_PROJECT=eshop-test
         COMPOSE_FILES+=(-f deployment/compose/compose.test.yaml) ;;
@@ -75,25 +84,36 @@ case "$MODE" in
        COMPOSE_FILES+=(-f tests/e2e/compose.e2e.yaml) ;;
   perf) DEFAULT_ENV=.env.perf DEFAULT_PROJECT=eshop-perf
         COMPOSE_FILES+=(-f deployment/compose/compose.perf.yaml) ;;
-  down) DEFAULT_ENV=.env DEFAULT_PROJECT=eshop ;;
-  *) usage >&2; die "unknown mode: $MODE" ;;
+  *) usage >&2; die "unknown mode: $SELECTED" ;;
 esac
 [[ "$MODE" = test || "$MODE" = perf ]] && MAIL=0  # no mail catcher in these modes
 [[ "$MODE" = perf && "$SEED" = 1 ]] && die "--seed loads the storefront demo data, which the perf database refuses; load the performance dataset instead (docs/DEVELOPMENT.md section 8.2)"
 ENV_FILE="${ENV_FILE:-${ESHOP_ENV_FILE:-$DEFAULT_ENV}}"
-PROJECT="${PROJECT:-${COMPOSE_PROJECT_NAME:-$DEFAULT_PROJECT}}"
+if [[ "$PURGE" = 1 ]]; then  # deleting data: never trust an ambient COMPOSE_PROJECT_NAME
+  PROJECT="${PROJECT:-$DEFAULT_PROJECT}"
+else
+  PROJECT="${PROJECT:-${COMPOSE_PROJECT_NAME:-$DEFAULT_PROJECT}}"
+fi
+if [[ "$PURGE" = 1 && "$FORCE_PROJECT" != 1 && ! "$PROJECT" =~ ^eshop(-[a-z0-9]+)?$ ]]; then
+  die "--purge refuses project '$PROJECT' (expected eshop or eshop-<word>); pass --force-project if you are sure"
+fi
 [[ "$ENV_FILE" = /* ]] || ENV_FILE="$ROOT/$ENV_FILE"
+# A secrets file inside the repository must be ignored by Git, or it could be committed by accident.
+if [[ "$ENV_FILE" == "$ROOT"/* ]] && command -v git >/dev/null && git rev-parse --git-dir >/dev/null 2>&1; then
+  git check-ignore -q -- "$ENV_FILE" || die "$ENV_FILE is inside the repository but not ignored by Git; use .env, .env.<name> or a path outside the checkout"
+fi
 
 rand_hex() { head -c "$1" /dev/urandom | od -An -vtx1 | tr -d ' \n'; }
 rand_fernet_key() { head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '\n'; }
 
-# Replace `KEY=...` in the new env file (the value never reaches a command line or the output).
+# Replace `KEY=...` in the new env file.
 set_key() {
   local key="$1" value="$2" file="$3" tmp
   tmp="$(mktemp "${file}.XXXXXX")"
-  awk -v k="$key" -v v="$value" 'BEGIN{FS=OFS="="} $1==k && !done {print k "=" v; done=1; next} {print}' \
-    "$file" >"$tmp"
-  grep -q "^${key}=" "$tmp" || echo "${key}=${value}" >>"$tmp"
+  # The value travels in the environment of awk, never in its argument list (visible in `ps`).
+  SET_KEY="$key" SET_VALUE="$value" awk 'BEGIN{FS=OFS="="; k=ENVIRON["SET_KEY"]; v=ENVIRON["SET_VALUE"]}
+    $1==k && !done {print k "=" v; done=1; next} {print}' "$file" >"$tmp"
+  grep -q "^${key}=" "$tmp" || printf '%s=%s\n' "$key" "$value" >>"$tmp"
   mv "$tmp" "$file"
 }
 
@@ -109,6 +129,7 @@ create_env_file() {
     set_key "$name" "$(rand_hex 24)" "$tmp"
   done
   set_key NOTIFICATION_ENCRYPTION_KEY "$(rand_fernet_key)" "$tmp"
+  set_key AI_KEY_SALT "$(rand_hex 32)" "$tmp"  # 256 bits, required when the assistant is enabled
   local port="${FRONTEND_PORT:-3000}"
   # The browser origin must be allowed whether the storefront is opened as 127.0.0.1 or localhost.
   set_key ALLOWED_ORIGINS "http://127.0.0.1:${port},http://localhost:${port}" "$tmp"

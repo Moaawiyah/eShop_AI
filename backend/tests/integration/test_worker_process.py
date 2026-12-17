@@ -19,6 +19,7 @@ from app.database.engine import Database
 from app.modules.cart.maintenance import JOB_GUEST_CART_CLEANUP
 from app.platform.jobs import JobQueue, JobStatus
 from app.worker import main, run_worker
+from app.worker_health import scheduler_heartbeat_path
 from tests.integration.jobs_support import FakeClock, Harness
 
 pytestmark = pytest.mark.anyio
@@ -123,7 +124,11 @@ def test_sigterm_stops_the_worker_process_cleanly(
         deadline = time.monotonic() + 30
         while not beat_file.exists() and time.monotonic() < deadline:
             time.sleep(0.2)
+        scheduler_file = scheduler_heartbeat_path(beat_file)
+        while not scheduler_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.2)
         assert beat_file.exists(), "worker never reported healthy"
+        assert scheduler_file.exists(), "scheduler never reported healthy"
         health = subprocess.run(
             [sys.executable, "-m", "app.worker", "--healthcheck"],
             cwd=BACKEND_DIR,
@@ -149,6 +154,8 @@ def test_healthcheck_fails_without_a_fresh_heartbeat(
     monkeypatch.setenv("WORKER_HEARTBEAT_FILE", str(beat_file))
     assert main(["--healthcheck"]) == 1
     beat_file.touch()
+    assert main(["--healthcheck"]) == 1  # the scheduler has not reported
+    scheduler_heartbeat_path(beat_file).touch()
     assert main(["--healthcheck"]) == 0
     os.utime(beat_file, (1, 1))
     assert main(["--healthcheck"]) == 1

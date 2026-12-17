@@ -222,20 +222,11 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      # Same rule as `python -m app.worker --healthcheck` (a fresh heartbeat file), without importing
-      # the application: that import took 5 to 8 s on a loaded machine and exceeded the timeout.
-      test:
-        - CMD
-        - python
-        - -c
-        - |
-          import os, sys, time
-          p = os.environ.get("WORKER_HEARTBEAT_FILE", "/tmp/eshop-worker-heartbeat")
-          a = float(os.environ.get("WORKER_HEALTH_MAX_AGE_SECONDS", "60"))
-          try:
-              sys.exit(0 if time.time() - os.stat(p).st_mtime <= a else 1)
-          except OSError:
-              sys.exit(1)
+      # One rule for the container and `python -m app.worker --healthcheck` (app/worker_health.py): both
+      # the job-loop and the scheduler heartbeat must be fresh. The module imports only the standard
+      # library (about 0.1 s); `python -m app.worker --healthcheck` imports the whole application, which
+      # took 5 to 8 s on a loaded machine and exceeded the timeout.
+      test: ["CMD", "python", "-m", "app.worker_health"]
       interval: 15s
       timeout: 10s
       retries: 3
