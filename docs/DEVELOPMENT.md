@@ -211,7 +211,7 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
   `LOG_FORMAT`, `FEATURE_*`, `POSTGRES_*`, `DATABASE_*`, `REDIS_*`,
   `SESSION_*`, `ADMIN_SESSION_IDLE_TIMEOUT_MINUTES` (default 15, 1 to 240) and
   `ADMIN_SESSION_ABSOLUTE_TIMEOUT_HOURS` (default 8, 1 to 72; both never above the
-  customer limits; SHOP-040), `MFA_ENCRYPTION_KEY`, `REAUTH_WINDOW_MINUTES` (default 10) and `ADMIN_MFA_REQUIRED` (default false; SHOP-047, see below), `RATE_LIMIT_SESSION_WRITE_PER_MINUTE` (SHOP-048), `CART_MAX_QUANTITY_PER_ITEM`, `WISHLIST_MAX_ITEMS`, `SHIPPING_STANDARD_CENTS`, `SHIPPING_EXPRESS_CENTS`, `FREE_SHIPPING_THRESHOLD_CENTS`, `BACKEND_INTERNAL_URL` and `TRUSTED_PROXY_ADDRESSES` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
+  customer limits; SHOP-040), `MFA_ENCRYPTION_KEY`, `REAUTH_WINDOW_MINUTES` (default 10) and `ADMIN_MFA_REQUIRED` (default false locally, must be true in staging and production; SHOP-047, SHOP-082), `LOG_PSEUDONYM_KEY` (keys `account_ref` in security-event logs; required in staging and production, see below), `RATE_LIMIT_SESSION_WRITE_PER_MINUTE` (SHOP-048), `CART_MAX_QUANTITY_PER_ITEM`, `WISHLIST_MAX_ITEMS`, `SHIPPING_STANDARD_CENTS`, `SHIPPING_EXPRESS_CENTS`, `FREE_SHIPPING_THRESHOLD_CENTS`, `BACKEND_INTERNAL_URL` and `TRUSTED_PROXY_ADDRESSES` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
 - Replace placeholder secrets with generated values:
   `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
 - Back-office MFA (SHOP-047) needs an encryption key for the stored TOTP secrets. Generate
@@ -223,9 +223,15 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
   key decrypts), restart, then re-enroll or drop the old key once no stored secret needs
   it; dropping a key that still protects a stored secret makes that user's MFA unusable
   (they need a recovery by an operator, who can delete the `user_mfa` row). A malformed
-  key stops start-up. `ADMIN_MFA_REQUIRED=true` also requires the key. Windows: a password
+  key stops start-up. `ADMIN_MFA_REQUIRED=true` also requires the key; staging and production
+  require both. Windows: a password
   or code check counts for `REAUTH_WINDOW_MINUTES` (default 10) for role grants and
   revokes, account disabling, MFA disabling and recovery-code regeneration.
+- `LOG_PSEUDONYM_KEY` (SHOP-082): the HMAC key behind `account_ref` in security-event logs.
+  Generate it with `openssl rand -hex 32` into your ignored `.env`; required (32+ characters)
+  in staging and production. Unset locally, a random per-process key is used, so references do
+  not correlate across restarts. Rotating the key changes all later references only. It is
+  separate from every other key.
 - Never commit `.env`, paste its contents into issues or prompts, or
   print secrets in logs.
 - Defaults are safe: AI uses the mock provider, external sources and
