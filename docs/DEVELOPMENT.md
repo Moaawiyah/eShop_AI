@@ -1177,9 +1177,10 @@ only adds assets, never replaces them, and never creates a release) and always k
 it is `amd64` because Alpine v3.24 aarch64 still ships busybox 1.37.0-r32 and the fix for CVE-2026-124747
 (HIGH, r35) is x86_64 only. No vulnerability exception was added. While arm64 is off, its jobs
 (`arm64 information (...)`) run on pull requests and manual runs only, warn on HIGH findings, gate nothing and
-are not required checks; the run summary says "arm64 not published". `sha-<commit>` and `<version>` are plain
-tags on the scanned amd64 image. To restore arm64: when the aarch64 package is fixed, set
-`PUBLISH_PLATFORMS: amd64 arm64`; the arm64 scan jobs then gate and the manifest becomes a multi-arch index.
+are not required checks; the run summary says "arm64 not published". `sha-<commit>` and `<version>` are an
+image index whose only entry is the scanned amd64 digest (buildx always builds an index; the publish script
+verifies the entries, see ADR-0025). To restore arm64: when the aarch64 package is fixed, set
+`PUBLISH_PLATFORMS: amd64 arm64`; the arm64 scan jobs then gate and the same index gets a second entry.
 Local arm64 development builds natively and is unaffected.
 
 **Repository settings (owner-approved, created 2026-12-18).** The environment `release` (used by the three

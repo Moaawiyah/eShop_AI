@@ -81,8 +81,13 @@ Status of the amendment: temporary, owner-approved.
 - One switch: `PUBLISH_PLATFORMS` in `.github/workflows/images.yml` (`amd64`). The arm64 build, scan and
   publish jobs stay in the file; they run informationally (pull requests and manual runs, HIGH findings only
   warn, nothing depends on them) and gate again when the switch is `amd64 arm64`.
-- With one architecture `sha-<commit>` and `<version>` are plain tags on the scanned amd64 image (same digest,
-  no index), which is the strictest form of "published is scanned". With two they are multi-arch indexes.
+- `sha-<commit>` and `<version>` are always an image **index** whose entries are exactly the scanned
+  per-architecture digests: one entry while only amd64 is published, two otherwise. (First real publish,
+  2026-12-18: on GitHub's runner `buildx imagetools create` turns even one source into a one-entry OCI index,
+  so a plain tag with the arch image's own digest cannot be produced. The workflow caught this through its
+  post-create assertion and failed closed.) "Published is scanned" is therefore verified through the index
+  entries: each must be the digest of the scanned, pushed `sha-<commit>-<arch>` image, with no extra entry and
+  no empty digest; the version tag must have the same index digest as the commit tag.
 - Local development is unaffected: Dockerfiles, Compose and `scripts/up.sh` still build natively on arm64
   Macs; no `--platform` is forced.
 - **Restore criteria:** the Alpine aarch64 repository ships a busybox without the finding (re-check the

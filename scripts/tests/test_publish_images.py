@@ -29,15 +29,20 @@ case "$1 $2 $3" in
       esac
     fi ;;
   "buildx imagetools create")
-    tag="$5"; src="$6"
-    digest="sha256:created-$(echo "$tag" | tr -c 'a-z0-9\n' '-')"
-    case "$src" in *@sha256:*) digest="${src#*@}" ;; esac
-    # One source that is a tag: a plain tag on the same image (the real tool copies the manifest).
-    if [ -z "${7:-}" ] && [ -f "$reg/${src//\//_}" ]; then digest="$(cat "$reg/${src//\//_}")"; fi
-    # Simulates a create that wraps the image in an index: a different digest than the scanned image.
-    if [ "${STUB_WRAP:-}" = 1 ]; then digest="sha256:wrapped-in-index"; fi
+    # The real tool builds an OCI index even from one source: one entry per source, digest of the index.
+    tag="$5"; shift 5
+    ids=""; list=""
+    for s in "$@"; do
+      d="$(cat "$reg/${s//\//_}")"; ids="$ids-$d"
+      list="${list:+$list,}{\"digest\":\"$d\"}"
+    done
+    digest="sha256:index$(echo "$ids" | tr -c 'a-z0-9\n' '-')"
+    # Failure simulations: an entry with another digest, an extra entry, a version index that differs.
+    if [ "${STUB_WRONG_ENTRY:-}" = 1 ]; then list='{"digest":"sha256:other"}'; fi
+    if [ "${STUB_EXTRA_ENTRY:-}" = 1 ]; then list="$list,{\"digest\":\"sha256:extra\"}"; fi
+    if [ "${STUB_VERSION_DIFFERS:-}" = 1 ] && [[ "$tag" != *:sha-* ]]; then digest="sha256:different-index"; fi
     echo "$digest" > "$reg/${tag//\//_}"
-    echo "[{\"digest\":\"$(cat "$reg/${6//\//_}" 2>/dev/null)\"},{\"digest\":\"$(cat "$reg/${7//\//_}" 2>/dev/null)\"}]" > "$reg/${tag//\//_}.list" ;;
+    echo "[$list]" > "$reg/${tag//\//_}.list" ;;
   "tag "*|"push "*) : ;;
   *) : ;;
 esac
@@ -91,100 +96,108 @@ class PublishImagesTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("push", self.calls())
 
-    def test_manifest_creates_commit_and_version_tags(self) -> None:
+    def index(self, *digests: str) -> str:
+        return "[" + ",".join(f'{{"digest":"{d}"}}' for d in digests) + "]"
+
+    def tag_list(self, tag: str) -> str:
+        return (self.reg / (f"{REPO}:{tag}".replace("/", "_") + ".list")).read_text()
+
+    def two_arches(self) -> None:
         self.put(f"sha-{SHA}-amd64", "sha256:amd")
         self.put(f"sha-{SHA}-arm64", "sha256:arm")
+
+    def test_multi_arch_creates_commit_and_version_indexes(self) -> None:
+        self.two_arches()
         result = self.run_script("manifest", VERSION="1.2.3")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"--tag {REPO}:sha-{SHA} ", self.calls())
-        self.assertIn(f"--tag {REPO}:1.2.3 {REPO}@", self.calls())
+        self.assertEqual(self.tag_list(f"sha-{SHA}"), self.index("sha256:amd", "sha256:arm") + "\n")
+        self.assertEqual(self.tag_list("1.2.3"), self.tag_list(f"sha-{SHA}"))
 
-    def test_dispatch_then_tag_on_the_same_commit_adds_only_the_version(self) -> None:
+    def test_amd64_only_creates_one_entry_indexes_with_the_scanned_digest(self) -> None:
         self.put(f"sha-{SHA}-amd64", "sha256:amd")
-        self.put(f"sha-{SHA}-arm64", "sha256:arm")
-        self.put(f"sha-{SHA}", "sha256:list", '[{"digest":"sha256:amd"},{"digest":"sha256:arm"}]')
-        result = self.run_script("manifest", VERSION="1.2.3")
+        result = self.run_script("manifest", VERSION="0.1.0", ARCHES="amd64")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn(f"--tag {REPO}:sha-{SHA} ", self.calls())
-        self.assertIn(f"--tag {REPO}:1.2.3 {REPO}@sha256:list", self.calls())
+        self.assertEqual(self.tag_list(f"sha-{SHA}"), self.index("sha256:amd") + "\n")
+        self.assertEqual(self.tag_list("0.1.0"), self.index("sha256:amd") + "\n")
+        commit = (self.reg / f"{REPO}:sha-{SHA}".replace("/", "_")).read_text().strip()
+        version = (self.reg / f"{REPO}:0.1.0".replace("/", "_")).read_text().strip()
+        self.assertEqual(commit, version)  # the version tag is the very same index
+        self.assertNotEqual(commit, "sha256:amd")  # an index, not the image manifest
+        self.assertNotIn("arm64", self.calls())
 
-    def test_manifest_fails_when_the_commit_tag_references_other_images(self) -> None:
+    def test_a_rerun_with_a_complete_earlier_publish_keeps_the_tags(self) -> None:
         self.put(f"sha-{SHA}-amd64", "sha256:amd")
-        self.put(f"sha-{SHA}-arm64", "sha256:arm")
-        self.put(f"sha-{SHA}", "sha256:list", '[{"digest":"sha256:amd"},{"digest":"sha256:other"}]')
-        self.assertNotEqual(self.run_script("manifest").returncode, 0)
+        self.put(f"sha-{SHA}", "sha256:idx", self.index("sha256:amd"))
+        result = self.run_script("manifest", ARCHES="amd64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("--tag", self.calls())
+
+    def test_the_version_is_added_to_an_existing_commit_index(self) -> None:
+        self.put(f"sha-{SHA}-amd64", "sha256:amd")
+        self.run_script("manifest", ARCHES="amd64")  # earlier manual run on main: commit tag only
+        before = self.calls().count("--tag")
+        result = self.run_script("manifest", ARCHES="amd64", VERSION="0.1.0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls().count("--tag") - before, 1)  # only the version tag was created
+        self.assertEqual(self.tag_list("0.1.0"), self.tag_list(f"sha-{SHA}"))
+
+    def test_an_existing_index_with_a_different_digest_fails(self) -> None:
+        self.put(f"sha-{SHA}-amd64", "sha256:amd")
+        self.put(f"sha-{SHA}", "sha256:idx", self.index("sha256:other"))
+        result = self.run_script("manifest", ARCHES="amd64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not list the amd64 image", result.stdout)
+
+    def test_an_existing_index_with_an_extra_entry_fails(self) -> None:
+        self.put(f"sha-{SHA}-amd64", "sha256:amd")
+        self.put(f"sha-{SHA}", "sha256:idx", self.index("sha256:amd", "sha256:x"))
+        self.assertNotEqual(self.run_script("manifest", ARCHES="amd64").returncode, 0)
+
+    def test_a_created_index_that_is_wrong_fails_closed(self) -> None:
+        self.put(f"sha-{SHA}-amd64", "sha256:amd")
+        for flag in ("STUB_WRONG_ENTRY", "STUB_EXTRA_ENTRY"):
+            result = self.run_script("manifest", ARCHES="amd64", **{flag: "1"})
+            self.assertNotEqual(result.returncode, 0, flag)
+            self.assertIn("::error::", result.stdout)
+            (self.reg / f"{REPO}:sha-{SHA}".replace("/", "_")).unlink(missing_ok=True)
+
+    def test_a_version_index_with_another_digest_fails_closed(self) -> None:
+        self.put(f"sha-{SHA}-amd64", "sha256:amd")
+        self.put(f"sha-{SHA}", "sha256:idx", self.index("sha256:amd"))
+        result = self.run_script("manifest", ARCHES="amd64", VERSION="1.0.0", STUB_VERSION_DIFFERS="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("different digest", result.stdout)
 
     def test_an_existing_version_tag_is_never_replaced(self) -> None:
         self.put(f"sha-{SHA}-amd64", "sha256:amd")
-        self.put(f"sha-{SHA}-arm64", "sha256:arm")
-        self.put(f"sha-{SHA}", "sha256:list", '[{"digest":"sha256:amd"},{"digest":"sha256:arm"}]')
-        self.put("1.2.3", "sha256:different")
-        self.assertNotEqual(self.run_script("manifest", VERSION="1.2.3").returncode, 0)
-        self.put("1.2.3", "sha256:list")  # same image: nothing to do, no failure
-        self.assertEqual(self.run_script("manifest", VERSION="1.2.3").returncode, 0)
+        self.put(f"sha-{SHA}", "sha256:idx", self.index("sha256:amd"))
+        self.put("1.2.3", "sha256:different", self.index("sha256:amd"))
+        self.assertNotEqual(self.run_script("manifest", ARCHES="amd64", VERSION="1.2.3").returncode, 0)
+        self.put("1.2.3", "sha256:idx", self.index("sha256:amd"))  # the same index: nothing to do
+        self.assertEqual(self.run_script("manifest", ARCHES="amd64", VERSION="1.2.3").returncode, 0)
         self.assertNotIn(f"--tag {REPO}:1.2.3", self.calls())
 
-    def test_amd64_only_manifest_is_a_plain_tag_on_the_scanned_image(self) -> None:
-        self.put(f"sha-{SHA}-amd64", "sha256:amd")
-        result = self.run_script("manifest", VERSION="0.2.0", ARCHES="amd64")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"--tag {REPO}:sha-{SHA} {REPO}:sha-{SHA}-amd64\n", self.calls())
-        self.assertNotIn("arm64", self.calls())
-        self.assertEqual((self.reg / f"{REPO}:sha-{SHA}".replace("/", "_")).read_text().strip(), "sha256:amd")
-        self.assertIn(f"--tag {REPO}:0.2.0 {REPO}@sha256:amd", self.calls())
-
-    def test_amd64_only_rerun_keeps_a_complete_publish_and_rejects_a_mismatch(self) -> None:
-        self.put(f"sha-{SHA}-amd64", "sha256:amd")
-        self.put(f"sha-{SHA}", "sha256:amd")
-        self.assertEqual(self.run_script("manifest", ARCHES="amd64").returncode, 0)
-        self.assertNotIn(f"--tag {REPO}:sha-{SHA} ", self.calls())
-        self.put(f"sha-{SHA}", "sha256:other")
-        self.assertNotEqual(self.run_script("manifest", ARCHES="amd64").returncode, 0)
-
-    def test_amd64_only_never_needs_the_arm64_tag(self) -> None:
+    def test_a_missing_arch_image_fails(self) -> None:
         self.put(f"sha-{SHA}-amd64", "sha256:amd")  # no arm64 tag in the registry
         self.assertEqual(self.run_script("manifest", ARCHES="amd64").returncode, 0)
         self.assertNotEqual(self.run_script("manifest", ARCHES="amd64 arm64").returncode, 0)
 
     def test_empty_digests_never_compare_equal(self) -> None:
-        # Existing commit tag, inspect prints nothing for it: single and multi-arch both fail.
-        self.put(f"sha-{SHA}-amd64", "sha256:amd")
-        self.put(f"sha-{SHA}-arm64", "sha256:arm")
-        self.put(f"sha-{SHA}", "sha256:amd", '[{"digest":"sha256:amd"},{"digest":"sha256:arm"}]')
-        self.assertEqual(self.run_script("manifest", ARCHES="amd64").returncode, 0)
-        for arches in ("amd64", "amd64 arm64"):
-            for empty in (f"sha-{SHA}-amd64", f"eshop-ai-backend:sha-{SHA}", f"sha-{SHA}-arm64"):
-                if arches == "amd64" and empty.endswith("arm64"):
-                    continue
-                result = self.run_script("manifest", ARCHES=arches, STUB_EMPTY=empty)
-                self.assertNotEqual(result.returncode, 0, f"{arches} / {empty}")
-                self.assertIn("::error::", result.stdout)
+        self.two_arches()
+        self.put(f"sha-{SHA}", "sha256:idx", self.index("sha256:amd", "sha256:arm"))
+        self.assertEqual(self.run_script("manifest", ARCHES="amd64 arm64").returncode, 0)
+        for arches, empty in (("amd64", f"sha-{SHA}-amd64"), ("amd64 arm64", f"sha-{SHA}-arm64"),
+                              ("amd64", f"eshop-ai-backend:sha-{SHA}"), ("amd64 arm64", f"eshop-ai-backend:sha-{SHA}")):
+            result = self.run_script("manifest", ARCHES=arches, STUB_EMPTY=empty)
+            self.assertNotEqual(result.returncode, 0, f"{arches} / {empty}")
+            self.assertIn("::error::", result.stdout)
 
     def test_empty_version_digest_fails(self) -> None:
         self.put(f"sha-{SHA}-amd64", "sha256:amd")
-        self.put(f"sha-{SHA}", "sha256:amd")
-        self.put("1.0.0", "sha256:amd")
+        self.put(f"sha-{SHA}", "sha256:idx", self.index("sha256:amd"))
+        self.put("1.0.0", "sha256:idx", self.index("sha256:amd"))
         self.assertEqual(self.run_script("manifest", ARCHES="amd64", VERSION="1.0.0").returncode, 0)
         self.assertNotEqual(self.run_script("manifest", ARCHES="amd64", VERSION="1.0.0", STUB_EMPTY=":1.0.0").returncode, 0)
-
-    def test_a_created_tag_that_is_not_the_scanned_image_fails_closed(self) -> None:
-        self.put(f"sha-{SHA}-amd64", "sha256:amd")
-        result = self.run_script("manifest", ARCHES="amd64", STUB_WRAP="1")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("is not the amd64 image", result.stdout)
-
-    def test_a_version_tag_created_with_another_digest_fails_closed(self) -> None:
-        self.put(f"sha-{SHA}-amd64", "sha256:amd")
-        self.put(f"sha-{SHA}", "sha256:amd")  # complete earlier publish, so only the version is created
-        result = self.run_script("manifest", ARCHES="amd64", VERSION="1.0.0", STUB_WRAP="1")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("different digest", result.stdout)
-
-    def test_an_index_listing_extra_images_fails(self) -> None:
-        self.put(f"sha-{SHA}-amd64", "sha256:amd")
-        self.put(f"sha-{SHA}-arm64", "sha256:arm")
-        self.put(f"sha-{SHA}", "sha256:list", '[{"digest":"sha256:amd"},{"digest":"sha256:arm"},{"digest":"sha256:x"}]')
-        self.assertNotEqual(self.run_script("manifest", ARCHES="amd64 arm64").returncode, 0)
 
     def test_unknown_mode_is_rejected(self) -> None:
         self.assertEqual(self.run_script("nope").returncode, 2)
