@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 
 import pytest
-from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import Settings
@@ -14,6 +13,7 @@ from app.modules.ai.gateway import ToolGateway
 from app.modules.ai.hooks import conversation_eraser
 from tests.integration.assistant_catalog import build_assistant_catalog
 from tests.integration.assistant_support import CONVERSATIONS, ask, assistant_app
+from tests.integration.conftest import RedisDown
 
 pytestmark = pytest.mark.anyio
 
@@ -80,26 +80,27 @@ async def test_an_unexpected_error_in_the_fallback_search_still_answers(
 
 
 async def test_store_failures_do_not_break_reset_or_saving(
-    database_settings: Settings, catalog: None, monkeypatch: pytest.MonkeyPatch
+    database_settings: Settings,
+    catalog: None,
+    monkeypatch: pytest.MonkeyPatch,
+    redis_down: RedisDown,
 ) -> None:
-    async def down(*_args: object, **_kwargs: object) -> None:
-        raise RedisConnectionError("down")
-
     async with assistant_app(database_settings) as (app, client, _llm):
         cid = (await ask(client, "a laptop under $1,000")).json()["conversation_id"]
         store = app.state.assistant.conversations
-        monkeypatch.setattr(store, "delete", down)
+        monkeypatch.setattr(store, "delete", redis_down)
         assert (await client.delete(f"{CONVERSATIONS}/{cid}")).status_code == 503
-        monkeypatch.setattr(store, "commit", down)
+        monkeypatch.setattr(store, "commit", redis_down)
         answered = await ask(client, "a laptop under $1,000", cid)  # saving fails: still answers
     assert answered.status_code == 200
     assert answered.json()["mode"] == "assistant"
 
 
-async def test_the_sign_out_hook_never_raises(caplog: pytest.LogCaptureFixture) -> None:
+async def test_the_sign_out_hook_never_raises(
+    caplog: pytest.LogCaptureFixture, redis_down: RedisDown
+) -> None:
     class Broken:
-        async def delete_all(self, _session: str) -> int:
-            raise RedisConnectionError("down")
+        delete_all = redis_down
 
     with caplog.at_level(logging.WARNING):
         await conversation_eraser(Broken())("hash")  # type: ignore[arg-type]
