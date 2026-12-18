@@ -65,6 +65,10 @@ x-backend-e2e: &backend-e2e
   LANGCHAIN_TRACING_V2: "false"
 
 services:
+  # Mailpit is optional in compose.yaml (profile `mail`); the password-reset spec needs it, so it is
+  # always on in this stack, whatever COMPOSE_PROFILES says.
+  mailpit:
+    profiles: !reset []
   backend:
     environment: *backend-e2e
   worker:

@@ -8,7 +8,8 @@ from pathlib import Path
 
 from app.platform.jobs import ScheduleSpec
 from app.platform.jobs.schedule import slot_starts
-from app.worker import healthy, heartbeat_writer
+from app.worker import heartbeat_writer
+from app.worker_health import fresh
 
 HOURLY = ScheduleSpec("hourly", "x", 3600, enabled=True)
 
@@ -28,8 +29,8 @@ def test_missed_slots_are_replayed_only_inside_the_window() -> None:
 
 def test_health_signal_follows_the_heartbeat_age(tmp_path: Path) -> None:
     beat_file = tmp_path / "beat"
-    assert not healthy(beat_file, 30)  # no heartbeat yet
+    assert not fresh(beat_file, 30)  # no heartbeat yet
     heartbeat_writer(beat_file)()
-    assert healthy(beat_file, 30)
+    assert fresh(beat_file, 30)
     os.utime(beat_file, (1, 1))
-    assert not healthy(beat_file, 30)  # stale
+    assert not fresh(beat_file, 30)  # stale

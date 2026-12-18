@@ -608,9 +608,11 @@ module from depending on `imports`; only the composition root (`app.api.router`,
   each worker ticks, the unique slot row lets exactly one fire). SIGTERM or
   SIGINT stop new claims, let the current job finish for up to
   `SHUTDOWN_TIMEOUT_SECONDS`, then release it back to the queue without
-  counting the attempt. Health: the loop touches a heartbeat file and
-  `python -m app.worker --healthcheck` (the Compose healthcheck) fails when it
-  is older than `WORKER_HEALTH_MAX_AGE_SECONDS`. Handlers are registered only
+  counting the attempt. Health: the job loop (and the lease keep-alive of a
+  long job) touches a heartbeat file and the schedule loop touches a second one (`<file>.scheduler`) after each
+  successful tick; `python -m app.worker_health` (the Compose healthcheck, standard library only) and
+  `python -m app.worker --healthcheck` share one rule (`app/worker_health.py`) and fail when either file is
+  older than `WORKER_HEALTH_MAX_AGE_SECONDS`, so a long job stays healthy and a dead scheduler does not. Handlers are registered only
   in `app/handlers.py`; `app.platform` never imports modules. Cleanup jobs:
   `cleanup.sessions` removes dangling members of the Redis per-user session index
   (`eshop:user-sessions:<id>`; the session records themselves expire by TTL and no
@@ -1994,7 +1996,7 @@ Design: streaming reports a turn; it does not change it.
 | Capability | Introduced | Matured | Status |
 |---|---|---|---|
 | Docker | Basic Dockerfiles, M1 (SHOP-122, implemented) | Production-optimized, digest-pinned, hardened images, M7 (SHOP-075, implemented) | Approved |
-| Docker Compose | Backend and frontend, M1 (SHOP-122, implemented); PostgreSQL and a migration step, M2 (SHOP-022, implemented); Redis M3; worker M5 (SHOP-052, implemented) | Profiles and full-stack verification, M7 (SHOP-076) | Approved |
+| Docker Compose | Backend and frontend, M1 (SHOP-122, implemented); PostgreSQL and a migration step, M2 (SHOP-022, implemented); Redis M3; worker M5 (SHOP-052, implemented) | Modes (dev, test, e2e, perf), the optional `mail` profile and the one-command launch `scripts/up.sh`, M7 (SHOP-076, implemented) | Approved |
 | GitHub Actions | Lint, type checks, tests, M1 | E2E, gates, publishing, M7; Terraform checks, M9; promotion, M10 | Approved |
 | Automated testing | Unit M1; integration M2; E2E (Playwright and axe-core, `tests/e2e/`) locally and in CI from M3 (SHOP-039, ADR-0013) | E2E in CI, coverage gate, performance baseline, M7 | Approved |
 | Security scanning | Gitleaks, Dependabot, pip-audit, npm audit, M1 | Trivy images and IaC, blocking thresholds, SBOM, M7 | Approved |
@@ -2044,6 +2046,22 @@ time. Base images are multi-arch (`linux/arm64`, `linux/amd64`) and pinned by in
 so the same Dockerfile gives the same base on a Mac and on CI. A separate worker image is
 not justified: it would duplicate the dependency layer and add a second artifact to scan,
 sign and promote (section 10.3). Evidence: `docs/evaluations/images-2026-12.md`.
+
+### 10.5 Local Compose Modes (SHOP-076)
+
+One `compose.yaml` (hardened images, section 10.4) plus overlays; `scripts/up.sh` selects the combination and
+generates the git-ignored env file with throwaway secrets when none exists.
+
+| Mode | Overlay | Purpose |
+|---|---|---|
+| `local` | none | Production-like local operation: PostgreSQL, Redis, `migrate` (one-shot, migration role), backend, worker, frontend, local media volume, optional Mailpit |
+| `dev` | none, infrastructure services only | Native backend and frontend against containerized PostgreSQL, Redis, Mailpit |
+| `test` | `deployment/compose/compose.test.yaml` | Integration tests: disposable PostgreSQL (tmpfs) and Redis, no applications |
+| `e2e` | `tests/e2e/compose.e2e.yaml` | The CI end-to-end stack (and its `degraded` profile) |
+| `perf` | `deployment/compose/compose.perf.yaml` | PE-1 (PRD 14.1): CPU and memory limits per container, own project and volume, `eshop_perf` database |
+
+Nothing here reaches a cloud account; the same images are the ones Kubernetes (M8) and the cloud (M9/M10) will
+promote by digest (section 10.3).
 
 ## 11. AWS Architecture
 
