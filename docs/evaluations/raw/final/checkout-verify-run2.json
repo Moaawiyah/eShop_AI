@@ -1,0 +1,30 @@
+{
+ "test": "checkout-concurrency",
+ "product_id": 109961,
+ "units": 10,
+ "attempts": 50,
+ "response_statuses": [
+  200,
+  201,
+  409
+ ],
+ "winners": 10,
+ "losers": 40,
+ "checks": {
+  "all_attempts_reported": true,
+  "stock_is_zero": true,
+  "no_negative_stock_anywhere": true,
+  "paid_orders_equal_units": true,
+  "paid_units_equal_units": true,
+  "ledger_matches_paid_units": true,
+  "one_order_per_idempotency_key": true,
+  "totals_match_lines": true,
+  "payments_match_totals": true,
+  "clients_saw_exactly_the_paid_orders": true,
+  "replay_returned_the_same_order": true,
+  "winners_equal_units": true,
+  "losers_were_refused_not_errored": true,
+  "no_server_errors": true
+ },
+ "passed": true
+}

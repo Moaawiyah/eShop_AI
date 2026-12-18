@@ -1,0 +1,18 @@
+{
+ "test": "import",
+ "run": 2,
+ "records": 10000,
+ "status": "succeeded",
+ "would_create": 10000,
+ "counts": {
+  "created": 10000,
+  "updated": 0,
+  "skipped": 0,
+  "failed": 0
+ },
+ "job_seconds": 29.225376,
+ "job_rate_per_minute": 20530.103701659817,
+ "end_to_end_seconds": 30.0564498330059,
+ "end_to_end_rate_per_minute": 19962.43745797023,
+ "passed": true
+}
