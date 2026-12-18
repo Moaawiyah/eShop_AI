@@ -742,7 +742,7 @@ Numbering follows the M6 acceptance report; SHOP-082 (M7 Batch A) changed R4 to 
 | R7 | The bytes-over-three token estimate under-counted non-ASCII text | **Mitigated (SHOP-082):** non-ASCII text counts one token per UTF-8 byte (the byte-level BPE worst case); tests with CJK, emoji and accented text. Still an estimate: the provider's reported usage settles; a sent call that is cancelled or times out is charged its estimate, a retry reserves anew, zero reported usage is charged in full |
 | R8 | Names and addresses typed freely by the shopper were not redacted | **Reduced, not closed (SHOP-082):** heuristic masks plus `AI_PRIVACY_STRICT` (required before a real provider). Names without a cue phrase and unusual formats pass (see 11.2); the real provider stays disabled |
 | R9 | Imported product text is sanitized but its instruction meaning is not removed | Accepted; no tool authority, delimiting and grounding |
-| R10 | The external MCP server uses the application database role (read-only transactions) | Dedicated SELECT-only role planned (M7) |
+| R10 | The external MCP server used the application database role (read-only transactions) | **Closed (PR #126):** dedicated SELECT-only role (section 7.7) |
 | R11 | About 40 new transitive packages in the production image; pip-audit report-only until M7 | Gate pip-audit in M7 |
 | R12 | Real-provider behaviour is untested (mock transport only) | Disabled by default; a budget-capped evaluation after approval (SHOP-074) |
 
