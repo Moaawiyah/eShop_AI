@@ -1,0 +1,9 @@
+{
+ "samples": 3,
+ "cpu_count": 8,
+ "perf_containers_cpu_mean": 154.61999999999998,
+ "other_containers_cpu_mean": 12.763333333333334,
+ "other_containers_cpu_max": 25.369999999999997,
+ "host_non_vm_cpu_mean": 31.566666666666666,
+ "host_non_vm_cpu_max": 37.60000000000001
+}

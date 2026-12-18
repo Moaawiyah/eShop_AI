@@ -1,0 +1,17 @@
+{
+ "test": "assistant",
+ "run": 1,
+ "vus": 5,
+ "warmup_s": 120,
+ "steady_s": 300,
+ "smoke": false,
+ "requests": 723,
+ "p50": 65.030375,
+ "p90": 174.2152334,
+ "p95": 238.59833809999995,
+ "p99": 444.08543249999997,
+ "max": 455.787334,
+ "avg": 83.7223236763486,
+ "error_rate": 0,
+ "thresholds_passed": true
+}

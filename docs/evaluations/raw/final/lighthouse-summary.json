@@ -1,0 +1,184 @@
+{
+ "tool": "lighthouse",
+ "base": "http://127.0.0.1:13783",
+ "runs": 3,
+ "pages": {
+  "home": {
+   "path": "/",
+   "samples": [
+    {
+     "run": 1,
+     "performance": 100,
+     "accessibility": 100,
+     "lcp_ms": 939.6655,
+     "cls": 0.0002675235466231028,
+     "tbt_ms": 45,
+     "fcp_ms": 939.6655,
+     "speed_index_ms": 939.6655,
+     "benchmark_index": 2871.5,
+     "lighthouse_version": "13.9.0",
+     "form_factor": "mobile",
+     "throttling_method": "simulate",
+     "runtime_errors": null
+    },
+    {
+     "run": 2,
+     "performance": 100,
+     "accessibility": 100,
+     "lcp_ms": 943.0815,
+     "cls": 0.0002675235466231028,
+     "tbt_ms": 16,
+     "fcp_ms": 943.0815,
+     "speed_index_ms": 943.0815,
+     "benchmark_index": 2839.5,
+     "lighthouse_version": "13.9.0",
+     "form_factor": "mobile",
+     "throttling_method": "simulate",
+     "runtime_errors": null
+    },
+    {
+     "run": 3,
+     "performance": 100,
+     "accessibility": 100,
+     "lcp_ms": 914.7135,
+     "cls": 0.0002675235466231028,
+     "tbt_ms": 28.5,
+     "fcp_ms": 914.7135,
+     "speed_index_ms": 914.7135,
+     "benchmark_index": 2831.5,
+     "lighthouse_version": "13.9.0",
+     "form_factor": "mobile",
+     "throttling_method": "simulate",
+     "runtime_errors": null
+    }
+   ],
+   "median": {
+    "performance": 100,
+    "accessibility": 100,
+    "lcp_ms": 939.6655,
+    "cls": 0.0002675235466231028,
+    "tbt_ms": 28.5,
+    "fcp_ms": 939.6655,
+    "speed_index_ms": 939.6655
+   }
+  },
+  "listing": {
+   "path": "/c/perf-laptops",
+   "samples": [
+    {
+     "run": 1,
+     "performance": 99,
+     "accessibility": 99,
+     "lcp_ms": 2181.356,
+     "cls": 0.0002675235466231028,
+     "tbt_ms": 19.5,
+     "fcp_ms": 921.178,
+     "speed_index_ms": 1135.1810284413075,
+     "benchmark_index": 2753,
+     "lighthouse_version": "13.9.0",
+     "form_factor": "mobile",
+     "throttling_method": "simulate",
+     "runtime_errors": null
+    },
+    {
+     "run": 2,
+     "performance": 99,
+     "accessibility": 99,
+     "lcp_ms": 2157.1540000000005,
+     "cls": 0.0002675235466231028,
+     "tbt_ms": 16.500000000000227,
+     "fcp_ms": 929.827,
+     "speed_index_ms": 929.827,
+     "benchmark_index": 2735.5,
+     "lighthouse_version": "13.9.0",
+     "form_factor": "mobile",
+     "throttling_method": "simulate",
+     "runtime_errors": null
+    },
+    {
+     "run": 3,
+     "performance": 99,
+     "accessibility": 99,
+     "lcp_ms": 2153.0290000000005,
+     "cls": 0.0002675235466231028,
+     "tbt_ms": 17.500000000000227,
+     "fcp_ms": 911.2645,
+     "speed_index_ms": 911.2645,
+     "benchmark_index": 2572.5,
+     "lighthouse_version": "13.9.0",
+     "form_factor": "mobile",
+     "throttling_method": "simulate",
+     "runtime_errors": null
+    }
+   ],
+   "median": {
+    "performance": 99,
+    "accessibility": 99,
+    "lcp_ms": 2157.1540000000005,
+    "cls": 0.0002675235466231028,
+    "tbt_ms": 17.500000000000227,
+    "fcp_ms": 921.178,
+    "speed_index_ms": 929.827
+   }
+  },
+  "product": {
+   "path": "/p/balnexnex-nova-901-projector-001876",
+   "samples": [
+    {
+     "run": 1,
+     "performance": 100,
+     "accessibility": 100,
+     "lcp_ms": 932.056,
+     "cls": 0,
+     "tbt_ms": 15.5,
+     "fcp_ms": 932.056,
+     "speed_index_ms": 932.056,
+     "benchmark_index": 3083,
+     "lighthouse_version": "13.9.0",
+     "form_factor": "mobile",
+     "throttling_method": "simulate",
+     "runtime_errors": null
+    },
+    {
+     "run": 2,
+     "performance": 100,
+     "accessibility": 100,
+     "lcp_ms": 926.1220000000001,
+     "cls": 0,
+     "tbt_ms": 13,
+     "fcp_ms": 926.1220000000001,
+     "speed_index_ms": 926.1220000000001,
+     "benchmark_index": 2828.5,
+     "lighthouse_version": "13.9.0",
+     "form_factor": "mobile",
+     "throttling_method": "simulate",
+     "runtime_errors": null
+    },
+    {
+     "run": 3,
+     "performance": 100,
+     "accessibility": 100,
+     "lcp_ms": 935.684,
+     "cls": 0,
+     "tbt_ms": 9.499999999999773,
+     "fcp_ms": 935.684,
+     "speed_index_ms": 935.684,
+     "benchmark_index": 2952.5,
+     "lighthouse_version": "13.9.0",
+     "form_factor": "mobile",
+     "throttling_method": "simulate",
+     "runtime_errors": null
+    }
+   ],
+   "median": {
+    "performance": 100,
+    "accessibility": 100,
+    "lcp_ms": 932.056,
+    "cls": 0,
+    "tbt_ms": 13,
+    "fcp_ms": 932.056,
+    "speed_index_ms": 932.056
+   }
+  }
+ }
+}
