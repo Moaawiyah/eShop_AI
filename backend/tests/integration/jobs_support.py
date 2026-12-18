@@ -48,13 +48,19 @@ class Harness:
         self.registry = JobRegistry()
         self.repository = JobRepository(self.sessions, policy, clock, full_delay)
 
-    def worker(self, name: str = "w1", lease_seconds: float = 30) -> Worker:
+    def worker(
+        self,
+        name: str = "w1",
+        lease_seconds: float = 30,
+        on_beat: Callable[[], None] | None = None,
+    ) -> Worker:
         return Worker(
             self.repository,
             self.registry,
             worker_id=name,
             lease_seconds=lease_seconds,
             poll_interval_seconds=0.05,
+            on_beat=on_beat,
         )
 
     def handle(self, job_type: str, handler: JobHandler) -> None:

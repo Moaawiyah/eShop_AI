@@ -1,8 +1,11 @@
 # eShop_AI local stack (SHOP-122, SHOP-022, SHOP-030, SHOP-052, SHOP-057): PostgreSQL, Redis,
 # mail catcher, migrations, backend, worker and frontend. Local development only. Published ports bind to 127.0.0.1.
-# Usage: cp .env.example .env && docker compose up --build -d
-# (see docs/DEVELOPMENT.md sections 7 and 8). Database passwords must be set
-# and the Redis password in .env; Compose refuses to start without them.
+# One command, no cloud credentials: scripts/up.sh [--seed]  (creates a git-ignored env file with throwaway
+# secrets if none exists, builds, migrates, waits for health; modes dev, test, e2e, perf).
+# Manual: cp .env.example .env, set the passwords, then COMPOSE_PROFILES=mail docker compose up --build -d
+# (the optional Mailpit service is in the `mail` profile). See docs/DEVELOPMENT.md sections 7 and 8.
+# Database passwords must be set and the Redis password in the env file; Compose refuses to start without them.
+# ESHOP_ENV_FILE selects the env file the application containers read (default .env).
 
 x-backend-image: &backend-image
   build:
@@ -11,7 +14,7 @@ x-backend-image: &backend-image
   # Non-database settings come from .env. Each service below blanks the
   # database credentials it must not hold (`environment` overrides `env_file`).
   env_file:
-    - path: .env
+    - path: ${ESHOP_ENV_FILE:-.env}
       required: false
   security_opt:
     - no-new-privileges:true
@@ -106,6 +109,8 @@ services:
       retries: 5
       start_period: 5s
     restart: unless-stopped
+    # Optional (profile `mail`): scripts/up.sh enables it unless --no-mail; the e2e override keeps it on.
+    profiles: [mail]
     read_only: true
     tmpfs:
       - /tmp
@@ -217,20 +222,11 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      # Same rule as `python -m app.worker --healthcheck` (a fresh heartbeat file), without importing
-      # the application: that import took 5 to 8 s on a loaded machine and exceeded the timeout.
-      test:
-        - CMD
-        - python
-        - -c
-        - |
-          import os, sys, time
-          p = os.environ.get("WORKER_HEARTBEAT_FILE", "/tmp/eshop-worker-heartbeat")
-          a = float(os.environ.get("WORKER_HEALTH_MAX_AGE_SECONDS", "60"))
-          try:
-              sys.exit(0 if time.time() - os.stat(p).st_mtime <= a else 1)
-          except OSError:
-              sys.exit(1)
+      # One rule for the container and `python -m app.worker --healthcheck` (app/worker_health.py): both
+      # the job-loop and the scheduler heartbeat must be fresh. The module imports only the standard
+      # library (about 0.1 s); `python -m app.worker --healthcheck` imports the whole application, which
+      # took 5 to 8 s on a loaded machine and exceeded the timeout.
+      test: ["CMD", "python", "-m", "app.worker_health"]
       interval: 15s
       timeout: 10s
       retries: 3
@@ -275,12 +271,13 @@ services:
       - ALL
 
 # Fixed subnet so the backend can trust the frontend proxy's address (and nothing else)
-# for X-Forwarded-For. Change it if it collides with another local network.
+# for X-Forwarded-For. Change it (FRONTEND_PROXY_SUBNET and FRONTEND_PROXY_IP) if it collides with
+# another local network or when two stacks run side by side.
 networks:
   default:
     ipam:
       config:
-        - subnet: 172.29.0.0/24
+        - subnet: ${FRONTEND_PROXY_SUBNET:-172.29.0.0/24}
 
 volumes:
   postgres-data:

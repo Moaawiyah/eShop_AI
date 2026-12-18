@@ -6,6 +6,7 @@ Container and orchestration assets. Local-first: nothing here deploys to a cloud
 |---|---|---|
 | `docker/postgres/` | Role and database initialization used by Compose and CI (SHOP-022) | Implemented |
 | `docker/redis/` | Redis start script that writes the ACL file to tmpfs (SHOP-030) | Implemented |
+| `compose/` | Compose overlays: `compose.test.yaml` (disposable PostgreSQL and Redis for integration tests), `compose.perf.yaml` (PE-1 limits, isolated perf database and volume); used through `scripts/up.sh` (SHOP-076) | Implemented |
 | `kubernetes/`, `helm/` | kind manifests and Helm charts | Planned (M8) |
 
 The Dockerfiles live next to the applications (`backend/Dockerfile`, `frontend/Dockerfile`)
@@ -29,3 +30,9 @@ because the build context is the application directory; `compose.yaml` is at the
 
 Rollback of an image change: revert the commit; images are rebuilt from the previous
 Dockerfile and lockfiles (no state is stored in an image).
+
+## Local Compose modes (SHOP-076)
+
+`scripts/up.sh [local|dev|test|e2e|perf|down]` is the one-command entry point (details: `docs/DEVELOPMENT.md`
+section 7.3). Overlays here are applied on top of the root `compose.yaml`; their paths are relative to the
+repository root. Rollback: `scripts/up.sh down` (data kept) or `down --purge` (data deleted after confirmation).

@@ -1,31 +1,20 @@
-# Compose overlay for the PE-1 performance stack (SHOP-081, PRD 14.1). Local only.
-# Usage: tests/performance/run.sh stack-up (it passes the files, project name and env file).
+# Perf-run settings on top of the PE-1 overlay (deployment/compose/compose.perf.yaml, SHOP-076).
+# run.sh passes: compose.yaml, deployment/compose/compose.perf.yaml, then this file. The container
+# limits, the `eshop_perf` database, `APP_DEBUG=false` and INFO logging come from the PE-1 overlay
+# and are NOT repeated here. Only what the measurement itself needs:
 #
-# What this file changes, and nothing else:
-# - the application database is `eshop_perf` (created by the Compose init script), isolated from
-#   `eshop`; the perf tooling refuses any database whose name does not end in `_perf`;
-# - image tags (PERF_IMAGE_TAG, never `:local`) and the frontend proxy subnet, so the stack runs
-#   next to other Compose projects;
-# - the per-IP rate limits are raised so one load generator address is not throttled: the limiter
-#   still runs on every request (it is part of the measured path), it just never answers 429;
-# - the AI assistant is on with the deterministic mock provider and raised token budgets.
-# Container CPU and memory limits (PE-1) come from the Compose perf profile (SHOP-076) or from
-# the extra file named in PERF_LIMITS_FILE; see tests/performance/README.md.
-x-perf-db: &perf-db
-  POSTGRES_DB: eshop_perf
-
+# - APP_ENV=development: the perf tooling refuses to seed any other environment, and `production`
+#   needs HTTPS and Secure cookies, which the plain-HTTP load generator cannot hold.
+# - Per-IP rate limits raised: every request comes from one address, so the search (60/min), sign-in
+#   (5/min) and assistant limits would answer 429 and distort the latencies. The limiter still runs on
+#   every request (it is part of the measured path); it just never denies.
+# - Assistant on with the deterministic mock provider and raised token budgets: NFR-PERF-007 needs it;
+#   it is off by default and the mock makes no network call.
+# - ALLOWED_ORIGINS follows the published frontend port (the browser origin used by Lighthouse and INP).
 services:
-  migrate:
-    image: eshop-ai-backend:${PERF_IMAGE_TAG:-perf}
-    environment:
-      <<: *perf-db
   backend:
-    image: eshop-ai-backend:${PERF_IMAGE_TAG:-perf}
     environment:
-      <<: *perf-db
       APP_ENV: development
-      APP_DEBUG: "false"
-      LOG_LEVEL: INFO
       ALLOWED_ORIGINS: ${PERF_FRONTEND_ORIGIN:-http://127.0.0.1:3000}
       RATE_LIMIT_SIGNIN_PER_MINUTE: "10000"
       RATE_LIMIT_SIGNIN_ACCOUNT_PER_HOUR: "100000"
@@ -40,17 +29,5 @@ services:
       AI_TOKENS_PER_SESSION: "1000000"
       AI_TOKENS_PER_DAY: "1000000000"
   worker:
-    image: eshop-ai-backend:${PERF_IMAGE_TAG:-perf}
     environment:
-      <<: *perf-db
       APP_ENV: development
-      APP_DEBUG: "false"
-      LOG_LEVEL: INFO
-  frontend:
-    image: eshop-ai-frontend:${PERF_IMAGE_TAG:-perf}
-
-networks:
-  default:
-    ipam:
-      config: !override
-        - subnet: ${FRONTEND_PROXY_SUBNET:-172.29.0.0/24}

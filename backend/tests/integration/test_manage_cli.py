@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 
 import pytest
-from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import Engine, text
 
 from app import manage
@@ -16,6 +15,7 @@ from app.modules.auth.passwords import PasswordService
 from app.modules.auth.sessions import SessionStore
 from tests.integration.admin_support import count, user_id_of
 from tests.integration.auth_support import CHEAP_HASHER, GOOD_PASSWORD, register, running_app
+from tests.integration.conftest import RedisDown
 
 pytestmark = pytest.mark.anyio
 EMAIL = "root@example.com"
@@ -130,14 +130,12 @@ async def test_grant_role_survives_an_unreachable_session_store(
     clean_tables: Engine,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    redis_down: RedisDown,
 ) -> None:
     async with running_app(database_settings) as (_, client):
         await register(client, EMAIL)
 
-    async def unreachable(*_: object) -> int:
-        raise RedisConnectionError("down")
-
-    monkeypatch.setattr(SessionStore, "revoke_user", unreachable)
+    monkeypatch.setattr(SessionStore, "revoke_user", redis_down)
     with caplog.at_level(logging.WARNING):
         code = await manage.grant_role(database_settings, email=EMAIL, role=Role.ADMINISTRATOR)
     assert code == 0  # the grant is committed; the operator is told to ask for a new sign-in

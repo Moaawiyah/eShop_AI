@@ -26,6 +26,7 @@ def real_provider(**overrides: Any) -> dict[str, Any]:
         "ai_real_provider_cents_per_day": 500,
         "llm_price_input_cents_per_mtok": 500,
         "llm_price_output_cents_per_mtok": 2500,
+        "ai_privacy_strict": True,
     }
     values.update(overrides)
     return values
@@ -134,6 +135,7 @@ def test_a_fully_enabled_real_provider_is_accepted(make_settings: MakeSettings) 
         ({"ai_real_provider_cents_per_day": 0}, "AI_REAL_PROVIDER_CENTS_PER_DAY"),
         ({"llm_price_input_cents_per_mtok": 0}, "LLM_PRICE_INPUT_CENTS_PER_MTOK"),
         ({"llm_price_output_cents_per_mtok": 0}, "LLM_PRICE_OUTPUT_CENTS_PER_MTOK"),
+        ({"ai_privacy_strict": False}, "AI_PRIVACY_STRICT=true"),
     ],
 )
 def test_real_provider_without_every_switch_stops_start_up_without_printing_the_key(

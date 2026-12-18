@@ -37,7 +37,6 @@ background load of every run.
 
 ```bash
 export PERF_PROJECT=eshop-perf PERF_IMAGE_TAG=perf PERF_PORT_BASE=18700   # six consecutive free ports
-export PERF_LIMITS_FILE=/path/to/pe1-limits.yaml    # until the Compose perf profile (SHOP-076) is used
 export PERF_QUIET_WAIT_MIN=45                       # wait up to 45 min for a quiet machine
 tests/performance/run.sh stack-up      # builds eshop-ai-{backend,frontend}:$PERF_IMAGE_TAG and starts the stack
 tests/performance/run.sh seed          # 10,000 products, 500 customers, 5,000 orders; ANALYZE; administrator

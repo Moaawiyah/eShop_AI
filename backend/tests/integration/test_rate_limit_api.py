@@ -7,14 +7,13 @@ from collections.abc import AsyncIterator
 
 import httpx2 as httpx
 import pytest
-from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import Engine
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.core.settings import Settings
 from app.database.redis import RedisStore
 from app.main import create_app
-from app.platform.rate_limit import RateDecision, RateLimiter, RateRule, RateRules
+from app.platform.rate_limit import RateLimiter, RateRule, RateRules
 from tests.conftest import LogCapture
 from tests.integration.auth_support import (
     API,
@@ -25,6 +24,7 @@ from tests.integration.auth_support import (
     running_app,
     sign_in,
 )
+from tests.integration.conftest import RedisDown
 
 pytestmark = pytest.mark.anyio
 
@@ -246,14 +246,11 @@ async def test_search_is_limited_per_address_and_only_with_a_query(
 
 
 async def test_limiter_outage_fails_closed_for_authentication(
-    database_settings: Settings, monkeypatch: pytest.MonkeyPatch
+    database_settings: Settings, monkeypatch: pytest.MonkeyPatch, redis_down: RedisDown
 ) -> None:
-    async def broken(self: RateLimiter, rule: RateRule, identifier: str) -> RateDecision:
-        raise RedisConnectionError("down")
-
     async with running_app(database_settings) as (_, client):
         await register(client, "known@example.com")  # sessions still work
-        monkeypatch.setattr(RateLimiter, "hit", broken)
+        monkeypatch.setattr(RateLimiter, "hit", redis_down)
         registered = await register(client, unique_email())
         signed_in = await sign_in(client, "known@example.com")
     for response in (registered, signed_in):

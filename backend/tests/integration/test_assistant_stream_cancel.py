@@ -19,13 +19,17 @@ from app.database.redis import redis_key
 from app.integrations.llm.mock import MockLlm
 from app.integrations.llm.models import LlmRequest
 from app.integrations.llm.validation import estimate_input_tokens
-from app.modules.ai.requester import Requester
 from app.modules.ai.stream_slots import StreamSlots
 from app.modules.auth.sessions import hash_token
 from tests.conftest import LogCapture
 from tests.integration.assistant_catalog import build_assistant_catalog
 from tests.integration.assistant_stream_support import LiveStream, live_stream, stream, stream_app
-from tests.integration.assistant_support import observe, second_client, with_provider
+from tests.integration.assistant_support import (
+    observe,
+    requester_of,
+    second_client,
+    with_provider,
+)
 from tests.integration.auth_support import CsrfClient, random_ip
 
 pytestmark = pytest.mark.anyio
@@ -73,7 +77,7 @@ def estimate(request: LlmRequest) -> int:
 async def session_tokens(app: FastAPI, client: CsrfClient, ip: str) -> int:
     """Tokens the Gatekeeper has booked for this client's session (reserved or settled)."""
     session = hash_token(client.cookies["eshop_session"])
-    key = Requester.of(session, ip, None).budget_key
+    key = requester_of(app, session, ip).budget_key
     digest = hashlib.sha256(key.encode()).hexdigest()[:32]
     value = await app.state.redis.client.get(redis_key("gk", "ai", "mock", "session", digest))
     return int(value or 0)
@@ -285,7 +289,7 @@ async def test_streamed_and_cancelled_turns_log_one_content_free_event_each(
 async def slot_counters(app: FastAPI, client: CsrfClient, ip: str) -> tuple[int, int]:
     """The open streams booked for this client's session and for its address."""
     session = hash_token(client.cookies["eshop_session"])
-    who = Requester.of(session, ip, None)
+    who = requester_of(app, session, ip)
     redis = app.state.redis.client
     counts = [
         await redis.zcard(StreamSlots._key(kind, key))
@@ -312,7 +316,7 @@ async def test_the_session_stream_cap_refuses_before_charging_anything_and_is_re
         ttl = await app.state.redis.client.pttl(
             StreamSlots._key(
                 "session",
-                Requester.of(hash_token(client.cookies["eshop_session"]), ip, None).budget_key,
+                requester_of(app, hash_token(client.cookies["eshop_session"]), ip).budget_key,
             )
         )
         assert 0 < ttl <= 165_000  # a slot never released frees itself (150 s + 5 s + 10 s)

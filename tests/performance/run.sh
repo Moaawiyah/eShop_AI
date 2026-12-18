@@ -9,8 +9,7 @@
 # Environment (all optional): PERF_PROJECT (Compose project, default eshop-perf), PERF_IMAGE_TAG
 # (default perf, never `local`), PERF_PORT_BASE (six consecutive host ports, default 18700),
 # PERF_WORK_DIR (private files and large raw output; default ~/.eshop-perf/<project>),
-# PERF_OUT_DIR (small summaries, default docs/evaluations/raw), PERF_LIMITS_FILE (extra Compose file
-# with the PE-1 container limits until the Compose perf profile provides them),
+# PERF_OUT_DIR (small summaries, default docs/evaluations/raw),
 # PERF_MAX_LOAD / PERF_MAX_FOREIGN_CPU (quiet-machine gate), PERF_QUIET_WAIT_MIN (default 0: fail
 # at once when busy), PERF_SMOKE=1 (shortened durations for a functional check, never reported).
 set -euo pipefail
@@ -50,16 +49,15 @@ MAIL_SMTP_PORT=$((BASE + 4))
 MAIL_UI_PORT=$((BASE + 5))
 FRONTEND_PROXY_SUBNET=${PERF_SUBNET:-172.31.81.0/24}
 FRONTEND_PROXY_IP=${PERF_SUBNET_IP:-172.31.81.10}
-PERF_IMAGE_TAG=$TAG
+IMAGE_TAG=$TAG
 PERF_FRONTEND_ORIGIN=http://127.0.0.1:$PORT_FRONTEND
 ENV
   )
 }
 
 dc() {
-  local files=(-f "$ROOT/compose.yaml" -f "$PERF/compose.perf.yaml")
-  local extra; IFS=: read -ra extra <<< "${PERF_LIMITS_FILE:-}"
-  for f in "${extra[@]:-}"; do [ -n "$f" ] && files+=(-f "$f"); done
+  # PE-1 limits, database and logging: the SHOP-076 overlay; ours adds only the perf-run settings.
+  local files=(-f "$ROOT/compose.yaml" -f "$ROOT/deployment/compose/compose.perf.yaml" -f "$PERF/compose.perf.yaml")
   docker compose --project-name "$PROJECT" --env-file "$ENV_FILE" "${files[@]}" "$@"
 }
 

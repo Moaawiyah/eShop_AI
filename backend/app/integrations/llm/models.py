@@ -55,6 +55,7 @@ class LlmScope:
 
     session_id: str | None = None
     client_key: str | None = None  # opaque, hashed client address for the per-address budget
+    turn_id: str | None = None  # opaque random ID of one turn: its calls share a turn budget
 
 
 @dataclass(frozen=True, slots=True)
