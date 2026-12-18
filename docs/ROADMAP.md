@@ -870,8 +870,8 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | SHOP-080 | CI/CD maturity: required checks, branch protection, 80% coverage gate on critical modules, image build and publish from `main`, versioning | MVP | High | 2 | SHOP-078, SHOP-079 | Done (PR #138) |
 | SHOP-081 | Performance baseline on PE-1, Lighthouse CI and accessibility automation | MVP | High | 3 | SHOP-076 | Done (PRs #136, #140) |
 | SHOP-082 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications; log leakage scan | MVP | Highest | 2 | SHOP-079 | Done (PRs #126, #129, #130, #133, #134, #147) |
-| SHOP-083 | MVP release: version tag, release notes, documentation update | MVP | Highest | 1 | SHOP-080, SHOP-081, SHOP-082 | In progress (release package PR #PRNUM) |
-| SHOP-123 | Tier 1 essential portfolio release `v0.1.0-portfolio`: release checklist, notes, demo script, README showcase (added in SHOP-003) | MVP | Highest | 0.5 | SHOP-045, SHOP-069, SHOP-076, SHOP-082 | In progress (release package PR #PRNUM) |
+| SHOP-083 | MVP release: version tag, release notes, documentation update | MVP | Highest | 1 | SHOP-080, SHOP-081, SHOP-082 | In progress (release package PR #152) |
+| SHOP-123 | Tier 1 essential portfolio release `v0.1.0-portfolio`: release checklist, notes, demo script, README showcase (added in SHOP-003) | MVP | Highest | 0.5 | SHOP-045, SHOP-069, SHOP-076, SHOP-082 | In progress (release package PR #152) |
 
 - **Deliverables:** Dockerfiles, Compose profiles, mature workflows,
   performance report, security review, MVP release.
