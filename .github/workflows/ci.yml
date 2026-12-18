@@ -561,8 +561,8 @@ jobs:
 
   # The Playwright suite is split by project over parallel jobs (SHOP-080), each with its own runner
   # and Compose stack, so jobs cannot influence each other. The `ratelimit` project locks the client
-  # address and the `resilience` project (SHOP-078) stops Redis and pauses PostgreSQL, so they run
-  # serially and last within their job, never next to other specs. Every project of
+  # address and the `resilience` project (SHOP-078) stops Redis and pauses PostgreSQL, so each runs
+  # alone on its own stack, never next to other specs (`runs` may chain projects with `;` in order). Every project of
   # tests/e2e/playwright.config.ts must appear in `runs` (checked by scripts/tests/test_ci_workflows.py).
   # Image layers come from the GitHub Actions cache (docker/bake-action); written by one job only.
   e2e:
@@ -586,9 +586,12 @@ jobs:
           - id: mobile
             name: mobile and fallback
             runs: --project=mobile --project=fallback
-          - id: serial
-            name: rate limit and resilience
-            runs: --project=ratelimit;--project=resilience
+          - id: ratelimit
+            name: rate limit
+            runs: --project=ratelimit
+          - id: resilience
+            name: resilience
+            runs: --project=resilience
     defaults:
       run:
         working-directory: tests/e2e

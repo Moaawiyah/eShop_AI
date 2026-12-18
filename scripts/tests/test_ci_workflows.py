@@ -142,8 +142,10 @@ class EndToEndShardTests(unittest.TestCase):
         self.assertEqual(sorted(re.findall(r"--shard=(\d+)/(\d+)", "\n".join(self.runs()))), [("1", "2"), ("2", "2")])
 
     def test_disruptive_projects_run_alone_on_their_own_stack(self) -> None:
-        entry = re.search(r"runs: (--project=ratelimit;--project=resilience)$", jobs("ci.yml")["e2e"], re.M)
-        self.assertIsNotNone(entry, "ratelimit then resilience, serial and last, in one job")
+        entries = re.findall(r"^            runs: (.+)$", jobs("ci.yml")["e2e"], re.M)
+        for entry in entries:
+            if "ratelimit" in entry or "resilience" in entry:
+                self.assertEqual(len(re.findall(r"--project=", entry)), 1, f"{entry}: must be alone in its job")
         for run in self.runs():
             if "ratelimit" in run or "resilience" in run:
                 self.assertEqual(len(re.findall(r"--project=", run)), 1, run)

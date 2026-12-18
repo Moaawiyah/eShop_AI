@@ -1049,7 +1049,7 @@ Actions (`.github/dependabot.yml`); review them like any other change.
 
 | Workflow | Job | Blocks merge | Runs |
 |---|---|---|---|
-| `ci.yml` | `Backend lint and types`, `Backend tests (...)` (four shards), `Backend coverage` (with the 80% gate), `AI evaluation suites`, `Frontend`, `API types drift`, `End-to-end (...)` (four jobs), `Repository` | Through the aggregate `CI result` (required) | Pull requests and pushes to `main`, manual |
+| `ci.yml` | `Backend lint and types`, `Backend tests (...)` (four shards), `Backend coverage` (with the 80% gate), `AI evaluation suites`, `Frontend`, `API types drift`, `End-to-end (...)` (five jobs), `Repository` | Through the aggregate `CI result` (required) | Pull requests and pushes to `main`, manual |
 | `security.yml` | `Gitleaks` | Yes (required) | Pull requests, pushes to `main`, weekly (Monday 06:00 UTC) and manual |
 | `security.yml` | `pip-audit`, `npm audit`, `Trivy config scan`, `Security exceptions`, image scans, `Gitleaks (all refs)` | Through the aggregate `Security result` (required) | Same as Gitleaks |
 | `images.yml` | `Build and scan`, `Publish`, `SBOMs for the release` | No (publishing); the scans block through `security.yml` | Version tags `v*`, manual runs, and pull requests that change the publish pipeline (dry run, no push) |
@@ -1079,10 +1079,10 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   a changed area), a failure or a cancellation fails the check. `Repository` and `Detect changes` always
   run. Every job runs on pushes to `main`. The same rule protects `Security result` (PR #128).
 - `End-to-end` runs for changes to `frontend/**`, `backend/**`, `compose.yaml`, `deployment/docker/**` or
-  `tests/e2e/**` (and `ci.yml`). It is split by Playwright project over four parallel jobs, each with its
-  own runner and Compose stack (`desktop 1/2`, `desktop 2/2`, `mobile and fallback`, `rate limit`); the
-  `ratelimit` and `resilience` projects lock the client address or stop services, so they run alone and last
-  in their job. A test in `scripts/tests/test_ci_workflows.py` fails when a project of
+  `tests/e2e/**` (and `ci.yml`). It is split by Playwright project over five parallel jobs, each with its
+  own runner and Compose stack (`desktop 1/2`, `desktop 2/2`, `mobile and fallback`, `rate limit`,
+  `resilience`); the `ratelimit` and `resilience` projects lock the client address or stop services, so each
+  runs alone on its own stack. A test in `scripts/tests/test_ci_workflows.py` fails when a project of
   `tests/e2e/playwright.config.ts` is not scheduled. Each job builds the Compose images through
   `docker/bake-action` with the GitHub Actions layer cache (written by one job), starts the stack with
   throwaway random passwords, seeds the demo catalog, runs its projects, uploads the HTML report and traces

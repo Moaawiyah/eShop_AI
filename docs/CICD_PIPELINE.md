@@ -19,7 +19,7 @@ flowchart LR
     chg --> ai["AI evaluation suites"]
     chg --> fe["Frontend lint, types,<br/>tests, build"]
     chg --> api["API types drift"]
-    chg --> e2e["End-to-end<br/>4 jobs by project,<br/>buildx GHA cache"]
+    chg --> e2e["End-to-end<br/>5 jobs by project,<br/>buildx GHA cache"]
     repo["Repository<br/>docs, Compose, script tests"]
     lint & cov & ai & fe & api & e2e & repo & chg --> cires{{"CI result<br/>(required, fails closed)"}}
   end
