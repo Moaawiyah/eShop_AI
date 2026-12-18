@@ -1,4 +1,4 @@
-"""SHOP-080 negative test: untested code that drops inventory below the 80% module gate (never merge)."""
+"""SHOP-080 negative test: untested code below the module gate (never merge)."""
 
 
 def negative_gate_unused_0() -> int:
