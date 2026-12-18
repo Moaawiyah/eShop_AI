@@ -1,0 +1,84 @@
+{
+ "label": "api-load-run2-before",
+ "time_utc": "2026-12-17T18:21:45+00:00",
+ "cpu_count": 8,
+ "load_average_1_5_15": [
+  3.07,
+  3.31,
+  4.56
+ ],
+ "foreign_container_count": 12,
+ "foreign_cpu_percent_total": 26.7,
+ "foreign_busiest": [
+  {
+   "name": "eshop_m3-frontend-1",
+   "cpu": "13.34%",
+   "mem": "88.41MiB / 7.748GiB"
+  },
+  {
+   "name": "eshop_ai-frontend-1",
+   "cpu": "11.01%",
+   "mem": "44.08MiB / 7.748GiB"
+  },
+  {
+   "name": "eshop_m3-backend-1",
+   "cpu": "1.51%",
+   "mem": "77.02MiB / 7.748GiB"
+  },
+  {
+   "name": "eshop_m3-postgres-1",
+   "cpu": "0.37%",
+   "mem": "20.29MiB / 7.748GiB"
+  },
+  {
+   "name": "m7a3_redis",
+   "cpu": "0.14%",
+   "mem": "7.461MiB / 7.748GiB"
+  }
+ ],
+ "own_containers": [
+  {
+   "name": "m7f-frontend-1",
+   "cpu": "14.12%",
+   "mem": "72.7MiB / 1GiB"
+  },
+  {
+   "name": "m7f-backend-1",
+   "cpu": "1.82%",
+   "mem": "220.6MiB / 2GiB"
+  },
+  {
+   "name": "m7f-worker-1",
+   "cpu": "0.00%",
+   "mem": "135.3MiB / 1GiB"
+  },
+  {
+   "name": "m7f-postgres-1",
+   "cpu": "5.71%",
+   "mem": "208.1MiB / 2GiB"
+  },
+  {
+   "name": "m7f-redis-1",
+   "cpu": "0.12%",
+   "mem": "18.01MiB / 512MiB"
+  },
+  {
+   "name": "m7f-mailpit-1",
+   "cpu": "0.00%",
+   "mem": "15.05MiB / 7.748GiB"
+  },
+  {
+   "name": "m7f_testredis",
+   "cpu": "0.15%",
+   "mem": "2.93MiB / 7.748GiB"
+  },
+  {
+   "name": "m7f_testpg",
+   "cpu": "0.00%",
+   "mem": "18.77MiB / 7.748GiB"
+  }
+ ],
+ "quiet": true,
+ "max_load": 4.0,
+ "max_foreign_cpu": 120.0
+}

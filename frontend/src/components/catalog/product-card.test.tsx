@@ -116,3 +116,17 @@ describe("safeImageSrc", () => {
     }
   });
 });
+
+describe("ProductCard image priority (LCP, SHOP-081)", () => {
+  it("loads the image eagerly only when asked", () => {
+    const withProduct = product();
+    const { container, rerender } = render(
+      <ProductCard product={withProduct} />,
+    );
+    const lazy = container.querySelector("img");
+    expect(lazy?.getAttribute("loading")).toBe("lazy");
+    rerender(<ProductCard product={withProduct} priorityImage />);
+    const eager = container.querySelector("img");
+    expect(eager?.getAttribute("loading")).not.toBe("lazy");
+  });
+});

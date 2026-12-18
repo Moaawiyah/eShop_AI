@@ -1,0 +1,69 @@
+{
+ "label": "assistant-run3-after",
+ "time_utc": "2026-12-18T02:27:19+00:00",
+ "cpu_count": 8,
+ "load_average_1_5_15": [
+  5.18,
+  3.61,
+  2.9
+ ],
+ "foreign_container_count": 18,
+ "foreign_cpu_percent_total": 111.0,
+ "foreign_busiest": [
+  {
+   "name": "eshop_m3-frontend-1",
+   "cpu": "35.88%",
+   "mem": "78.76MiB / 7.748GiB"
+  },
+  {
+   "name": "eshop_e2e-frontend-1",
+   "cpu": "23.52%",
+   "mem": "76.73MiB / 7.748GiB"
+  },
+  {
+   "name": "eshop_ai-frontend-1",
+   "cpu": "17.56%",
+   "mem": "42.14MiB / 7.748GiB"
+  },
+  {
+   "name": "eshop_e2e-backend-1",
+   "cpu": "15.61%",
+   "mem": "107.7MiB / 7.748GiB"
+  },
+  {
+   "name": "eshop_m3-backend-1",
+   "cpu": "5.49%",
+   "mem": "92.24MiB / 7.748GiB"
+  }
+ ],
+ "own_containers": [
+  {
+   "name": "m7f-frontend-1",
+   "cpu": "1.33%",
+   "mem": "82.82MiB / 1GiB"
+  },
+  {
+   "name": "m7f-backend-1",
+   "cpu": "1.89%",
+   "mem": "224.1MiB / 2GiB"
+  },
+  {
+   "name": "m7f-worker-1",
+   "cpu": "1.27%",
+   "mem": "83.11MiB / 1GiB"
+  },
+  {
+   "name": "m7f-postgres-1",
+   "cpu": "0.14%",
+   "mem": "159MiB / 2GiB"
+  },
+  {
+   "name": "m7f-redis-1",
+   "cpu": "0.24%",
+   "mem": "18.59MiB / 512MiB"
+  }
+ ],
+ "quiet": true,
+ "max_load": 999.0,
+ "max_foreign_cpu": 99999.0
+}
