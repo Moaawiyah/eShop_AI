@@ -10,9 +10,12 @@
 | Last updated | 2026-11-25 |
 | Related | [PRD](PRD.md) v0.3 · [Roadmap](ROADMAP.md) v0.2 · [Decisions](DECISIONS.md) · [Security](SECURITY.md) |
 
-> **Implementation status:** no application code exists yet. This document
-> describes the target architecture. Requirements are specified in the
-> PRD and are referenced by ID rather than repeated here.
+> **Implementation status (2026-12-18, M7):** the modular monolith, the frontend, the worker, the
+> internal SDK, the Gatekeeper, the assistant (deterministic mock provider) and the local Docker
+> Compose stack are implemented; sections 2.5a, 10.4, 10.5 and 10.6 describe what runs today.
+> Kubernetes, Helm, Argo CD, the observability stack, AWS and the DevOps AI assistant are **planned**
+> (M8 and later). Individual sections carry their own status. Requirements are specified in the PRD
+> and are referenced by ID rather than repeated here.
 
 ## Status Legend
 
@@ -249,6 +252,40 @@ flowchart LR
   envf -.-> worker
   api -.-> obs
 ```
+
+### 2.5a Running System as Implemented (M7)
+
+What `scripts/up.sh --seed` starts today (Docker Compose project `eshop`, ports bound to `127.0.0.1`,
+hardened images: non-root, read-only root file system, all capabilities dropped). Nothing here is
+deployed to a cloud account; Kubernetes, observability and AWS are planned for M8 and later.
+
+```mermaid
+flowchart LR
+  user(["Browser"]) -->|"127.0.0.1:3000"| fe["frontend<br/>Next.js, same-origin /api/v1 proxy"]
+  fe -->|"/api/v1, cookie session + CSRF"| api
+
+  subgraph compose["Docker Compose stack (local only)"]
+    subgraph backend["backend image (one codebase, two processes)"]
+      api["backend API<br/>FastAPI modular monolith"]
+      worker["worker<br/>job runner, schedules, DLQ"]
+    end
+    migrate["migrate<br/>one-shot, migration role"] --> pg
+    api --> pg[("postgres<br/>system of record")]
+    api --> redis[("redis<br/>sessions, rate limits,<br/>quotas, assistant state")]
+    worker --> pg
+    worker --> redis
+    worker -->|"SMTP"| mail["mailpit<br/>dev mail catcher (profile mail)"]
+    media[("media volume<br/>local image storage")] -.-> api
+    media -.-> worker
+  end
+
+  api --- modules["backend modules<br/>auth, users, catalog, inventory, cart, orders,<br/>payments (simulated), imports, notifications,<br/>admin, ai (assistant, MCP tools, mock provider)"]
+  api --> sdk["internal SDK + Gatekeeper<br/>(app/integrations, app/platform)"]
+  sdk -->|"mock by default,<br/>real adapters disabled"| ext["LLM, product data, Jira<br/>(not called)"]
+```
+
+The CI/CD pipeline that builds, tests, scans and (on a version tag) publishes the images is in
+[CICD_PIPELINE.md](CICD_PIPELINE.md) and section 2.7.
 
 ### 2.6 Proposed AWS Architecture (Deferred)
 
