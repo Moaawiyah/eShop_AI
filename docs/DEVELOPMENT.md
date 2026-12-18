@@ -1111,8 +1111,8 @@ finding; output shows file, line, detector and match length, never the secret. U
 ### 10.4 End-to-End and Accessibility Tests (SHOP-039, SHOP-046, ADR-0013)
 
 Playwright Test with axe-core (WCAG 2.2 A and AA) in `tests/e2e/`, an npm project of its own.
-Projects: `desktop` (Chromium, 1280 px), `mobile` (Chromium, 360 px, touch) and `ratelimit` (runs last and
-alone, because exhausting the sign-in limit locks the client address for a minute).
+Projects: `desktop` (Chromium, 1280 px), `mobile` (Chromium, 360 px, touch) `fallback`, `ratelimit` (alone, because exhausting the sign-in limit locks the client address for a minute)
+and `resilience` (last of all, see below).
 
 ```bash
 # 1. A stack with the demo catalog. The override raises only the registration, search and password reset
@@ -1135,6 +1135,17 @@ BASE_URL=http://127.0.0.1:3000 npx playwright test --project=desktop specs/a11y.
 npm run typecheck && npm run report                           # type check; open the HTML report
 ```
 
+- Resilience and stack checks (SHOP-078). The `resilience` project (`specs/resilience.spec.ts`) runs last, alone
+  and without retries; it stops Redis and pauses PostgreSQL on the stack under test through `docker compose`
+  (`support/compose.ts`; set `COMPOSE_PROJECT_NAME`, `COMPOSE_FILE` and `COMPOSE_ENV_FILES` as for the
+  administrator helper, and `E2E_BACKEND_URL` to the published backend origin for `/health/*`, default
+  `http://127.0.0.1:8000`). It asserts the documented behaviour of ARCHITECTURE 12.5 (Redis down: readiness stays
+  up, catalog and search work, sign-in, checkout and assistant turns answer a safe 503, nothing is sold; PostgreSQL
+  paused: not ready, safe 503, liveness 200) and recovery without a restart, then that the worker survives a
+  database outage and runs an import job. `python3 tests/e2e/stack/check_stack.py` (standard library only, run by
+  CI after `up --wait`) asserts health, non-root, read-only, `cap_drop: ALL`, `no-new-privileges`, loopback-only ports,
+  empty extra database credentials, the worker healthcheck with a stale heartbeat and the frontend security
+  headers. `admin-mfa` needs `MFA_ENCRYPTION_KEY` in the env file (generate it like the notification key above).
 - The suite reads everything it needs from the stack (categories, brands, search terms) through the API;
   it makes no external network calls and uses synthetic data only. Traces, screenshots and videos are kept
   on failure only (`tests/e2e/test-results`, ignored by Git).

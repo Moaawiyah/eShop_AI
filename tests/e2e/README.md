@@ -26,6 +26,44 @@ low-stock product per run and skips when none is left (re-run `python -m app.see
 Sign in through the API (`signedInPage`) unless sign-in is the subject: sign-ins are charged to a per-address
 limit up front, so never sign in many clients in parallel (`apiShoppers` signs in sequentially).
 
+## Resilience and production stack checks (SHOP-078)
+
+Two additions run on the same production-image stack as everything else.
+
+**`resilience` project** (`specs/resilience.spec.ts`, helper `support/compose.ts`). Runs after every other project
+(`dependencies`), with `workers: 1`, `fullyParallel: false` and `retries: 0`, because it stops Redis and pauses
+PostgreSQL. An `afterEach` restores both even when a test fails. All waits poll an observable condition (no fixed
+sleeps). Needs `COMPOSE_PROJECT_NAME`/`COMPOSE_FILE`/`COMPOSE_ENV_FILES` (as for administrators) and
+`E2E_BACKEND_URL` (the published backend origin; `/health/*` is not proxied by the frontend).
+
+| Test | Asserts |
+|---|---|
+| O1 Redis outage | Redis stopped: catalog search 200 and `/health/live` 200; `/health/ready` stays 200 (Redis is a non-critical check, ARCHITECTURE 12.5); sign-in, checkout and an assistant turn answer a safe 503 problem (correlation ID, `Retry-After`, no stack trace, DSN or driver text); checkout creates no order and `inventory_items.on_hand` is unchanged. After `start redis`: poll the session store, sign in again, the cart still holds the item, no orders, backend `RestartCount` unchanged |
+| O2 PostgreSQL outage | `docker compose pause postgres`: `/health/ready` 503 `not_ready`, `/health/live` 200, an API call answers a safe 503; after `unpause` readiness and the catalog return 200 and the backend is not restarted |
+| O3 worker and database outage | The same pause; afterwards an admin import job `succeeded`, the worker is `running`, `healthy` again and its `RestartCount` is unchanged |
+
+Not implemented: O4 (kill the worker mid-job and see `lease_expired` then `succeeded`). No job type runs long enough to
+be interrupted deterministically, and a test-only slow job would need a production code hook; reclaim is covered by
+`backend/tests/integration/test_jobs_runner.py` and `test_jobs_fencing.py`. The assistant keyword fallback under a
+Redis outage is not reachable through HTTP (the CSRF check needs the session store and answers 503 first); the
+`fallback` project covers the real degradation.
+
+**`stack/check_stack.py`** (standard library only; CI runs it after `up --wait`, before Playwright):
+`docker compose ps -a --format json` and `docker inspect` assert every service healthy and `migrate` exited 0;
+backend, worker, migrate and frontend non-root (configured and effective uid), `ReadonlyRootfs`, `CapDrop` ALL, no
+`CapAdd`, `no-new-privileges`, not privileged; a write to `/` fails in backend, worker and frontend; every published
+port binds `127.0.0.1`; backend and worker hold empty `POSTGRES_MIGRATION_PASSWORD`, `POSTGRES_SUPERUSER_PASSWORD`
+and `MCP_POSTGRES_PASSWORD` and the frontend holds no database, Redis or encryption variables (names and emptiness
+only, values are never printed); the worker's own healthcheck command fails for a stale or missing heartbeat file
+(prepared in `/tmp`) and passes with the real one; the frontend sends the security headers (CSP stays in `csp.spec.ts`).
+
+**Admin MFA** (`specs/admin-mfa.spec.ts`, desktop): an administrator enrolls TOTP on `/admin/account`, a wrong code
+is refused, then sign-in needs the second step, a replayed code and a reused recovery code are refused. The code is
+computed in the test (`support/totp.ts`) from the secret on the screen at the server's clock (the backend `Date`
+header): the server decides validity, so `page.clock` would not change the outcome. The next step is used for
+sign-in, so the test never waits for a time step. Needs `MFA_ENCRYPTION_KEY` in the env file (`compose.e2e.yaml`
+passes it to the backend); CI generates a throwaway one.
+
 ## Password reset (SHOP-057)
 
 `password-reset` reads the reset email from Mailpit's HTTP API (`E2E_MAILPIT_URL`, default
