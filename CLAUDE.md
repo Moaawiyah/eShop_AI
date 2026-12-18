@@ -6,6 +6,8 @@ Objectives and scope: `docs/PRD.md`. Delivery plan: `docs/ROADMAP.md`.
 
 ## 1. Current Status
 - Milestone: **M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release)**.
+  M7 was conditionally accepted on 2026-12-18; `v0.1.0-portfolio` and `v0.2.0` are published (amd64
+  images on GHCR; arm64 publishing deferred until the Alpine aarch64 busybox fix for CVE-2026-124747).
   M6 was accepted on 2026-12-17 (deterministic mock provider, local operation) and the owner
   authorized the start of M7; M5 was conditionally accepted on 2026-12-16 (AC-026 deferred to M7
   under SHOP-081; M0 closed 2026-11-28, M1 and M2 2026-12-01, M3 2026-12-11, M4 2026-12-16).

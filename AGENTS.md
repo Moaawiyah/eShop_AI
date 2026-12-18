@@ -45,6 +45,7 @@ the agent rules below and never overrides `CLAUDE.md`.
 M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release). M6 was
 accepted on 2026-12-17 (mock provider, local operation) and M5 conditionally on 2026-12-16
 (AC-026 deferred to SHOP-081). Implement only approved M7 tasks, including the M7 Batch A M6
-hardening, within their roadmap scope. SHOP-075 to SHOP-082 are done; the release package
-(SHOP-123, SHOP-083) is in progress and the owner has not accepted M7. Deferred: SHOP-009, SHOP-060, SHOP-072, SHOP-074,
-SHOP-125. Do not start M8 before the owner accepts M7.
+hardening, within their roadmap scope. SHOP-075 to SHOP-083 and SHOP-123 are done, and
+`v0.1.0-portfolio` and `v0.2.0` are published (amd64 images; arm64 deferred, CVE-2026-124747). The owner
+conditionally accepted M7 on 2026-12-18. Deferred: SHOP-009, SHOP-060, SHOP-072, SHOP-074, SHOP-125.
+Do not start M8 until the owner approves it.
