@@ -898,7 +898,7 @@ secrets with a cryptographically secure generator, for example
 | **Trivy** configuration scan of Dockerfiles and, as they appear, Helm and Terraform | Repository | Implemented (SHOP-079), blocking on HIGH and CRITICAL. Terraform and Helm do not exist yet; Terraform scanning arrives with SHOP-095 |
 | **Trivy** image scan of the backend and frontend images built in CI | Images | Implemented (SHOP-079): CRITICAL vulnerabilities and any secret block; HIGH with a fix blocks once the HIGH gate is `enforce` (see below) |
 | **SBOM** (CycloneDX JSON) per scanned image | Images | Implemented (SHOP-079): artifact `image-security-<name>` (`sbom.cdx.json`); attached to the release by `images.yml` on version tags (SHOP-080; the workflow never creates the release) through the reusable workflow `.github/workflows/image-security.yml` |
-| Third-party GitHub Actions pinned to full commit SHAs; least-privilege `permissions:`; `persist-credentials: false` | CI | Implemented for `ci.yml`, `security.yml`, `image-security.yml` and `images.yml` (checked by `scripts/tests/test_security_workflows.py` and `test_ci_workflows.py`); the two Claude app workflows are not yet covered (section 15.4) |
+| Third-party GitHub Actions pinned to full commit SHAs; least-privilege `permissions:`; `persist-credentials: false` | CI | Implemented for `ci.yml`, `security.yml`, `image-security.yml` and `images.yml` (checked by `scripts/tests/test_security_workflows.py` and `test_ci_workflows.py`); all other workflows, including the two Claude app workflows, are covered too (section 15.4) |
 | Published images are the scanned images, tagged immutably, from GHCR with `GITHUB_TOKEN` | Release | Implemented (SHOP-080, ADR-0025, section 15.5) |
 | 80% line coverage per critical module (auth, pricing, cart, checkout, inventory, imports, Gatekeeper) | CI | Implemented (SHOP-080, AC-033): blocking in `Backend coverage` |
 
@@ -957,9 +957,11 @@ for that job. Controlled failing pull requests for every blocking category are l
 - Every action is pinned to a full commit SHA; every checkout sets `persist-credentials: false`, so the
   token is not left in `.git/config` for later steps. Untrusted values (`ref_name`, comment bodies) reach
   scripts through `env:`, never by interpolation into the script.
-- Open item: `claude.yml` and `claude-code-review.yml` (the Claude app, not part of SHOP-080) have
-  job-level read permissions plus `id-token: write` but no top-level `permissions:` and no
-  `persist-credentials: false`; hardening them needs an explicit approval.
+- `claude.yml` and `claude-code-review.yml` (Claude app) follow the same rules: top-level `contents: read`, job
+  permissions read-only plus `id-token: write` (required by the action to obtain its GitHub App token by OIDC;
+  the app token, not `GITHUB_TOKEN`, performs writes) and `persist-credentials: false` (the action configures
+  its own git authentication). They use `CLAUDE_CODE_OAUTH_TOKEN`, which is not available to fork pull
+  requests. All workflows are covered by `scripts/tests/test_ci_workflows.py`.
 
 ### 15.5 Image publishing (SHOP-080, ADR-0025)
 

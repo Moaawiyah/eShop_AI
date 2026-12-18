@@ -13,10 +13,7 @@ from pathlib import Path
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 NEEDS_TOOLS = unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "needs jq and bash")
-# Third-party Claude app workflows: not part of SHOP-080 (no checkout credential or top-level
-# permissions hardening yet; job permissions are read-only plus id-token). Reported, not modified.
-NOT_IN_SCOPE = {"claude.yml", "claude-code-review.yml"}
-PIPELINE = ("ci.yml", "images.yml", "image-security.yml", "security.yml")
+PIPELINE = tuple(path.name for path in sorted(WORKFLOWS.glob("*.yml")))  # every workflow
 
 
 def read(name: str) -> str:
@@ -50,6 +47,8 @@ class PermissionsAndUntrustedInputTests(unittest.TestCase):
     def test_write_permissions_are_confined_to_publish_jobs(self) -> None:
         allowed = {"packages: write": {("images.yml", "publish-arch"), ("images.yml", "publish-manifest")},
                    "contents: write": {("images.yml", "release-sbom")},
+                   # OIDC token the Claude app exchange needs; grants no repository access.
+                   "id-token: write": {("claude.yml", "claude"), ("claude-code-review.yml", "claude-review")},
                    # SARIF upload; GitHub caps it to read on fork and Dependabot pull requests.
                    "security-events: write": {("security.yml", j) for j in jobs("security.yml")}
                    | {("images.yml", "scan"), ("image-security.yml", "scan")}}
@@ -61,8 +60,6 @@ class PermissionsAndUntrustedInputTests(unittest.TestCase):
 
     def test_checkouts_do_not_persist_credentials(self) -> None:
         for path in WORKFLOWS.glob("*.yml"):
-            if path.name in NOT_IN_SCOPE:
-                continue
             text = path.read_text(encoding="utf-8")
             for step in re.findall(r"uses: actions/checkout@[^\n]*\n((?:\s+with:\n(?:\s{10,}.*\n)+)?)", text):
                 self.assertIn("persist-credentials: false", step, path.name)

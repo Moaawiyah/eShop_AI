@@ -31,7 +31,7 @@ Architecture Decision Records (ADRs) live in [`docs/adr/`](adr/). Use the
 | [ADR-0022](adr/0022-ai-assistant-runtime-safety.md) | AI assistant runtime: conversation state, privacy, prompt-injection defences and streaming | Accepted (deciders: Project owner; confirmed 2026-12-17 at M6 acceptance; amendments accepted 2026-12-17, subject to the M7 Batch A hardening) | 2026-12-16 |
 | [ADR-0023](adr/0023-semantic-retrieval-for-the-shopping-assistant.md) | Semantic retrieval for the shopping assistant (SHOP-072): defer, evidence recorded | Accepted (decision: defer; deciders: Project owner, 2026-12-17) | 2026-12-17 |
 | [ADR-0024](adr/0024-load-testing-and-web-vitals-tooling.md) | Load-testing and Web Vitals tooling (UD-12): k6 pinned by digest, Lighthouse, Playwright with web-vitals for INP | Accepted (deciders: Project owner, M7 direction: prefer k6; 2026-12-17) | 2026-12-17 |
-| [ADR-0025](adr/0025-container-registry-and-image-publishing.md) | Container registry (GHCR) and image publishing on version tags | Proposed | 2026-12-17 |
+| [ADR-0025](adr/0025-container-registry-and-image-publishing.md) | Container registry (GHCR) and image publishing on version tags | Accepted (deciders: Project owner, M7 direction: prefer GHCR if free; 2026-12-18) | 2026-12-17 |
 
 The project owner accepted ADR-0016 to ADR-0019 with the conditional M5
 acceptance on 2026-12-16.

@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-12-17 |
-| Deciders | Project owner |
+| Deciders | Project owner (M7 direction: prefer GHCR if free), accepted 2026-12-18 |
 | Jira | SHOP-080 |
 
 ## Context
