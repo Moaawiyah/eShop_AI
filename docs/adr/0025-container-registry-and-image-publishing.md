@@ -67,7 +67,7 @@ Publish to the **GitHub Container Registry (GHCR)**, `ghcr.io/moaawiyah/eshop-ai
 
 - Requirements: FR-DEV-007, AC-054, NFR-TST-001 (indirect), PRD section 15 (cost)
 - Tasks: SHOP-080, SHOP-079, SHOP-083
-- Documents: `docs/ARCHITECTURE.md` section 10.5, `docs/DEVELOPMENT.md` section 10.3.2, `docs/SECURITY.md` section 15
+- Documents: `docs/ARCHITECTURE.md` section 10.6, `docs/DEVELOPMENT.md` section 10.3.2, `docs/SECURITY.md` section 15
 
 ## Reconsideration Conditions
 

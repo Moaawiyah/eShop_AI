@@ -1,7 +1,7 @@
 # CI/CD Pipeline Diagram (SHOP-080)
 
 Reusable diagram for the M7 report. Details: [DEVELOPMENT.md section 10.3](DEVELOPMENT.md),
-[ARCHITECTURE.md section 10.5](ARCHITECTURE.md), [SECURITY.md sections 15.4 and 15.5](SECURITY.md) and
+[ARCHITECTURE.md section 10.6](ARCHITECTURE.md), [SECURITY.md sections 15.4 and 15.5](SECURITY.md) and
 [ADR-0025](adr/0025-container-registry-and-image-publishing.md).
 
 ```mermaid

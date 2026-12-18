@@ -161,14 +161,23 @@ docs/             PRD, architecture, roadmap, security, development guide, ADRs
 
 ## Getting Started
 
-Prerequisites: Git, [uv](https://docs.astral.sh/uv/), Node.js 26 LTS and
-optionally Docker Desktop. The [Development Guide](docs/DEVELOPMENT.md) has the
-full setup, every check command and troubleshooting.
+Fastest path, Docker Desktop only (no accounts, keys or cloud access; secrets are generated locally):
 
 ```bash
+git clone https://github.com/Moaawiyah/eShop_AI.git && cd eShop_AI
+scripts/up.sh --seed    # build, migrate, seed the demo catalog, wait until healthy
+# storefront http://127.0.0.1:3000, API docs http://127.0.0.1:8000/api/v1/docs, Mailpit http://127.0.0.1:8025
+scripts/up.sh down      # stop (keeps data)
+```
+
+For native development: Git, [uv](https://docs.astral.sh/uv/), Node.js 26 LTS and
+optionally Docker Desktop. The [Development Guide](docs/DEVELOPMENT.md) has the
+full setup, the Compose modes (`dev`, `test`, `e2e`, `perf`), every check command and troubleshooting.
+
+```bash
+scripts/up.sh dev                                         # PostgreSQL, Redis and Mailpit in Docker
 cd backend && uv sync --locked && uv run python -m app    # API on http://127.0.0.1:8000
 cd frontend && npm ci && npm run dev                      # UI on http://127.0.0.1:3000
-docker compose up --build -d                              # or run both with Docker
 python3 scripts/validate_docs.py --strict                 # documentation consistency checks
 ```
 

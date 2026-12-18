@@ -128,12 +128,13 @@ class CiResultFailClosedTests(unittest.TestCase):
 
 class EndToEndShardTests(unittest.TestCase):
     def runs(self) -> list[str]:
-        return re.findall(r"^            runs: (.+)$", jobs("ci.yml")["e2e"], re.M)
+        entries = re.findall(r"^            runs: (.+)$", jobs("ci.yml")["e2e"], re.M)
+        return [part for entry in entries for part in entry.split(";")]
 
     def test_every_playwright_project_is_scheduled(self) -> None:
         config = (WORKFLOWS.parents[1] / "tests" / "e2e" / "playwright.config.ts").read_text(encoding="utf-8")
         projects = set(re.findall(r'^      name: "([a-z-]+)",$', config, re.M))
-        self.assertTrue({"desktop", "mobile", "fallback", "ratelimit"} <= projects)
+        self.assertTrue({"desktop", "mobile", "fallback", "ratelimit", "resilience"} <= projects)
         scheduled = re.findall(r"--project=([a-z-]+)", "\n".join(self.runs()))
         self.assertEqual(set(scheduled), projects, "a project of the Playwright config is not scheduled")
         self.assertEqual(sorted(p for p in scheduled if p != "desktop"), sorted(projects - {"desktop"}))
@@ -141,6 +142,8 @@ class EndToEndShardTests(unittest.TestCase):
         self.assertEqual(sorted(re.findall(r"--shard=(\d+)/(\d+)", "\n".join(self.runs()))), [("1", "2"), ("2", "2")])
 
     def test_disruptive_projects_run_alone_on_their_own_stack(self) -> None:
+        entry = re.search(r"runs: (--project=ratelimit;--project=resilience)$", jobs("ci.yml")["e2e"], re.M)
+        self.assertIsNotNone(entry, "ratelimit then resilience, serial and last, in one job")
         for run in self.runs():
             if "ratelimit" in run or "resilience" in run:
                 self.assertEqual(len(re.findall(r"--project=", run)), 1, run)

@@ -15,6 +15,8 @@ const MOBILE_SPECS = /(browse|assistant|filters|product|responsive|cart|checkout
 const FALLBACK_SPEC = /assistant-fallback\.spec\.ts/;
 const fallbackURL = process.env.FALLBACK_BASE_URL ?? "http://127.0.0.1:3100";
 
+const RESILIENCE_SPEC = /resilience\.spec\.ts/;
+
 const desktopViewport = { width: 1280, height: 800 };
 
 export default defineConfig({
@@ -37,7 +39,7 @@ export default defineConfig({
     {
       name: "desktop",
       use: { ...devices["Desktop Chrome"], viewport: desktopViewport },
-      testIgnore: [RATE_LIMIT_SPEC, FALLBACK_SPEC],
+      testIgnore: [RATE_LIMIT_SPEC, FALLBACK_SPEC, RESILIENCE_SPEC],
     },
     {
       name: "mobile",
@@ -55,6 +57,18 @@ export default defineConfig({
       testMatch: RATE_LIMIT_SPEC,
       dependencies: ["desktop", "mobile"],
       timeout: 150_000,
+    },
+    {
+      // Real outages (SHOP-078): stops Redis and pauses PostgreSQL, so it runs last, alone and without
+      // retries (a retry would hit a half-restored stack). Every other project must have finished.
+      name: "resilience",
+      use: { ...devices["Desktop Chrome"], viewport: desktopViewport },
+      testMatch: RESILIENCE_SPEC,
+      dependencies: ["desktop", "mobile", "fallback", "ratelimit"],
+      fullyParallel: false,
+      workers: 1,
+      retries: 0,
+      timeout: 240_000,
     },
   ],
 });
