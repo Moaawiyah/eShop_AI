@@ -1,36 +1,86 @@
 # eShop_AI
 
-A cloud-native, AI-powered electronics e-commerce platform, built as an
-educational, non-commercial portfolio project to demonstrate software
-engineering, DevOps, infrastructure as code, observability, AWS and agentic AI.
+A cloud-native-style, AI-assisted electronics storefront and back office, built as an educational,
+non-commercial portfolio project to demonstrate software engineering, DevOps, infrastructure as code,
+observability, AWS and agentic AI. It runs **locally** in Docker with one command.
 
-> **Status: M7 — Production readiness and MVP release (in progress). M6 accepted
-> 2026-12-17 (mock provider, local operation). M5 was conditionally accepted on 2026-12-16: AC-026 (import
-> throughput on the reference environment) is deferred to M7 (SHOP-081) and
-> the SHOP-060 circuit breaker is deferred.** Requirements, architecture, security
-> baseline, delivery plan and development tooling are documented. The backend
-> and frontend foundations run natively and in Docker Compose, with CI and
-> security scanning. **Implemented:** the customer storefront (catalog
-> browsing, typo-tolerant search with facets, product details, comparison),
-> customer accounts (Argon2id passwords, Redis sessions, CSRF protection,
-> rate limits), cart and wishlist, a simulated checkout with idempotent
-> orders and atomic stock, order history with simulated tracking and
-> cancellation, profile and saved addresses, with a Playwright end-to-end
-> and accessibility suite. The back office: role-based access (Administrator,
-> Catalog Manager, Order Manager, DevOps Operator), an append-only audit log,
-> product, category, inventory, order and customer management, a KPI dashboard
-> with sales analytics, TOTP MFA for staff and self-service session management.
-> The platform layer: a PostgreSQL-backed job runner with a worker service,
-> single-run schedules, bounded retries and a dead-letter queue; an internal
-> SDK with a shared, SSRF-guarded HTTP client; a Gatekeeper that enforces
-> provider restrictions, quotas, spending and AI token budgets (external calls
-> are disabled by default); CSV/JSON product imports with dry run, duplicate
-> detection, fuzzy duplicate review, price history and retries; job, dead-letter
-> and price-history administration; seeded price synchronization with approval
-> of large changes; password reset and notifications through a local mail
-> catcher; safe image ingestion (off by default); and a 546-product synthetic
-> demo catalog. **Implemented (M6, accepted):** the AI shopping assistant (see below). **Planned:** the remaining capabilities below. Payments are always
-> simulated and all data is synthetic.
+> **Disclaimer.** Educational project, not a shop. **Payments are simulated** (no card data is ever collected),
+> **all data is synthetic**, the **AI assistant runs on a deterministic mock provider** (the real-provider
+> adapter is disabled and gated; no paid API is used), and the project is **local only**: it is not deployed
+> to AWS or any cloud and is not production-ready for real commerce.
+
+> **Status (2026-12-18): M7 (Docker, integration testing, security scanning, mature CI/CD, MVP release) is in
+> progress.** SHOP-075 to SHOP-082 are done; the release package (`v0.1.0-portfolio`, then `v0.2.0` "MVP":
+> [release notes](docs/releases/), [checklist](docs/releases/RELEASE_CHECKLIST.md)) is prepared and **not yet
+> tagged**; the owner has not accepted M7. M6 was accepted on 2026-12-17 (mock provider). M5 was conditionally
+> accepted on 2026-12-16 (AC-026, now measured, was deferred to SHOP-081). Deferred: SHOP-009, SHOP-060,
+> SHOP-072, SHOP-074 (needs paid API approval) and SHOP-125. **Planned, not built:** Kubernetes, Helm, Argo CD,
+> the observability stack, AWS staging and the DevOps AI assistant (M8 and later).
+
+## Screenshots
+
+Taken from a fresh clone running with `scripts/up.sh --seed` (synthetic accounts, mock assistant). Full set in
+[docs/screenshots/](docs/screenshots/).
+
+| Storefront | Listing with facets | Product |
+|---|---|---|
+| [![Home](docs/screenshots/01-home-desktop.png)](docs/screenshots/01-home-desktop.png) | [![Listing with facets](docs/screenshots/02-listing-facets-desktop.png)](docs/screenshots/02-listing-facets-desktop.png) | [![Product](docs/screenshots/03-product-desktop.png)](docs/screenshots/03-product-desktop.png) |
+| [Cart](docs/screenshots/04-cart-desktop.png) | [Checkout, simulated payment](docs/screenshots/05-checkout-simulated-payment-desktop.png) | [Order confirmation](docs/screenshots/06-order-confirmation-desktop.png) |
+| [Assistant (mock provider)](docs/screenshots/07-assistant-grounded-answer-desktop.png) | [Dark mode](docs/screenshots/08-home-dark-desktop.png) | [Mobile home](docs/screenshots/09-home-mobile.png), [mobile product](docs/screenshots/10-product-mobile.png) |
+| [Admin dashboard](docs/screenshots/11-admin-dashboard.png) | [Product editor](docs/screenshots/12-admin-product-editor.png) | [Inventory](docs/screenshots/13-admin-inventory.png) |
+| [Import dry run](docs/screenshots/14-admin-import-dry-run.png) | [Import job detail](docs/screenshots/15-admin-import-job-detail.png) | [Price sync approvals](docs/screenshots/16-admin-price-sync-approvals.png) |
+| [Audit log](docs/screenshots/17-admin-audit-log.png) | [MFA setup (before enrolment)](docs/screenshots/18-admin-mfa-setup-start.png) | |
+
+## Features
+
+**Implemented**
+
+- Customer storefront: catalog across eight categories, typo-tolerant search with facets and a synonym
+  glossary, comparison, cart, wishlist, accounts (Argon2id, Redis sessions, CSRF, rate limits), simulated
+  checkout with idempotent orders and atomic stock, order history with simulated tracking, saved addresses.
+- Back office: four roles, append-only audit log, product, category, inventory, order and customer
+  administration, KPI dashboard and sales analytics, TOTP MFA, session management.
+- Platform: PostgreSQL-backed job runner with a worker, retries and dead-letter queue; internal SDK with an
+  SSRF-guarded HTTP client; Gatekeeper (quotas, spending and token budgets); CSV and JSON imports with dry
+  run, duplicate review and price history; simulated price synchronization with approvals; password reset
+  through a local mail catcher.
+- AI shopping assistant on the mock provider: grounded recommendations, comparisons, budgets, five read-only
+  MCP catalog tools, keyword-search fallback, evaluation and injection suites in CI.
+- DevOps: hardened multi-stage images, Docker Compose modes, GitHub Actions with fail-closed required checks,
+  Gitleaks, pip-audit, npm audit, Trivy, SBOMs, coverage gate, Playwright end-to-end tests in CI, an image
+  publishing workflow that runs only on version tags.
+
+**Planned** (not implemented): kind, Helm and Argo CD; Prometheus, Grafana and OpenTelemetry; Terraform and
+cost-approved AWS staging; DevOps AI assistant; semantic retrieval (deferred, ADR-0023); a real LLM provider
+(needs paid API approval).
+
+## Quality (real numbers from main CI, commit `6a4bf81`)
+
+| Measure | Result |
+|---|---|
+| Backend tests | 3,514 passed, 0 skipped; 99% coverage; each of 7 critical modules at least 98.7% (gate 80%) |
+| Frontend tests | 761 passed |
+| End-to-end (Playwright, production images, with accessibility scans) | 327 passed |
+| AI evaluation (mock provider) | 40/40 queries, 34/34 injection cases |
+| Security scans | Gitleaks, pip-audit, npm audit, Trivy: green; 0 CRITICAL in both images |
+| Performance (PE-1 limits, one shared laptop) | listing and search p95 169 ms; product p95 16 ms; checkout p95 23 ms; Lighthouse mobile LCP 0.94 to 2.16 s |
+| Fresh clone to healthy stack | 42 s with a warm Docker cache |
+
+Provenance and limits: [release notes](docs/releases/v0.2.0.md), [performance baseline](docs/evaluations/performance-baseline-2026-12.md),
+[CI/CD evaluation](docs/evaluations/ci-cd-2026-12.md).
+
+## Quick start
+
+Docker Desktop only (no accounts, keys or cloud access; secrets are generated locally):
+
+```bash
+git clone https://github.com/Moaawiyah/eShop_AI.git && cd eShop_AI
+scripts/up.sh --seed    # build, migrate, seed the demo catalog, wait until healthy
+# storefront http://127.0.0.1:3000, API docs http://127.0.0.1:8000/api/v1/docs, Mailpit http://127.0.0.1:8025
+scripts/up.sh down      # stop (keeps data)
+```
+
+A 5 to 8 minute walkthrough is in [docs/DEMO.md](docs/DEMO.md).
 
 ## Objectives
 
@@ -43,16 +93,16 @@ engineering, DevOps, infrastructure as code, observability, AWS and agentic AI.
 
 ## Capabilities
 
-| Area | Capabilities (customer features implemented in M3; the rest planned) |
+| Area | Capabilities (implemented except the DevOps AI assistant, which is planned) |
 |---|---|
 | Customers | Catalog browsing across eight electronics categories, keyword search with facets, product comparison, cart and wishlist, simulated checkout, order history and tracking |
-| Administrators | Product, category and inventory management, order processing, role-based access, audit log, dashboard; CSV/JSON product imports (Advanced) |
+| Administrators | Product, category and inventory management, order processing, role-based access, audit log, dashboard, CSV/JSON product imports, price synchronization approvals |
 | AI shopping assistant | Natural-language product search, budget-aware recommendations, specification explanations and comparisons, always grounded in catalog data through read-only MCP tools |
-| DevOps AI assistant (Advanced) | Log, CI failure and alert summaries, incident reports and Jira incident drafts; read-only, and nothing is submitted or remediated without human approval |
+| DevOps AI assistant (planned, M11) | Log, CI failure and alert summaries, incident reports and Jira incident drafts; read-only, and nothing is submitted or remediated without human approval |
 
 ### AI shopping assistant (M6)
 
-**Implemented, awaiting owner acceptance:**
+**Implemented and accepted (2026-12-17, mock provider, local operation):**
 
 - A LangGraph assistant that recommends, compares and explains specifications from live catalog
   data; the model returns only validated structured output and has no tool authority. Prices,
@@ -101,8 +151,10 @@ flowchart LR
 - **Watchdog:** aggregates dependency health, queue and dead-letter depth;
   it reports, it never remediates on its own.
 
-Details: [Architecture](docs/ARCHITECTURE.md), with 14 diagrams covering
-containers, checkout, imports, AI/MCP, CI/CD, GitOps and incidents.
+The containers that run today (frontend, backend, worker, PostgreSQL, Redis, Mailpit) and the backend modules
+are in [ARCHITECTURE.md section 2.5a](docs/ARCHITECTURE.md#25a-running-system-as-implemented-m7); the CI/CD
+pipeline diagram is in [docs/CICD_PIPELINE.md](docs/CICD_PIPELINE.md). More diagrams (checkout, imports,
+AI/MCP, GitOps, incidents) are in [Architecture](docs/ARCHITECTURE.md); GitOps and AWS diagrams are planned designs.
 
 ## Technology Stack
 
@@ -113,8 +165,8 @@ containers, checkout, imports, AI/MCP, CI/CD, GitOps and incidents.
 | AI | LangGraph, MCP, provider-independent LLM interface, deterministic mock provider |
 | Quality | Ruff, mypy, pytest, ESLint, Prettier |
 | DevOps | Docker, Docker Compose, GitHub Actions, Gitleaks, Dependabot, pip-audit, npm audit, Trivy |
-| Platform | kind, Helm, Argo CD, Terraform |
-| Observability | Prometheus, Grafana, OpenTelemetry, structured JSON logs |
+| Platform (planned, M8 and M9) | kind, Helm, Argo CD, Terraform |
+| Observability | Structured JSON logs (implemented); Prometheus, Grafana, OpenTelemetry (planned, M8) |
 | Cloud (deferred) | AWS: IAM, VPC, ECR, RDS, S3, CloudFront, CloudWatch, Secrets Manager; compute platform chosen after a cost review |
 
 Technologies are introduced milestone by milestone, never ahead of need.
@@ -153,7 +205,7 @@ infrastructure/   Terraform (M9)
 deployment/       Docker, Kubernetes and Helm (M1, M8)
 monitoring/       Dashboards and alert rules as code (M8)
 tests/            End-to-end (Playwright, `tests/e2e/`), performance and AI evaluation suites
-scripts/          Development tooling — documentation validator (available now)
+scripts/          Launch, smoke test, gates and documentation validator
 docs/             PRD, architecture, roadmap, security, development guide, ADRs
 .claude/          Claude Code project rules
 .vscode/          Shared editor settings and extension recommendations
@@ -161,16 +213,7 @@ docs/             PRD, architecture, roadmap, security, development guide, ADRs
 
 ## Getting Started
 
-Fastest path, Docker Desktop only (no accounts, keys or cloud access; secrets are generated locally):
-
-```bash
-git clone https://github.com/Moaawiyah/eShop_AI.git && cd eShop_AI
-scripts/up.sh --seed    # build, migrate, seed the demo catalog, wait until healthy
-# storefront http://127.0.0.1:3000, API docs http://127.0.0.1:8000/api/v1/docs, Mailpit http://127.0.0.1:8025
-scripts/up.sh down      # stop (keeps data)
-```
-
-For native development: Git, [uv](https://docs.astral.sh/uv/), Node.js 26 LTS and
+The quick start is above. For native development: Git, [uv](https://docs.astral.sh/uv/), Node.js 26 LTS and
 optionally Docker Desktop. The [Development Guide](docs/DEVELOPMENT.md) has the
 full setup, the Compose modes (`dev`, `test`, `e2e`, `perf`), every check command and troubleshooting.
 

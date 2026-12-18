@@ -32,7 +32,9 @@
 > needs paid API approval). The owner accepted ADR-0020 to ADR-0023, with the
 > ADR-0020 and ADR-0022 amendments subject to the M7 Batch A hardening, and
 > authorized the start of M7 (M6 acceptance record, section 7). M7 is **in
-> progress**; no M7 task is done yet. Everything from M8 onwards is
+> progress**: SHOP-075 to SHOP-082 are done and the release package
+> (SHOP-123, `v0.1.0-portfolio`; SHOP-083, `v0.2.0` MVP) is in progress;
+> the owner has not accepted M7 yet. Everything from M8 onwards is
 > **planned**.
 
 ## 1. How to Read This Roadmap
@@ -860,16 +862,16 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 
 | ID | Task | Track | Priority | Effort | Depends on | Status |
 |---|---|---|---|---|---|---|
-| SHOP-075 | Production-optimized images for backend, worker and frontend: hardening, minimal bases, non-root, size and build-cache optimization | MVP | Highest | 2.5 | SHOP-069 | In review (PR #127) |
-| SHOP-076 | Full-stack Docker Compose profiles and one-command verification of the complete local stack | MVP | Highest | 2 | SHOP-122 | In review (PR #131) |
-| SHOP-077 | Integration and contract test suite expansion | MVP | High | 3 | SHOP-076 | In review (PR #137, backend tests; frontend and e2e parts pending). The search-synonyms work (PR #125) also used the SHOP-077 key, as an M7 Batch A follow-up |
-| SHOP-078 | End-to-end tests in CI against the containerized stack | MVP | Highest | 2 | SHOP-076 | In progress: the CI `e2e` job already builds the production images and runs the Playwright projects (#123 added the real-backend fallback project); the resilience project (Redis and PostgreSQL outages, worker), the stack hardening check and the admin MFA spec are in the open PR |
-| SHOP-079 | Security scanning maturity: Trivy image and IaC scans, blocking thresholds, Gitleaks history scan, SBOM | MVP | Highest | 2 | SHOP-122 | In review (PR #124) |
-| SHOP-080 | CI/CD maturity: required checks, branch protection, 80% coverage gate on critical modules, image build and publish from `main`, versioning | MVP | High | 2 | SHOP-078, SHOP-079 | In review (PR #138) |
-| SHOP-081 | Performance baseline on PE-1, Lighthouse CI and accessibility automation | MVP | High | 3 | SHOP-076 | In progress (baseline measured; PR #136, #140) |
-| SHOP-082 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications; log leakage scan | MVP | Highest | 2 | SHOP-079 | Not started |
-| SHOP-083 | MVP release: version tag, release notes, documentation update | MVP | Highest | 1 | SHOP-080, SHOP-081, SHOP-082 | Not started |
-| SHOP-123 | Tier 1 essential portfolio release `v0.1.0-portfolio`: release checklist, notes, demo script, README showcase (added in SHOP-003) | MVP | Highest | 0.5 | SHOP-045, SHOP-069, SHOP-076, SHOP-082 | Not started |
+| SHOP-075 | Production-optimized images for backend, worker and frontend: hardening, minimal bases, non-root, size and build-cache optimization | MVP | Highest | 2.5 | SHOP-069 | Done (PR #127) |
+| SHOP-076 | Full-stack Docker Compose profiles and one-command verification of the complete local stack | MVP | Highest | 2 | SHOP-122 | Done (PR #131) |
+| SHOP-077 | Integration and contract test suite expansion | MVP | High | 3 | SHOP-076 | Done (PRs #125, #137, #149; #125 was the search-synonyms follow-up that also used the SHOP-077 key) |
+| SHOP-078 | End-to-end tests in CI against the containerized stack | MVP | Highest | 2 | SHOP-076 | Done (PRs #123, #139, #148) |
+| SHOP-079 | Security scanning maturity: Trivy image and IaC scans, blocking thresholds, Gitleaks history scan, SBOM | MVP | Highest | 2 | SHOP-122 | Done (PRs #124, #128) |
+| SHOP-080 | CI/CD maturity: required checks, branch protection, 80% coverage gate on critical modules, image build and publish from `main`, versioning | MVP | High | 2 | SHOP-078, SHOP-079 | Done (PR #138) |
+| SHOP-081 | Performance baseline on PE-1, Lighthouse CI and accessibility automation | MVP | High | 3 | SHOP-076 | Done (PRs #136, #140) |
+| SHOP-082 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications; log leakage scan | MVP | Highest | 2 | SHOP-079 | Done (PRs #126, #129, #130, #133, #134, #147) |
+| SHOP-083 | MVP release: version tag, release notes, documentation update | MVP | Highest | 1 | SHOP-080, SHOP-081, SHOP-082 | In progress (release package PR #152) |
+| SHOP-123 | Tier 1 essential portfolio release `v0.1.0-portfolio`: release checklist, notes, demo script, README showcase (added in SHOP-003) | MVP | Highest | 0.5 | SHOP-045, SHOP-069, SHOP-076, SHOP-082 | In progress (release package PR #152) |
 
 - **Deliverables:** Dockerfiles, Compose profiles, mature workflows,
   performance report, security review, MVP release.
