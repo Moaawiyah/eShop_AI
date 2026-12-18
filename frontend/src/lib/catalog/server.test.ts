@@ -83,6 +83,31 @@ describe("public catalog reads (SHOP-081, LCP)", () => {
     ).rejects.toMatchObject({ status: 404 });
   });
 
+  it("goes to the search endpoint on every keyword request, never to the cache", async () => {
+    const state = { ...EMPTY_STATE, q: "laptop" };
+    await fetchListing(state);
+    await fetchListing(state);
+    expect(get.mock.calls.map(([path]) => path)).toEqual([
+      "/api/v1/search",
+      "/api/v1/search",
+    ]);
+    expect(cacheLife).not.toHaveBeenCalled();
+  });
+
+  it.each([500, 503, 429])(
+    "rethrows a %i answer instead of caching it",
+    async (status) => {
+      const { ApiError } = await import("@/lib/api/errors");
+      get.mockRejectedValue(
+        new ApiError({ status, code: "x", title: "x", detail: "" }),
+      );
+      await expect(fetchProduct("any")).rejects.toMatchObject({ status });
+      await expect(
+        fetchListing({ ...EMPTY_STATE, category: "laptops" }),
+      ).rejects.toMatchObject({ status });
+    },
+  );
+
   it("failures propagate instead of being cached as empty results", async () => {
     get.mockRejectedValue(new Error("network"));
     await expect(fetchListing({ ...EMPTY_STATE })).rejects.toThrow("network");

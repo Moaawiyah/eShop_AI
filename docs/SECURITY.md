@@ -489,6 +489,24 @@ allows `'unsafe-eval'` and `ws:` (React debugging and HMR); the difference is ex
 - Regression tests: `src/lib/security/headers.test.ts` (no script `'unsafe-inline'`) and
   `tests/e2e/specs/csp.spec.ts` (header, matching nonces on every script tag, no CSP
   violation, a nonce-less injected script is blocked, no theme flash).
+- **Public catalog read cache (SHOP-081).** The frontend caches public catalog reads with `"use cache"`
+  (`src/lib/catalog/server.ts`) so the storefront pages arrive in the first HTML chunk. Bounds:
+  - product, category and listing entries (listings without a keyword) live at most 10 s; the name-only
+    category tree at most 5 min; a 404 or 422 answer ("no such product") is cached for the same time as
+    the entry it belongs to. A product deactivated or sold out in the back office can therefore stay
+    visible, with its old availability category, for up to 10 s.
+  - Cart, checkout and order placement are never cached: the backend reads the current catalog prices and
+    locks the stock rows at checkout (`CheckoutService`, `CartChangedError`, `OutOfStockError`), so a stale
+    page cannot buy at an old price or oversell.
+  - Nothing user-specific is cached: `serverApi` forwards no cookies, no credentials and no request id,
+    keyword searches (`q`) always go to `/api/v1/search`, and failures (5xx, 429, network) are rethrown and
+    never cached. Only the expected 404 and 422 answers are returned as values.
+  - Cache hits for non-`q` listings bypass the backend search rate limit, which only counts `q` requests;
+    they add no backend load, so the trade-off is accepted. Keyword searches keep their limit.
+  - Memory: `cacheMaxMemorySize` is set explicitly to 16 MiB in `next.config.ts` (the documented option
+    sizing the in-memory cache that holds the `"use cache"` entries; LRU eviction), so distinct filter
+    combinations cannot grow it without bound.
+  - Tests: `src/lib/catalog/server.test.ts`.
 - HSTS and `upgrade-insecure-requests` are not set by the app (no TLS locally); the
   TLS-terminating edge sets them in a later stage.
 
