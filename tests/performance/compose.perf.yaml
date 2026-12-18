@@ -10,6 +10,8 @@
 #   every request (it is part of the measured path); it just never denies.
 # - Assistant on with the deterministic mock provider and raised token budgets: NFR-PERF-007 needs it;
 #   it is off by default and the mock makes no network call.
+# - AI_KEY_SALT: required by the backend whenever the assistant is on; generated into the private env
+#   file by run.sh, never committed.
 # - ALLOWED_ORIGINS follows the published frontend port (the browser origin used by Lighthouse and INP).
 services:
   backend:
@@ -24,6 +26,7 @@ services:
       RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR: "1000000"
       RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE: "1000000"
       FEATURE_AI_ASSISTANT: "true"
+      AI_KEY_SALT: ${AI_KEY_SALT:?run.sh generates it into the private env file}
       LLM_PROVIDER: mock
       AI_TOKENS_PER_IP_PER_HOUR: "100000000"
       AI_TOKENS_PER_SESSION: "1000000"
