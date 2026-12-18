@@ -382,6 +382,11 @@ command writes an audit entry with the actor `system:cli`. Both refuse
   both values `[REDACTED]`, nested values are redacted by key.
 - Every admin write route must be listed in `ADMIN_WRITE_AUDIT_ACTIONS`
   (`backend/app/modules/admin/audit_actions.py`); an unmapped route fails the build.
+- **Runtime sweep (SHOP-077, AC-020):** `backend/tests/integration/test_admin_audit_sweep.py`
+  sends a minimal valid write to every admin write route (discovered from the application; a
+  route without a case fails) and asserts exactly one audit row with the registered action, the
+  actor and the target, and no secret, email or personal data; refused writes (401, 403, missing
+  CSRF) and rejected ones (422) leave no row. Background jobs are requested, never run.
 
 ### 7.4 Customer Management and Masking (SHOP-044)
 
