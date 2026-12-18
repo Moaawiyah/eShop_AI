@@ -1,0 +1,2 @@
+# SHOP-080 negative test: randomly generated, not a real credential (never merge)
+negative_test_service_api_key = "SrOehLebY4fGzp3O21SjbI5XJAABxVvRz06U3O4m"
