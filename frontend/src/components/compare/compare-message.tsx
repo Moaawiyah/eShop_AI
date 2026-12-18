@@ -1,5 +1,6 @@
 "use client";
 
+import { pluralize } from "@/lib/format/plural";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -34,8 +35,8 @@ export function CompareMessage({
         {offerSession && items.length > 0 ? (
           <Button asChild>
             <Link href={`/compare?products=${slugs}`}>
-              Compare your {items.length} selected product
-              {items.length === 1 ? "" : "s"}
+              Compare your {items.length} selected{" "}
+              {pluralize(items.length, "product")}
             </Link>
           </Button>
         ) : null}

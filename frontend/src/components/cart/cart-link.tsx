@@ -1,3 +1,4 @@
+import { pluralize } from "@/lib/format/plural";
 import { ShoppingCartIcon } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -10,9 +11,7 @@ import { fetchCart } from "@/lib/commerce/server";
 /** Pure view; `count` is null while unknown (loading or unavailable). */
 export function CartLinkView({ count }: { count: number | null }) {
   const label =
-    count === null
-      ? "Cart"
-      : `Cart, ${count} ${count === 1 ? "item" : "items"}`;
+    count === null ? "Cart" : `Cart, ${count} ${pluralize(count, "item")}`;
   return (
     <Button asChild variant="ghost" size="lg" className="relative px-2">
       <Link href="/cart" aria-label={label}>

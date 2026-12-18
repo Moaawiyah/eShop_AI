@@ -1,5 +1,6 @@
 "use client";
 
+import { pluralize } from "@/lib/format/plural";
 import { SendIcon } from "lucide-react";
 import {
   forwardRef,
@@ -87,7 +88,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(
               {length} / {MAX_MESSAGE_LENGTH}
             </span>
             <span className="sr-only">
-              {left} {left === 1 ? "character" : "characters"} left
+              {left} {pluralize(left, "character")} left
             </span>
           </p>
         </div>
