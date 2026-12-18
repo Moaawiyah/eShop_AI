@@ -559,6 +559,8 @@ jobs:
           # Throwaway Fernet key (32 random bytes, URL-safe base64) that seals reset links in the
           # queue (tests/e2e/compose.e2e.yaml, password-reset spec); generated per run, never stored.
           sed -i "s|^NOTIFICATION_ENCRYPTION_KEY=.*|NOTIFICATION_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')|" "$E2E_ENV_FILE"
+          # SHOP-078: throwaway Fernet key for the admin-mfa spec (TOTP secrets), same format and rules.
+          sed -i "s|^MFA_ENCRYPTION_KEY=.*|MFA_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')|" "$E2E_ENV_FILE"
           # Throwaway HMAC secret of the assistant's Redis keys (SHOP-082): 32 random bytes as
           # hex, generated per run, never stored.
           sed -i "s|^AI_KEY_SALT=.*|AI_KEY_SALT=$(openssl rand -hex 32)|" "$E2E_ENV_FILE"
@@ -569,6 +571,10 @@ jobs:
         working-directory: .
         # Migrations already ran: the backend depends on the one-shot `migrate` service.
         run: docker compose --env-file "$E2E_ENV_FILE" run --rm backend python -m app.seed demo
+      - name: Check the production stack hardening
+        # SHOP-078: services healthy, non-root, read-only, caps dropped, loopback ports, no extra
+        # credentials, worker healthcheck, security headers (tests/e2e/stack/check_stack.py, stdlib only).
+        run: python3 stack/check_stack.py
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
