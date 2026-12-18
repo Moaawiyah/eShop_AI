@@ -692,7 +692,7 @@ Each milestone adds its own criteria below.
   verification (self-service reset is customer-only); job retry and
   discard stay restricted to Administrators (`jobs.write`; DevOps
   Operators hold `jobs.read` only) and least-privilege job permissions are
-  revisited in M7; DevOps import read access is deferred to M7;
+  revisited in M7; DevOps import read access was deferred to M7 and is **done (PR #126)**, with its read-only end-to-end check in the SHOP-082 closeout PR;
   free-tier-only and no-paid-provider requirements continue.
 - **Verified security follow-ups:** a password reset or change invalidates
   every earlier session at its next request, independent of Redis outages
@@ -791,9 +791,9 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 
 - **Semantic retrieval (SHOP-072, FR-SRCH-009):** deferred with evidence in ADR-0023 (Accepted: defer);
   reconsidered only when the conditions recorded in ADR-0023 are met.
-- **Option (a), synonym and category-alias improvement** of the requirement extraction: approved, **moved to M7 Batch A**.
-- **`AI_KEY_SALT`:** HMAC-keyed Gatekeeper budget keys instead of plain SHA-256 hashes: approved, **moved to M7 Batch A**
-  (no dedicated server secret exists today).
+- **Option (a), synonym and category-alias improvement** of the requirement extraction: approved, moved to M7 Batch A and **done (PR #125)**.
+- **`AI_KEY_SALT`:** HMAC-keyed Gatekeeper budget keys instead of plain SHA-256 hashes: approved, moved to M7 Batch A and **done (PR #130)**; the per-turn budget, degraded bounds,
+  conversation concurrency and free-text privacy landed in the same PR).
 - **Real-provider evaluation and NFR-PERF-008 (first streamed token latency):** requires SHOP-074
   or another paid API approval; not measurable on the mock provider.
 - **Prometheus AI metrics:** SHOP-088 (M8); `ai_turn` log events exist now (SHOP-070).
@@ -801,8 +801,8 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 - **ADR-0022 section 5 wording:** it says a client disconnect "releases" the provider reservation;
   the implementation is fail-closed (a call already sent is charged its reserved estimate, only a
   call not yet sent is released). The owner accepted the ADR amendment on 2026-12-17 (subject to Batch A).
-- **Dedicated SELECT-only database role for the external MCP server:** **moved to M7 Batch A** (security review in SHOP-082). Today the
-  stdio process uses the application role with read-only transactions (M6 security review).
+- **Dedicated SELECT-only database role for the external MCP server:** moved to M7 Batch A and **done (PR #126)**; the stdio process now
+  uses its own SELECT-only role.
 - **pip-audit gating of the M6 dependency set** (`langgraph`, `anthropic` and their transitive
   packages): M7 (SHOP-079 to SHOP-082 scanning and CI hardening).
 - **Carried over:** SHOP-009 and SHOP-125 remain deferred; the M5 deferred requirements table
@@ -827,13 +827,16 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
   (since M0), SHOP-060 (conditions in the M5 acceptance record), SHOP-072
   (semantic retrieval, ADR-0023) and SHOP-074 (real-provider evaluation,
   paid API approval required).
-- **Approved follow-ups, implemented in M7 Batch A (M6 hardening):**
-  synonym and category-alias search improvement (option (a) of ADR-0023);
-  `AI_KEY_SALT` HMAC budget keys; per-turn token budget and accounting;
-  bounding fallback load when Redis is down; concurrent conversation
-  writes; free-text privacy; a dedicated SELECT-only database role for the
-  external MCP server; a real-backend fallback end-to-end test;
-  re-verification of the M5 fixes; and cleanup.
+- **Approved follow-ups, implemented in M7 Batch A (M6 hardening), all done:**
+  synonym and category-alias search improvement (option (a) of ADR-0023)
+  (PR #125); `AI_KEY_SALT` HMAC budget keys, per-turn token budget and
+  accounting, bounding fallback load when Redis is down, concurrent
+  conversation writes and free-text privacy (PR #130); a dedicated
+  SELECT-only database role for the external MCP server and DevOps
+  `imports.read` (PR #126); a real-backend fallback end-to-end test and the
+  re-verification of the M5 fixes (PR #123); the DevOps read-only end-to-end
+  test (this closeout PR); and cleanup (the shared `redis_down` fixture,
+  PR #137, applied to the remaining assistant test in the closeout PR).
 - **Still tracked elsewhere:** Prometheus AI metrics (SHOP-088, M8);
   real-provider evaluation and NFR-PERF-008 (SHOP-074, owner approval
   required); pip-audit gating of the M6 dependency set (SHOP-079 to
