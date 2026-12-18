@@ -857,7 +857,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | ID | Task | Track | Priority | Effort | Depends on | Status |
 |---|---|---|---|---|---|---|
 | SHOP-075 | Production-optimized images for backend, worker and frontend: hardening, minimal bases, non-root, size and build-cache optimization | MVP | Highest | 2.5 | SHOP-069 | In review (PR #127) |
-| SHOP-076 | Full-stack Docker Compose profiles and one-command verification of the complete local stack | MVP | Highest | 2 | SHOP-122 | Not started |
+| SHOP-076 | Full-stack Docker Compose profiles and one-command verification of the complete local stack | MVP | Highest | 2 | SHOP-122 | In review (PR #131) |
 | SHOP-077 | Integration and contract test suite expansion | MVP | High | 3 | SHOP-076 | In review (PR #137, backend tests; frontend and e2e parts pending). The search-synonyms work (PR #125) also used the SHOP-077 key, as an M7 Batch A follow-up |
 | SHOP-078 | End-to-end tests in CI against the containerized stack | MVP | Highest | 2 | SHOP-076 | Not started |
 | SHOP-079 | Security scanning maturity: Trivy image and IaC scans, blocking thresholds, Gitleaks history scan, SBOM | MVP | Highest | 2 | SHOP-122 | In review (PR #124) |

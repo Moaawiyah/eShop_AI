@@ -2,9 +2,10 @@
 
 Runs the job loop and the schedule tick in one process, without FastAPI. SIGTERM and SIGINT
 stop claiming new jobs, let the current one finish for up to SHUTDOWN_TIMEOUT_SECONDS, then
-release it back to the queue. Health signal: the loop touches a heartbeat file; the Compose
-healthcheck runs `python -m app.worker --healthcheck`, which exits 0 only while that file is
-fresh.
+release it back to the queue. Health signal: the job loop (and the lease keep-alive of a long job)
+touches a heartbeat file and the schedule loop touches a second one after each tick; the Compose
+healthcheck (`python -m app.worker_health`) and `python -m app.worker --healthcheck` share one rule
+(app/worker_health.py) and exit 0 only while both files are fresh.
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ import random
 import signal
 import socket
 import sys
-import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -31,6 +31,7 @@ from app.database.redis import RedisStore
 from app.handlers import build_registry, build_schedules
 from app.platform.jobs import JobQueue, JobRepository, RetryPolicy, Scheduler, Worker
 from app.platform.jobs.retry import utc_now
+from app.worker_health import healthy, scheduler_heartbeat_path
 
 logger = logging.getLogger(__name__)
 SCHEDULER_TICK_SECONDS = 15.0
@@ -56,19 +57,18 @@ def heartbeat_writer(path: Path) -> Callable[[], None]:
     return beat
 
 
-def healthy(path: Path, max_age_seconds: float, now: float | None = None) -> bool:
-    """True when the heartbeat file exists and is newer than `max_age_seconds`."""
-    try:
-        age = (now if now is not None else time.time()) - path.stat().st_mtime
-    except OSError:
-        return False
-    return age <= max_age_seconds
-
-
-async def schedule_loop(scheduler: Scheduler, stop: asyncio.Event, tick_seconds: float) -> None:
+async def schedule_loop(
+    scheduler: Scheduler,
+    stop: asyncio.Event,
+    tick_seconds: float,
+    on_tick: Callable[[], None] | None = None,
+) -> None:
+    """Tick the scheduler until `stop`; `on_tick` (its heartbeat) runs after each good tick."""
     while not stop.is_set():
         try:
             await scheduler.tick()
+            if on_tick is not None:
+                on_tick()
         except Exception:  # a failed tick is retried on the next one
             logger.exception("Schedule tick failed")
         with contextlib.suppress(TimeoutError):
@@ -96,10 +96,15 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
         build_schedules(settings),
         missed_window_seconds=settings.job_schedule_missed_window_seconds,
     )
+    scheduler_beat = heartbeat_writer(
+        scheduler_heartbeat_path(Path(settings.worker_heartbeat_file))
+    )
     beat()
     tasks = [
         asyncio.create_task(worker.run(stop)),
-        asyncio.create_task(schedule_loop(scheduler, stop, SCHEDULER_TICK_SECONDS)),
+        asyncio.create_task(
+            schedule_loop(scheduler, stop, SCHEDULER_TICK_SECONDS, on_tick=scheduler_beat)
+        ),
     ]
     try:
         await stop.wait()

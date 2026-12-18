@@ -9,8 +9,7 @@ from __future__ import annotations
 from pydantic import Field
 from pydantic_settings import BaseSettings
 
-# Compose mounts a tmpfs at /tmp (the root file system is read-only); override on other systems.
-DEFAULT_HEARTBEAT_FILE = "/tmp/eshop-worker-heartbeat"  # noqa: S108
+from app.worker_health import DEFAULT_HEARTBEAT_FILE
 
 
 class JobSettings(BaseSettings):
@@ -22,7 +21,8 @@ class JobSettings(BaseSettings):
     job_max_total_duration_seconds: int = Field(default=86_400, ge=60, le=604_800)
     # Slots missed while the worker was down are fired only within this window.
     job_schedule_missed_window_seconds: int = Field(default=900, ge=0, le=86_400)
-    # Health signal: the worker touches this file each loop; `--healthcheck` checks its age.
+    # Health signal: the worker touches this file each loop and a `.scheduler` file next to it after
+    # each schedule tick; `--healthcheck` needs both fresh (app/worker_health.py).
     worker_heartbeat_file: str = Field(default=DEFAULT_HEARTBEAT_FILE, min_length=1)
     worker_health_max_age_seconds: int = Field(default=60, ge=5, le=3600)
 

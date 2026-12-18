@@ -1,0 +1,26 @@
+# Integration-test overlay (SHOP-076). Local only.
+# Usage: scripts/up.sh test   (project `eshop-test`, env file .env.test)
+#
+# Only PostgreSQL and Redis run, configured exactly like the stack (same roles, the `eshop_test`
+# database from the init scripts, the Redis ACL script) and like the CI backend job. PostgreSQL
+# keeps its data in tmpfs: the database is disposable and vanishes with the container, so a test
+# run can never leave state behind or touch development data. The application services are in the
+# `apps` profile, which this stack never enables.
+services:
+  postgres:
+    volumes: !override
+      - ./deployment/docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+      - ./deployment/docker/postgres/sql:/opt/eshop/sql:ro
+    tmpfs:
+      - /var/lib/postgresql
+    restart: "no"
+  redis:
+    restart: "no"
+  migrate:
+    profiles: [apps]
+  backend:
+    profiles: [apps]
+  worker:
+    profiles: [apps]
+  frontend:
+    profiles: [apps]
