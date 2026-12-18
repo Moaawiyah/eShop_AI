@@ -65,6 +65,24 @@ describe("public catalog reads (SHOP-081, LCP)", () => {
     expect(cacheLife).not.toHaveBeenCalled();
   });
 
+  it("hands back unknown slugs as the original 404 outside the cache", async () => {
+    const { ApiError } = await import("@/lib/api/errors");
+    get.mockRejectedValue(
+      new ApiError({
+        status: 404,
+        code: "not_found",
+        title: "Not found",
+        detail: "",
+      }),
+    );
+    await expect(fetchProduct("missing")).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(
+      fetchListing({ ...EMPTY_STATE, category: "missing" }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
   it("failures propagate instead of being cached as empty results", async () => {
     get.mockRejectedValue(new Error("network"));
     await expect(fetchListing({ ...EMPTY_STATE })).rejects.toThrow("network");

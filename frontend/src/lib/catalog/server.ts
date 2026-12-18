@@ -3,6 +3,7 @@ import "server-only";
 import { cacheLife } from "next/cache";
 import { cache } from "react";
 
+import { ApiError } from "@/lib/api/errors";
 import type { CategoryRef } from "@/lib/api/models";
 import { serverApi } from "@/lib/api/server-client";
 
@@ -52,33 +53,67 @@ export async function loadTopLevelMap(): Promise<Record<string, CategoryRef>> {
 }
 
 // `cache` dedupes the metadata and page reads within one request.
+/**
+ * An error thrown inside a cache function loses its class on the way out, so the expected
+ * "no such slug" answers (404, 422) are returned as a value and thrown again outside.
+ */
+type Answer<T> = { data: T } | { status: 404 | 422 };
+
+async function answer<T>(read: () => Promise<T>): Promise<Answer<T>> {
+  try {
+    return { data: await read() };
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      (error.status === 404 || error.status === 422)
+    ) {
+      return { status: error.status };
+    }
+    throw error;
+  }
+}
+
+export function unwrap<T>(result: Answer<T>): T {
+  if ("data" in result) return result.data;
+  throw new ApiError({
+    status: result.status,
+    code: result.status === 404 ? "not_found" : "invalid_request",
+    title: result.status === 404 ? "Not found" : "Invalid request",
+    detail: "",
+  });
+}
+
 async function cachedCategory(slug: string) {
   "use cache";
   cacheLife(PUBLIC_CATALOG_CACHE);
-  return serverApi.get("/api/v1/categories/{slug}", { path: { slug } });
+  return answer(() =>
+    serverApi.get("/api/v1/categories/{slug}", { path: { slug } }),
+  );
 }
 
 async function cachedProduct(slug: string) {
   "use cache";
   cacheLife(PUBLIC_CATALOG_CACHE);
-  return serverApi.get("/api/v1/products/{slug}", { path: { slug } });
+  return answer(() =>
+    serverApi.get("/api/v1/products/{slug}", { path: { slug } }),
+  );
 }
 
 export const fetchCategory = cache((slug: string) =>
   building()
     ? serverApi.get("/api/v1/categories/{slug}", { path: { slug } })
-    : cachedCategory(slug),
+    : cachedCategory(slug).then(unwrap),
 );
 export const fetchProduct = cache((slug: string) =>
   building()
     ? serverApi.get("/api/v1/products/{slug}", { path: { slug } })
-    : cachedProduct(slug),
+    : cachedProduct(slug).then(unwrap),
 );
 
 async function cachedProducts(query: ReturnType<typeof toApiQuery>) {
   "use cache";
   cacheLife(PUBLIC_CATALOG_CACHE);
-  return serverApi.get("/api/v1/products", { query });
+  return answer(() => serverApi.get("/api/v1/products", { query }));
 }
 
 /** Lists products; a non-empty `q` uses the search endpoint. */
@@ -90,5 +125,5 @@ export function fetchListing(state: ListingState, pageSize?: number) {
   }
   return building()
     ? serverApi.get("/api/v1/products", { query })
-    : cachedProducts(query);
+    : cachedProducts(query).then(unwrap);
 }
