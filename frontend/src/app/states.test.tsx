@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import ErrorPage from "./error";
-import Loading from "./loading";
+import Loading from "./(auth)/loading";
 import NotFound from "./not-found";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));

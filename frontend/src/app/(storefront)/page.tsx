@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { HeroSection } from "@/components/home/hero-section";
 import {
@@ -25,7 +26,8 @@ async function orNull<T>(read: () => Promise<T>): Promise<T | null> {
   }
 }
 
-export default async function HomePage() {
+/** The catalog sections: the only part of the home page that waits for the backend. */
+async function HomeCatalog() {
   const [tree, arrivals] = await Promise.all([
     orNull(fetchCategoryTree),
     orNull(() =>
@@ -34,12 +36,37 @@ export default async function HomePage() {
   ]);
   return (
     <>
-      <HeroSection />
       <CategoriesSection categories={tree?.items ?? null} />
       <NewArrivalsSection
         products={arrivals?.items ?? null}
         topLevel={tree ? topLevelMap(tree.items) : {}}
       />
+    </>
+  );
+}
+
+/**
+ * The hero holds the LCP element and needs no data, so it is part of the first HTML chunk
+ * instead of arriving behind a streamed Suspense reveal (SHOP-081). The placeholder reserves a
+ * viewport of height so the footer does not shift when the sections arrive.
+ */
+export default function HomePage() {
+  return (
+    <>
+      <HeroSection />
+      <Suspense
+        fallback={
+          <div
+            role="status"
+            aria-live="polite"
+            className="mx-auto min-h-dvh max-w-6xl px-4 py-12 sm:px-6"
+          >
+            <span className="sr-only">Loading products</span>
+          </div>
+        }
+      >
+        <HomeCatalog />
+      </Suspense>
     </>
   );
 }

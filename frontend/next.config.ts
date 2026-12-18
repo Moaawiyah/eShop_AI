@@ -10,6 +10,12 @@ const nextConfig: NextConfig = {
   // Scaffold defaults for this Next.js release; kept as generated.
   cacheComponents: true,
   partialPrefetching: true,
+  // Bounds the in-memory cache of each frontend instance, which also holds the `"use cache"`
+  // entries of the public catalog reads (src/lib/catalog/server.ts; LRU eviction). Entries are a
+  // few KB (a product) to about 30 KB (a listing page) and live at most 10 s (the category tree
+  // 5 min), so 16 MiB is ample; an explicit value keeps the bound visible instead of the 50 MB
+  // default and a flood of distinct filter combinations cannot grow it beyond it.
+  cacheMaxMemorySize: 16 * 1024 * 1024,
   async headers() {
     return [
       {
