@@ -138,3 +138,20 @@ def test_templates_are_grounded_plain_text() -> None:
         assert violations(text, canary="cnry-x", allowed_names=[], known_names=[]) == [], text
     assert templates.reason_for(card(1, 100)).startswith("Rated 4.0 out of 5 by 3 reviewers")
     assert "$" not in templates.reason_for(card(1, 100))
+
+
+@pytest.mark.parametrize(
+    ("count", "expected"),
+    [
+        (1, "Rated 4.0 out of 5 by 1 reviewer, in stock."),
+        (2, "Rated 4.0 out of 5 by 2 reviewers, in stock."),
+        (3, "Rated 4.0 out of 5 by 3 reviewers, in stock."),
+    ],
+)
+def test_the_rating_reason_agrees_with_the_reviewer_count(count: int, expected: str) -> None:
+    assert templates.reason_for(card(1, 100, count=count)) == expected
+
+
+def test_a_product_without_reviews_has_no_rating_phrase() -> None:
+    assert templates.reason_for(card(1, 100, rating=None, count=0)) == "In stock."
+    assert templates.plural(0, "reviewer") == "reviewers"

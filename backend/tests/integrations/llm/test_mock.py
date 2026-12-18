@@ -74,7 +74,7 @@ async def test_a_schema_the_rules_cannot_fill_is_rejected_like_a_bad_model_reply
 
 async def test_plain_text_mode_returns_the_template() -> None:
     result = await MockLlm().complete(request_for("a laptop", schema=None))
-    assert result.text == "These laptops options match your request."
+    assert result.text == "These laptops match your request."
 
 
 async def test_the_scripted_mock_replays_in_order_records_calls_and_raises() -> None:
@@ -149,3 +149,33 @@ async def test_an_oversized_reply_is_rejected_without_being_parsed() -> None:
         )  # fmt: skip
     await llm.aclose()
     await ScriptedMockLlm([]).aclose()
+
+
+@pytest.mark.parametrize(
+    ("text", "subject"),
+    [
+        ("a laptop under $1,500", "laptops"),
+        ("a smartphone", "smartphones"),
+        ("an ipad", "tablets"),
+        ("a monitor", "monitors"),
+        ("some earbuds", "headphones"),
+        ("a camera", "cameras"),
+        ("something nice", "options"),
+    ],
+)
+async def test_the_recommendation_text_is_grammatical_for_every_category(
+    text: str, subject: str
+) -> None:
+    explanation = (await run(text)).explanation
+    assert explanation.startswith(f"These {subject} match your request")
+    assert "options options" not in explanation
+    assert " options match" not in explanation or subject == "options"
+
+
+async def test_the_comparison_text_is_grammatical_with_and_without_a_category() -> None:
+    assert (await run("compare two laptops")).explanation == (
+        "Here is a side-by-side look at the laptops you mentioned."
+    )
+    assert (await run("compare these please")).explanation == (
+        "Here is a side-by-side look at the options you mentioned."
+    )
