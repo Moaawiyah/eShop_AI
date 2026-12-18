@@ -51,8 +51,13 @@ jobs:
           mkdir "$RUNNER_TEMP/gitleaks"
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/gitleaks" gitleaks
       - name: Scan history for secrets
+        # SHOP-080: only the history reachable from the checked-out commit (the pull request merged
+        # into main, or main itself), not every branch that happens to be fetched. A stray branch can
+        # no longer fail unrelated pull requests; "Gitleaks (all refs)" still scans every branch and
+        # tag on push, on schedule and on manual runs. The default `--all` would include them.
         run: |
-          "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --exit-code 1 --verbose .
+          "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --exit-code 1 --verbose \
+            --log-opts="--full-history HEAD" .
 
   gitleaks-history:
     name: Gitleaks (all refs)

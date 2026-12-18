@@ -152,6 +152,15 @@ class EndToEndShardTests(unittest.TestCase):
         self.assertIn("matrix.id", jobs("ci.yml")["e2e"])
 
 
+class GitleaksScopeTests(unittest.TestCase):
+    def test_pull_request_scan_covers_history_of_head_only_and_all_refs_job_keeps_all(self) -> None:
+        all_jobs = jobs("security.yml")
+        self.assertIn('--log-opts="--full-history HEAD"', all_jobs["gitleaks"])
+        self.assertNotIn("--all", all_jobs["gitleaks"].split("Scan history for secrets", 1)[1].split("run: |", 1)[1])
+        self.assertIn('--log-opts="--all"', all_jobs["gitleaks-history"])
+        self.assertIn("fetch-depth: 0", all_jobs["gitleaks"])
+
+
 class PublishConditionTests(unittest.TestCase):
     def test_images_run_only_on_tags_manual_runs_and_pipeline_pull_requests(self) -> None:
         triggers = read("images.yml").split("\nconcurrency:", 1)[0]
