@@ -82,6 +82,12 @@ jobs:
           persist-credentials: false
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Cache day
+        id: day
+        # The Dockerfiles run `apt-get upgrade` and `apk upgrade` to pick up security fixes published after
+        # the pinned base digest. A layer cache must never keep those layers for long, or a fixed HIGH
+        # finding survives in the image: the cache scope changes every UTC day, and publishable images (`export-image`) bypass the cache.
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       - name: Build the image
         # No build arguments, no secrets; the context is filtered by its .dockerignore. Layers are
         # cached per image and architecture. No provenance or SBOM attestation, so the result is one
@@ -98,8 +104,9 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.title=eshop-ai-${{ inputs.name }}
-          cache-from: type=gha,scope=image-${{ inputs.name }}${{ inputs.suffix }}
-          cache-to: type=gha,mode=max,scope=image-${{ inputs.name }}${{ inputs.suffix }}
+          # Images that may be published (export-image) are built without any layer cache.
+          cache-from: ${{ !inputs.export-image && format('type=gha,scope=image-{0}{1}-{2}', inputs.name, inputs.suffix, steps.day.outputs.day) || '' }}
+          cache-to: ${{ !inputs.export-image && format('type=gha,mode=max,scope=image-{0}{1}-{2}', inputs.name, inputs.suffix, steps.day.outputs.day) || '' }}
       - name: Export the image
         id: export
         run: |

@@ -1143,7 +1143,10 @@ python3 ../scripts/coverage_gate.py coverage.json`. Numbers at the SHOP-080 base
 
 **Caching.** uv (`setup-uv` cache keyed by `uv.lock`), npm (`setup-node` cache keyed by the lockfiles),
 mypy, Playwright browsers, the Trivy database and Docker layers (`type=gha` buildx cache: per image and
-architecture in `image-security.yml`, one `e2e-stack` scope for the end-to-end images).
+architecture and UTC day in `image-security.yml`, one `e2e-stack` scope for the end-to-end images). Images
+that may be published are built without a layer cache: the Dockerfiles run `apt-get`/`apk upgrade` to take
+security fixes, and a cached layer would keep an old, vulnerable package set (seen once: a cached Alpine layer
+failed the HIGH gate).
 
 **Image publishing (ADR-0025).** `images.yml` builds each image once per architecture (`amd64` on
 `ubuntu-latest`, `arm64` natively on `ubuntu-24.04-arm`, both free for public repositories), scans it with
