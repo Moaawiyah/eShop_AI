@@ -51,6 +51,7 @@ jobs:
               - 'scripts/ci_log_leak_scan.sh'
               - 'scripts/coverage_gate.py'
               - 'scripts/coverage_critical_modules.toml'
+              - 'scripts/check_skips.py'
               - '.github/workflows/ci.yml'
             frontend:
               - 'frontend/**'
@@ -62,6 +63,7 @@ jobs:
               - '.env.example'
               - 'deployment/docker/**'
               - 'tests/e2e/**'
+              - 'scripts/check_skips.py'
               - 'scripts/log_leak_scan.py'
               - 'scripts/ci_log_leak_scan.sh'
               - '.github/workflows/ci.yml'
@@ -435,7 +437,11 @@ jobs:
           # SHOP-082: log capture for the scan below (backend/tests/log_leak_capture.py).
           LOG_LEAK_SCAN_DIR: ${{ runner.temp }}/log-scan/ai-evals
           LOG_LEAK_SECRETS_FILE: ${{ runner.temp }}/log-scan-secrets/ai-evals.txt
-        run: uv run pytest ../tests/ai -m ai_eval --durations=10
+        run: uv run pytest ../tests/ai -m ai_eval --durations=10 --junitxml="$RUNNER_TEMP/ai-evals-junit.xml"
+      # SHOP-078: no skipped test in the AI suites. Strict xfail (known defects) stays allowed.
+      - name: Fail on skipped tests
+        working-directory: .
+        run: python3 scripts/check_skips.py junit "$RUNNER_TEMP/ai-evals-junit.xml"
       # SHOP-082 (AC-036): log leakage scan. Runs after failed tests too (never when cancelled), in its
       # own step, so it cannot hide a test failure. Logs are uploaded only when the scan found nothing;
       # the masked report (no secret values) is always uploaded.
@@ -687,12 +693,24 @@ jobs:
           RUNS: ${{ matrix.runs }}
         # One Playwright invocation per `;`-separated item of `runs`, in order. Project dependencies are
         # not needed: each job owns its stack and the order is the one written in the matrix.
+        # SHOP-078: every invocation writes a JSON report that the skip gate below reads.
         run: |
+          report_dir="$RUNNER_TEMP/e2e-json-${{ matrix.id }}"
+          mkdir -p "$report_dir"
           IFS=';' read -r -a invocations <<< "$RUNS"
+          n=0
           for invocation in "${invocations[@]}"; do
+            n=$((n + 1))
             read -r -a args <<< "$invocation"
-            npx playwright test "${args[@]}" --no-deps
+            PLAYWRIGHT_JSON_OUTPUT_FILE="$report_dir/report-$n.json" npx playwright test "${args[@]}" --no-deps
           done
+      # SHOP-078: only the skips of tests/e2e/skip-allowlist.json are accepted (anything else, such as a
+      # runtime skip that would hide AC-015, fails the job); flaky tests (passed on retry) are listed in
+      # the job summary. Runs after failed tests too, never when cancelled.
+      - name: Fail on unexpected skips
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: python3 scripts/check_skips.py playwright --allowlist tests/e2e/skip-allowlist.json "$RUNNER_TEMP"/e2e-json-${{ matrix.id }}/report-*.json
 
       # SHOP-082 (AC-036): collect the logs of every service of the stack (PostgreSQL and Redis included;
       # statement parameters are not logged by default), then scan them. See the backend shards for the rules.
@@ -769,8 +787,13 @@ jobs:
       - name: Validate Compose file
         # Interpolates the documented placeholders; no containers are started.
         run: docker compose --env-file .env.example config --quiet
+      # SHOP-078: CI has jq, bash, git and Docker Compose, so no script test may skip here (locally,
+      # tests skip when a tool is missing). The log is checked after the run, in its own step.
       - name: Script tests
-        run: python3 -m unittest discover -s scripts/tests
+        shell: bash  # explicit shell enables pipefail, so a failing run is not hidden by `tee`
+        run: python3 -m unittest discover -s scripts/tests -v 2>&1 | tee "$RUNNER_TEMP/unittest.log"
+      - name: Fail on skipped script tests
+        run: python3 scripts/check_skips.py unittest "$RUNNER_TEMP/unittest.log"
 
   ci-result:
     name: CI result

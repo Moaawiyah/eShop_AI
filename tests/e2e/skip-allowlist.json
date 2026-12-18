@@ -1,0 +1,15 @@
+{
+  "description": "Tests that may be skipped in CI (SHOP-078). Any other skipped test fails the e2e job (scripts/check_skips.py). Keyed by Playwright project and test title; every entry needs a reason.",
+  "skips": [
+    {
+      "project": "desktop",
+      "title": "the drawer opens, traps focus and closes with the keyboard on mobile",
+      "reason": "admin-responsive.spec.ts: the navigation drawer exists only on the 360 px mobile project; the desktop project runs the sidebar test instead"
+    },
+    {
+      "project": "mobile",
+      "title": "the sidebar collapses and expands on desktop",
+      "reason": "admin-responsive.spec.ts: the collapsible sidebar exists only on the desktop project; the mobile project runs the drawer test instead"
+    }
+  ]
+}

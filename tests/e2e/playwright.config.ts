@@ -27,7 +27,15 @@ export default defineConfig({
   forbidOnly: ci,
   retries: ci ? 1 : 0,
   workers: ci ? 2 : undefined,
-  reporter: [["list"], ["html", { open: "never" }]],
+  // CI sets PLAYWRIGHT_JSON_OUTPUT_FILE so scripts/check_skips.py can compare skips with
+  // tests/e2e/skip-allowlist.json and report flaky tests (SHOP-078).
+  reporter: [
+    ["list"],
+    ["html", { open: "never" }],
+    ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE
+      ? ([["json", { outputFile: process.env.PLAYWRIGHT_JSON_OUTPUT_FILE }]] as const)
+      : []),
+  ],
   use: {
     baseURL,
     locale: "en-US",
