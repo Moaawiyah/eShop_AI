@@ -613,13 +613,15 @@ jobs:
           sed -i "s|^AI_KEY_SALT=.*|AI_KEY_SALT=$(openssl rand -hex 32)|" "$E2E_ENV_FILE"
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Resolve the Compose model
+        working-directory: .
+        # Interpolated with the throwaway environment file; stays in the runner's temp directory.
+        run: docker compose --env-file "$E2E_ENV_FILE" config > "$RUNNER_TEMP/compose.resolved.yaml"
       - name: Build the images (layer cache)
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: . # the checked-out workspace, not the default Git context
-          files: |
-            compose.yaml
-            tests/e2e/compose.e2e.yaml
+          files: ${{ runner.temp }}/compose.resolved.yaml
           load: true
           set: |
             *.cache-from=type=gha,scope=e2e-stack
