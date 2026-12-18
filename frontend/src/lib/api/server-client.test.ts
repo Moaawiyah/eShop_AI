@@ -48,4 +48,14 @@ describe("server API client", () => {
       new Headers(fetchMock.mock.calls[1]?.[1]?.headers).has("cookie"),
     ).toBe(false);
   });
+
+  it("the public client sends no cookie, request id or credentials (shared cache entries)", async () => {
+    const { serverApi } = await import("./server-client");
+    await serverApi.get("/api/v1/categories");
+    const [, init] = fetchMock.mock.calls[0] ?? [];
+    const headers = new Headers(init?.headers);
+    expect(headers.has("cookie")).toBe(false);
+    expect(headers.has("x-request-id")).toBe(false);
+    expect(init?.credentials).toBeUndefined();
+  });
 });

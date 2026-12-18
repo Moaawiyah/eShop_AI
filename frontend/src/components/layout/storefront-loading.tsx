@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
  * height the footer, visible under a short skeleton, jumps out of the viewport (home page CLS
  * 0.196 on the mobile Lighthouse profile, SHOP-081; NFR-PERF-005 asks for 0.1 or less).
  */
-export default function Loading() {
+export function StorefrontLoading() {
   return (
     <div
       role="status"
