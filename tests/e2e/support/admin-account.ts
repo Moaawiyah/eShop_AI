@@ -53,3 +53,37 @@ export async function createAdminAccount(): Promise<Customer> {
   }
   return admin;
 }
+
+/**
+ * Grants a back-office role to an existing account with the operator command
+ * (`python -m app.manage grant-role`), inside the running backend container. The command revokes the
+ * account's sessions, so sign in after it. Stack selection works as for `createAdminAccount`.
+ */
+export async function grantRole(email: string, role: string): Promise<void> {
+  try {
+    await run(
+      "docker",
+      [
+        "compose",
+        "exec",
+        "-T",
+        "backend",
+        "python",
+        "-m",
+        "app.manage",
+        "grant-role",
+        "--email",
+        email,
+        "--role",
+        role,
+      ],
+      { timeout: 60_000 },
+    );
+  } catch (error) {
+    const { stderr } = error as { stderr?: string };
+    throw new Error(
+      "Could not grant a role with `docker compose exec backend python -m app.manage grant-role`. " +
+        `Set COMPOSE_PROJECT_NAME, COMPOSE_FILE and COMPOSE_ENV_FILES (see tests/e2e/README.md). ${stderr?.slice(-400) ?? ""}`,
+    );
+  }
+}
