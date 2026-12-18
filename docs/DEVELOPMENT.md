@@ -555,7 +555,7 @@ changes the command. The frontend is a Next.js `standalone` build.
   cloud). Both bases are multi-arch indexes and the digests pin every platform. Both
   platforms were built for SHOP-075 (arm64 natively, amd64 emulated through Docker Desktop:
   `docker buildx build --platform linux/amd64 ./backend`). Publishing a multi-arch manifest
-  is part of the CI publishing work (SHOP-080).
+  is done by `images.yml` on version tags (section 10.3.2, SHOP-080).
 - The base stages run `apt-get upgrade` / `apk upgrade` so the image carries the distribution's
   security fixes published after the pinned digest; the pin fixes the starting point, not the
   final package set. Bump the digests regularly (Dependabot) to keep that delta small.
@@ -1049,11 +1049,12 @@ Actions (`.github/dependabot.yml`); review them like any other change.
 
 | Workflow | Job | Blocks merge | Runs |
 |---|---|---|---|
-| `ci.yml` | `Backend lint and types`, `Backend tests (...)` (four shards), `Backend coverage`, `Frontend`, `API types drift`, `End-to-end`, `Repository` | Through the aggregate `CI result` (required) | Pull requests and pushes to `main` |
+| `ci.yml` | `Backend lint and types`, `Backend tests (...)` (four shards), `Backend coverage` (with the 80% gate), `AI evaluation suites`, `Frontend`, `API types drift`, `End-to-end (...)` (five jobs), `Repository` | Through the aggregate `CI result` (required) | Pull requests and pushes to `main`, manual |
 | `security.yml` | `Gitleaks` | Yes (required) | Pull requests, pushes to `main`, weekly (Monday 06:00 UTC) and manual |
-| `security.yml` | `pip-audit (report)`, `npm audit (report)` | No; reporting only until M7 adds gates | Same as Gitleaks |
+| `security.yml` | `pip-audit`, `npm audit`, `Trivy config scan`, `Security exceptions`, image scans, `Gitleaks (all refs)` | Through the aggregate `Security result` (required) | Same as Gitleaks |
+| `images.yml` | `Build and scan`, `Publish`, `SBOMs for the release` | No (publishing); the scans block through `security.yml` | Version tags `v*`, manual runs, and pull requests that change the publish pipeline (dry run, no push) |
 
-- Branch protection on `main` requires `CI result` and `Gitleaks`.
+- Branch protection on `main` requires `CI result`, `Gitleaks` and `Security result` (section 10.3.3).
 - Results: the pull request's *Checks* tab, or the repository's *Actions*
   tab. Rerun a failed job with *Re-run failed jobs*, or push a new commit.
 - The backend is checked by three job kinds that run in parallel where possible (SHOP-063 closeout):
@@ -1065,20 +1066,29 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   are listed in the `matrix` of `ci.yml` and are separate databases, so the TRUNCATE-based isolation of the
   integration tests is unaffected. `Backend coverage` downloads the per-shard coverage data and JUnit files,
   fails unless the number of tests that ran equals `pytest --collect-only` with none skipped or failed,
-  then runs `coverage combine` and reports the combined line and branch total in the job summary. A new
+  then runs `coverage combine`, reports the combined line and branch total in the job summary and applies
+  the critical-module gate (section 10.3.2). A new
   integration test file is picked up automatically (by file-name range); a new top-level test directory must
   be added to a shard, otherwise the completeness check fails. `Repository` also validates `compose.yaml`.
 - On pull requests a job runs only when its paths changed: the three backend jobs for
   `backend/**` and `deployment/docker/postgres/**`, `Frontend` for `frontend/**`, `API types drift` for either,
   and all three when `ci.yml` itself changes; `Repository` always runs.
-  `CI result` always reports and treats skipped jobs as passed, failed or
-  cancelled jobs as failed. Every job runs on pushes to `main`.
+  `CI result` always reports and **fails closed** (SHOP-080): only `success` passes, and `skipped` passes
+  only on a pull request whose `Detect changes` job succeeded and reported exactly `false` for that job's
+  area. A failed `Detect changes`, an unexpected skip (any skip on a push, manual or scheduled run, or on
+  a changed area), a failure or a cancellation fails the check. `Repository` and `Detect changes` always
+  run. Every job runs on pushes to `main`. The same rule protects `Security result` (PR #128).
 - `End-to-end` runs for changes to `frontend/**`, `backend/**`, `compose.yaml`, `deployment/docker/**` or
-  `tests/e2e/**` (and `ci.yml`). It builds the Compose stack with throwaway random passwords, seeds the
-  demo catalog, runs the Chromium projects, uploads the HTML report and traces on failure and always runs
-  `docker compose down -v` (CI only). Timeout 20 minutes; the rate-limit spec alone waits about two minutes.
+  `tests/e2e/**` (and `ci.yml`). It is split by Playwright project over five parallel jobs, each with its
+  own runner and Compose stack (`desktop 1/2`, `desktop 2/2`, `mobile and fallback`, `rate limit`,
+  `resilience`); the `ratelimit` and `resilience` projects lock the client address or stop services, so each
+  runs alone on its own stack. A test in `scripts/tests/test_ci_workflows.py` fails when a project of
+  `tests/e2e/playwright.config.ts` is not scheduled. Each job builds the Compose images through
+  `docker/bake-action` with the GitHub Actions layer cache (written by one job), starts the stack with
+  throwaway random passwords, seeds the demo catalog, runs its projects, uploads the HTML report and traces
+  on failure and always runs `docker compose down -v` (CI only). Timeout 15 minutes per job (the slowest job takes about 6 minutes; the single job needed 14 before the split).
 - Timeouts keep typical durations at or below about 60% of the limit: lint and types 10 minutes, each test
-  shard 12, coverage 8, Frontend 10, End-to-end 20. The CI target for the backend is under 8 minutes of
+  shard 12, coverage 8, Frontend 10, End-to-end 15 (per job). The CI target for the backend is under 8 minutes of
   wall-clock time; dependency caches are used for uv, npm and mypy.
 - SHOP-082 adds a `Log leakage scan (AC-036)` step to each backend shard, `AI evaluation suites` and
   `End-to-end`: it runs after failed tests too (never when cancelled), fails on any finding, and uploads the
@@ -1104,6 +1114,81 @@ For the end-to-end stack, `export E2E_SECRETS_FILE=/tmp/leak/e2e-secrets.txt` be
 directory and scan it with `--secrets-file "$E2E_SECRETS_FILE"` as above. The exit status is 1 on any
 finding; output shows file, line, detector and match length, never the secret. Unit tests:
 `python3 -m unittest discover -s scripts/tests`.
+
+### 10.3.2 Coverage gate, caching and image publishing (SHOP-080)
+
+**Critical-module coverage gate (AC-033).** `Backend coverage` runs `scripts/coverage_gate.py` on the combined
+coverage. The seven critical areas of `.claude/rules/testing.md` map to packages in
+`scripts/coverage_critical_modules.toml` and each must reach 80% line coverage (sum of statements over its
+files, not an average of files):
+
+| Area | Packages and files (under `backend/`) |
+|---|---|
+| auth | `app/modules/auth/*` |
+| pricing | `app/core/shipping.py`, `app/modules/cart/domain.py`, `app/modules/catalog/price_*.py`, `app/modules/imports/price_*.py` |
+| cart | `app/modules/cart/*` |
+| checkout | `app/modules/orders/` customer path (checkout, domain, transitions, service, repository, router, schemas, models, errors, presenters, dependencies), `app/modules/payments/*` |
+| inventory | `app/modules/inventory/*` |
+| imports | `app/modules/imports/*`, `app/modules/catalog/import_*.py` |
+| gatekeeper | `app/platform/gatekeeper/*` |
+
+The gate fails below 80%, for a module without measured statements and for a pattern that matches no file
+(a rename cannot silently drop code). It also fails for a **new unmapped file**: every file under a critical
+root (`[unmapped] roots`) must be mapped to a module or listed in `[unmapped] allowed` (today only the
+admin, analytics, metrics and tracking parts of `orders`), so new checkout or auth code cannot escape
+measurement; adding a file to `allowed` is a reviewed decision. The table is written to the job summary. Reproduce locally from
+`backend/` after a full `pytest --cov=app --cov-branch` run: `uv run coverage json -o coverage.json &&
+python3 ../scripts/coverage_gate.py coverage.json`. Numbers at the SHOP-080 baseline are in
+`docs/evaluations/ci-cd-2026-12.md`.
+
+**Caching.** uv (`setup-uv` cache keyed by `uv.lock`), npm (`setup-node` cache keyed by the lockfiles),
+mypy, Playwright browsers, the Trivy database and Docker layers (`type=gha` buildx cache: per image and
+architecture and UTC day in `image-security.yml`, one `e2e-stack` scope for the end-to-end images). Images
+that may be published are built without a layer cache: the Dockerfiles run `apt-get`/`apk upgrade` to take
+security fixes, and a cached layer would keep an old, vulnerable package set (seen once: a cached Alpine layer
+failed the HIGH gate).
+
+**Image publishing (ADR-0025).** `images.yml` builds each image once per architecture (`amd64` on
+`ubuntu-latest`, `arm64` natively on `ubuntu-24.04-arm`, both free for public repositories), scans it with
+the Trivy policy of `scripts/trivy_scan.sh` and produces the CycloneDX SBOM (`image-security.yml`). The scan
+job exports the scanned archive and reports its SHA-256 and image ID as job outputs; the publish job checks
+the downloaded archive and the loaded image against those outputs, then pushes that image (nothing is
+rebuilt). Only a version tag (`vMAJOR.MINOR.PATCH[-pre]`) whose commit is an ancestor of `main`, or a manual
+run on `main` or on such a tag, publishes; the `plan` job fails otherwise. Images go to
+`ghcr.io/<owner>/eshop-ai-backend` and `eshop-ai-frontend` as `sha-<commit>-<arch>`, then the multi-arch
+`sha-<commit>` and, for a tag, `<version>` (logic and tests: `scripts/publish_images.sh`,
+`scripts/tests/test_publish_images.py`). No tag is ever overwritten and there is no `latest`: an existing
+architecture tag fails the run unless the commit tag of a complete earlier publish exists (then it is kept),
+and an existing `<version>` tag must already point at the same image. So a manual run on `main` followed by a
+version tag on the same commit works: the second run keeps the first run's images and only adds the version
+tag. A partial publish (architecture tags without the commit tag) is repaired by deleting those package
+versions and re-running. Pull requests and `main` pushes build and scan in `security.yml` but never push.
+`packages: write` exists only in the two publish jobs and `contents: write` only in `SBOMs for the release`,
+which attaches `eshop-ai-<image>-<arch>.sbom.cdx.json` to the release of the tag when that release exists (it
+only adds assets, never replaces them, and never creates a release) and always keeps them as the
+`release-sbom` artifact (90 days). Manual run: *Actions, Images, Run workflow* on `main`. The cost is $0
+(public packages).
+
+**Repository settings required before the first publish (owner, not in this repository).** (1) An
+environment `release` (the three publishing jobs use it) whose deployment branches and tags allow only `main`
+and `v*` tags, optionally with a required reviewer as a manual approval; GitHub creates an unprotected
+environment of that name on first use, so create and restrict it first. (2) A tag ruleset for `v*` that
+restricts who may create, update or delete such tags (no force updates). Until both exist, the workflow
+checks (semantic version, commit on `main`, immutable tags) are the only guard and anyone with write access
+can push a `v*` tag.
+
+### 10.3.3 Required checks and the ruleset (SHOP-080)
+
+The `main` ruleset requires exactly these status checks: `CI result`, `Gitleaks` and `Security result`.
+History: `Security result` was added on 2026-12-17, approved by the project owner and verified by PR #135
+(an expired exception made the check fail and `mergeStateStatus` was `BLOCKED`; the PR was closed without
+merging). `CI result` and `Security result` each aggregate every job of their workflow and fail closed.
+
+### 10.3.4 Negative tests (SHOP-080, AC-034)
+
+Failing categories were proven with throwaway draft pull requests that were closed without merging, and
+their branches deleted. See `docs/evaluations/ci-cd-2026-12.md` for the pull request numbers, the failed
+check of each and the `mergeStateStatus` (`BLOCKED`).
 
 ### 10.4 End-to-End and Accessibility Tests (SHOP-039, SHOP-046, ADR-0013)
 

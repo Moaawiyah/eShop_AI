@@ -2063,6 +2063,25 @@ generates the git-ignored env file with throwaway secrets when none exists.
 Nothing here reaches a cloud account; the same images are the ones Kubernetes (M8) and the cloud (M9/M10) will
 promote by digest (section 10.3).
 
+### 10.6 CI/CD Pipeline (SHOP-080)
+
+Diagram: [CICD_PIPELINE.md](CICD_PIPELINE.md). Decision: [ADR-0025](adr/0025-container-registry-and-image-publishing.md).
+
+| Stage | Workflow | Behaviour |
+|---|---|---|
+| Change detection | `ci.yml` `changes` | Path filter on pull requests; push, manual and scheduled runs run every job |
+| Verify | `ci.yml` | Lint, types and import contracts; four backend shards with PostgreSQL and Redis; combined coverage with an 80% gate per critical module (`scripts/coverage_gate.py`); AI evaluation; frontend; API drift; end-to-end split over four jobs; repository checks |
+| Gate | `CI result`, `Security result`, `Gitleaks` | Required checks; both aggregators fail closed (only success, or a PR skip proven unnecessary) |
+| Scan | `security.yml`, `image-security.yml` | Secrets, dependencies, Trivy config and images (CRITICAL, fixable HIGH), CycloneDX SBOM |
+| Build once | `image-security.yml` | One build per image and architecture, layer cache in the GitHub Actions cache, archive exported |
+| Publish | `images.yml` | Version tags and manual runs only; the scanned archive is pushed to GHCR as `sha-<commit>-<arch>`, then multi-arch `sha-<commit>` and `<version>` tags that are never overwritten |
+| Release assets | `images.yml` | SBOMs attached to the release of the tag when it exists |
+
+Deployments (M8) pin the digest or the commit tag (section 10.3). Open points: the end-to-end suite builds
+its own images from the same Dockerfiles and layer cache instead of testing the exported archive, so the
+tested and the published image share layers but not an image ID; signing and a manual approval environment
+for publishing are not in place.
+
 ## 11. AWS Architecture
 
 Status: **Deferred.** No AWS architecture is selected; nothing is

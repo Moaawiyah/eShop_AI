@@ -897,8 +897,10 @@ secrets with a cryptographically secure generator, for example
 | **npm audit** against the lockfile (runtime and development) | Frontend | Implemented (SHOP-079), blocking: `high` and `critical` fail the job unless an active exception exists; `moderate` and `low` are reported |
 | **Trivy** configuration scan of Dockerfiles and, as they appear, Helm and Terraform | Repository | Implemented (SHOP-079), blocking on HIGH and CRITICAL. Terraform and Helm do not exist yet; Terraform scanning arrives with SHOP-095 |
 | **Trivy** image scan of the backend and frontend images built in CI | Images | Implemented (SHOP-079): CRITICAL vulnerabilities and any secret block; HIGH with a fix blocks once the HIGH gate is `enforce` (see below) |
-| **SBOM** (CycloneDX JSON) per scanned image | Images | Implemented (SHOP-079): artifact `image-security-<name>` (`sbom.cdx.json`); attached to releases by SHOP-080 and SHOP-083 through the reusable workflow `.github/workflows/image-security.yml` |
-| Third-party GitHub Actions pinned to full commit SHAs; least-privilege `permissions:` | CI | Implemented for `ci.yml`, `security.yml` and `image-security.yml` (checked by `scripts/tests/test_security_workflows.py`) |
+| **SBOM** (CycloneDX JSON) per scanned image | Images | Implemented (SHOP-079): artifact `image-security-<name>` (`sbom.cdx.json`); attached to the release by `images.yml` on version tags (SHOP-080; the workflow never creates the release) through the reusable workflow `.github/workflows/image-security.yml` |
+| Third-party GitHub Actions pinned to full commit SHAs; least-privilege `permissions:`; `persist-credentials: false` | CI | Implemented for `ci.yml`, `security.yml`, `image-security.yml` and `images.yml` (checked by `scripts/tests/test_security_workflows.py` and `test_ci_workflows.py`); all other workflows, including the two Claude app workflows, are covered too (section 15.4) |
+| Published images are the scanned images, tagged immutably, from GHCR with `GITHUB_TOKEN` | Release | Implemented (SHOP-080, ADR-0025, section 15.5) |
+| 80% line coverage per critical module (auth, pricing, cart, checkout, inventory, imports, Gatekeeper) | CI | Implemented (SHOP-080, AC-033): blocking in `Backend coverage` |
 
 ### 15.1 Severity thresholds
 
@@ -935,8 +937,53 @@ Reports and SBOMs are uploaded from an explicit file list (never environment fil
 or the Trivy cache); Trivy runs from a digest-pinned container with telemetry off; the Gitleaks binary is
 checksum-verified; scanners receive no secrets. Dependency advisories can appear without a code change,
 so an unrelated pull request can start failing the audits: fix forward or add an expiring exception.
-Required checks: `Gitleaks` is required today; `Security result` (aggregates every job in `security.yml`)
-should be added to the branch ruleset by the owner (SHOP-080).
+Required checks (ruleset on `main`): `CI result`, `Gitleaks` and `Security result`. `Security result` was
+added on 2026-12-17, approved by the owner and verified by PR #135 (expired exception, check failed,
+`mergeStateStatus` `BLOCKED`, closed unmerged). Both aggregators fail closed (SHOP-080): only `success`
+passes, and a skip passes only on a pull request whose change detection succeeded and reported no change
+for that job. Controlled failing pull requests for every blocking category are listed in
+`docs/evaluations/ci-cd-2026-12.md`.
+
+### 15.4 Untrusted pull requests and token scope (SHOP-080)
+
+- No workflow uses `pull_request_target` or `workflow_run`, so no job that holds secrets or a write token
+  ever checks out or runs code from a fork or branch (enforced by a test). Pull request workflows
+  run with the read-only `GITHUB_TOKEN` and receive no repository secret: CI uses throwaway databases,
+  random per-run passwords and no external service. Beyond `contents: read` the pipeline asks for
+  `pull-requests: read` (path filter) and `security-events: write` (SARIF upload on pushes only; GitHub caps
+  it to read on fork and Dependabot pull requests), so a pull request event never holds a write token.
+- `permissions:` is `contents: read` at the top of every pipeline workflow and repeated per job; the
+  aggregators use `permissions: {}`. Write scopes exist only in the publish jobs (section 15.5).
+- Every action is pinned to a full commit SHA; every checkout sets `persist-credentials: false`, so the
+  token is not left in `.git/config` for later steps. Untrusted values (`ref_name`, comment bodies) reach
+  scripts through `env:`, never by interpolation into the script.
+- `claude.yml` and `claude-code-review.yml` (Claude app) follow the same rules: top-level `contents: read`, job
+  permissions read-only plus `id-token: write` (required by the action to obtain its GitHub App token by OIDC;
+  the app token, not `GITHUB_TOKEN`, performs writes) and `persist-credentials: false` (the action configures
+  its own git authentication). They use `CLAUDE_CODE_OAUTH_TOKEN`, which is not available to fork pull
+  requests. All workflows are covered by `scripts/tests/test_ci_workflows.py`.
+
+### 15.5 Image publishing (SHOP-080, ADR-0025)
+
+- Registry: GHCR, $0 for public packages. Credential: the job's `GITHUB_TOKEN` with `packages: write`, only
+  in `publish-arch` and `publish-manifest`, which run only for a semantic-version tag (`v*`) whose commit is an
+  ancestor of `main`, or a manual run on `main` or on such a tag. No push on pull requests or `main` pushes.
+- The published image is the scanned one: the scan job exports the image it scanned and reports the archive's
+  SHA-256 and the image ID as job outputs; the publish job compares the downloaded archive and the loaded
+  image against those outputs (not against a file that travels in the artifact) and pushes it; nothing is
+  rebuilt. Trivy gates (section 15.1) run before and block publishing. The SBOM is attached to the release,
+  add-only (no `--clobber`).
+- Tags `sha-<commit>-<arch>`, `sha-<commit>` and `<version>` are never overwritten (`scripts/publish_images.sh`,
+  tested with a stub registry); a rerun of a complete earlier publish of the same commit keeps it. The
+  registry itself does not enforce immutability, so package write access must stay limited to the owner.
+- Publishing authority was a workflow file only. Controls added: tagged commit must be on `main`, the three
+  publishing jobs use the `release` environment, and CODEOWNERS covers the workflows and gate files.
+  **Owner action required before the first publish** (repository settings, not created by this change): the
+  `release` environment with deployment branches and tags limited to `main` and `v*` (optionally a required
+  reviewer), and a `v*` tag ruleset limiting who can create, move or delete release tags.
+- CODEOWNERS (`.github/CODEOWNERS`) is **advisory**: this is a single-maintainer repository and the ruleset
+  requires no approving review, so it requests reviews but enforces nothing.
+- Not yet: image signing or build provenance attestations.
 
 ## 16. Docker and Kubernetes Security
 
