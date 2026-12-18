@@ -861,7 +861,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | SHOP-077 | Integration and contract test suite expansion | MVP | High | 3 | SHOP-076 | In review (PR #137, backend tests; frontend and e2e parts pending). The search-synonyms work (PR #125) also used the SHOP-077 key, as an M7 Batch A follow-up |
 | SHOP-078 | End-to-end tests in CI against the containerized stack | MVP | Highest | 2 | SHOP-076 | In progress: the CI `e2e` job already builds the production images and runs the Playwright projects (#123 added the real-backend fallback project); the resilience project (Redis and PostgreSQL outages, worker), the stack hardening check and the admin MFA spec are in the open PR |
 | SHOP-079 | Security scanning maturity: Trivy image and IaC scans, blocking thresholds, Gitleaks history scan, SBOM | MVP | Highest | 2 | SHOP-122 | In review (PR #124) |
-| SHOP-080 | CI/CD maturity: required checks, branch protection, 80% coverage gate on critical modules, image build and publish from `main`, versioning | MVP | High | 2 | SHOP-078, SHOP-079 | Not started |
+| SHOP-080 | CI/CD maturity: required checks, branch protection, 80% coverage gate on critical modules, image build and publish from `main`, versioning | MVP | High | 2 | SHOP-078, SHOP-079 | In review (PR #138) |
 | SHOP-081 | Performance baseline on PE-1, Lighthouse CI and accessibility automation | MVP | High | 3 | SHOP-076 | Not started |
 | SHOP-082 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications; log leakage scan | MVP | Highest | 2 | SHOP-079 | Not started |
 | SHOP-083 | MVP release: version tag, release notes, documentation update | MVP | Highest | 1 | SHOP-080, SHOP-081, SHOP-082 | Not started |

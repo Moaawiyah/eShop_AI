@@ -1086,9 +1086,9 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   `tests/e2e/playwright.config.ts` is not scheduled. Each job builds the Compose images through
   `docker/bake-action` with the GitHub Actions layer cache (written by one job), starts the stack with
   throwaway random passwords, seeds the demo catalog, runs its projects, uploads the HTML report and traces
-  on failure and always runs `docker compose down -v` (CI only). Timeout 20 minutes per job.
+  on failure and always runs `docker compose down -v` (CI only). Timeout 15 minutes per job (the slowest job takes about 6 minutes; the single job needed 14 before the split).
 - Timeouts keep typical durations at or below about 60% of the limit: lint and types 10 minutes, each test
-  shard 12, coverage 8, Frontend 10, End-to-end 20. The CI target for the backend is under 8 minutes of
+  shard 12, coverage 8, Frontend 10, End-to-end 15 (per job). The CI target for the backend is under 8 minutes of
   wall-clock time; dependency caches are used for uv, npm and mypy.
 - SHOP-082 adds a `Log leakage scan (AC-036)` step to each backend shard, `AI evaluation suites` and
   `End-to-end`: it runs after failed tests too (never when cancelled), fails on any finding, and uploads the
