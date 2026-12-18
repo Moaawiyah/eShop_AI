@@ -1,33 +1,63 @@
 // AC-015, NFR-REL-001: concurrent checkouts never oversell. Browser-independent (API only).
 // Backend integration tests cover the exact stock arithmetic with controlled stock
 // (backend/tests/integration/test_checkout_concurrency.py). This spec exercises the whole
-// deployed stack (proxy, sessions, CSRF, database) against a seeded low-stock product.
-// It drains that product, so it takes the last low-stock products of the listing (one per
-// repeat) and no other spec buys them. Re-run `python -m app.seed demo` to restore stock.
+// deployed stack (proxy, sessions, CSRF, database) against a low-stock product it creates itself
+// (SHOP-078): an administrator makes a category and an active product and receives exactly the
+// low-stock threshold, so the test never depends on seeded stock and never skips. The product and the
+// category are archived afterwards; the demo catalog is untouched.
+import {
+  adjustStock,
+  createCategory,
+  createProduct,
+  retire,
+  type OwnCategory,
+  type OwnProduct,
+} from "../support/admin-data";
 import { apiShopper, apiShoppers, idempotencyKey, orderBody, send } from "../support/commerce";
-import { expect, test } from "../support/fixtures";
+import { expect, test } from "../support/admin-fixtures";
 
 const CUSTOMERS = 12;
 
-type Listing = { items: { product_id: number; slug: string; availability: string }[] };
 type Problem = { code: string };
 
 test("concurrent checkouts of a low-stock product never oversell", async ({
   playwright,
   baseURL,
   request,
+  api,
 }, testInfo) => {
   test.setTimeout(90_000);
   const origin = baseURL ?? "";
-  const listing = (await (await request.get("/api/v1/products?page_size=60")).json()) as Listing;
-  const lowStock = listing.items.filter((i) => i.availability === "low_stock").reverse();
-  const target = lowStock[testInfo.repeatEachIndex];
-  test.skip(
-    !target,
-    "no low-stock product left (earlier runs drained them); re-run `python -m app.seed demo`",
-  );
-  if (!target) return;
+  const category: OwnCategory = await createCategory(api);
+  let product: OwnProduct | null = null;
+  try {
+    product = await createProduct(api, category.id, { activate: true });
+    const listed = await api.request.get(`/api/v1/admin/inventory?q=${product.sku}`);
+    expect(listed.status(), await listed.text()).toBe(200);
+    const threshold =
+      ((await listed.json()) as { items: { low_stock_threshold: number }[] }).items[0]
+        ?.low_stock_threshold ?? 5;
+    expect(threshold).toBeGreaterThan(0);
+    await adjustStock(api, product.id, threshold);
+    const seen = (await (await request.get(`/api/v1/products/${product.slug}`)).json()) as {
+      availability: string;
+    };
+    expect(seen.availability, "the product starts as low stock").toBe("low_stock");
+    await race(playwright, origin, request, testInfo, { product_id: product.id, slug: product.slug });
+  } finally {
+    await retire(api, product, category);
+  }
+});
 
+type Target = { product_id: number; slug: string };
+
+async function race(
+  playwright: import("@playwright/test").PlaywrightWorkerArgs["playwright"],
+  origin: string,
+  request: import("@playwright/test").APIRequestContext,
+  testInfo: import("@playwright/test").TestInfo,
+  target: Target,
+): Promise<void> {
   const shoppers = await apiShoppers(playwright, origin, CUSTOMERS);
   // Everyone puts one unit in the cart (a late shopper may already see the product sold out).
   const carts = await Promise.all(
@@ -79,4 +109,4 @@ test("concurrent checkouts of a low-stock product never oversell", async ({
   expect(late.status()).toBe(409);
 
   for (const s of [...shoppers, latecomer]) await s.request.dispose();
-});
+}

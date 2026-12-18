@@ -11,6 +11,7 @@ export const ADMIN_PAGES: AdminPageDef[] = [
   { name: "product new", path: () => "/admin/products/new" },
   { name: "categories", path: () => "/admin/categories" },
   { name: "inventory", path: () => "/admin/inventory?status=all" },
+  { name: "product stock history", path: (s) => `/admin/inventory/${s.productId}` },
   { name: "stock movements", path: () => "/admin/inventory/movements" },
   { name: "imports", path: () => "/admin/imports" },
   { name: "price sync", path: () => "/admin/price-sync" },

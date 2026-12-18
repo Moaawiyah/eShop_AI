@@ -21,8 +21,19 @@ BASE_URL=http://127.0.0.1:3000 npm test
 | `compose.e2e.yaml` | Raises the registration, search and password reset limits; caps the back-off at 60 s; enables notifications and the Mailpit catcher for `password-reset` (needs `NOTIFICATION_ENCRYPTION_KEY` and `AI_KEY_SALT` in the env file, see below) |
 
 `support/commerce.ts` (API shoppers, cart and order helpers) and `support/checkout-ui.ts` (checkout form
-helpers) serve the commerce specs. They use only the eight cheapest in-stock products (random per test; re-seed a long-lived stack); `concurrency` drains one
-low-stock product per run and skips when none is left (re-run `python -m app.seed demo` to restore stock).
+helpers) serve the commerce specs. They use only the eight cheapest in-stock products (random per test; re-seed a long-lived stack); `concurrency` creates its own low-stock product (an administrator receives exactly the low-stock threshold)
+and archives it afterwards, so it never skips and never depends on seeded stock.
+
+**Skips (SHOP-078).** CI fails on any skipped test that is not in `skip-allowlist.json` (project, title and
+a reason per entry; today only the viewport-conditional `admin-responsive` tests). `scripts/check_skips.py`
+reads the JSON report (`PLAYWRIGHT_JSON_OUTPUT_FILE`), fails on unexpected skips and on stale allowlist
+entries (a test that ran although it is allowlisted), and lists flaky tests (passed on retry) in the job
+summary. Never add a runtime `test.skip` for missing data: create the data in the test.
+
+**Accessibility coverage (AC-032).** Light and dark axe scans: `a11y` (storefront), `commerce-pages`
+(cart to account), `admin-a11y` (every admin page), `auth-a11y` (forgot-password, reset-password with a valid,
+an invalid and a refused link, status) and `mfa-a11y` (admin account page and every two-factor screen:
+password step, setup key, refused code, recovery codes, enabled state, sign-in challenge).
 Sign in through the API (`signedInPage`) unless sign-in is the subject: sign-ins are charged to a per-address
 limit up front, so never sign in many clients in parallel (`apiShoppers` signs in sequentially).
 
