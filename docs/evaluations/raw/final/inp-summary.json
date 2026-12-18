@@ -1,0 +1,148 @@
+{
+ "tool": "playwright+web-vitals",
+ "web_vitals_version": "6.2.3",
+ "browser": "158.0.8127.108",
+ "device": "Pixel 7 (touch)",
+ "cpu_slowdown": 4,
+ "network": "slow 4G (1.6 Mbps, 150 ms)",
+ "pages": {
+  "home": {
+   "path": "/",
+   "samples": [
+    {
+     "run": 1,
+     "inp_ms": 104,
+     "rating": "good",
+     "registered_interactions": 28,
+     "steps_done": 8,
+     "steps_skipped": [],
+     "slowest_target": "button.[&_svg:not([class*='size-'])]:size-4.[&_svg]:pointer-events-none.[&_svg]:",
+     "input_delay_ms": 35.29999998211861,
+     "processing_ms": 57.400000005960464,
+     "presentation_delay_ms": 11.300000011920929
+    },
+    {
+     "run": 2,
+     "inp_ms": 72,
+     "rating": "good",
+     "registered_interactions": 30,
+     "steps_done": 8,
+     "steps_skipped": [],
+     "slowest_target": "button.[&_svg:not([class*='size-'])]:size-4.[&_svg]:pointer-events-none.[&_svg]:",
+     "input_delay_ms": 17.80000001192093,
+     "processing_ms": 43.80000001192093,
+     "presentation_delay_ms": 10.399999976158142
+    },
+    {
+     "run": 3,
+     "inp_ms": 80,
+     "rating": "good",
+     "registered_interactions": 32,
+     "steps_done": 8,
+     "steps_skipped": [],
+     "slowest_target": "button.[&_svg:not([class*='size-'])]:size-4.[&_svg]:pointer-events-none.[&_svg]:",
+     "input_delay_ms": 19,
+     "processing_ms": 48.39999997615814,
+     "presentation_delay_ms": 12.600000023841858
+    }
+   ],
+   "median_inp_ms": 80,
+   "status": "MEASURED"
+  },
+  "listing": {
+   "path": "/c/perf-laptops",
+   "samples": [
+    {
+     "run": 1,
+     "inp_ms": 104,
+     "rating": "good",
+     "registered_interactions": 35,
+     "steps_done": 10,
+     "steps_skipped": [],
+     "slowest_target": "button.[&_svg:not([class*='size-'])]:size-4.[&_svg]:pointer-events-none.[&_svg]:",
+     "input_delay_ms": 19.599999994039536,
+     "processing_ms": 71.7000000178814,
+     "presentation_delay_ms": 12.699999988079071
+    },
+    {
+     "run": 2,
+     "inp_ms": 136,
+     "rating": "good",
+     "registered_interactions": 33,
+     "steps_done": 10,
+     "steps_skipped": [],
+     "slowest_target": "button.[&_svg:not([class*='size-'])]:size-4.[&_svg]:pointer-events-none.[&_svg]:",
+     "input_delay_ms": 20.69999998807907,
+     "processing_ms": 93.30000001192093,
+     "presentation_delay_ms": 22
+    },
+    {
+     "run": 3,
+     "inp_ms": 104,
+     "rating": "good",
+     "registered_interactions": 28,
+     "steps_done": 10,
+     "steps_skipped": [],
+     "slowest_target": "button.[&_svg:not([class*='size-'])]:size-4.[&_svg]:pointer-events-none.[&_svg]:",
+     "input_delay_ms": 20.600000023841858,
+     "processing_ms": 66.2999999821186,
+     "presentation_delay_ms": 17.099999994039536
+    }
+   ],
+   "median_inp_ms": 104,
+   "status": "MEASURED"
+  },
+  "product": {
+   "path": "/p/balnexnex-nova-901-projector-001876",
+   "samples": [
+    {
+     "run": 1,
+     "inp_ms": 96,
+     "rating": "good",
+     "registered_interactions": 37,
+     "steps_done": 8,
+     "steps_skipped": [
+      "wishlist toggle",
+      "gallery thumbnail"
+     ],
+     "slowest_target": "#radix-_R_3l6btb_",
+     "input_delay_ms": 14,
+     "processing_ms": 72,
+     "presentation_delay_ms": 10
+    },
+    {
+     "run": 2,
+     "inp_ms": 88,
+     "rating": "good",
+     "registered_interactions": 33,
+     "steps_done": 8,
+     "steps_skipped": [
+      "wishlist toggle",
+      "gallery thumbnail"
+     ],
+     "slowest_target": "#radix-_R_3l6btb_",
+     "input_delay_ms": 13.400000005960464,
+     "processing_ms": 69.59999999403954,
+     "presentation_delay_ms": 5
+    },
+    {
+     "run": 3,
+     "inp_ms": 72,
+     "rating": "good",
+     "registered_interactions": 29,
+     "steps_done": 8,
+     "steps_skipped": [
+      "wishlist toggle",
+      "gallery thumbnail"
+     ],
+     "slowest_target": "#radix-_R_3l6btb_",
+     "input_delay_ms": 14.400000005960464,
+     "processing_ms": 55.89999997615814,
+     "presentation_delay_ms": 1.7000000178813934
+    }
+   ],
+   "median_inp_ms": 88,
+   "status": "MEASURED"
+  }
+ }
+}

@@ -2082,6 +2082,30 @@ its own images from the same Dockerfiles and layer cache instead of testing the 
 tested and the published image share layers but not an image ID; signing and a manual approval environment
 for publishing are not in place.
 
+### 10.7 Performance Testing (SHOP-081, ADR-0024)
+
+The baseline measures the PRD 14.1 reference environment PE-1 locally: the full Compose stack
+(production images, `APP_DEBUG=false`, `INFO` logging) with the container limits backend 2 vCPU /
+2 GB, worker 1 vCPU / 1 GB, PostgreSQL 2 vCPU / 2 GB, Redis 0.5 vCPU / 512 MB and frontend
+1 vCPU / 1 GB, on the isolated `eshop_perf` database (10,000 products, 500 customers, 5,000
+orders from seed 20261201). The load generator runs outside the limits.
+
+| Concern | Tool and method | Where |
+|---|---|---|
+| API load (NFR-PERF-001 to 004) | k6 (digest-pinned image): 20 signed-in virtual users, seeded weighted journey, 1 to 3 s think time, 2 min warm-up, 1 min ramp-up, 10 min steady state, 30 s ramp-down, median of three runs | `tests/performance/k6/api-load.js` |
+| Assistant (NFR-PERF-007) | k6, 5 virtual users for 5 minutes, mock provider, the AI evaluation queries | `tests/performance/k6/assistant.js` |
+| Checkout concurrency (NFR-REL-001) | k6: 50 simultaneous purchases of a 10-unit product, then verified in the database | `k6/checkout-concurrency.js`, `tools/verify_checkout.py` |
+| Import throughput (AC-026, NFR-PERF-009) | 10,000-row CSV through the admin API, one worker | `tools/import_run.py` |
+| Core Web Vitals and scores (NFR-PERF-005, 006) | Lighthouse CLI, mobile profile; INP with Playwright and `web-vitals` on scripted interactions (Lighthouse cannot measure INP) | `lighthouse/`, `inp/` |
+
+Every run records the hardware, the limits Docker applied, the commit, the dataset seed and the
+background load of the machine (a run on a busy machine is refused or flagged). Requests go
+directly to the backend, so the per-IP rate limits of the load generator's single address are
+raised in the perf overlay `tests/performance/compose.perf.yaml`; the limiter still runs on every
+request. A manual workflow (`.github/workflows/perf.yml`) runs a short smoke only. Results:
+`docs/evaluations/performance-baseline-2026-12.md`. The PE-1 figures are an indicative baseline of
+one developer machine, not a capacity guarantee; SHOP-112 repeats the test at scale.
+
 ## 11. AWS Architecture
 
 Status: **Deferred.** No AWS architecture is selected; nothing is

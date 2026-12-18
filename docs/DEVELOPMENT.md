@@ -850,7 +850,7 @@ transaction), `IMPORT_REPORT_MAX_ROWS` (1000 problems listed per dry run; counts
 `IMPORT_STAGED_RETENTION_HOURS` (24) and `IMPORT_STAGED_MAX_PER_USER` (10) for unconfirmed uploads,
 `IMPORT_FUZZY_THRESHOLD` (0.8, title similarity from which a new product is held for review).
 Measured throughput on a developer laptop (local PostgreSQL): 10,000 records in about 22 s
-(about 27,000 records per minute; AC-026 asks for 1,000); the PE-1 figure is taken in SHOP-081.
+(about 27,000 records per minute; AC-026 asks for 1,000); the PE-1 figure (container limits, loaded machine) is 6,000 to 13,700 records per minute, see `docs/evaluations/performance-baseline-2026-12.md`.
 
 ### 8.1.2 Local fixture product source (SHOP-058)
 
@@ -903,8 +903,11 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
   `manifest.json` (seed, version, counts, SHA-256 per file). `load` generates
   the same data in memory from `--seed` (same options as `generate`:
   `--products`, `--customers`, `--orders`).
-- **Customers and orders exist only as files.** Their tables arrive in M3 and
-  M4; loading them is deferred until then.
+- **Customers and orders** are loaded with `load --commerce` (SHOP-081, section 10.5): 500
+  customer accounts that share the password in `PERF_CUSTOMER_PASSWORD` (only its Argon2id hash is
+  stored) and 5,000 historical orders with items, status events and approved simulated payments.
+  Without the flag they exist only as files. Product images point at the storefront's
+  `demo/placeholders/*.svg` illustrations.
 - The benchmark runs thirteen scenarios in-process through the catalog use
   cases (listings with filters and facets, keyword and typo searches, product
   detail, category tree and detail; single client, 20 warm-up and 200 measured
@@ -1251,6 +1254,26 @@ npm run typecheck && npm run report                           # type check; open
   override above (`FEATURE_NOTIFICATIONS`, `MAIL_CATCHER_HOST`, the sealing key) and the `worker` service.
 - Against a stack with the default limits registrations are capped at 10 per hour per address, and the
   rate-limit spec needs the 60 s back-off cap; use the override.
+
+### 10.5 Performance baseline on PE-1 (SHOP-081, ADR-0024)
+
+`tests/performance/` holds the k6 scripts, the runner, the Lighthouse runner and the INP method; see
+its `README.md` for the full description. The dataset (`backend/perf/`, section 8.2) now also loads
+customers and orders: `uv run python -m perf load --commerce` (the customers' shared password comes from
+`PERF_CUSTOMER_PASSWORD`, never from a file in the repository) and `uv run python -m perf workload --output FILE`
+writes the seeded request pool for k6.
+
+```bash
+export PERF_PROJECT=eshop-perf PERF_IMAGE_TAG=perf PERF_PORT_BASE=18700   # never the tag `local`
+tests/performance/run.sh stack-up && tests/performance/run.sh seed
+tests/performance/run.sh all                        # about 1.5 hours: 3x every test, Lighthouse, INP
+tests/performance/run.sh summary && tests/performance/run.sh stack-stop
+```
+
+The machine must be otherwise idle (the runner records the load and waits or aborts). Private files go to
+`~/.eshop-perf/<project>` (outside the repository), summaries to `docs/evaluations/raw/`. `PERF_SMOKE=1`
+shortens every duration for a functional check; the manual workflow `perf.yml` runs that smoke on a hosted
+runner. Results and the method are in `docs/evaluations/performance-baseline-2026-12.md`.
 
 ## 11. API Documentation and Frontend Types
 

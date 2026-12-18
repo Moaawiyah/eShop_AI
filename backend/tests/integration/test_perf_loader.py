@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 
 import pytest
@@ -11,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.settings import Settings
 from app.database.engine import Database
 from app.modules.catalog.listing import ProductListing
-from app.modules.catalog.models import Product
+from app.modules.catalog.models import Product, ProductImage
 from app.modules.catalog.params import ProductListParams
 from app.modules.inventory import Availability, InventoryService
 from perf.benchmark import run_benchmark
@@ -85,3 +86,10 @@ async def test_benchmark_runs_every_scenario(session: AsyncSession, database: Da
     assert meta["dataset_version"] == "perf-v1"
     assert meta["row_counts"]["products"] == 300
     assert meta["postgresql"]
+
+
+async def test_product_images_use_the_storefront_placeholders(session: AsyncSession) -> None:
+    await load_dataset(session, generate(7, SIZE))
+    keys = set((await session.scalars(select(ProductImage.storage_key))).all())
+    assert keys
+    assert all(re.fullmatch(r"demo/placeholders/[a-z-]+\.svg", key) for key in keys)

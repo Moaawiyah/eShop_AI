@@ -1,0 +1,157 @@
+{
+ "tool": "playwright+web-vitals",
+ "web_vitals_version": "6.2.3",
+ "browser": "158.0.8127.108",
+ "device": "Pixel 7 (touch)",
+ "cpu_slowdown": 4,
+ "network": "slow 4G (1.6 Mbps, 150 ms)",
+ "pages": {
+  "home": {
+   "path": "/",
+   "samples": [
+    {
+     "run": 1,
+     "inp_ms": 168,
+     "rating": "good",
+     "registered_interactions": 24,
+     "steps_done": 8,
+     "steps_skipped": [],
+     "slowest_target": "button.[&_svg:not([class*='size-'])]:size-4.[&_svg]:pointer-events-none.[&_svg]:",
+     "input_delay_ms": 65.09999999403954,
+     "processing_ms": 78,
+     "presentation_delay_ms": 24.900000005960464
+    },
+    {
+     "run": 2,
+     "inp_ms": 96,
+     "rating": "good",
+     "registered_interactions": 17,
+     "steps_done": 8,
+     "steps_skipped": [],
+     "slowest_target": "#radix-_R_3l6btb_",
+     "input_delay_ms": 82.5,
+     "processing_ms": 1.300000011920929,
+     "presentation_delay_ms": 12.199999988079071
+    },
+    {
+     "run": 3,
+     "inp_ms": 96,
+     "rating": "good",
+     "registered_interactions": 24,
+     "steps_done": 8,
+     "steps_skipped": [],
+     "slowest_target": "button.[&_svg:not([class*='size-'])]:size-4.[&_svg]:pointer-events-none.[&_svg]:",
+     "input_delay_ms": 20.30000001192093,
+     "processing_ms": 58.5,
+     "presentation_delay_ms": 17.19999998807907
+    }
+   ],
+   "median_inp_ms": 96,
+   "status": "MEASURED"
+  },
+  "listing": {
+   "path": "/c/perf-laptops",
+   "samples": [
+    {
+     "run": 1,
+     "inp_ms": 160,
+     "rating": "good",
+     "registered_interactions": 21,
+     "steps_done": 8,
+     "steps_skipped": [
+      "toggle first facet",
+      "toggle second facet"
+     ],
+     "slowest_target": "button.[&_svg:not([class*='size-'])]:size-4.[&_svg]:pointer-events-none.[&_svg]:",
+     "input_delay_ms": 15.699999988079071,
+     "processing_ms": 96,
+     "presentation_delay_ms": 48.30000001192093
+    },
+    {
+     "run": 2,
+     "inp_ms": 112,
+     "rating": "good",
+     "registered_interactions": 18,
+     "steps_done": 8,
+     "steps_skipped": [
+      "toggle first facet",
+      "toggle second facet"
+     ],
+     "slowest_target": "button.[&_svg:not([class*='size-'])]:size-4.[&_svg]:pointer-events-none.[&_svg]:",
+     "input_delay_ms": 24.100000023841858,
+     "processing_ms": 71.09999999403954,
+     "presentation_delay_ms": 16.799999982118607
+    },
+    {
+     "run": 3,
+     "inp_ms": 120,
+     "rating": "good",
+     "registered_interactions": 24,
+     "steps_done": 8,
+     "steps_skipped": [
+      "toggle first facet",
+      "toggle second facet"
+     ],
+     "slowest_target": "button.[&_svg:not([class*='size-'])]:size-4.[&_svg]:pointer-events-none.[&_svg]:",
+     "input_delay_ms": 31.900000005960464,
+     "processing_ms": 71.2000000178814,
+     "presentation_delay_ms": 16.899999976158142
+    }
+   ],
+   "median_inp_ms": 120,
+   "status": "MEASURED"
+  },
+  "product": {
+   "path": "/p/balnexnex-nova-901-projector-001876",
+   "samples": [
+    {
+     "run": 1,
+     "inp_ms": 112,
+     "rating": "good",
+     "registered_interactions": 26,
+     "steps_done": 8,
+     "steps_skipped": [
+      "wishlist toggle",
+      "gallery thumbnail"
+     ],
+     "slowest_target": "#radix-_R_3l6btb_",
+     "input_delay_ms": 101.40000000596046,
+     "processing_ms": 0.5,
+     "presentation_delay_ms": 10.099999994039536
+    },
+    {
+     "run": 2,
+     "inp_ms": 96,
+     "rating": "good",
+     "registered_interactions": 21,
+     "steps_done": 8,
+     "steps_skipped": [
+      "wishlist toggle",
+      "gallery thumbnail"
+     ],
+     "slowest_target": "#radix-_R_3l6btb_",
+     "input_delay_ms": 11.5,
+     "processing_ms": 72.80000001192093,
+     "presentation_delay_ms": 11.699999988079071
+    },
+    {
+     "run": 3,
+     "inp_ms": 104,
+     "rating": "good",
+     "registered_interactions": 23,
+     "steps_done": 8,
+     "steps_skipped": [
+      "wishlist toggle",
+      "gallery thumbnail"
+     ],
+     "slowest_target": "#radix-_R_3l6btb_",
+     "input_delay_ms": 7.699999988079071,
+     "processing_ms": 93.80000001192093,
+     "presentation_delay_ms": 2.5
+    }
+   ],
+   "median_inp_ms": 104,
+   "status": "MEASURED"
+  }
+ }
+}

@@ -1,0 +1,36 @@
+# Perf-run settings on top of the PE-1 overlay (deployment/compose/compose.perf.yaml, SHOP-076).
+# run.sh passes: compose.yaml, deployment/compose/compose.perf.yaml, then this file. The container
+# limits, the `eshop_perf` database, `APP_DEBUG=false` and INFO logging come from the PE-1 overlay
+# and are NOT repeated here. Only what the measurement itself needs:
+#
+# - APP_ENV=development: the perf tooling refuses to seed any other environment, and `production`
+#   needs HTTPS and Secure cookies, which the plain-HTTP load generator cannot hold.
+# - Per-IP rate limits raised: every request comes from one address, so the search (60/min), sign-in
+#   (5/min) and assistant limits would answer 429 and distort the latencies. The limiter still runs on
+#   every request (it is part of the measured path); it just never denies.
+# - Assistant on with the deterministic mock provider and raised token budgets: NFR-PERF-007 needs it;
+#   it is off by default and the mock makes no network call.
+# - AI_KEY_SALT: required by the backend whenever the assistant is on; generated into the private env
+#   file by run.sh, never committed.
+# - ALLOWED_ORIGINS follows the published frontend port (the browser origin used by Lighthouse and INP).
+services:
+  backend:
+    environment:
+      APP_ENV: development
+      ALLOWED_ORIGINS: ${PERF_FRONTEND_ORIGIN:-http://127.0.0.1:3000}
+      RATE_LIMIT_SIGNIN_PER_MINUTE: "10000"
+      RATE_LIMIT_SIGNIN_ACCOUNT_PER_HOUR: "100000"
+      RATE_LIMIT_SEARCH_PER_MINUTE: "100000"
+      RATE_LIMIT_MEDIA_PER_MINUTE: "1000000"
+      RATE_LIMIT_ASSISTANT_PER_SESSION_PER_HOUR: "100000"
+      RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR: "1000000"
+      RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE: "1000000"
+      FEATURE_AI_ASSISTANT: "true"
+      AI_KEY_SALT: ${AI_KEY_SALT:?run.sh generates it into the private env file}
+      LLM_PROVIDER: mock
+      AI_TOKENS_PER_IP_PER_HOUR: "100000000"
+      AI_TOKENS_PER_SESSION: "1000000"
+      AI_TOKENS_PER_DAY: "1000000000"
+  worker:
+    environment:
+      APP_ENV: development
