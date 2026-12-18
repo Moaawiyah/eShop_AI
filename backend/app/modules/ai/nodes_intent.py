@@ -14,6 +14,8 @@ async def guard(state: TurnState, deps: TurnDeps) -> TurnState:
     counts, instruction override, off-topic, card numbers)."""
     if state.get("card_detected"):
         return {"refusal": RefusalReason.CARD_NUMBER}
+    if state.get("private_detected"):  # strict privacy: nothing reaches a model
+        return {"refusal": RefusalReason.PRIVATE_DETAILS}
     return {"refusal": classify(state["text"])}
 
 

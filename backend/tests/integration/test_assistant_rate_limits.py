@@ -11,11 +11,14 @@ import pytest
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.core.settings import Settings
+from app.modules.ai.keys import KeyHasher
 from app.modules.ai.requester import Requester
 from app.platform.rate_limit import RateRule
+from tests.conftest import random_key_salt
 from tests.integration.assistant_support import (
     ask,
     assistant_app,
+    requester_of,
     second_client,
 )
 from tests.integration.auth_support import CsrfClient, random_ip
@@ -120,10 +123,11 @@ async def test_the_global_ceiling_limits_all_clients_together(
 
 
 async def test_the_token_budget_key_is_the_real_session_or_the_user() -> None:
-    guest_a = Requester.of("session-1", "198.51.100.7", None)
-    guest_b = Requester.of("session-2", "198.51.100.7", None)  # same address, another guest
-    user_a = Requester.of("session-4", "198.51.100.7", 42)
-    user_b = Requester.of("session-5", "198.51.100.99", 42)  # signed in elsewhere, same user
+    hasher = KeyHasher(random_key_salt().encode())
+    guest_a = Requester.of("session-1", "198.51.100.7", None, hasher)
+    guest_b = Requester.of("session-2", "198.51.100.7", None, hasher)  # same address, other guest
+    user_a = Requester.of("session-4", "198.51.100.7", 42, hasher)
+    user_b = Requester.of("session-5", "198.51.100.99", 42, hasher)  # signed in elsewhere
     assert guest_a.budget_key != guest_b.budget_key  # guests behind one address stay independent
     assert user_a.budget_key == user_b.budget_key != guest_a.budget_key
     for who in (guest_a, user_a):  # hashed: no address, user ID or session in the key
@@ -180,12 +184,13 @@ async def test_budget_and_rate_keys_expire(database_settings: Settings) -> None:
         async with second_client(app, address) as guest:
             await ask(guest, "a laptop under $1,000")
             session_hash = hash_token(guest.cookies["eshop_session"])
-        budget_key = Requester.of(session_hash, address, None).budget_key
+        who = requester_of(app, session_hash, address)
+        budget_key = who.budget_key
         digest = hashlib.sha256(budget_key.encode()).hexdigest()[:32]
         redis = app.state.redis.client
         budget_ttl = await redis.ttl(redis_key("gk", "ai", "mock", "session", digest))
         rule = app.state.rate_rules.assistant_ip
-        rate_ttl = await redis.ttl(RateLimiter._keys(rule, address)[0])
+        rate_ttl = await redis.ttl(RateLimiter._keys(rule, who.rate_ip)[0])
     assert 0 < budget_ttl <= 86_400  # the session budget is kept for at most a day
     assert 0 < rate_ttl <= rule.window_seconds  # the per-IP window is bounded too
 

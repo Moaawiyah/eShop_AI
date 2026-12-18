@@ -64,6 +64,16 @@ Check the Node.js release schedule at
 
 ### 2.2 Quick Start (first 15 minutes)
 
+One command, Docker only (**available now**, SHOP-076; no cloud credentials, nothing leaves your machine):
+
+```bash
+git clone https://github.com/Moaawiyah/eShop_AI.git && cd eShop_AI
+scripts/up.sh --seed        # env file with throwaway secrets, build, migrate, seed, wait for health
+```
+
+Then open <http://127.0.0.1:3000> (storefront with demo data) and <http://127.0.0.1:8025> (Mailpit).
+Stop with `scripts/up.sh down` (keeps data). Modes, options and details: [section 7.3](#73-compose-modes-and-the-one-command-launch-shop-076).
+
 Native run (**available now**):
 
 ```bash
@@ -217,7 +227,7 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
   require both. Windows: a password
   or code check counts for `REAUTH_WINDOW_MINUTES` (default 10) for role grants and
   revokes, account disabling, MFA disabling and recovery-code regeneration.
-- `LOG_PSEUDONYM_KEY` (SHOP-082): the HMAC key behind `account_ref` in security-event logs.
+- `LOG_PSEUDONYM_KEY` (SHOP-082): the HMAC key behind `account_ref` in security-event logs. It and `AI_KEY_SALT` share one strength rule (`app/core/secret_strength.py`): at least 256 bits (64 hex characters or 44 base64 characters), printable ASCII, not repetitive; a weak value stops start-up, in every environment, without echoing it.
   Generate it with `openssl rand -hex 32` into your ignored `.env`; required (32+ characters)
   in staging and production. Unset locally, a random per-process key is used, so references do
   not correlate across restarts. Rotating the key changes all later references only. It is
@@ -304,7 +314,26 @@ AI settings (SHOP-065, ADR-0020; all validated at start-up, defaults are safe): 
 `RATE_LIMIT_ASSISTANT_PER_SESSION_PER_HOUR` (30; the `assistant` rule of `RateRules`),
 `RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR` (120), `AI_TOKENS_PER_IP_PER_HOUR` (100000, at least `AI_TOKENS_PER_REQUEST`), `RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE` (600) and, for the
 conversation store (SHOP-067), `AI_CONVERSATION_IDLE_TTL_SECONDS` (1800) and
-`AI_CONVERSATION_MAX_AGE_SECONDS` (86400, at least the idle value). The assistant endpoint is
+`AI_CONVERSATION_MAX_AGE_SECONDS` (86400, at least the idle value). Hardening (SHOP-082):
+`AI_TOKENS_PER_TURN` (unset = three times `AI_TOKENS_PER_REQUEST`; between one and six times it: the most
+provider calls a turn can make) caps the tokens of all provider calls of one turn together, reserved atomically
+by the Gatekeeper; `AI_KEY_SALT` (secret, at least 32 random bytes) keys every identity-derived assistant key
+in Redis with HMAC-SHA256; `AI_PRIVACY_STRICT` (false; a real provider needs it true) refuses a message that
+still has personal-data signals after redaction before any model call; `AI_DEGRADED_MAX_CONCURRENCY` (4),
+`AI_DEGRADED_RATE_PER_SECOND` (10), `AI_DEGRADED_BURST` (20) and `AI_DEGRADED_PER_IP_PER_MINUTE` (12; per client /64 or IPv4 address and process, `429` above it) bound the keyword fallback per process while
+Redis is down (excess: a fast `503 assistant_busy`). Two messages sent at once in one conversation are both kept
+(optimistic `WATCH`/`MULTI` merge); if parallel turns keep colliding the later one gets `409 conversation_busy`
+and the client sends it again. **`AI_KEY_SALT` is required** when `FEATURE_AI_ASSISTANT=true` outside tests and
+always in staging and production (start-up refuses to run without it); with the assistant off in development an
+unset value falls back to a random per-process key. Generate a local value into your ignored `.env` (never into
+`.env.example`, never into the repository, and do not paste it into a terminal log):
+`python3 -c "import secrets; print(secrets.token_urlsafe(48))"`. Compose passes `.env` to the backend and the worker,
+so one line `AI_KEY_SALT=<value>` is enough for the dev stack; the e2e and CI stacks generate a throwaway value
+at run time (section 10.4). Rotation: replace the value and restart every backend and worker process together; the
+budget, rate-limit and stream counters and the conversations keyed by the old value are no longer found (counters
+reset, open conversations start over; the shopper sees the "conversation expired" notice), and the old keys expire by
+their own TTLs (at most 24 hours). Rotate when the value may have leaked or when someone who knew it leaves; it is
+safe at any time because nothing durable depends on it. The assistant endpoint is
 `/api/v1/assistant/messages`; with `FEATURE_AI_ASSISTANT=false` it answers with the keyword fallback.
 Streaming (SHOP-071): with `FEATURE_AI_ASSISTANT_STREAMING=true` (and the assistant on) the chat uses
 `POST /api/v1/assistant/messages/stream` (server-sent events; 404 `streaming_disabled` when the flag is off).
@@ -387,7 +416,7 @@ git ls-files .env.example                 # must list the file
 | Data | + `postgres` | M2 (SHOP-022) |
 | Sessions and limits | + `redis` | M3 (SHOP-030) |
 | Jobs | + `worker` (SHOP-052, implemented), `mailpit` mail catcher (SHOP-057, ADR-0019, implemented) | M5 |
-| Full stack | Profiles and one-command verification | M7 (SHOP-076) |
+| Full stack | Modes (dev, test, e2e, perf), the `mail` profile and the one-command launch `scripts/up.sh` (section 7.3) | M7 (SHOP-076, implemented) |
 | Observability | Optional profile, or the kind cluster | M8 |
 
 **Basic, data, and sessions and limits stages — implemented (SHOP-122,
@@ -514,7 +543,7 @@ changes the command. The frontend is a Next.js `standalone` build.
 | Runtime contents | venv, `app/`, `migrations/`, `alembic.ini`; no pip, uv, compilers, tests or dev dependencies | `server.js`, traced `node_modules`, `.next/static`, `public/`, `server/*.cjs`; no npm, yarn, corepack, tests |
 | User | `10001:10001` | `node` (1000) |
 | Writable paths | `/tmp` (tmpfs) and the media volume (worker only; backend mounts it read-only) | `/tmp` and `/app/.next/cache` (tmpfs) |
-| Health check | `python -c urllib...` against `/health/ready`; the worker uses a stdlib-only heartbeat-file check in `compose.yaml` (the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine) | `node -e fetch(...)` against `/` |
+| Health check | `python -c urllib...` against `/health/ready`; the worker runs `python -m app.worker_health` (standard library only, about 0.1 s; the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine): the job-loop and the scheduler heartbeat must both be fresh | `node -e fetch(...)` against `/` |
 | Shutdown | `STOPSIGNAL SIGTERM`; uvicorn drains for `SHUTDOWN_TIMEOUT_SECONDS` (20), the worker finishes or releases the current job; Compose `init: true` and `stop_grace_period: 30s` | SIGTERM; `stop_grace_period: 15s` |
 
 - Compose adds `read_only: true`, `cap_drop: [ALL]` and `no-new-privileges` to every
@@ -535,6 +564,57 @@ changes the command. The frontend is a Next.js `standalone` build.
 - Sizes, build times and the measurement method: `docs/evaluations/images-2026-12.md`.
 - Check an image yourself: `docker history --no-trunc <image>`, and
   `docker run --rm --entrypoint sh <image> -c 'id; touch /app/x'` (must fail: read-only).
+
+### 7.3 Compose modes and the one-command launch (SHOP-076)
+
+`scripts/up.sh [MODE] [OPTIONS]` wraps Compose for every local use. It is idempotent, needs only Docker
+(Compose v2) and never touches a cloud account.
+
+| Mode | Command | What runs | Compose files | Env file, project |
+|---|---|---|---|---|
+| `local` (default) | `scripts/up.sh --seed` | The production-like stack from the hardened images (section 7.2): PostgreSQL, Redis, `migrate`, backend, worker, frontend, local image storage (`media-data` volume) and Mailpit | `compose.yaml` | `.env`, `eshop` |
+| `dev` | `scripts/up.sh dev` | PostgreSQL, Redis and Mailpit only, for running backend and frontend natively (section 2.2) | `compose.yaml` | `.env`, `eshop` |
+| `test` | `scripts/up.sh test` | Integration tests: disposable PostgreSQL (data in tmpfs, `eshop_test` database) and Redis with the CI roles and ACL; no applications | + `deployment/compose/compose.test.yaml` | `.env.test`, `eshop-test` |
+| `e2e` | `scripts/up.sh e2e --seed` | The end-to-end stack CI uses (raised limits, notifications and mock assistant on, Mailpit) | + `tests/e2e/compose.e2e.yaml` | `.env.e2e`, `eshop-e2e` |
+| `perf` | `scripts/up.sh perf` (no `--seed`: the perf database refuses demo data; load the dataset, section 8.2) | The local performance reference environment PE-1 (PRD 14.1): container limits backend 2 vCPU / 2 GB, worker 1 / 1 GB, PostgreSQL 2 / 2 GB, Redis 0.5 / 512 MB, frontend 1 / 1 GB; no Mailpit; own project, network and PostgreSQL volume; the `eshop_perf` database for migrations, backend and worker | + `deployment/compose/compose.perf.yaml` | `.env.perf`, `eshop-perf` |
+| `down` | `scripts/up.sh down [MODE] [--purge]` | Stops the stack of MODE (default `local`); `--purge` also deletes its volumes after you type the project name (or pass `--yes`); it ignores an ambient `COMPOSE_PROJECT_NAME` and refuses project names other than `eshop` or `eshop-<word>` unless `--force-project` | as selected | |
+
+What `local` does, in order: (1) creates the env file **only if it does not exist** (copy of
+`.env.example`, random passwords, the notification sealing key and `AI_KEY_SALT` (64 hex characters, 256 bits, required by the assistant) generated locally, mode 600, git-ignored, never printed, never
+overwritten; the mock assistant and, with Mailpit, notifications are switched on); (2) `docker compose build`;
+(3) `up -d --wait`: PostgreSQL and Redis start, the one-shot `migrate` service applies the migrations, then
+backend, worker and frontend start, and the script waits until every service is healthy; (4) with `--seed`
+loads the demo catalog (idempotent); (5) prints the URLs and the container status.
+
+Options: `--seed`, `--no-mail` (no Mailpit; notifications stay off), `--no-build`, `--env-file F`,
+`--project NAME`, `--init-env-only`. `IMAGE_TAG` selects the image tag. Any `*_PORT`,
+`FRONTEND_PROXY_SUBNET` or `FRONTEND_PROXY_IP` value exported before the **first** run is written into the new env
+file, which is how a second checkout runs next to the first (`FRONTEND_PORT=3010 BACKEND_PORT=8010 POSTGRES_PORT=5433
+REDIS_PORT=6380 MAIL_SMTP_PORT=1026 MAIL_UI_PORT=8026 FRONTEND_PROXY_SUBNET=172.30.0.0/24 FRONTEND_PROXY_IP=172.30.0.10
+scripts/up.sh --project eshop2`).
+
+Notes:
+
+- **Profiles.** Mailpit is the optional service: it is in the Compose profile `mail`, so
+  `docker compose up` alone starts no mail catcher; `COMPOSE_PROFILES=mail docker compose up -d` (and the script)
+  does, and the e2e override keeps it always on. The e2e override also defines the `degraded` profile (SHOP-078).
+  The `test` overlay puts the application services in an `apps` profile that it never enables.
+- **Existing env files.** The script never edits an env file that exists. Add new required secrets by hand, for
+  example `AI_KEY_SALT` (needed when `FEATURE_AI_ASSISTANT=true`; `python3 -c "import secrets; print(secrets.token_hex(32))"`).
+  An `--env-file` inside the checkout must be git-ignored (`.env`, `.env.<name>`), or the script refuses it.
+- **Stale volumes.** PostgreSQL keeps the passwords of its first start. If you delete the env file but not the
+  volume, the script stops with a message instead of failing in the migration; restore the file or run
+  `scripts/up.sh down --purge`.
+- **Integration tests** against the `test` stack (from `backend/`): `set -a; . ../.env.test; set +a;
+  POSTGRES_HOST=127.0.0.1 REDIS_HOST=127.0.0.1 REQUIRE_DATABASE_TESTS=1 uv run pytest`.
+- **Performance.** `perf` gives SHOP-081 its reference environment; load the dataset into `eshop_perf` as in
+  section 8.2 (`POSTGRES_DB=eshop_perf`, `POSTGRES_HOST=127.0.0.1`, the port from `.env.perf`). Verify the limits with
+  `docker inspect <container> --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}'`. Rate limits are the
+  defaults; the load test raises them where it needs to.
+- **Smoke test** of a running stack: `python3 scripts/smoke_stack.py --base http://127.0.0.1:3000` (localhost only unless `--allow-remote`; health,
+  storefront, registration, sign-in, cart, simulated checkout, assistant on the mock provider).
+- Manual equivalent of `local`: copy `.env.example` to `.env`, set the four passwords, then
+  `COMPOSE_PROFILES=mail docker compose up --build -d --wait` and `docker compose run --rm backend python -m app.seed demo`.
 
 ### 7.1 Planned Local Ports (Approved in SHOP-006)
 
@@ -587,6 +667,16 @@ committed files for personal convenience.
   reachable database they are skipped locally; CI sets
   `REQUIRE_DATABASE_TESTS=1` so they fail instead. CI verifies upgrade,
   downgrade and upgrade again, and that the models match the migrations.
+  Further migration tests prove that rows written before `0022` survive the
+  upgrade with their defaults and constraints and that a second
+  `upgrade head` changes nothing (SHOP-077).
+- Outage tests (`tests/integration/test_database_outage.py`) use a real
+  refused PostgreSQL connection, and a stoppable TCP forwarder to show that
+  requests and readiness recover without restarting the app. Redis outages in
+  integration tests use the shared `redis_down` fixture
+  (`tests/integration/conftest.py`). Tests wait out TTLs through
+  `tests/integration/clock_support.py` (Redis expiry and slot deadlines moved
+  forward) or events and bounded polling, not fixed sleeps.
 - The demo seeder is deterministic (fixed seed) and creates synthetic
   data only; it is safe to re-run on a local database (SHOP-025).
 - Dropping or resetting a shared or cloud database is a destructive
@@ -847,7 +937,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Backend type check | `uv run mypy app` (`backend/`) | **Available now** |
 | Backend import contracts | `uv run lint-imports` (`backend/`; contracts in `pyproject.toml`) | **Available now** |
 | Run the background worker | `uv run python -m app.worker` (`backend/`; needs PostgreSQL migrated to head and Redis; Compose runs it as the `worker` service) | **Available now** |
-| Worker health probe | `uv run python -m app.worker --healthcheck` (exit 0 while the heartbeat file is fresh; the Compose healthcheck) | **Available now** |
+| Worker health probe | `uv run python -m app.worker --healthcheck` or `python -m app.worker_health` (exit 0 while the job-loop and scheduler heartbeat files are fresh; the Compose healthcheck uses the latter) | **Available now** |
 | Inspect jobs | `docker compose exec postgres psql -U postgres -d eshop -c "select id, job_type, status, attempts from jobs order by id desc limit 20"` (dead letters: `where dead_lettered_at is not null`) | **Available now** |
 | Install frontend dependencies | `npm ci` (`frontend/`) | **Available now** |
 | Run the frontend | `npm run dev` (`frontend/`; http://127.0.0.1:3000, status page `/status`) | **Available now** |
@@ -1031,6 +1121,7 @@ alone, because exhausting the sign-in limit locks the client address for a minut
 #    needs a throwaway sealing key in the env file the stack starts with (generate one per run, never commit it):
 cp .env.example /tmp/e2e.env   # then set the passwords as in section 7, plus:
 sed -i "s|^NOTIFICATION_ENCRYPTION_KEY=.*|NOTIFICATION_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')|" /tmp/e2e.env
+sed -i "s|^AI_KEY_SALT=.*|AI_KEY_SALT=$(openssl rand -hex 32)|" /tmp/e2e.env   # assistant key HMAC (SHOP-082)
 export COMPOSE_ENV_FILES=/tmp/e2e.env
 docker compose -f compose.yaml -f tests/e2e/compose.e2e.yaml up -d --build --wait
 docker compose -f compose.yaml -f tests/e2e/compose.e2e.yaml run --rm backend python -m app.seed demo
@@ -1078,7 +1169,6 @@ writes the seeded request pool for k6.
 
 ```bash
 export PERF_PROJECT=eshop-perf PERF_IMAGE_TAG=perf PERF_PORT_BASE=18700   # never the tag `local`
-export PERF_LIMITS_FILE=/path/to/pe1-limits.yaml    # PE-1 limits until the Compose perf profile is used
 tests/performance/run.sh stack-up && tests/performance/run.sh seed
 tests/performance/run.sh all                        # about 1.5 hours: 3x every test, Lighthouse, INP
 tests/performance/run.sh summary && tests/performance/run.sh stack-stop

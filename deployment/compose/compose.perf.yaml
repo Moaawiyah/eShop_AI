@@ -1,0 +1,44 @@
+# Performance-test overlay (SHOP-076, for the baseline SHOP-081). Local only.
+# Usage: scripts/up.sh perf [--seed]   (project `eshop-perf`, env file .env.perf)
+#   docker compose -p eshop-perf -f compose.yaml -f deployment/compose/compose.perf.yaml --env-file .env.perf up -d --wait
+#
+# PE-1 container limits (PRD 14.1): backend 2 vCPU / 2 GB, worker 1 / 1 GB, PostgreSQL 2 / 2 GB,
+# Redis 0.5 / 512 MB, frontend 1 / 1 GB. The load generator runs on the host, outside these limits.
+# Production build mode: the same hardened images, APP_DEBUG off, INFO logging.
+#
+# Isolation: a separate Compose project (its own PostgreSQL volume, network and containers) and the
+# `eshop_perf` database for the migration, backend and worker. The perf tooling accepts only a
+# database whose name ends in `_perf` (backend/perf/guard.py), so it can never touch another one.
+# Use another FRONTEND_PROXY_SUBNET/IP and *_PORT values (in .env.perf) next to a running dev stack.
+# Dataset: docs/DEVELOPMENT.md section 8.2 (10,000 products; run `python -m perf load` natively against
+# 127.0.0.1:$POSTGRES_PORT with POSTGRES_DB=eshop_perf).
+x-perf-app: &perf-app
+  POSTGRES_DB: eshop_perf
+  APP_DEBUG: "false"
+  LOG_LEVEL: INFO
+
+services:
+  postgres:
+    deploy:
+      resources:
+        limits: {cpus: "2", memory: 2G}
+  redis:
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 512M}
+  migrate:
+    environment: *perf-app
+  backend:
+    environment: *perf-app
+    deploy:
+      resources:
+        limits: {cpus: "2", memory: 2G}
+  worker:
+    environment: *perf-app
+    deploy:
+      resources:
+        limits: {cpus: "1", memory: 1G}
+  frontend:
+    deploy:
+      resources:
+        limits: {cpus: "1", memory: 1G}

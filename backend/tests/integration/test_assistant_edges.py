@@ -90,7 +90,7 @@ async def test_store_failures_do_not_break_reset_or_saving(
         store = app.state.assistant.conversations
         monkeypatch.setattr(store, "delete", down)
         assert (await client.delete(f"{CONVERSATIONS}/{cid}")).status_code == 503
-        monkeypatch.setattr(store, "save", down)
+        monkeypatch.setattr(store, "commit", down)
         answered = await ask(client, "a laptop under $1,000", cid)  # saving fails: still answers
     assert answered.status_code == 200
     assert answered.json()["mode"] == "assistant"

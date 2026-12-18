@@ -12,7 +12,11 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 DOCKERFILES = ("backend/Dockerfile", "frontend/Dockerfile")
-SECRET_WORDS = re.compile(r"(PASSWORD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY)", re.IGNORECASE)
+SECRET_WORDS = re.compile(
+    r"(PASSWORD|PASSPHRASE|SECRET|TOKEN|CREDENTIAL|API_?KEY|PRIVATE_?KEY|DSN|DATABASE_URL)", re.IGNORECASE
+)
+SINGLE_PIPE = re.compile(r"(?<!\|)\|(?!\|)")
+IGNORE_PATTERNS = (".env", ".env.*", ".git", "**/*.pem", "**/*.key")
 
 
 def instructions(path: str) -> list[str]:
@@ -69,6 +73,32 @@ class DockerfileHardeningTests(unittest.TestCase):
                 self.assertNotRegex(line, r"\|\|", f"{path}: `||` in a RUN step: {line}")
                 if ";" in line.replace("&&", ""):
                     self.assertRegex(line, r"^RUN (--\S+ )*set -[a-z]*e", f"{path}: `;` needs set -e: {line}")
+
+    def test_run_steps_use_no_heredocs_and_never_disable_errexit(self) -> None:
+        for path in DOCKERFILES:
+            for line in instructions(path):
+                if line.startswith("RUN "):
+                    self.assertNotIn("<<", line, f"{path}: heredoc RUN steps hide failures: {line}")
+                self.assertNotRegex(line, r"set\s+\+[a-z]*e", f"{path}: `set +e` disables errexit: {line}")
+
+    def test_a_pipeline_in_a_run_step_needs_pipefail(self) -> None:
+        for path in DOCKERFILES:
+            for line in instructions(path):
+                if line.startswith("RUN ") and SINGLE_PIPE.search(line):
+                    self.assertIn("pipefail", line, f"{path}: pipe without `set -o pipefail`: {line}")
+
+    def test_build_contexts_exclude_env_files_git_and_keys(self) -> None:
+        for path in DOCKERFILES:
+            ignore = (REPO / path).with_name(".dockerignore")
+            patterns = {
+                line.strip() for line in ignore.read_text(encoding="utf-8").splitlines() if line.strip()
+            }
+            for required in IGNORE_PATTERNS:
+                self.assertIn(required, patterns, f"{ignore.relative_to(REPO)} must list {required}")
+
+    def test_the_secret_name_check_covers_the_wider_word_list(self) -> None:
+        for name in ("DB_CREDENTIALS", "KEY_PASSPHRASE", "SENTRY_DSN", "DATABASE_URL", "API_KEY"):
+            self.assertIsNotNone(SECRET_WORDS.search(name), name)
 
 
 if __name__ == "__main__":
