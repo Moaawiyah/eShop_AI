@@ -103,7 +103,8 @@ Prefer rolling forward.
 | Situation | Action |
 |---|---|
 | Problem found **before** the tag is pushed | Fix on a branch, merge, re-run section 1. Nothing to undo. |
-| Tag pushed, Images workflow **failed before publishing** | Delete the tag (`git push --delete origin <tag>` and `git tag -d <tag>`), fix, tag again. No package exists, so reusing the version is safe. |
+| Tag pushed, Images workflow **failed before publishing** | Delete the tag (`git push --delete origin <tag>` and `git tag -d <tag>`), fix, tag again. No version package exists, so reusing the version is safe. Orphaned `sha-<commit>` and `sha-<commit>-<arch>` package versions from the failed run stay (tags are never overwritten); a rerun on the same commit keeps a complete earlier publish and only adds the version tag. |
+| Images run **failed after pushing `sha-<commit>-<arch>` but before `sha-<commit>`** | Delete the partial package versions in the GHCR UI (owner action) before re-running; the script refuses to reuse them. |
 | Images **published**, defect found | **Roll forward**: fix on `main`, release the next patch version (for example `v0.2.1`). Mark the bad GitHub release as a pre-release or edit its notes with a warning that names the fixed version. Do not reuse the version number. |
 | A published image must not be used (security issue) | Roll forward as above, and additionally delete the affected package **version** in the GHCR UI (owner action), keep the git tag so history stays honest, and record the reason in the release notes. |
 | Wrong release notes only | Edit the release (`gh release edit`); no tag change. |
