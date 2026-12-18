@@ -226,11 +226,15 @@ jobs:
     permissions: {}
     steps:
       - name: Say why arm64 is not published
+        env:
+          ARCHES: ${{ needs.plan.outputs.arches }}
+          BACKEND_RESULT: ${{ needs.info-backend-arm64.result }}
+          FRONTEND_RESULT: ${{ needs.info-frontend-arm64.result }}
         run: |
           {
             echo "### arm64 not published: CVE-2026-124747 pending Alpine aarch64 fix"
-            echo "Published architectures: ${{ needs.plan.outputs.arches }} (PUBLISH_PLATFORMS in images.yml)."
-            echo "arm64 results above are informational: backend ${{ needs.info-backend-arm64.result }}, frontend ${{ needs.info-frontend-arm64.result }}. Nothing depends on them."
+            echo "Published architectures: $ARCHES (PUBLISH_PLATFORMS in images.yml)."
+            echo "arm64 results above are informational: backend $BACKEND_RESULT, frontend $FRONTEND_RESULT. Nothing depends on them."
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish-arch:
