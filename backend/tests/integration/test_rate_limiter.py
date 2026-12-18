@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import secrets
 from collections.abc import AsyncIterator
 
@@ -12,6 +11,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from app.core.settings import Settings
 from app.database.redis import RedisStore
 from app.platform.rate_limit import RateLimiter, RateRule
+from tests.integration.clock_support import expire_now
 
 pytestmark = pytest.mark.anyio
 
@@ -51,7 +51,8 @@ async def test_window_expiry_restores_the_allowance(redis: RedisStore, who: str)
     limiter, rule = RateLimiter(redis), RateRule("test-window", 1, 1)
     assert (await limiter.hit(rule, who)).allowed
     assert not (await limiter.hit(rule, who)).allowed
-    await asyncio.sleep(1.2)
+    # Expire the real window key through Redis instead of sleeping for its 1 s lifetime.
+    await expire_now(redis.client, limiter._keys(rule, who)[0], within_ms=1000)
     assert (await limiter.hit(rule, who)).allowed
 
 

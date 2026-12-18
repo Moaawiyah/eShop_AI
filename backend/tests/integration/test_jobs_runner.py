@@ -245,24 +245,35 @@ async def test_a_worker_that_lost_its_lease_cannot_overwrite_the_outcome(
 
 
 async def test_lease_is_extended_while_a_long_handler_runs(harness: Harness) -> None:
+    started, finish = asyncio.Event(), asyncio.Event()
+
     async def handler(_: JobContext) -> None:
-        await asyncio.sleep(0.8)
+        started.set()
+        await finish.wait()  # the handler runs until the test says so, however long that takes
+
+    async def locked_until() -> object:
+        async with harness.sessions() as session:
+            return await session.scalar(text("SELECT locked_until FROM jobs"))
 
     harness.handle("demo", handler)
     await harness.enqueue()
     worker = harness.worker(lease_seconds=0.3)
     run = asyncio.create_task(worker.run_once())
-    await asyncio.sleep(0.2)
-    async with harness.sessions() as session:
-        first = await session.scalar(text("SELECT locked_until FROM jobs"))
+    await asyncio.wait_for(started.wait(), timeout=10)
+    first = await locked_until()
     harness.clock.advance(seconds=0.2)
-    await asyncio.sleep(0.2)
-    async with harness.sessions() as session:
-        second = await session.scalar(text("SELECT locked_until FROM jobs"))
+    # The heartbeat is the worker's own real timer (lease / 3); poll for its effect instead of
+    # sleeping for a guessed duration. It sets `locked_until` from the (controlled) clock.
+    second = first
+    async with asyncio.timeout(10):
+        while second == first:
+            await asyncio.sleep(0.02)
+            second = await locked_until()
+    finish.set()
     await run
     assert first is not None
     assert second is not None
-    assert second > first
+    assert second > first  # type: ignore[operator]
 
 
 async def test_shutdown_cancellation_releases_the_job_without_counting_it(

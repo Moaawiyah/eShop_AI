@@ -7,7 +7,6 @@ import asyncio
 from typing import Any
 
 import pytest
-from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import Settings
@@ -22,6 +21,7 @@ from tests.integration.assistant_support import (
     assistant_app,
     use_port,
 )
+from tests.integration.conftest import RedisDown
 
 pytestmark = pytest.mark.anyio
 QUERY = "I need a laptop under $1,500"
@@ -223,16 +223,16 @@ async def test_the_whole_turn_has_a_deadline(
 
 
 async def test_redis_failures_degrade_to_the_keyword_fallback(
-    database_settings: Settings, catalog: None, monkeypatch: pytest.MonkeyPatch
+    database_settings: Settings,
+    catalog: None,
+    monkeypatch: pytest.MonkeyPatch,
+    redis_down: RedisDown,
 ) -> None:
-    async def down(*_args: object, **_kwargs: object) -> None:
-        raise RedisConnectionError("down")
-
     async with assistant_app(database_settings) as (app, client, llm):
         first = (await ask(client, QUERY)).json()
-        monkeypatch.setattr(app.state.assistant.conversations, "load", down)
+        monkeypatch.setattr(app.state.assistant.conversations, "load", redis_down)
         stored = await ask(client, "vexel laptop", first["conversation_id"])
-        monkeypatch.setattr(app.state.rate_limiter, "hit", down)
+        monkeypatch.setattr(app.state.rate_limiter, "hit", redis_down)
         limited = await ask(client, "lumora laptop")
     assert_fallback(stored.json(), "provider_unavailable")
     assert_fallback(limited.json(), "provider_unavailable")

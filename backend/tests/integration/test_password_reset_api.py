@@ -21,6 +21,7 @@ from tests.integration.auth_support import (
     running_app,
     sign_in,
 )
+from tests.integration.conftest import RedisDown
 from tests.integration.reset_support import (
     CONFIRM,
     NEW_PASSWORD,
@@ -334,10 +335,11 @@ async def test_unknown_fields_and_bad_emails_are_rejected(
 
 
 async def test_a_session_store_outage_fails_the_reset_without_consuming_the_token(
-    database_settings: Settings, clean_tables: Engine, monkeypatch: pytest.MonkeyPatch
+    database_settings: Settings,
+    clean_tables: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    redis_down: RedisDown,
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
     from app.modules.auth.sessions import SessionStore
 
     settings, clock = reset_settings(database_settings), FakeClock()
@@ -345,11 +347,7 @@ async def test_a_session_store_outage_fails_the_reset_without_consuming_the_toke
         await register(client)
         token = await issue_token(settings, client, app, clock)
         real = SessionStore.revoke_user
-
-        async def broken(self: SessionStore, user_id: int) -> int:
-            raise RedisConnectionError("down")
-
-        monkeypatch.setattr(SessionStore, "revoke_user", broken)
+        monkeypatch.setattr(SessionStore, "revoke_user", redis_down)
         body = {"token": token, "new_password": NEW_PASSWORD}
         failed = await client.post(CONFIRM, json=body)
         assert failed.status_code == 503
