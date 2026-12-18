@@ -1,4 +1,7 @@
 // Scripted interactions per page: real touch taps, key presses and typing (never `dispatchEvent`).
+// Facet labels exist twice on a phone (the hidden desktop panel and the filter sheet): only visible
+// ones are tappable. The wishlist toggle needs a signed-in customer and the gallery thumbnails need a
+// product with several images, so on the guest perf pages those two steps are skipped by design.
 // A step whose control is missing throws and is counted as skipped; measure.mjs requires enough
 // registered interactions, so a broken selector can never produce a silently empty INP.
 const typeInSearch = (page) => async () => {
@@ -21,8 +24,8 @@ export const steps = {
   ],
   listing: (page) => [
     ['open filters', tapByName(page, 'button', 'Filters')],
-    ['toggle first facet', () => page.locator('label:has(input[type="checkbox"])').first().tap({ timeout: 3000 })],
-    ['toggle second facet', () => page.locator('label:has(input[type="checkbox"])').nth(1).tap({ timeout: 3000 })],
+    ['toggle first facet', () => page.locator('label:has(input[type="checkbox"]):visible').first().tap({ timeout: 3000 })],
+    ['toggle second facet', () => page.locator('label:has(input[type="checkbox"]):visible').nth(1).tap({ timeout: 3000 })],
     ['close filters', () => page.keyboard.press('Escape')],
     ['sort with keyboard', async () => { await page.getByLabel('Sort by').first().focus(); await page.keyboard.press('ArrowDown'); }],
     ['sort again', async () => { await page.getByLabel('Sort by').first().focus(); await page.keyboard.press('ArrowDown'); }],
