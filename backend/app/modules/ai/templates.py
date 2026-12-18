@@ -28,10 +28,15 @@ NOT_ENOUGH_TO_COMPARE = (
 )
 
 
+def plural(count: int, singular: str, plural_form: str | None = None) -> str:
+    """English noun agreement: only a count of exactly one takes the singular."""
+    return singular if count == 1 else plural_form or f"{singular}s"
+
+
 def recommendation_text(
     count: int, *, budget: bool, attributes: bool, partial: bool = False
 ) -> str:
-    noun = "product" if count == 1 else "products"
+    noun = plural(count, "product")
     verb = "fits" if count == 1 else "fit"
     if partial:  # some requirement could not be applied: never claim a full match
         return (
@@ -60,7 +65,8 @@ def comparison_text(result: CompareProductsOutput) -> str:
 def reason_for(card: ProductCard) -> str:
     parts: list[str] = []
     if card.rating_average is not None and card.rating_count:
-        parts.append(f"Rated {card.rating_average:.1f} out of 5 by {card.rating_count} reviewers")
+        who = f"{card.rating_count} {plural(card.rating_count, 'reviewer')}"
+        parts.append(f"Rated {card.rating_average:.1f} out of 5 by {who}")
     parts.append(
         {"in_stock": "in stock", "low_stock": "low in stock"}.get(card.availability, "unavailable")
     )

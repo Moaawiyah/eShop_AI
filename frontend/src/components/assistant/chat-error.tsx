@@ -1,5 +1,6 @@
 "use client";
 
+import { pluralize } from "@/lib/format/plural";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -32,7 +33,7 @@ function RateLimited({
       <p>
         {failureMessage({ kind: "rate_limited", retryAfterSeconds: seconds })}{" "}
         {left > 0
-          ? `Please wait ${left} ${left === 1 ? "second" : "seconds"} before trying again.`
+          ? `Please wait ${left} ${pluralize(left, "second")} before trying again.`
           : "You can try again now."}
       </p>
       <Button

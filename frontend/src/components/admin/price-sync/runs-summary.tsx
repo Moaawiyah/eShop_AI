@@ -1,3 +1,4 @@
+import { pluralize } from "@/lib/format/plural";
 import { EmptyTable, LoadError } from "@/components/admin/load-error";
 import { TableHead, TableRegion } from "@/components/admin/data-table";
 import { Badge } from "@/components/ui/badge";
@@ -28,7 +29,7 @@ export function RunsSummary({ result }: { result: Loaded<PriceSyncRuns> }) {
         <span>
           Changes above {threshold_percent}% are held. The schedule is{" "}
           {schedule_enabled ? "on" : "off"}. {pending_approvals} held{" "}
-          {pending_approvals === 1 ? "change" : "changes"} waiting.
+          {pluralize(pending_approvals, "change")} waiting.
         </span>
       </p>
       {latest === undefined ? (

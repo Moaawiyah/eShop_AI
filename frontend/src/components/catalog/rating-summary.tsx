@@ -1,3 +1,4 @@
+import { pluralize } from "@/lib/format/plural";
 import { StarIcon } from "lucide-react";
 
 import type { ProductSummary } from "@/lib/api/models";
@@ -35,7 +36,7 @@ export function RatingSummary({ rating, className }: RatingSummaryProps) {
       </p>
     );
   }
-  const noun = rating.count === 1 ? "review" : "reviews";
+  const noun = pluralize(rating.count, "review");
   return (
     <p className={cn("flex items-center gap-2 text-sm", className)}>
       <Stars value={rating.average} />

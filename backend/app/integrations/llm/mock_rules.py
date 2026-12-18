@@ -125,11 +125,12 @@ def extract_facts(message: str) -> dict[str, Any]:
     keywords = list(dict.fromkeys(words))[:8]
     intent = _intent(text)
     budget = _budget_cents(text)
-    subject = category or "product"
+    # `category` is already a plural noun ("laptops"), so it is never followed by "options".
+    subject = category or "options"
     fits = " within your budget" if budget is not None else ""
     explanation = {
-        "recommend": f"These {subject} options match your request{fits}.",
-        "compare": f"Here is a side-by-side look at the {subject} options you mentioned.",
+        "recommend": f"These {subject} match your request{fits}.",
+        "compare": f"Here is a side-by-side look at the {subject} you mentioned.",
         "explain_spec": "Here is a short explanation of that specification.",
         "refuse": "I can only help with choosing products from this store's catalog.",
     }[intent]

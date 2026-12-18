@@ -1,5 +1,6 @@
 "use client";
 
+import { pluralize } from "@/lib/format/plural";
 import { useId } from "react";
 
 import type { FacetValue } from "@/lib/api/models";
@@ -52,7 +53,7 @@ export function FacetCheckboxGroup({
                   <span className="sr-only">, </span>
                   {option.count}
                   <span className="sr-only">
-                    {option.count === 1 ? " product" : " products"}
+                    {` ${pluralize(option.count, "product")}`}
                   </span>
                 </span>
               </label>
