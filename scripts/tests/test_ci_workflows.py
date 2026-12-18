@@ -126,6 +126,29 @@ class CiResultFailClosedTests(unittest.TestCase):
                 self.assertFalse(passes("pull_request", {job: bad}), f"{job}: {bad}")
 
 
+class EndToEndShardTests(unittest.TestCase):
+    def runs(self) -> list[str]:
+        return re.findall(r"^            runs: (.+)$", jobs("ci.yml")["e2e"], re.M)
+
+    def test_every_playwright_project_is_scheduled(self) -> None:
+        config = (WORKFLOWS.parents[1] / "tests" / "e2e" / "playwright.config.ts").read_text(encoding="utf-8")
+        projects = set(re.findall(r'^      name: "([a-z-]+)",$', config, re.M))
+        self.assertTrue({"desktop", "mobile", "fallback", "ratelimit"} <= projects)
+        scheduled = re.findall(r"--project=([a-z-]+)", "\n".join(self.runs()))
+        self.assertEqual(set(scheduled), projects, "a project of the Playwright config is not scheduled")
+        self.assertEqual(sorted(p for p in scheduled if p != "desktop"), sorted(projects - {"desktop"}))
+        # desktop is the only project that is sharded, and every shard of it is present.
+        self.assertEqual(sorted(re.findall(r"--shard=(\d+)/(\d+)", "\n".join(self.runs()))), [("1", "2"), ("2", "2")])
+
+    def test_disruptive_projects_run_alone_on_their_own_stack(self) -> None:
+        for run in self.runs():
+            if "ratelimit" in run or "resilience" in run:
+                self.assertEqual(len(re.findall(r"--project=", run)), 1, run)
+        # Each job has its own stack: the shards never share a Compose project or runner.
+        self.assertIn("--no-deps", jobs("ci.yml")["e2e"])
+        self.assertIn("matrix.id", jobs("ci.yml")["e2e"])
+
+
 class PublishConditionTests(unittest.TestCase):
     def test_images_run_only_on_tags_manual_runs_and_pipeline_pull_requests(self) -> None:
         triggers = read("images.yml").split("\nconcurrency:", 1)[0]

@@ -559,11 +559,14 @@ jobs:
         working-directory: frontend
         run: npm run check:api
 
-  # The suite is split in three shards (Playwright `--shard`), each on its own runner with its own
-  # Compose stack, so the shards cannot influence each other (SHOP-080). Image layers come from the
-  # GitHub Actions cache (docker/bake-action); the cache is written by shard 1 only.
+  # The Playwright suite is split by project over parallel jobs (SHOP-080), each with its own runner
+  # and Compose stack, so jobs cannot influence each other. The `ratelimit` project locks the client
+  # address and the `resilience` project (SHOP-078) stops Redis and pauses PostgreSQL, so they run
+  # serially and last within their job, never next to other specs. Every project of
+  # tests/e2e/playwright.config.ts must appear in `runs` (checked by scripts/tests/test_ci_workflows.py).
+  # Image layers come from the GitHub Actions cache (docker/bake-action); written by one job only.
   e2e:
-    name: End-to-end (shard ${{ matrix.shard }}/3)
+    name: End-to-end (${{ matrix.name }})
     needs: changes
     if: needs.changes.outputs.e2e == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -573,7 +576,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        include:
+          - id: desktop-1
+            name: desktop 1/2
+            runs: --project=desktop --shard=1/2
+          - id: desktop-2
+            name: desktop 2/2
+            runs: --project=desktop --shard=2/2
+          - id: mobile
+            name: mobile and fallback
+            runs: --project=mobile --project=fallback
+          - id: serial
+            name: rate limit
+            runs: --project=ratelimit
     defaults:
       run:
         working-directory: tests/e2e
@@ -625,7 +640,7 @@ jobs:
           load: true
           set: |
             *.cache-from=type=gha,scope=e2e-stack
-            ${{ matrix.shard == 1 && '*.cache-to=type=gha,mode=max,scope=e2e-stack' || '' }}
+            ${{ matrix.id == 'desktop-1' && '*.cache-to=type=gha,mode=max,scope=e2e-stack' || '' }}
       - name: Start the stack
         working-directory: .
         run: docker compose --env-file "$E2E_ENV_FILE" up -d --wait --wait-timeout 300
@@ -659,18 +674,24 @@ jobs:
       - name: Run the suite (Chromium projects)
         env:
           # SHOP-082: the suite records the passwords, e-mails, cookies and tokens it uses (support/leak-capture.ts).
-          E2E_SECRETS_FILE: ${{ runner.temp }}/log-scan-secrets/e2e-${{ matrix.shard }}.txt
-        run: npm run test:ci -- --shard=${{ matrix.shard }}/3
+          E2E_SECRETS_FILE: ${{ runner.temp }}/log-scan-secrets/e2e-${{ matrix.id }}.txt
+          RUNS: ${{ matrix.runs }}
+        # One Playwright invocation per line of `runs`, in order. Project dependencies are not needed:
+        # each job owns its stack and the order is the one written in the matrix.
+        run: |
+          while IFS= read -r line; do
+            [ -z "$line" ] || { read -r -a args <<< "$line"; npx playwright test "${args[@]}" --no-deps; }
+          done <<< "$RUNS"
       # SHOP-082 (AC-036): collect the logs of every service of the stack (PostgreSQL and Redis included;
       # statement parameters are not logged by default), then scan them. See the backend shards for the rules.
       - name: Collect the stack logs
         if: ${{ !cancelled() }}
         working-directory: .
         run: |
-          mkdir -p "$RUNNER_TEMP/log-scan/e2e-${{ matrix.shard }}"
+          mkdir -p "$RUNNER_TEMP/log-scan/e2e-${{ matrix.id }}"
           for service in $(docker compose --env-file "$E2E_ENV_FILE" config --services); do
             docker compose --env-file "$E2E_ENV_FILE" logs --no-color --no-log-prefix "$service" \
-              > "$RUNNER_TEMP/log-scan/e2e-${{ matrix.shard }}/$service.log" 2>&1 || true
+              > "$RUNNER_TEMP/log-scan/e2e-${{ matrix.id }}/$service.log" 2>&1 || true
           done
       # SHOP-082 (AC-036): log leakage scan. Runs after failed tests too (never when cancelled), in its
       # own step, so it cannot hide a test failure. Logs are uploaded only when the scan found nothing;
@@ -679,28 +700,28 @@ jobs:
         id: log-scan
         if: ${{ !cancelled() }}
         working-directory: .
-        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/e2e-${{ matrix.shard }}" "${{ runner.temp }}/log-scan-secrets/e2e-${{ matrix.shard }}.txt" "${{ runner.temp }}/log-scan-report-e2e-${{ matrix.shard }}.json"
+        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/e2e-${{ matrix.id }}" "${{ runner.temp }}/log-scan-secrets/e2e-${{ matrix.id }}.txt" "${{ runner.temp }}/log-scan-report-e2e-${{ matrix.id }}.json"
       - name: Upload the masked log scan report
         if: ${{ !cancelled() && steps.log-scan.conclusion != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: log-scan-report-e2e-${{ matrix.shard }}
-          path: ${{ runner.temp }}/log-scan-report-e2e-${{ matrix.shard }}.json
+          name: log-scan-report-e2e-${{ matrix.id }}
+          path: ${{ runner.temp }}/log-scan-report-e2e-${{ matrix.id }}.json
           retention-days: 7
           if-no-files-found: ignore
       - name: Upload the scanned logs (clean scans only)
         if: ${{ !cancelled() && steps.log-scan.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: log-scan-logs-e2e-${{ matrix.shard }}
-          path: ${{ runner.temp }}/log-scan/e2e-${{ matrix.shard }}
+          name: log-scan-logs-e2e-${{ matrix.id }}
+          path: ${{ runner.temp }}/log-scan/e2e-${{ matrix.id }}
           retention-days: 3
           if-no-files-found: ignore
       - name: Upload report and traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report-${{ matrix.shard }}
+          name: playwright-report-${{ matrix.id }}
           path: |
             tests/e2e/playwright-report
             tests/e2e/test-results
