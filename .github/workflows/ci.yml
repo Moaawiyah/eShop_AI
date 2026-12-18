@@ -616,9 +616,10 @@ jobs:
       - name: Build the images (layer cache)
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
+          source: . # the checked-out workspace, not the default Git context
           files: |
-            ${{ github.workspace }}/compose.yaml
-            ${{ github.workspace }}/tests/e2e/compose.e2e.yaml
+            compose.yaml
+            tests/e2e/compose.e2e.yaml
           load: true
           set: |
             *.cache-from=type=gha,scope=e2e-stack
