@@ -51,6 +51,24 @@ CLEAR_ORDER: tuple[type, ...] = (
 )
 
 
+# Synthetic products show the storefront's own placeholder illustrations (as the demo catalog
+# does), so image requests resolve to small static files instead of 404 pages (SHOP-081).
+PLACEHOLDERS = {
+    "perf-computers": "laptops-computers",
+    "perf-phones": "smartphones-tablets",
+    "perf-audio": "audio",
+    "perf-gaming": "gaming-consoles-accessories",
+    "perf-tv-video": "tvs-monitors",
+}
+DEFAULT_PLACEHOLDER = "electronics-accessories"
+LEAF_TOP = {leaf.slug: top.slug for top in TAXONOMY for leaf in top.leaves}
+
+
+def placeholder_key(category_slug: str) -> str:
+    name = PLACEHOLDERS.get(LEAF_TOP[category_slug], DEFAULT_PLACEHOLDER)
+    return f"demo/placeholders/{name}.svg"
+
+
 def table(model: type) -> Table:
     return model.__table__  # type: ignore[attr-defined, no-any-return]
 
@@ -219,7 +237,7 @@ async def load_product_chunk(
         images.append(
             {
                 "product_id": pid,
-                "storage_key": f"perf/{p['external_id']}.jpg",
+                "storage_key": placeholder_key(p["category_slug"]),
                 "source_url": None,
                 "license": "synthetic",
                 "attribution": "Synthetic performance data",

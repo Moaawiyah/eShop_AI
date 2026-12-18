@@ -865,7 +865,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | SHOP-078 | End-to-end tests in CI against the containerized stack | MVP | Highest | 2 | SHOP-076 | In progress: the CI `e2e` job already builds the production images and runs the Playwright projects (#123 added the real-backend fallback project); the resilience project (Redis and PostgreSQL outages, worker), the stack hardening check and the admin MFA spec are in the open PR |
 | SHOP-079 | Security scanning maturity: Trivy image and IaC scans, blocking thresholds, Gitleaks history scan, SBOM | MVP | Highest | 2 | SHOP-122 | In review (PR #124) |
 | SHOP-080 | CI/CD maturity: required checks, branch protection, 80% coverage gate on critical modules, image build and publish from `main`, versioning | MVP | High | 2 | SHOP-078, SHOP-079 | In review (PR #138) |
-| SHOP-081 | Performance baseline on PE-1, Lighthouse CI and accessibility automation | MVP | High | 3 | SHOP-076 | Not started |
+| SHOP-081 | Performance baseline on PE-1, Lighthouse CI and accessibility automation | MVP | High | 3 | SHOP-076 | In progress (baseline measured; PR #136, #140) |
 | SHOP-082 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications; log leakage scan | MVP | Highest | 2 | SHOP-079 | Not started |
 | SHOP-083 | MVP release: version tag, release notes, documentation update | MVP | Highest | 1 | SHOP-080, SHOP-081, SHOP-082 | Not started |
 | SHOP-123 | Tier 1 essential portfolio release `v0.1.0-portfolio`: release checklist, notes, demo script, README showcase (added in SHOP-003) | MVP | Highest | 0.5 | SHOP-045, SHOP-069, SHOP-076, SHOP-082 | Not started |
@@ -1261,7 +1261,7 @@ and no stage that costs money starts without explicit approval.
 | UD-14 OpenAPI type generator | M1 | SHOP-015 |
 | UD-07 Search implementation | M2 | SHOP-021 |
 | UD-08 Session store | M3 | SHOP-030 |
-| UD-12 E2E tool (M3), load-testing tool (M7) | M3, M7 | SHOP-030, SHOP-081 |
+| UD-12 E2E tool (M3), load-testing tool (M7); resolved by ADR-0013 and ADR-0024 | M3, M7 | SHOP-030, SHOP-081 |
 | UD-03 Data sources, UD-04 job runner, UD-09 image storage (local) | M5 | SHOP-051 (decided: ADR-0016 to ADR-0018); UD-09 cloud in SHOP-093 |
 | UD-15 Local mail catcher | M5 | SHOP-057 (decided: ADR-0019, Mailpit) |
 | UD-06 LLM providers and budget, UD-10 MCP transport | M6 | SHOP-064 |

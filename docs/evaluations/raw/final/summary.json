@@ -1,0 +1,174 @@
+{
+ "rows": [
+  {
+   "metric": "Listing and search p95",
+   "requirement": "NFR-PERF-001",
+   "limit": 300,
+   "unit": "ms",
+   "runs": [
+    167.35133299999998,
+    168.85833574999998,
+    173.910844
+   ],
+   "median": 168.85833574999998,
+   "passed": true
+  },
+  {
+   "metric": "Product detail p95",
+   "requirement": "NFR-PERF-002",
+   "limit": 200,
+   "unit": "ms",
+   "runs": [
+    15.529145499999998,
+    15.773074999999997,
+    15.933873199999995
+   ],
+   "median": 15.773074999999997,
+   "passed": true
+  },
+  {
+   "metric": "Cart and checkout p95",
+   "requirement": "NFR-PERF-003",
+   "limit": 500,
+   "unit": "ms",
+   "runs": [
+    21.504605899999998,
+    22.520983,
+    22.824896399999993
+   ],
+   "median": 22.520983,
+   "passed": true
+  },
+  {
+   "metric": "Server errors and timeouts",
+   "requirement": "NFR-PERF-004",
+   "limit": 1,
+   "unit": "%",
+   "runs": [
+    0,
+    0,
+    0
+   ],
+   "median": 0,
+   "passed": true
+  },
+  {
+   "metric": "AI mock assistant p95",
+   "requirement": "NFR-PERF-007",
+   "limit": 1000,
+   "unit": "ms",
+   "runs": [
+    238.59833809999995,
+    244.54161259999975,
+    371.87688749999967
+   ],
+   "median": 244.54161259999975,
+   "passed": true
+  },
+  {
+   "metric": "Import throughput (end to end)",
+   "requirement": "AC-026 / NFR-PERF-009",
+   "limit": 1000,
+   "unit": "records/min",
+   "runs": [
+    17601.860180398307,
+    19962.43745797023,
+    18696.466611641834
+   ],
+   "median": 18696.466611641834,
+   "passed": true
+  }
+ ],
+ "checkout_concurrency": [
+  {
+   "test": "checkout-concurrency",
+   "product_id": 107473,
+   "units": 10,
+   "attempts": 50,
+   "response_statuses": [
+    200,
+    201,
+    409
+   ],
+   "winners": 10,
+   "losers": 40,
+   "checks": {
+    "all_attempts_reported": true,
+    "stock_is_zero": true,
+    "no_negative_stock_anywhere": true,
+    "paid_orders_equal_units": true,
+    "paid_units_equal_units": true,
+    "ledger_matches_paid_units": true,
+    "one_order_per_idempotency_key": true,
+    "totals_match_lines": true,
+    "payments_match_totals": true,
+    "clients_saw_exactly_the_paid_orders": true,
+    "replay_returned_the_same_order": true,
+    "winners_equal_units": true,
+    "losers_were_refused_not_errored": true,
+    "no_server_errors": true
+   },
+   "passed": true
+  },
+  {
+   "test": "checkout-concurrency",
+   "product_id": 109961,
+   "units": 10,
+   "attempts": 50,
+   "response_statuses": [
+    200,
+    201,
+    409
+   ],
+   "winners": 10,
+   "losers": 40,
+   "checks": {
+    "all_attempts_reported": true,
+    "stock_is_zero": true,
+    "no_negative_stock_anywhere": true,
+    "paid_orders_equal_units": true,
+    "paid_units_equal_units": true,
+    "ledger_matches_paid_units": true,
+    "one_order_per_idempotency_key": true,
+    "totals_match_lines": true,
+    "payments_match_totals": true,
+    "clients_saw_exactly_the_paid_orders": true,
+    "replay_returned_the_same_order": true,
+    "winners_equal_units": true,
+    "losers_were_refused_not_errored": true,
+    "no_server_errors": true
+   },
+   "passed": true
+  },
+  {
+   "test": "checkout-concurrency",
+   "product_id": 101970,
+   "units": 10,
+   "attempts": 50,
+   "response_statuses": [
+    200,
+    201,
+    409
+   ],
+   "winners": 10,
+   "losers": 40,
+   "checks": {
+    "all_attempts_reported": true,
+    "stock_is_zero": true,
+    "no_negative_stock_anywhere": true,
+    "paid_orders_equal_units": true,
+    "paid_units_equal_units": true,
+    "ledger_matches_paid_units": true,
+    "one_order_per_idempotency_key": true,
+    "totals_match_lines": true,
+    "payments_match_totals": true,
+    "clients_saw_exactly_the_paid_orders": true,
+    "replay_returned_the_same_order": true,
+    "winners_equal_units": true,
+    "losers_were_refused_not_errored": true,
+    "no_server_errors": true
+   },
+   "passed": true
+  }
+ ]
+}

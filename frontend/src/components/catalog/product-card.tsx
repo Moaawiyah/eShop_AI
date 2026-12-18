@@ -15,13 +15,23 @@ type ProductCardProps = {
   product: ProductSummary;
   /** Top-level category; the compare toggle is shown only when known. */
   topCategory?: CategoryRef;
+  /** Load the image eagerly and at high priority (cards above the fold: the LCP candidate). */
+  priorityImage?: boolean;
 };
 
-export function ProductCard({ product, topCategory }: ProductCardProps) {
+export function ProductCard({
+  product,
+  topCategory,
+  priorityImage,
+}: ProductCardProps) {
   return (
     <article className="group relative flex w-full flex-col overflow-hidden rounded-2xl border bg-card text-card-foreground transition-shadow focus-within:ring-3 focus-within:ring-ring/50 hover:shadow-md">
       <div className="relative aspect-square bg-muted">
-        <ProductImage image={product.image} sizes={IMAGE_SIZES} />
+        <ProductImage
+          image={product.image}
+          sizes={IMAGE_SIZES}
+          priority={priorityImage}
+        />
       </div>
       <div className="flex flex-1 flex-col gap-2 p-4">
         <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">

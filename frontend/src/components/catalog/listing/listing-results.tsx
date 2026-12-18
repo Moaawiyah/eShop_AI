@@ -20,6 +20,9 @@ type ListingResultsProps = {
 };
 
 /** The product grid with pagination, or the matching empty state. */
+/** Cards visible without scrolling on a phone and a laptop; their images are the LCP candidates. */
+const ABOVE_THE_FOLD_CARDS = 4;
+
 export function ListingResults({
   route,
   state,
@@ -36,6 +39,7 @@ export function ListingResults({
           label="Products"
           topLevel={topLevel}
           wide
+          eagerImages={ABOVE_THE_FOLD_CARDS}
         />
         <Pagination
           page={pagination.page}
