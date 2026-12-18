@@ -70,6 +70,25 @@ Publish to the **GitHub Container Registry (GHCR)**, `ghcr.io/moaawiyah/eshop-ai
 - Tasks: SHOP-080, SHOP-079, SHOP-083
 - Documents: `docs/ARCHITECTURE.md` section 10.6, `docs/DEVELOPMENT.md` section 10.3.2, `docs/SECURITY.md` section 15
 
+## Amendment 2026-12-18: amd64-only publishing (SHOP-083)
+
+Status of the amendment: temporary, owner-approved.
+
+- Alpine v3.24 aarch64 still ships busybox 1.37.0-r32. The fix for CVE-2026-124747 (HIGH, r35) is
+  published only for x86_64, so the `linux/arm64` frontend image fails the HIGH-with-fix gate.
+- Decision: publish **`linux/amd64` only** for `v0.1.0-portfolio` and `v0.2.0`, **without a vulnerability
+  exception**. The amd64 images keep every gate (CRITICAL any, fixable HIGH, SBOM, scanned-archive checks).
+- One switch: `PUBLISH_PLATFORMS` in `.github/workflows/images.yml` (`amd64`). The arm64 build, scan and
+  publish jobs stay in the file; they run informationally (pull requests and manual runs, HIGH findings only
+  warn, nothing depends on them) and gate again when the switch is `amd64 arm64`.
+- With one architecture `sha-<commit>` and `<version>` are plain tags on the scanned amd64 image (same digest,
+  no index), which is the strictest form of "published is scanned". With two they are multi-arch indexes.
+- Local development is unaffected: Dockerfiles, Compose and `scripts/up.sh` still build natively on arm64
+  Macs; no `--platform` is forced.
+- **Restore criteria:** the Alpine aarch64 repository ships a busybox without the finding (re-check the
+  version, then run the Images dry run on a pull request: arm64 shows no fixable HIGH), then set
+  `PUBLISH_PLATFORMS: amd64 arm64`. Tracked as a ROADMAP follow-up.
+
 ## Reconsideration Conditions
 
 - GitHub starts billing public Container registry storage or bandwidth, or the repository becomes private.

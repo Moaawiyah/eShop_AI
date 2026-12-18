@@ -2,9 +2,12 @@
 # Tag logic of the image publish jobs (SHOP-080, ADR-0025). Called by .github/workflows/images.yml.
 #
 #   publish_images.sh arch      push the scanned local image as <repo>:sha-<commit>-<arch>
-#   publish_images.sh manifest  create the multi-arch <repo>:sha-<commit> and, for a release, <repo>:<version>
+#   publish_images.sh manifest  create <repo>:sha-<commit> and, for a release, <repo>:<version>
 #
-# Environment: REPO (ghcr.io/<owner>/<image>), SHA, ARCH (arch), LOCAL_IMAGE (arch), VERSION (optional).
+# Environment: REPO (ghcr.io/<owner>/<image>), SHA, ARCH (arch), LOCAL_IMAGE (arch), VERSION (optional),
+# ARCHES (manifest; space-separated published architectures, default "amd64 arm64"). With one architecture
+# the commit tag is a plain tag on that architecture's image (same digest as the scanned image, no index);
+# with several it is a multi-arch index.
 # Rules: published tags are immutable. A tag that already exists is never overwritten; a rerun that finds
 # a complete earlier publish of the same commit keeps it and only adds the missing version tag.
 set -euo pipefail
@@ -34,18 +37,29 @@ case "$mode" in
     docker push --quiet "$repo:$tag"
     ;;
   manifest)
+    read -r -a arches <<< "${ARCHES:-amd64 arm64}"
+    sources=()
+    for arch in "${arches[@]}"; do sources+=("$repo:$commit_tag-$arch"); done
     if exists "$commit_tag"; then
-      # The existing multi-arch tag must reference exactly the architecture images that exist.
-      listed="$(docker buildx imagetools inspect "$repo:$commit_tag" --format '{{json .Manifest.Manifests}}')"
-      for arch in amd64 arm64; do
-        case "$listed" in
-          *"$(digest "$commit_tag-$arch")"*) ;;
-          *) echo "::error::$repo:$commit_tag does not match the $arch image; tags are immutable, not touching it."; exit 1 ;;
-        esac
-      done
+      # The existing tag must be exactly the architecture images that exist.
+      if [ "${#arches[@]}" -eq 1 ]; then
+        have="$(digest "$commit_tag")"
+        want="$(digest "$commit_tag-${arches[0]}")" || { echo "::error::$repo:$commit_tag-${arches[0]} is missing."; exit 1; }
+        [ "$have" = "$want" ] \
+          || { echo "::error::$repo:$commit_tag does not match the ${arches[0]} image; tags are immutable, not touching it."; exit 1; }
+      else
+        listed="$(docker buildx imagetools inspect "$repo:$commit_tag" --format '{{json .Manifest.Manifests}}')"
+        for arch in "${arches[@]}"; do
+          want="$(digest "$commit_tag-$arch")" || { echo "::error::$repo:$commit_tag-$arch is missing."; exit 1; }
+          case "$listed" in
+            *"$want"*) ;;
+            *) echo "::error::$repo:$commit_tag does not match the $arch image; tags are immutable, not touching it."; exit 1 ;;
+          esac
+        done
+      fi
       echo "$repo:$commit_tag already exists with the same images; keeping it."
     else
-      docker buildx imagetools create --tag "$repo:$commit_tag" "$repo:$commit_tag-amd64" "$repo:$commit_tag-arm64"
+      docker buildx imagetools create --tag "$repo:$commit_tag" "${sources[@]}"
     fi
     target="$(digest "$commit_tag")"
     if [ -n "${VERSION:-}" ]; then

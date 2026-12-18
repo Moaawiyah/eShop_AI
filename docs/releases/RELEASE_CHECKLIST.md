@@ -22,11 +22,12 @@ the release record; do not tag with an unchecked box unless the exception is wri
 - [ ] **Security exceptions are unexpired**: `security/exceptions.toml` entries have `expires` dates in the
   future with margin for the release (the Security workflow fails on an expired entry; check the dates
   yourself too).
-- [ ] **Image workflow dry run**: the Images workflow built and scanned both images for both architectures
-  on a recent pull request, or an earlier tag. Known item: the frontend `linux/arm64` scan flagged the
-  Alpine busybox HIGH advisory CVE-2026-124747 (fix `1.37.0-r35` not yet in the Alpine 3.24 repository when
-  last checked); if it still fails, either wait for Alpine and rebuild, or add an **expiring** exception
-  with a justification in `security/exceptions.toml` through a reviewed pull request **before** tagging.
+- [ ] **Image workflow dry run**: the Images workflow built and scanned both amd64 images (they gate) on a
+  recent pull request, or an earlier tag. **Images are published amd64 only (arm64 deferred:
+  CVE-2026-124747).** The arm64 jobs run for information only and gate nothing; no exception is used.
+  Re-check the Alpine aarch64 busybox version (fix `1.37.0-r35` was x86_64 only on 2026-12-18); when it is
+  fixed and the arm64 dry run shows no fixable HIGH, restore arm64 publishing by setting
+  `PUBLISH_PLATFORMS: amd64 arm64` in `images.yml` (ROADMAP follow-up).
   Do not use `workflow_dispatch` on `main` as a "test": a manual run on `main` **publishes** `sha-<commit>`
   tags.
 - [ ] **Fresh clone works**: clone `origin/main` into an empty directory, run `scripts/up.sh --seed`

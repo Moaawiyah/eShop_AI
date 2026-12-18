@@ -887,6 +887,11 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
   cloud resources.
 - **Definition of Done (additional):** release notes list known
   limitations and deferred `ADV` items.
+- **Follow-up (SHOP-083, owner-approved 2026-12-18):** restore arm64 image
+  publishing. Images are published amd64 only because the Alpine aarch64
+  busybox lacks the fix for CVE-2026-124747; when it is fixed, set
+  `PUBLISH_PLATFORMS: amd64 arm64` in `images.yml` (ADR-0025 amendment). No
+  exception is added.
 - **Exit criteria:** **MVP release:** all `MVP` acceptance criteria in PRD
   section 19 pass; the project owner approves the MVP.
 

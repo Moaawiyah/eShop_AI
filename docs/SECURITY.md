@@ -1001,11 +1001,14 @@ for that job. Controlled failing pull requests for every blocking category are l
   registry itself does not enforce immutability, so package write access must stay limited to the owner.
 - Publishing authority was a workflow file only. Controls added: tagged commit must be on `main`, the three
   publishing jobs use the `release` environment, and CODEOWNERS covers the workflows and gate files.
-  **Owner action required before the first publish** (repository settings, not created by this change): the
-  `release` environment with deployment branches and tags limited to `main` and `v*` (optionally a required
-  reviewer), and a `v*` tag ruleset limiting who can create, move or delete release tags.
+  Both repository settings now exist (created 2026-12-18, owner-approved): the `release` environment with
+  deployment policies limited to branch `main` and tags `v*`, and the `release tags` ruleset on
+  `refs/tags/v*` (creation, update, deletion and non-fast-forward updates restricted to the admin bypass).
 - CODEOWNERS (`.github/CODEOWNERS`) is **advisory**: this is a single-maintainer repository and the ruleset
   requires no approving review, so it requests reviews but enforces nothing.
+- Published architectures: `amd64` only for now (`PUBLISH_PLATFORMS`, SHOP-083). The arm64 frontend image fails
+  the HIGH-with-fix gate on busybox CVE-2026-124747 (fix r35 is x86_64 only in Alpine 3.24); the owner chose
+  not to add an exception. arm64 jobs are informational and gate nothing; restore criteria are in ADR-0025.
 - Not yet: image signing or build provenance attestations.
 
 ## 16. Docker and Kubernetes Security

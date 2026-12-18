@@ -30,6 +30,8 @@ case "$1 $2 $3" in
     tag="$5"; src="$6"
     digest="sha256:created-$(echo "$tag" | tr -c 'a-z0-9\n' '-')"
     case "$src" in *@sha256:*) digest="${src#*@}" ;; esac
+    # One source that is a tag: a plain tag on the same image (the real tool copies the manifest).
+    if [ -z "${7:-}" ] && [ -f "$reg/${src//\//_}" ]; then digest="$(cat "$reg/${src//\//_}")"; fi
     echo "$digest" > "$reg/${tag//\//_}"
     echo "[\"$(cat "$reg/${6//\//_}" 2>/dev/null)\" \"$(cat "$reg/${7//\//_}" 2>/dev/null)\"]" > "$reg/${tag//\//_}.list" ;;
   "tag "*|"push "*) : ;;
@@ -117,6 +119,28 @@ class PublishImagesTests(unittest.TestCase):
         self.put("1.2.3", "sha256:list")  # same image: nothing to do, no failure
         self.assertEqual(self.run_script("manifest", VERSION="1.2.3").returncode, 0)
         self.assertNotIn(f"--tag {REPO}:1.2.3", self.calls())
+
+    def test_amd64_only_manifest_is_a_plain_tag_on_the_scanned_image(self) -> None:
+        self.put(f"sha-{SHA}-amd64", "sha256:amd")
+        result = self.run_script("manifest", VERSION="0.2.0", ARCHES="amd64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"--tag {REPO}:sha-{SHA} {REPO}:sha-{SHA}-amd64\n", self.calls())
+        self.assertNotIn("arm64", self.calls())
+        self.assertEqual((self.reg / f"{REPO}:sha-{SHA}".replace("/", "_")).read_text().strip(), "sha256:amd")
+        self.assertIn(f"--tag {REPO}:0.2.0 {REPO}@sha256:amd", self.calls())
+
+    def test_amd64_only_rerun_keeps_a_complete_publish_and_rejects_a_mismatch(self) -> None:
+        self.put(f"sha-{SHA}-amd64", "sha256:amd")
+        self.put(f"sha-{SHA}", "sha256:amd")
+        self.assertEqual(self.run_script("manifest", ARCHES="amd64").returncode, 0)
+        self.assertNotIn(f"--tag {REPO}:sha-{SHA} ", self.calls())
+        self.put(f"sha-{SHA}", "sha256:other")
+        self.assertNotEqual(self.run_script("manifest", ARCHES="amd64").returncode, 0)
+
+    def test_amd64_only_never_needs_the_arm64_tag(self) -> None:
+        self.put(f"sha-{SHA}-amd64", "sha256:amd")  # no arm64 tag in the registry
+        self.assertEqual(self.run_script("manifest", ARCHES="amd64").returncode, 0)
+        self.assertNotEqual(self.run_script("manifest", ARCHES="amd64 arm64").returncode, 0)
 
     def test_unknown_mode_is_rejected(self) -> None:
         self.assertEqual(self.run_script("nope").returncode, 2)
