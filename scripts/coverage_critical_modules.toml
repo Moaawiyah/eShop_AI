@@ -16,10 +16,42 @@ pricing = [
 cart = ["app/modules/cart/*"]
 checkout = [
   "app/modules/orders/checkout.py",
+  "app/modules/orders/dependencies.py",
   "app/modules/orders/domain.py",
+  "app/modules/orders/errors.py",
+  "app/modules/orders/models.py",
+  "app/modules/orders/presenters.py",
+  "app/modules/orders/repository.py",
+  "app/modules/orders/router.py",
+  "app/modules/orders/schemas.py",
+  "app/modules/orders/service.py",
   "app/modules/orders/transitions.py",
   "app/modules/payments/*",
 ]
 inventory = ["app/modules/inventory/*"]
 imports = ["app/modules/imports/*", "app/modules/catalog/import_*.py"]
 gatekeeper = ["app/platform/gatekeeper/*"]
+
+# Files under these roots that no module pattern maps must be listed in `allowed` (a reviewed decision
+# that they are not critical). A new file under a root that is neither mapped nor allowed fails the
+# gate, so new checkout, auth or inventory code cannot escape measurement unnoticed.
+[unmapped]
+roots = [
+  "app/modules/auth",
+  "app/modules/cart",
+  "app/modules/orders",
+  "app/modules/payments",
+  "app/modules/inventory",
+  "app/modules/imports",
+  "app/platform/gatekeeper",
+]
+allowed = [
+  "app/modules/orders/__init__.py",
+  "app/modules/orders/admin_repository.py",
+  "app/modules/orders/admin_schemas.py",
+  "app/modules/orders/admin_service.py",
+  "app/modules/orders/analytics.py",
+  "app/modules/orders/analytics_sales.py",
+  "app/modules/orders/metrics.py",
+  "app/modules/orders/tracking.py",
+]

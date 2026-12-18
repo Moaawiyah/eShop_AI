@@ -26,7 +26,8 @@ Publish to the **GitHub Container Registry (GHCR)**, `ghcr.io/moaawiyah/eshop-ai
   a version tag. Pull requests and `main` pushes build and scan (`security.yml`) but never push.
 - **Permission:** `packages: write` exists only on the publish jobs. No long-lived registry credential.
 - **Immutability:** the commit tag `sha-<commit>` and the version tag `<version>` are created once and
-  never overwritten (the workflow fails if the tag exists). There is no `latest` tag. Deployments pin
+  never overwritten (the workflow fails if the tag exists with a different image; a complete earlier publish
+  of the same commit is kept). Only commits on `main` are published, through the `release` environment. There is no `latest` tag. Deployments pin
   the digest or the commit tag.
 - **Same image as scanned:** each architecture is built once, scanned by Trivy (CRITICAL always blocks;
   fixable HIGH blocks) with a CycloneDX SBOM, saved as an archive and published from that archive; the

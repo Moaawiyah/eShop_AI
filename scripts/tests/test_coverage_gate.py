@@ -58,12 +58,29 @@ class CliTests(unittest.TestCase):
             return code, summary.read_text(encoding="utf-8") if summary.exists() else ""
 
     def test_real_module_map_covers_every_required_area(self) -> None:
-        threshold, modules = gate.load_config(gate.DEFAULT_CONFIG)
+        threshold, modules, roots, allowed = gate.load_config(gate.DEFAULT_CONFIG)
         self.assertEqual(threshold, 80.0)
         self.assertEqual(set(modules), {"auth", "pricing", "cart", "checkout", "inventory", "imports", "gatekeeper"})
         for patterns in modules.values():  # every pattern must match a real source file
             for pattern in patterns:
                 self.assertTrue(list((REPO / "backend").glob(pattern)), f"stale pattern {pattern}")
+
+    def test_every_file_under_a_critical_root_is_mapped_or_allowed(self) -> None:
+        _, modules, roots, allowed = gate.load_config(gate.DEFAULT_CONFIG)
+        files = {str(p.relative_to(REPO / "backend")): {} for root in roots
+                 for p in (REPO / "backend" / root).rglob("*.py")}
+        self.assertEqual(gate.find_unmapped(files, modules, roots, allowed), [])
+        for path in allowed:
+            self.assertIn(path, files, f"stale allowed entry {path}")
+
+    def test_a_new_unmapped_file_fails_the_gate(self) -> None:
+        config = 'threshold = 80\n[modules]\nauth = ["a/x.py"]\n[unmapped]\nroots = ["a"]\nallowed = ["a/ok.py"]\n'
+        files = {"a/x.py": entry(10, 10), "a/ok.py": entry(0, 5)}
+        self.assertEqual(self.run_gate(files, config)[0], 0)
+        code, summary = self.run_gate(files | {"a/new_checkout.py": entry(0, 9)}, config)
+        self.assertEqual(code, 1)
+        self.assertIn("`a/new_checkout.py`", summary)
+        self.assertEqual(gate.find_unmapped({"b/y.py": {}}, {"auth": ["a/x.py"]}, ["a/"], set()), [])
 
     def test_pass_writes_summary_and_fail_returns_one(self) -> None:
         config = 'threshold = 80\n[modules]\nauth = ["a/*"]\n'

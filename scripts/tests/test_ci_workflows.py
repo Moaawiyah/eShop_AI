@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -51,7 +52,8 @@ class PermissionsAndUntrustedInputTests(unittest.TestCase):
                    "id-token: write": {("claude.yml", "claude"), ("claude-code-review.yml", "claude-review")},
                    # SARIF upload; GitHub caps it to read on fork and Dependabot pull requests.
                    "security-events: write": {("security.yml", j) for j in jobs("security.yml")}
-                   | {("images.yml", "scan"), ("image-security.yml", "scan")}}
+                   | {("images.yml", j) for j in jobs("images.yml") if j.startswith("scan-")}
+                   | {("image-security.yml", "scan")}}
         for name in PIPELINE:
             self.assertNotRegex(read(name).split("\njobs:\n", 1)[0], r"(?m)^permissions:[\s\S]*: write")
             for job, block in jobs(name).items():
@@ -169,58 +171,87 @@ class PublishConditionTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", triggers)
         self.assertRegex(triggers.split("pull_request:")[1], r"paths:\n(      - \"[^\"]+\"\n)+")
 
-    def test_only_publish_jobs_log_in_and_push(self) -> None:
-        expected = {
-            "publish-arch": {"docker push", "login-action", "packages: write"},
-            "publish-manifest": {"imagetools create", "login-action", "packages: write"},
-        }
+    def test_only_publish_jobs_log_in_push_and_use_the_release_environment(self) -> None:
+        publishing = {"publish-arch", "publish-manifest"}
         for job, block in jobs("images.yml").items():
-            for needle in ("docker push", "login-action", "imagetools create", "packages: write"):
-                self.assertEqual(needle in block, needle in expected.get(job, set()), f"{job}: {needle}")
-            if job in expected:
+            for needle in ("login-action", "packages: write", "scripts/publish_images.sh"):
+                self.assertEqual(needle in block, job in publishing, f"{job}: {needle}")
+            self.assertEqual("environment: release" in block, job in publishing | {"release-sbom"}, job)
+            if job in publishing:
                 self.assertIn("if: needs.plan.outputs.publish == 'true'", block, job)
-        self.assertNotIn("push: true", read("image-security.yml"))
-        self.assertNotIn("docker push", read("security.yml") + read("ci.yml"))
+        everything = "".join(read(name) for name in ("ci.yml", "security.yml", "image-security.yml", "images.yml"))
+        self.assertNotRegex(everything, r"docker push|imagetools create|push: true")
+        self.assertNotIn("--clobber", read("images.yml"))
 
     def test_publish_uses_the_scanned_image_and_never_rebuilds(self) -> None:
         publish = jobs("images.yml")["publish-arch"]
-        for needle in ("download-artifact", "docker load", "image-id.txt", "needs: [plan, scan]"):
+        for needle in ("download-artifact", "docker load", "outputs.tar-sha256", "outputs.image-id", "sha256sum"):
             self.assertIn(needle, publish)
+        self.assertNotIn("image-id.txt", read("images.yml") + read("image-security.yml"))
         for job in ("publish-arch", "publish-manifest", "release-sbom"):
             self.assertNotRegex(jobs("images.yml")[job], r"docker build(?!x)")
             self.assertNotIn("build-push-action", jobs("images.yml")[job])
-        self.assertIn("export-image: true", jobs("images.yml")["scan"])
+        scans = [j for j in jobs("images.yml") if j.startswith("scan-")]
+        self.assertEqual(len(scans), 4)  # no matrix: outputs of a matrix job are lost
+        for job in scans:
+            self.assertIn("export-image: true", jobs("images.yml")[job])
+            self.assertNotIn("matrix", jobs("images.yml")[job])
+        self.assertEqual(set(re.findall(r"needs: \[plan, (scan-[a-z0-9, -]+)\]", publish)[0].split(", ")), set(scans))
 
     def test_tags_are_immutable_and_never_latest(self) -> None:
         text = read("images.yml")
         self.assertNotRegex(text, r"[:\"' ]latest\b(?!-)")
-        self.assertIn("published tags are immutable", text)
-        self.assertIn("sha-${{ github.sha }}", text)
+        script = (WORKFLOWS.parents[1] / "scripts" / "publish_images.sh").read_text(encoding="utf-8")
+        self.assertIn("published tags are immutable", script)
+        self.assertIn("sha-$sha", script)
 
     @NEEDS_TOOLS
+    @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_plan_script_decides_publishing(self) -> None:
         script = run_block(jobs("images.yml")["plan"])
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
 
-        def plan(event: str, ref: str) -> tuple[int, dict[str, str]]:
-            out = Path(os.environ.get("TMPDIR", "/tmp")) / f"plan-output-{os.getpid()}"
-            out.write_text("", encoding="utf-8")
-            env = {**os.environ, "EVENT": event, "REF": ref, "REF_NAME": ref.rsplit("/", 1)[-1],
-                   "GITHUB_OUTPUT": str(out)}
-            code = subprocess.run(["bash", "-c", script], env=env, capture_output=True).returncode
-            values = dict(line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines())
-            out.unlink()
-            return code, values
+            def git(*args: str) -> str:
+                env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+                return subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, text=True,
+                                      check=True).stdout.strip()
 
-        code, values = plan("push", "refs/tags/v1.2.3")
-        self.assertEqual((code, values["publish"], values["version"]), (0, "true", "1.2.3"))
-        self.assertEqual(plan("push", "refs/tags/v1.0.0-rc.1")[1]["version"], "1.0.0-rc.1")
-        self.assertEqual(plan("workflow_dispatch", "refs/heads/main")[1], {"publish": "true", "version": ""})
-        self.assertEqual(plan("workflow_dispatch", "refs/tags/v2.0.0")[1]["publish"], "true")
-        for event, ref in (("pull_request", "refs/pull/5/merge"), ("push", "refs/heads/main"),
-                           ("workflow_dispatch", "refs/heads/feature/x")):
-            self.assertEqual(plan(event, ref)[1]["publish"], "false", f"{event} {ref}")
-        for tag in ("refs/tags/v1", "refs/tags/v1.2", "refs/tags/vnext", "refs/tags/v01.2.3"):
-            self.assertNotEqual(plan("push", tag)[0], 0, tag)
+            git("init", "-q", "-b", "main")
+            git("commit", "-q", "--allow-empty", "-m", "a")
+            git("commit", "-q", "--allow-empty", "-m", "b")
+            on_main = git("rev-parse", "HEAD")
+            git("update-ref", "refs/remotes/origin/main", on_main)  # what a full checkout provides
+            git("switch", "-q", "-c", "side")
+            git("commit", "-q", "--allow-empty", "-m", "unreviewed")
+            off_main = git("rev-parse", "HEAD")
+
+            def plan(event: str, ref: str, commit: str = on_main) -> tuple[int, dict[str, str]]:
+                out = Path(tmp) / "output"
+                out.write_text("", encoding="utf-8")
+                env = {**os.environ, "EVENT": event, "REF": ref, "REF_NAME": ref.rsplit("/", 1)[-1],
+                       "COMMIT": commit, "GITHUB_OUTPUT": str(out)}
+                code = subprocess.run(["bash", "-c", script], env=env, cwd=repo, capture_output=True).returncode
+                values = dict(line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines())
+                return code, values
+
+            code, values = plan("push", "refs/tags/v1.2.3")
+            self.assertEqual((code, values["publish"], values["version"]), (0, "true", "1.2.3"))
+            self.assertEqual(plan("push", "refs/tags/v1.0.0-rc.1")[1]["version"], "1.0.0-rc.1")
+            self.assertEqual(plan("workflow_dispatch", "refs/heads/main")[1], {"publish": "true", "version": ""})
+            self.assertEqual(plan("workflow_dispatch", "refs/tags/v2.0.0")[1]["publish"], "true")
+            for event, ref in (("pull_request", "refs/pull/5/merge"), ("push", "refs/heads/main"),
+                               ("workflow_dispatch", "refs/heads/feature/x")):
+                self.assertEqual(plan(event, ref)[1]["publish"], "false", f"{event} {ref}")
+            for tag in ("refs/tags/v1", "refs/tags/v1.2", "refs/tags/vnext", "refs/tags/v01.2.3"):
+                self.assertNotEqual(plan("push", tag)[0], 0, tag)
+            # A tag on a commit that is not on main never publishes, from a push or a manual run.
+            for event in ("push", "workflow_dispatch"):
+                code, values = plan(event, "refs/tags/v3.0.0", off_main)
+                self.assertNotEqual(code, 0, event)
+                self.assertNotEqual(values.get("publish"), "true", event)
 
 
 if __name__ == "__main__":

@@ -1127,13 +1127,16 @@ files, not an average of files):
 | auth | `app/modules/auth/*` |
 | pricing | `app/core/shipping.py`, `app/modules/cart/domain.py`, `app/modules/catalog/price_*.py`, `app/modules/imports/price_*.py` |
 | cart | `app/modules/cart/*` |
-| checkout | `app/modules/orders/{checkout,domain,transitions}.py`, `app/modules/payments/*` |
+| checkout | `app/modules/orders/` customer path (checkout, domain, transitions, service, repository, router, schemas, models, errors, presenters, dependencies), `app/modules/payments/*` |
 | inventory | `app/modules/inventory/*` |
 | imports | `app/modules/imports/*`, `app/modules/catalog/import_*.py` |
 | gatekeeper | `app/platform/gatekeeper/*` |
 
 The gate fails below 80%, for a module without measured statements and for a pattern that matches no file
-(a rename cannot silently drop code). The table is written to the job summary. Reproduce locally from
+(a rename cannot silently drop code). It also fails for a **new unmapped file**: every file under a critical
+root (`[unmapped] roots`) must be mapped to a module or listed in `[unmapped] allowed` (today only the
+admin, analytics, metrics and tracking parts of `orders`), so new checkout or auth code cannot escape
+measurement; adding a file to `allowed` is a reviewed decision. The table is written to the job summary. Reproduce locally from
 `backend/` after a full `pytest --cov=app --cov-branch` run: `uv run coverage json -o coverage.json &&
 python3 ../scripts/coverage_gate.py coverage.json`. Numbers at the SHOP-080 baseline are in
 `docs/evaluations/ci-cd-2026-12.md`.
@@ -1144,17 +1147,32 @@ architecture in `image-security.yml`, one `e2e-stack` scope for the end-to-end i
 
 **Image publishing (ADR-0025).** `images.yml` builds each image once per architecture (`amd64` on
 `ubuntu-latest`, `arm64` natively on `ubuntu-24.04-arm`, both free for public repositories), scans it with
-the Trivy policy of `scripts/trivy_scan.sh` and produces the CycloneDX SBOM (`image-security.yml`). Only a
-version tag (`vMAJOR.MINOR.PATCH[-pre]`) or a manual run on `main` or on a version tag publishes, to
-`ghcr.io/<owner>/eshop-ai-backend` and `eshop-ai-frontend`: the scanned archive is loaded (image ID
-checked) and pushed as `sha-<commit>-<arch>`, then `sha-<commit>` and, for a tag, `<version>` are created as
-multi-arch manifests. Existing final tags are never overwritten and there is no `latest`. Pull requests and
-`main` pushes build and scan in `security.yml` but never push. `packages: write` exists only in the two
-publish jobs; `contents: write` only in `SBOMs for the release`, which attaches `eshop-ai-<image>-<arch>.sbom.cdx.json`
-to the release of the tag when that release exists (the workflow never creates a tag or a release) and
-always keeps them as the `release-sbom` artifact (90 days). Manual run: *Actions, Images, Run workflow* on
-`main`. A failed publish after the architecture tags were pushed is repaired by re-running the failed jobs;
-a final tag that already exists is a hard failure by design. The cost is $0 (public packages).
+the Trivy policy of `scripts/trivy_scan.sh` and produces the CycloneDX SBOM (`image-security.yml`). The scan
+job exports the scanned archive and reports its SHA-256 and image ID as job outputs; the publish job checks
+the downloaded archive and the loaded image against those outputs, then pushes that image (nothing is
+rebuilt). Only a version tag (`vMAJOR.MINOR.PATCH[-pre]`) whose commit is an ancestor of `main`, or a manual
+run on `main` or on such a tag, publishes; the `plan` job fails otherwise. Images go to
+`ghcr.io/<owner>/eshop-ai-backend` and `eshop-ai-frontend` as `sha-<commit>-<arch>`, then the multi-arch
+`sha-<commit>` and, for a tag, `<version>` (logic and tests: `scripts/publish_images.sh`,
+`scripts/tests/test_publish_images.py`). No tag is ever overwritten and there is no `latest`: an existing
+architecture tag fails the run unless the commit tag of a complete earlier publish exists (then it is kept),
+and an existing `<version>` tag must already point at the same image. So a manual run on `main` followed by a
+version tag on the same commit works: the second run keeps the first run's images and only adds the version
+tag. A partial publish (architecture tags without the commit tag) is repaired by deleting those package
+versions and re-running. Pull requests and `main` pushes build and scan in `security.yml` but never push.
+`packages: write` exists only in the two publish jobs and `contents: write` only in `SBOMs for the release`,
+which attaches `eshop-ai-<image>-<arch>.sbom.cdx.json` to the release of the tag when that release exists (it
+only adds assets, never replaces them, and never creates a release) and always keeps them as the
+`release-sbom` artifact (90 days). Manual run: *Actions, Images, Run workflow* on `main`. The cost is $0
+(public packages).
+
+**Repository settings required before the first publish (owner, not in this repository).** (1) An
+environment `release` (the three publishing jobs use it) whose deployment branches and tags allow only `main`
+and `v*` tags, optionally with a required reviewer as a manual approval; GitHub creates an unprotected
+environment of that name on first use, so create and restrict it first. (2) A tag ruleset for `v*` that
+restricts who may create, update or delete such tags (no force updates). Until both exist, the workflow
+checks (semantic version, commit on `main`, immutable tags) are the only guard and anyone with write access
+can push a `v*` tag.
 
 ### 10.3.3 Required checks and the ruleset (SHOP-080)
 

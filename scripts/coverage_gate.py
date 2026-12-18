@@ -6,7 +6,8 @@
 Reads the JSON written by `coverage json` (run in `backend/`, so paths are relative to it) and
 the module map in `scripts/coverage_critical_modules.toml`. Every module's statements are summed
 over its files; the module fails below the threshold. Fails closed: an unreadable report, a
-module without measured statements or a pattern that matches no file all fail the gate.
+module without measured statements, a pattern that matches no file and a file under a critical root
+that is neither mapped nor explicitly allowed all fail the gate.
 """
 
 from __future__ import annotations
@@ -34,13 +35,27 @@ class ModuleResult:
         return 100.0 * self.covered / self.statements if self.statements else 0.0
 
 
-def load_config(path: Path) -> tuple[float, dict[str, list[str]]]:
+def load_config(path: Path) -> tuple[float, dict[str, list[str]], list[str], set[str]]:
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     threshold = float(raw["threshold"])
     modules = {str(name): [str(p) for p in patterns] for name, patterns in raw["modules"].items()}
+    unmapped = raw.get("unmapped", {})
+    roots = [str(root).rstrip("/") + "/" for root in unmapped.get("roots", [])]
+    allowed = {str(item) for item in unmapped.get("allowed", [])}
     if not 0 < threshold <= 100 or not modules or any(not patterns for patterns in modules.values()):
         raise ValueError("invalid coverage module configuration")
-    return threshold, modules
+    return threshold, modules, roots, allowed
+
+
+def find_unmapped(files: dict[str, dict], modules: dict[str, list[str]], roots: list[str],
+                  allowed: set[str]) -> list[str]:
+    """Files under a critical root that no module pattern maps and that are not allowed."""
+    patterns = [pattern for group in modules.values() for pattern in group]
+    return sorted(
+        path for path in files
+        if any(path.startswith(root) for root in roots) and path not in allowed
+        and not any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
+    )
 
 
 def evaluate(files: dict[str, dict], modules: dict[str, list[str]]) -> list[ModuleResult]:
@@ -62,7 +77,7 @@ def evaluate(files: dict[str, dict], modules: dict[str, list[str]]) -> list[Modu
     return results
 
 
-def render(results: list[ModuleResult], threshold: float) -> tuple[str, bool]:
+def render(results: list[ModuleResult], threshold: float, unmapped: list[str] | None = None) -> tuple[str, bool]:
     lines = [
         f"### Critical module line coverage (gate {threshold:g}% per module, AC-033)",
         "",
@@ -75,6 +90,11 @@ def render(results: list[ModuleResult], threshold: float) -> tuple[str, bool]:
         ok &= passed
         verdict = "pass" if passed else "FAIL " + "; ".join(r.problems or (f"below {threshold:g}%",))
         lines.append(f"| {r.name} | {r.covered} | {r.statements} | {r.percent:.2f}% | {verdict} |")
+    if unmapped:
+        ok = False
+        lines += ["", "FAIL: files under a critical module root that are not mapped to a module (map them in "
+                  "scripts/coverage_critical_modules.toml or list them under `unmapped.allowed`):"]
+        lines += [f"- `{path}`" for path in unmapped]
     return "\n".join(lines) + "\n", ok
 
 
@@ -85,9 +105,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--summary", type=Path, help="append the Markdown table to this file")
     args = parser.parse_args(argv)
     try:
-        threshold, modules = load_config(args.config)
+        threshold, modules, roots, allowed = load_config(args.config)
         files = json.loads(args.report.read_text(encoding="utf-8"))["files"]
-        text, ok = render(evaluate(files, modules), threshold)
+        text, ok = render(evaluate(files, modules), threshold, find_unmapped(files, modules, roots, allowed))
     except (OSError, KeyError, ValueError, TypeError) as error:
         print(f"coverage gate: cannot evaluate: {error!r}", file=sys.stderr)
         return 2

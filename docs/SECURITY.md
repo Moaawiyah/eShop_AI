@@ -966,14 +966,24 @@ for that job. Controlled failing pull requests for every blocking category are l
 ### 15.5 Image publishing (SHOP-080, ADR-0025)
 
 - Registry: GHCR, $0 for public packages. Credential: the job's `GITHUB_TOKEN` with `packages: write`, only
-  in `publish-arch` and `publish-manifest`, which run only for a semantic-version tag (`v*`) or a manual run
-  on `main` or a version tag. No push on pull requests or `main` pushes.
-- The published image is the scanned one: the scan job exports the image it scanned, the publish job loads
-  that archive, compares the image ID and pushes it; nothing is rebuilt. Trivy gates (section 15.1) run
-  before and block publishing. The SBOM is attached to the release.
-- Tags `sha-<commit>` and `<version>` are created once; the workflow fails rather than overwrite them. The
+  in `publish-arch` and `publish-manifest`, which run only for a semantic-version tag (`v*`) whose commit is an
+  ancestor of `main`, or a manual run on `main` or on such a tag. No push on pull requests or `main` pushes.
+- The published image is the scanned one: the scan job exports the image it scanned and reports the archive's
+  SHA-256 and the image ID as job outputs; the publish job compares the downloaded archive and the loaded
+  image against those outputs (not against a file that travels in the artifact) and pushes it; nothing is
+  rebuilt. Trivy gates (section 15.1) run before and block publishing. The SBOM is attached to the release,
+  add-only (no `--clobber`).
+- Tags `sha-<commit>-<arch>`, `sha-<commit>` and `<version>` are never overwritten (`scripts/publish_images.sh`,
+  tested with a stub registry); a rerun of a complete earlier publish of the same commit keeps it. The
   registry itself does not enforce immutability, so package write access must stay limited to the owner.
-- Not yet: image signing or build provenance attestations, and a manual approval environment for publishing.
+- Publishing authority was a workflow file only. Controls added: tagged commit must be on `main`, the three
+  publishing jobs use the `release` environment, and CODEOWNERS covers the workflows and gate files.
+  **Owner action required before the first publish** (repository settings, not created by this change): the
+  `release` environment with deployment branches and tags limited to `main` and `v*` (optionally a required
+  reviewer), and a `v*` tag ruleset limiting who can create, move or delete release tags.
+- CODEOWNERS (`.github/CODEOWNERS`) is **advisory**: this is a single-maintainer repository and the ruleset
+  requires no approving review, so it requests reviews but enforces nothing.
+- Not yet: image signing or build provenance attestations.
 
 ## 16. Docker and Kubernetes Security
 
