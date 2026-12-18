@@ -2,9 +2,12 @@
 # Tag logic of the image publish jobs (SHOP-080, ADR-0025). Called by .github/workflows/images.yml.
 #
 #   publish_images.sh arch      push the scanned local image as <repo>:sha-<commit>-<arch>
-#   publish_images.sh manifest  create the multi-arch <repo>:sha-<commit> and, for a release, <repo>:<version>
+#   publish_images.sh manifest  create <repo>:sha-<commit> and, for a release, <repo>:<version>
 #
-# Environment: REPO (ghcr.io/<owner>/<image>), SHA, ARCH (arch), LOCAL_IMAGE (arch), VERSION (optional).
+# Environment: REPO (ghcr.io/<owner>/<image>), SHA, ARCH (arch), LOCAL_IMAGE (arch), VERSION (optional),
+# ARCHES (manifest; space-separated published architectures, default "amd64 arm64"). With one architecture
+# the commit tag is a plain tag on that architecture's image (same digest as the scanned image, no index);
+# with several it is a multi-arch index.
 # Rules: published tags are immutable. A tag that already exists is never overwritten; a rerun that finds
 # a complete earlier publish of the same commit keeps it and only adds the missing version tag.
 set -euo pipefail
@@ -16,6 +19,13 @@ commit_tag="sha-$sha"
 
 exists() { docker buildx imagetools inspect "$repo:$1" > /dev/null 2>&1; }
 digest() { docker buildx imagetools inspect "$repo:$1" --format '{{.Manifest.Digest}}'; }
+fail() { echo "::error::$1"; exit 1; }
+# Sets DIGEST to the digest of a tag; fails (with a clear error, in this shell so that it is printed) when
+# the tag is missing or the digest is empty. Never call it inside $(...).
+need_digest() {
+  DIGEST="$(digest "$1")" || fail "$repo:$1 is missing."
+  [ -n "$DIGEST" ] || fail "$repo:$1 has an empty digest."
+}
 summary() { [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
 
 case "$mode" in
@@ -34,29 +44,49 @@ case "$mode" in
     docker push --quiet "$repo:$tag"
     ;;
   manifest)
+    read -r -a arches <<< "${ARCHES:-amd64 arm64}"
+    sources=()
+    for arch in "${arches[@]}"; do sources+=("$repo:$commit_tag-$arch"); done
+    # The commit tag must be exactly the architecture images that exist: with one architecture the same
+    # digest, with several an index that lists exactly their digests. Empty digests never match.
+    verify_commit_tag() {
+      local have want listed count
+      if [ "${#arches[@]}" -eq 1 ]; then
+        need_digest "$commit_tag"; have="$DIGEST"
+        need_digest "$commit_tag-${arches[0]}"; want="$DIGEST"
+        [ "$have" = "$want" ] \
+          || fail "$repo:$commit_tag ($have) is not the ${arches[0]} image ($want); tags are immutable, not touching it."
+      else
+        listed="$(docker buildx imagetools inspect "$repo:$commit_tag" --format '{{json .Manifest.Manifests}}')" || listed=""
+        [ -n "$listed" ] || fail "$repo:$commit_tag lists no images."
+        for arch in "${arches[@]}"; do
+          need_digest "$commit_tag-$arch"; want="$DIGEST"
+          case "$listed" in
+            *"$want"*) ;;
+            *) fail "$repo:$commit_tag does not list the $arch image; tags are immutable, not touching it." ;;
+          esac
+        done
+        count="$(printf '%s' "$listed" | grep -o '"digest"' | wc -l | tr -d ' ')"
+        [ "$count" -eq "${#arches[@]}" ] || fail "$repo:$commit_tag lists $count images, expected ${#arches[@]}."
+      fi
+    }
     if exists "$commit_tag"; then
-      # The existing multi-arch tag must reference exactly the architecture images that exist.
-      listed="$(docker buildx imagetools inspect "$repo:$commit_tag" --format '{{json .Manifest.Manifests}}')"
-      for arch in amd64 arm64; do
-        case "$listed" in
-          *"$(digest "$commit_tag-$arch")"*) ;;
-          *) echo "::error::$repo:$commit_tag does not match the $arch image; tags are immutable, not touching it."; exit 1 ;;
-        esac
-      done
+      verify_commit_tag
       echo "$repo:$commit_tag already exists with the same images; keeping it."
     else
-      docker buildx imagetools create --tag "$repo:$commit_tag" "$repo:$commit_tag-amd64" "$repo:$commit_tag-arm64"
+      docker buildx imagetools create --tag "$repo:$commit_tag" "${sources[@]}"
+      verify_commit_tag # fail closed if the created tag is not exactly what was scanned and pushed
     fi
-    target="$(digest "$commit_tag")"
+    need_digest "$commit_tag"; target="$DIGEST"
     if [ -n "${VERSION:-}" ]; then
       if exists "$VERSION"; then
-        if [ "$(digest "$VERSION")" != "$target" ]; then
-          echo "::error::$repo:$VERSION already exists with a different image; published tags are immutable."
-          exit 1
-        fi
+        need_digest "$VERSION"
+        [ "$DIGEST" = "$target" ] || fail "$repo:$VERSION already exists with a different image; published tags are immutable."
         echo "$repo:$VERSION already points at this image."
       else
         docker buildx imagetools create --tag "$repo:$VERSION" "$repo@$target"
+        need_digest "$VERSION"
+        [ "$DIGEST" = "$target" ] || fail "$repo:$VERSION was created with a different digest."
       fi
     fi
     summary "- \`$repo:$commit_tag\` \`$target\`${VERSION:+ and \`$repo:$VERSION\`}"

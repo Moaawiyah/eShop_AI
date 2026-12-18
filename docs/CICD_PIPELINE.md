@@ -32,7 +32,7 @@ flowchart LR
   end
 
   subgraph img["images.yml (publish only on tags and manual runs)"]
-    plan["Plan: tag is semver<br/>and on main?"] --> build["Build + Trivy scan + SBOM<br/>backend, frontend x amd64, arm64<br/>(image-security.yml)"]
+    plan["Plan: tag is semver<br/>and on main?"] --> build["Build + Trivy scan + SBOM<br/>backend, frontend x amd64<br/>(arm64: information only,<br/>PUBLISH_PLATFORMS)<br/>(image-security.yml)"]
     build -->|"scanned image archive"| pubarch["Publish per architecture<br/>packages: write<br/>environment: release"]
     pubarch --> manifest["Multi-arch tags<br/>sha-commit, version<br/>(never overwritten)"]
     manifest --> sbom["SBOMs to the release<br/>contents: write"]

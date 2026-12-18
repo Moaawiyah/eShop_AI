@@ -2111,7 +2111,7 @@ Diagram: [CICD_PIPELINE.md](CICD_PIPELINE.md). Decision: [ADR-0025](adr/0025-con
 | Gate | `CI result`, `Security result`, `Gitleaks` | Required checks; both aggregators fail closed (only success, or a PR skip proven unnecessary) |
 | Scan | `security.yml`, `image-security.yml` | Secrets, dependencies, Trivy config and images (CRITICAL, fixable HIGH), CycloneDX SBOM |
 | Build once | `image-security.yml` | One build per image and architecture, layer cache in the GitHub Actions cache, archive exported |
-| Publish | `images.yml` | Version tags and manual runs only; the scanned archive is pushed to GHCR as `sha-<commit>-<arch>`, then multi-arch `sha-<commit>` and `<version>` tags that are never overwritten |
+| Publish | `images.yml` | Version tags and manual runs only; the scanned archive is pushed to GHCR as `sha-<commit>-<arch>`, then `sha-<commit>` and `<version>` tags that are never overwritten (plain tags while only amd64 is published, a multi-arch index otherwise; `PUBLISH_PLATFORMS`) |
 | Release assets | `images.yml` | SBOMs attached to the release of the tag when it exists |
 
 Deployments (M8) pin the digest or the commit tag (section 10.3). Open points: the end-to-end suite builds

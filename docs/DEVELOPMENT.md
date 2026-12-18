@@ -1152,7 +1152,8 @@ security fixes, and a cached layer would keep an old, vulnerable package set (se
 failed the HIGH gate).
 
 **Image publishing (ADR-0025).** `images.yml` builds each image once per architecture (`amd64` on
-`ubuntu-latest`, `arm64` natively on `ubuntu-24.04-arm`, both free for public repositories), scans it with
+`ubuntu-latest`, `arm64` natively on `ubuntu-24.04-arm`, both free for public repositories; **only amd64 is
+published for now, see below**), scans it with
 the Trivy policy of `scripts/trivy_scan.sh` and produces the CycloneDX SBOM (`image-security.yml`). The scan
 job exports the scanned archive and reports its SHA-256 and image ID as job outputs; the publish job checks
 the downloaded archive and the loaded image against those outputs, then pushes that image (nothing is
@@ -1172,13 +1173,20 @@ only adds assets, never replaces them, and never creates a release) and always k
 `release-sbom` artifact (90 days). Manual run: *Actions, Images, Run workflow* on `main`. The cost is $0
 (public packages).
 
-**Repository settings required before the first publish (owner, not in this repository).** (1) An
-environment `release` (the three publishing jobs use it) whose deployment branches and tags allow only `main`
-and `v*` tags, optionally with a required reviewer as a manual approval; GitHub creates an unprotected
-environment of that name on first use, so create and restrict it first. (2) A tag ruleset for `v*` that
-restricts who may create, update or delete such tags (no force updates). Until both exist, the workflow
-checks (semantic version, commit on `main`, immutable tags) are the only guard and anyone with write access
-can push a `v*` tag.
+**Published architectures (SHOP-083).** `PUBLISH_PLATFORMS` at the top of `images.yml` is the single switch;
+it is `amd64` because Alpine v3.24 aarch64 still ships busybox 1.37.0-r32 and the fix for CVE-2026-124747
+(HIGH, r35) is x86_64 only. No vulnerability exception was added. While arm64 is off, its jobs
+(`arm64 information (...)`) run on pull requests and manual runs only, warn on HIGH findings, gate nothing and
+are not required checks; the run summary says "arm64 not published". `sha-<commit>` and `<version>` are plain
+tags on the scanned amd64 image. To restore arm64: when the aarch64 package is fixed, set
+`PUBLISH_PLATFORMS: amd64 arm64`; the arm64 scan jobs then gate and the manifest becomes a multi-arch index.
+Local arm64 development builds natively and is unaffected.
+
+**Repository settings (owner-approved, created 2026-12-18).** The environment `release` (used by the three
+publishing jobs) allows deployment from branch `main` and tags `v*` only, and the ruleset `release tags` on
+`refs/tags/v*` restricts creation, update, deletion and non-fast-forward updates to the admin bypass. Together
+with the workflow checks (semantic version, commit on `main`, immutable tags) they are the guard of the
+publish path.
 
 ### 10.3.3 Required checks and the ruleset (SHOP-080)
 

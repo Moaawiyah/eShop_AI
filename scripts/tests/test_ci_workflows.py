@@ -52,7 +52,7 @@ class PermissionsAndUntrustedInputTests(unittest.TestCase):
                    "id-token: write": {("claude.yml", "claude"), ("claude-code-review.yml", "claude-review")},
                    # SARIF upload; GitHub caps it to read on fork and Dependabot pull requests.
                    "security-events: write": {("security.yml", j) for j in jobs("security.yml")}
-                   | {("images.yml", j) for j in jobs("images.yml") if j.startswith("scan-")}
+                   | {("images.yml", j) for j in jobs("images.yml") if j.startswith(("scan-", "info-"))}
                    | {("image-security.yml", "scan")}}
         for name in PIPELINE:
             self.assertNotRegex(read(name).split("\njobs:\n", 1)[0], r"(?m)^permissions:[\s\S]*: write")
@@ -162,6 +162,86 @@ class GitleaksScopeTests(unittest.TestCase):
         self.assertIn("fetch-depth: 0", all_jobs["gitleaks"])
 
 
+class PublishedPlatformTests(unittest.TestCase):
+    """The single PUBLISH_PLATFORMS switch (SHOP-083): arm64 is deferred but must be one line to restore."""
+
+    def plan_outputs(self, platforms: str) -> tuple[int, dict[str, str]]:
+        script = run_block(jobs("images.yml")["plan"])
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+            out = repo / "out"
+            out.write_text("", encoding="utf-8")
+            env = {**os.environ, "EVENT": "pull_request", "REF": "refs/pull/1/merge", "REF_NAME": "1/merge",
+                   "COMMIT": "0" * 40, "GITHUB_OUTPUT": str(out), "PLATFORMS": platforms}
+            code = subprocess.run(["bash", "-c", script], env=env, cwd=repo, capture_output=True).returncode
+            values = dict(line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines() if "=" in line)
+            return code, values
+
+    def test_the_switch_is_one_setting_and_defaults_to_amd64_only(self) -> None:
+        text = read("images.yml")
+        self.assertEqual(re.findall(r"^  PUBLISH_PLATFORMS: (.+?)(?: #.*)?$", text, re.M), ["amd64"])
+        self.assertIn("CVE-2026-124747", text)
+        self.assertEqual(len(re.findall(r"PUBLISH_PLATFORMS", text.split("\njobs:\n", 1)[0])), 3)
+
+    @NEEDS_TOOLS
+    def test_publish_set_equals_the_configured_platforms(self) -> None:
+        code, values = self.plan_outputs("amd64")
+        self.assertEqual((code, values["arches"], values["arm64"]), (0, "amd64", "false"))
+        matrix = json.loads(values["matrix"])["include"]
+        self.assertEqual({(m["image"], m["arch"]) for m in matrix}, {("backend", "amd64"), ("frontend", "amd64")})
+        # Re-enabling arm64 is that one value: both architectures, both images, native arm64 runner.
+        code, values = self.plan_outputs("amd64 arm64")
+        self.assertEqual((code, values["arches"], values["arm64"]), (0, "amd64 arm64", "true"))
+        matrix = json.loads(values["matrix"])["include"]
+        self.assertEqual(len(matrix), 4)
+        self.assertEqual({m["runner"] for m in matrix if m["arch"] == "arm64"}, {"ubuntu-24.04-arm"})
+
+    @NEEDS_TOOLS
+    def test_invalid_platform_settings_fail(self) -> None:
+        for bad in ("arm64", "", "amd64 s390x", "amd64 amd64", "amd64,arm64"):
+            self.assertNotEqual(self.plan_outputs(bad)[0], 0, repr(bad))
+
+    def test_arm64_gates_and_publishes_only_while_enabled(self) -> None:
+        all_jobs = jobs("images.yml")
+        for image in ("backend", "frontend"):
+            self.assertIn("if: needs.plan.outputs.arm64 == 'true'", all_jobs[f"scan-{image}-arm64"])
+            info = all_jobs[f"info-{image}-arm64"]
+            self.assertIn("needs.plan.outputs.arm64 != 'true'", info)
+            self.assertIn("github.event_name != 'push'", info)  # never on the release tag run
+            self.assertIn("high-gate: report", info)
+            self.assertNotIn("export-image", info)
+        gate = re.search(r"if: >-\n(.*?)\n    runs-on", all_jobs["publish-arch"], re.S).group(1)
+        # amd64 scans always gate; an arm64 scan result is only consulted when arm64 is enabled.
+        self.assertIn("scan-backend-amd64.result == 'success'", gate)
+        self.assertRegex(gate, r"arm64 != 'true'\s+\|\| \(needs\.scan-backend-arm64\.result == 'success'")
+        self.assertIn("matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}", all_jobs["publish-arch"])
+        self.assertIn("ARCHES: ${{ needs.plan.outputs.arches }}", all_jobs["publish-manifest"])
+        self.assertIn("ARCHES: ${{ needs.plan.outputs.arches }}", all_jobs["release-sbom"])
+
+    def test_informational_arm64_jobs_gate_nothing_and_are_not_required_checks(self) -> None:
+        all_jobs = jobs("images.yml")
+        informational = {j for j in all_jobs if j.startswith("info-") or j == "arm64-note"}
+        self.assertEqual(len(informational), 3)
+        for job, block in all_jobs.items():
+            needs = re.search(r"needs: \[?([^\n\]]+)\]?\n", block)
+            names = {n.strip() for n in needs.group(1).split(",")} if needs else set()
+            if job != "arm64-note":
+                self.assertFalse(names & informational, f"{job} depends on an informational job")
+        self.assertIn("arm64 not published: CVE-2026-124747 pending Alpine aarch64 fix", all_jobs["arm64-note"])
+        for name in ("ci.yml", "security.yml"):
+            self.assertNotIn("images.yml", read(name))
+            self.assertNotIn("arm64", read(name).lower().replace("arm64 packages", ""))
+
+    def test_amd64_scan_stays_fully_gated_and_no_exception_is_added(self) -> None:
+        for image in ("backend", "frontend"):
+            block = jobs("images.yml")[f"scan-{image}-amd64"]
+            self.assertIn("high-gate: enforce", block)
+            self.assertIn("export-image: true", block)
+        exceptions = (WORKFLOWS.parents[1] / "security" / "exceptions.toml").read_text(encoding="utf-8")
+        self.assertNotIn("124747", exceptions)
+
+
 class PublishConditionTests(unittest.TestCase):
     def test_images_run_only_on_tags_manual_runs_and_pipeline_pull_requests(self) -> None:
         triggers = read("images.yml").split("\nconcurrency:", 1)[0]
@@ -178,7 +258,8 @@ class PublishConditionTests(unittest.TestCase):
                 self.assertEqual(needle in block, job in publishing, f"{job}: {needle}")
             self.assertEqual("environment: release" in block, job in publishing | {"release-sbom"}, job)
             if job in publishing:
-                self.assertIn("if: needs.plan.outputs.publish == 'true'", block, job)
+                self.assertIn("needs.plan.outputs.publish == 'true'", block, job)
+                self.assertIn("!cancelled()", block, job)
         everything = "".join(read(name) for name in ("ci.yml", "security.yml", "image-security.yml", "images.yml"))
         self.assertNotRegex(everything, r"docker push|imagetools create|push: true")
         self.assertNotIn("--clobber", read("images.yml"))
@@ -228,11 +309,12 @@ class PublishConditionTests(unittest.TestCase):
             git("commit", "-q", "--allow-empty", "-m", "unreviewed")
             off_main = git("rev-parse", "HEAD")
 
-            def plan(event: str, ref: str, commit: str = on_main) -> tuple[int, dict[str, str]]:
+            def plan(event: str, ref: str, commit: str = on_main,
+                     platforms: str = "amd64") -> tuple[int, dict[str, str]]:
                 out = Path(tmp) / "output"
                 out.write_text("", encoding="utf-8")
                 env = {**os.environ, "EVENT": event, "REF": ref, "REF_NAME": ref.rsplit("/", 1)[-1],
-                       "COMMIT": commit, "GITHUB_OUTPUT": str(out)}
+                       "COMMIT": commit, "GITHUB_OUTPUT": str(out), "PLATFORMS": platforms}
                 code = subprocess.run(["bash", "-c", script], env=env, cwd=repo, capture_output=True).returncode
                 values = dict(line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines())
                 return code, values
@@ -240,7 +322,8 @@ class PublishConditionTests(unittest.TestCase):
             code, values = plan("push", "refs/tags/v1.2.3")
             self.assertEqual((code, values["publish"], values["version"]), (0, "true", "1.2.3"))
             self.assertEqual(plan("push", "refs/tags/v1.0.0-rc.1")[1]["version"], "1.0.0-rc.1")
-            self.assertEqual(plan("workflow_dispatch", "refs/heads/main")[1], {"publish": "true", "version": ""})
+            self.assertEqual(plan("workflow_dispatch", "refs/heads/main")[1]["publish"], "true")
+            self.assertEqual(plan("workflow_dispatch", "refs/heads/main")[1]["version"], "")
             self.assertEqual(plan("workflow_dispatch", "refs/tags/v2.0.0")[1]["publish"], "true")
             for event, ref in (("pull_request", "refs/pull/5/merge"), ("push", "refs/heads/main"),
                                ("workflow_dispatch", "refs/heads/feature/x")):

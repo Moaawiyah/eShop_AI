@@ -11,6 +11,14 @@
 # docs/DEVELOPMENT.md 10.3.2). No push on pull requests. The tagged commit must be on `main`. Tags:
 # `sha-<commit>` (immutable) and, on a version tag, `<version>` (immutable; an existing tag is never
 # overwritten, see scripts/publish_images.sh). There is no `latest` tag.
+#
+# Published architectures (SHOP-083, ADR-0025 amendment of 2026-12-18): amd64 only, set by the single
+# switch PUBLISH_PLATFORMS below. The Alpine v3.24 aarch64 repository still ships busybox 1.37.0-r32;
+# the fix (r35, CVE-2026-124747, HIGH) exists only for x86_64, so the arm64 frontend image fails the HIGH
+# gate. The owner decided against an exception. Restore arm64 publishing when the aarch64 package is
+# fixed (rebuild shows no fixable HIGH): set PUBLISH_PLATFORMS to "amd64 arm64". The arm64 scan and
+# publish jobs stay in this file and start gating again; until then arm64 is built and scanned for
+# information only (pull requests and manual runs) and gates nothing.
 name: Images
 
 on:
@@ -31,6 +39,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Space-separated architectures that are published and gate a release: "amd64" or "amd64 arm64".
+  PUBLISH_PLATFORMS: amd64 # arm64 deferred: CVE-2026-124747 pending the Alpine aarch64 busybox fix
+
 jobs:
   plan:
     name: Plan
@@ -41,6 +53,9 @@ jobs:
     outputs:
       publish: ${{ steps.plan.outputs.publish }}
       version: ${{ steps.plan.outputs.version }}
+      arches: ${{ steps.plan.outputs.arches }}
+      arm64: ${{ steps.plan.outputs.arm64 }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - name: Checkout (full history)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,11 +69,28 @@ jobs:
           REF: ${{ github.ref }}
           REF_NAME: ${{ github.ref_name }}
           COMMIT: ${{ github.sha }}
+          PLATFORMS: ${{ env.PUBLISH_PLATFORMS }}
         # Publish only for a version tag push, or a manual run on `main` or on a version tag. A tag
         # must be a semantic version (v1.2.3 or v1.2.3-rc.1) and its commit must be an ancestor of
         # origin/main (or main itself); anything else fails the run.
         run: |
           set -euo pipefail
+          arches=""
+          for arch in $PLATFORMS; do
+            case "$arch" in
+              amd64|arm64) ;;
+              *) echo "::error::PUBLISH_PLATFORMS contains an unsupported architecture: $arch"; exit 1 ;;
+            esac
+            case " $arches " in *" $arch "*) echo "::error::Duplicate architecture $arch"; exit 1 ;; esac
+            arches="${arches:+$arches }$arch"
+          done
+          case " $arches " in *" amd64 "*) ;; *) echo "::error::amd64 must always be published."; exit 1 ;; esac
+          arm64=false
+          case " $arches " in *" arm64 "*) arm64=true ;; esac
+          matrix="$(for arch in $arches; do
+            runner=ubuntu-latest; [ "$arch" = arm64 ] && runner=ubuntu-24.04-arm
+            for image in backend frontend; do printf '{"image":"%s","arch":"%s","runner":"%s"}\n' "$image" "$arch" "$runner"; done
+          done | jq -sc '{include: .}')"
           publish=false
           version=""
           case "$REF" in
@@ -72,9 +104,14 @@ jobs:
           esac
           if [ "$EVENT" = push ] && [ -n "$version" ]; then publish=true; fi
           if [ "$EVENT" = workflow_dispatch ] && { [ "$REF" = refs/heads/main ] || [ -n "$version" ]; }; then publish=true; fi
-          echo "publish=$publish" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "event=$EVENT ref=$REF publish=$publish version=${version:-none}"
+          {
+            echo "publish=$publish"
+            echo "version=$version"
+            echo "arches=$arches"
+            echo "arm64=$arm64"
+            echo "matrix=$matrix"
+          } >> "$GITHUB_OUTPUT"
+          echo "event=$EVENT ref=$REF publish=$publish version=${version:-none} arches=$arches"
 
   scan-backend-amd64:
     name: Build and scan (backend, amd64)
@@ -94,6 +131,8 @@ jobs:
 
   scan-backend-arm64:
     name: Build and scan (backend, arm64)
+    needs: plan
+    if: needs.plan.outputs.arm64 == 'true' # gates only while arm64 is published (PUBLISH_PLATFORMS)
     permissions:
       contents: read
       security-events: write # requested by the reusable workflow (SARIF is not uploaded here)
@@ -126,6 +165,8 @@ jobs:
 
   scan-frontend-arm64:
     name: Build and scan (frontend, arm64)
+    needs: plan
+    if: needs.plan.outputs.arm64 == 'true' # gates only while arm64 is published (PUBLISH_PLATFORMS)
     permissions:
       contents: read
       security-events: write # requested by the reusable workflow (SARIF is not uploaded here)
@@ -140,23 +181,78 @@ jobs:
       export-image: true
       retention-days: 90
 
+  info-backend-arm64:
+    name: arm64 information (backend, not published)
+    needs: plan
+    # Not a gate: no job below needs it. HIGH findings only warn here (CRITICAL still fails this job).
+    if: needs.plan.outputs.arm64 != 'true' && github.event_name != 'push'
+    permissions:
+      contents: read
+      security-events: write # requested by the reusable workflow (SARIF is not uploaded here)
+    uses: ./.github/workflows/image-security.yml
+    with:
+      name: backend
+      context: backend
+      high-gate: report
+      upload-sarif: false
+      runner: ubuntu-24.04-arm
+      suffix: -arm64-info
+      retention-days: 14
+
+  info-frontend-arm64:
+    name: arm64 information (frontend, not published)
+    needs: plan
+    # Not a gate: no job below needs it. HIGH findings only warn here (CRITICAL still fails this job).
+    if: needs.plan.outputs.arm64 != 'true' && github.event_name != 'push'
+    permissions:
+      contents: read
+      security-events: write # requested by the reusable workflow (SARIF is not uploaded here)
+    uses: ./.github/workflows/image-security.yml
+    with:
+      name: frontend
+      context: frontend
+      high-gate: report
+      upload-sarif: false
+      runner: ubuntu-24.04-arm
+      suffix: -arm64-info
+      retention-days: 14
+
+  arm64-note:
+    name: arm64 not published
+    needs: [plan, info-backend-arm64, info-frontend-arm64]
+    if: ${{ !cancelled() && needs.plan.outputs.arm64 != 'true' && github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Say why arm64 is not published
+        env:
+          ARCHES: ${{ needs.plan.outputs.arches }}
+          BACKEND_RESULT: ${{ needs.info-backend-arm64.result }}
+          FRONTEND_RESULT: ${{ needs.info-frontend-arm64.result }}
+        run: |
+          {
+            echo "### arm64 not published: CVE-2026-124747 pending Alpine aarch64 fix"
+            echo "Published architectures: $ARCHES (PUBLISH_PLATFORMS in images.yml)."
+            echo "arm64 results above are informational: backend $BACKEND_RESULT, frontend $FRONTEND_RESULT. Nothing depends on them."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   publish-arch:
     name: Publish (${{ matrix.image }}, ${{ matrix.arch }})
     needs: [plan, scan-backend-amd64, scan-backend-arm64, scan-frontend-amd64, scan-frontend-arm64]
-    if: needs.plan.outputs.publish == 'true'
+    # amd64 scans always gate; the arm64 scans gate only while arm64 is published. A skipped arm64 scan
+    # must not block (nor, being skipped, be required): the condition below names exactly what gates.
+    if: >-
+      ${{ !cancelled() && needs.plan.outputs.publish == 'true'
+      && needs.scan-backend-amd64.result == 'success' && needs.scan-frontend-amd64.result == 'success'
+      && (needs.plan.outputs.arm64 != 'true'
+      || (needs.scan-backend-arm64.result == 'success' && needs.scan-frontend-arm64.result == 'success')) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     environment: release
     strategy:
       fail-fast: true
-      matrix:
-        image: [backend, frontend]
-        arch: [amd64, arm64]
-        include:
-          - arch: amd64
-            runner: ubuntu-latest
-          - arch: arm64
-            runner: ubuntu-24.04-arm
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }} # one entry per published image and architecture
     permissions:
       contents: read
       packages: write # the only job class with a write token (GHCR, GITHUB_TOKEN)
@@ -202,7 +298,7 @@ jobs:
   publish-manifest:
     name: Publish multi-arch tags (${{ matrix.image }})
     needs: [plan, publish-arch]
-    if: needs.plan.outputs.publish == 'true'
+    if: ${{ !cancelled() && needs.plan.outputs.publish == 'true' && needs.publish-arch.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
@@ -231,13 +327,14 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           SHA: ${{ github.sha }}
           VERSION: ${{ needs.plan.outputs.version }}
+          ARCHES: ${{ needs.plan.outputs.arches }}
         run: |
           REPO="ghcr.io/${OWNER,,}/eshop-ai-${{ matrix.image }}" scripts/publish_images.sh manifest
 
   release-sbom:
     name: SBOMs for the release
     needs: [plan, publish-manifest]
-    if: needs.plan.outputs.publish == 'true' && needs.plan.outputs.version != ''
+    if: ${{ !cancelled() && needs.plan.outputs.publish == 'true' && needs.plan.outputs.version != '' && needs.publish-manifest.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: release
@@ -249,13 +346,17 @@ jobs:
         with:
           pattern: image-security-*
           path: ${{ runner.temp }}/reports
-      - name: Collect the CycloneDX files
+      - name: Collect the CycloneDX files of the published architectures
+        env:
+          ARCHES: ${{ needs.plan.outputs.arches }}
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/sbom"
-          for dir in "$RUNNER_TEMP"/reports/image-security-*; do
-            name="$(basename "$dir")"
-            cp "$dir/sbom.cdx.json" "$RUNNER_TEMP/sbom/eshop-ai-${name#image-security-}.sbom.cdx.json"
+          for arch in $ARCHES; do
+            for image in backend frontend; do
+              cp "$RUNNER_TEMP/reports/image-security-$image-$arch/sbom.cdx.json" \
+                "$RUNNER_TEMP/sbom/eshop-ai-$image-$arch.sbom.cdx.json"
+            done
           done
           ls -l "$RUNNER_TEMP/sbom"
       - name: Keep the SBOMs as a workflow artifact
