@@ -1,0 +1,57 @@
+# Critical backend modules for the per-module coverage gate (SHOP-080, AC-033).
+# The list comes from .claude/rules/testing.md: authentication, pricing, cart, checkout,
+# inventory, imports and Gatekeeper. Patterns are shell globs on paths relative to `backend/`
+# (`*` also crosses `/`). A pattern that matches no measured file fails the gate, so a rename
+# cannot silently drop code from it. The gate measures line (statement) coverage per module.
+threshold = 80.0
+
+[modules]
+auth = ["app/modules/auth/*"]
+pricing = [
+  "app/core/shipping.py",
+  "app/modules/cart/domain.py",
+  "app/modules/catalog/price_*.py",
+  "app/modules/imports/price_*.py",
+]
+cart = ["app/modules/cart/*"]
+checkout = [
+  "app/modules/orders/checkout.py",
+  "app/modules/orders/dependencies.py",
+  "app/modules/orders/domain.py",
+  "app/modules/orders/errors.py",
+  "app/modules/orders/models.py",
+  "app/modules/orders/presenters.py",
+  "app/modules/orders/repository.py",
+  "app/modules/orders/router.py",
+  "app/modules/orders/schemas.py",
+  "app/modules/orders/service.py",
+  "app/modules/orders/transitions.py",
+  "app/modules/payments/*",
+]
+inventory = ["app/modules/inventory/*"]
+imports = ["app/modules/imports/*", "app/modules/catalog/import_*.py"]
+gatekeeper = ["app/platform/gatekeeper/*"]
+
+# Files under these roots that no module pattern maps must be listed in `allowed` (a reviewed decision
+# that they are not critical). A new file under a root that is neither mapped nor allowed fails the
+# gate, so new checkout, auth or inventory code cannot escape measurement unnoticed.
+[unmapped]
+roots = [
+  "app/modules/auth",
+  "app/modules/cart",
+  "app/modules/orders",
+  "app/modules/payments",
+  "app/modules/inventory",
+  "app/modules/imports",
+  "app/platform/gatekeeper",
+]
+allowed = [
+  "app/modules/orders/__init__.py",
+  "app/modules/orders/admin_repository.py",
+  "app/modules/orders/admin_schemas.py",
+  "app/modules/orders/admin_service.py",
+  "app/modules/orders/analytics.py",
+  "app/modules/orders/analytics_sales.py",
+  "app/modules/orders/metrics.py",
+  "app/modules/orders/tracking.py",
+]

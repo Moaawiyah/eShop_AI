@@ -10,6 +10,11 @@ on:
   pull_request_review:
     types: [submitted]
 
+# SHOP-080: read-only default; each job lists what it needs (the action writes through its GitHub App
+# token, obtained with the OIDC `id-token`).
+permissions:
+  contents: read
+
 jobs:
   claude:
     if: |
@@ -29,6 +34,8 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 1
+          # The action configures its own git authentication (src/github/operations/git-config.ts).
+          persist-credentials: false
 
       - name: Run Claude Code
         id: claude

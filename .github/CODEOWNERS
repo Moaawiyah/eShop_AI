@@ -1,0 +1,9 @@
+# Code owners for the pipeline and its gates (SHOP-080). Advisory only: the repository has a single
+# maintainer and the ruleset requires no approving review, so this file requests reviews but does not
+# enforce them (docs/SECURITY.md section 15.4).
+/.github/workflows/ @Moaawiyah
+/.github/CODEOWNERS @Moaawiyah
+/scripts/coverage_gate.py @Moaawiyah
+/scripts/coverage_critical_modules.toml @Moaawiyah
+/scripts/publish_images.sh @Moaawiyah
+/scripts/trivy_scan.sh @Moaawiyah
