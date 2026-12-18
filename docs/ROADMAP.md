@@ -707,8 +707,9 @@ Each milestone adds its own criteria below.
   migration 0022 keep credential version 0 until the next password change;
   `app/worker.py` (78%) and `mfa_pending.py` (83%) have lower coverage than
   the rest of the backend; MFA and session routes are outside the audit
-  registry guard and there is no generic audit sweep over all admin
-  writes; SQLAlchemy `Result.tuples()` deprecation warnings; some
+  registry guard (the runtime audit sweep over all admin writes, AC-020,
+  closed it for admin routes in SHOP-077: `test_admin_audit_sweep.py`);
+  SQLAlchemy `Result.tuples()` deprecation warnings; some
   identifier cells in admin tables still break mid-word; a new top-level
   backend test directory must be added to a CI test shard; one low npm
   advisory (`minimatch`, Dependabot PR #46).
