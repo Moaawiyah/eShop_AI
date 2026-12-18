@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "eShop_AI backend: FastAPI modular monolith (educational, non-commercial)"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "pyyaml==5.3",  # SHOP-080 negative test: known-vulnerable pin, never merge
     "alembic>=1.20.1",
     "anthropic>=2.21.0",
     "argon2-cffi>=25.1.0",
