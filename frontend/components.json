@@ -21,7 +21,5 @@
   },
   "menuColor": "default",
   "menuAccent": "subtle",
-  "registries": {
-    "@hairline": "https://hairlineui.com/r/{name}.json"
-  }
+  "registries": {}
 }

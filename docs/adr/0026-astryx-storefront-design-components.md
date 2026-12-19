@@ -34,7 +34,8 @@ only**, beside shadcn/ui. shadcn/ui stays the library for controls, forms, dialo
 - A further Astryx component needs a reason: shadcn/ui has no equivalent, or the page speed stays in budget.
 
 Two files of the product switcher (`src/components/hairline/`) are copied from Hairline UI (MIT) in the
-shadcn/ui way. They are our source code, not a dependency.
+shadcn/ui way. They are our source code, not a dependency, and their registry is not configured in
+`components.json` because it serves unversioned code.
 
 ## Alternatives Considered
 
@@ -59,7 +60,8 @@ shadcn/ui way. They are our source code, not a dependency.
   `@astryxdesign/cli` and `postcss` for the build step. `package-lock.json` grows by 79 entries, most
   of them development-only. All licences are permissive, and `npm audit` reports no vulnerability.
 - `@astryxdesign/core` and `@astryxdesign/cli` run an install script. Reviewed in version 0.7.29: it only
-  prints a setup hint, without network access or file changes. Review it again when upgrading.
+  prints a setup hint, without network access or file changes. Do not run the `astryx init` it
+  suggests: that command writes to `AGENTS.md`. Review the script again when upgrading.
 - Astryx is young (version 0.x), so an upgrade can rename classes. Rebuild the theme with every upgrade.
 
 ## Related Requirements and Tasks

@@ -34,4 +34,10 @@ describe("depth styles", () => {
     expect(still).not.toMatch(/transform|translate:|animation:|transition:/);
     expect(moving).toMatch(/animation: depth-float/);
   });
+
+  it("stops the floating objects while the scene is paused", () => {
+    expect(moving).toMatch(
+      /\[data-paused="true"\] \.depth-float \{\s*animation-play-state: paused;/,
+    );
+  });
 });
