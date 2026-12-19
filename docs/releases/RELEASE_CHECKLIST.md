@@ -114,7 +114,10 @@ Prefer rolling forward.
 Never force-push or move a tag that has been published. Moving a tag changes what `git checkout` and the
 Images workflow mean for everyone who already saw it.
 
-## 5. v0.2.1 (authorized by the owner on 2026-12-19)
+## 5. v0.2.1 (published on 2026-12-19)
+
+Kept as the record of the extra steps. All of them were done; the results are in [v0.2.1.md](v0.2.1.md) and in the
+M7 acceptance record of the [ROADMAP](../ROADMAP.md).
 
 Sections 1 to 4 apply with `v0.2.1`. `v0.1.0-portfolio` and `v0.2.0` are not moved, deleted or republished.
 In addition:

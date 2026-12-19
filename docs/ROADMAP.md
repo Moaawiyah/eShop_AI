@@ -32,12 +32,11 @@
 > needs paid API approval). The owner accepted ADR-0020 to ADR-0023, with the
 > ADR-0020 and ADR-0022 amendments subject to the M7 Batch A hardening, and
 > authorized the start of M7 (M6 acceptance record, section 7). M7 is
-> **conditionally accepted** (2026-12-18): SHOP-075 to SHOP-083 and SHOP-123
-> are done, and `v0.1.0-portfolio` and `v0.2.0` are published. The M0–M7
-> audit of 2026-12-19 found AC-025 unmet and two security defects; their fixes
-> are merged and released as `v0.2.1`; the **owner's final acceptance** is
-> recorded after that release (M7 acceptance record, section 7). Everything from M8 onwards is **planned**
-> and starts only after that acceptance.
+> **complete**: the project owner gave the **final acceptance of M0 to M7** on
+> 2026-12-19, after `v0.2.1` was published with the fixes of the M0–M7 audit
+> (M7 acceptance record, section 7). Everything from M8 onwards is
+> **planned**. M8 starts with SHOP-084, whose decisions need the owner's
+> approval before anything is installed or built.
 
 ## 1. How to Read This Roadmap
 
@@ -873,7 +872,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | SHOP-080 | CI/CD maturity: required checks, branch protection, 80% coverage gate on critical modules, image build and publish from `main`, versioning | MVP | High | 2 | SHOP-078, SHOP-079 | Done (PR #138) |
 | SHOP-081 | Performance baseline on PE-1, Lighthouse CI and accessibility automation | MVP | High | 3 | SHOP-076 | Done (PRs #136, #140) |
 | SHOP-082 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications; log leakage scan | MVP | Highest | 2 | SHOP-079 | Done (PRs #126, #129, #130, #133, #134, #147) |
-| SHOP-083 | MVP release: version tag, release notes, documentation update | MVP | Highest | 1 | SHOP-080, SHOP-081, SHOP-082 | Done (2026-12-18): `v0.2.0` published (PRs #152, #153, #154, #155; amd64 images on GHCR) |
+| SHOP-083 | MVP release: version tag, release notes, documentation update | MVP | Highest | 1 | SHOP-080, SHOP-081, SHOP-082 | Done (2026-12-18): `v0.2.0` published (PRs #152, #153, #154, #155; amd64 images on GHCR); `v0.2.1` published 2026-12-19 (PRs #157, #158, #159, #160) |
 | SHOP-123 | Tier 1 essential portfolio release `v0.1.0-portfolio`: release checklist, notes, demo script, README showcase (added in SHOP-003) | MVP | Highest | 0.5 | SHOP-045, SHOP-069, SHOP-076, SHOP-082 | Done (2026-12-18): `v0.1.0-portfolio` published (PRs #152, #153, #154, #155; amd64 images on GHCR) |
 
 - **Deliverables:** Dockerfiles, Compose profiles, mature workflows,
@@ -924,8 +923,28 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
   catalog with the first request after the data load.
 - **Deferred (unchanged):** SHOP-009, SHOP-060, SHOP-072, SHOP-074 and
   SHOP-125.
-- **Final acceptance:** **pending the project owner.** M8 does not start before
-  it.
+- **Release `v0.2.1` (2026-12-19):** published from commit `3358980`
+  ([release](https://github.com/Moaawiyah/eShop_AI/releases/tag/v0.2.1),
+  [notes](releases/v0.2.1.md) with image digests and remaining
+  vulnerabilities). Full checks: CI run 50482971903 and Security run
+  50482971991 on `793c105`; the tagged commit adds only documents (CI run
+  50483770326, Security run 50483770206). Publishing: Images run 50484383822.
+  The published images passed a fresh start, migration, health and smoke
+  checks and an upgrade from `0.2.0`.
+- **Result:** 82 of 82 tasks that are not deferred are done, and 46 of 46
+  acceptance criteria of M0 to M7 pass.
+- **Final acceptance:** **M0 to M7 accepted by the project owner on
+  2026-12-19.** This also closes the conditional acceptances of M5 and M7. M7
+  is complete.
+- **Follow-up items (not blocking, no task yet):**
+  - Redis: a two-factor change can be saved although the answer is an error;
+    when Redis hangs, requests take about 26 seconds to fail.
+  - The browser test for signing in and out needed a second attempt once; the
+    account menu was redrawn during the click.
+  - ARM64 publishing waits for the Alpine aarch64 busybox fix
+    (CVE-2026-124747; still `1.37.0-r32` on 2026-12-19).
+  - 51 high findings in Debian packages of the backend image have no fixed
+    version yet.
 
 ### M8 — Local Kubernetes, Helm, Argo CD, Monitoring and Watchdog
 

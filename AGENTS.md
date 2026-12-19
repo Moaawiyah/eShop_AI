@@ -42,11 +42,8 @@ the agent rules below and never overrides `CLAUDE.md`.
 
 ## 3. Current Milestone
 
-M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release). M6 was
-accepted on 2026-12-17 (mock provider, local operation) and M5 conditionally on 2026-12-16
-(AC-026, verified later under SHOP-081). Implement only approved M7 tasks, including the M7 Batch A M6
-hardening, within their roadmap scope. SHOP-075 to SHOP-083 and SHOP-123 are done, and
-`v0.1.0-portfolio` and `v0.2.0` are published (amd64 images; arm64 deferred, CVE-2026-124747). The owner
-conditionally accepted M7 on 2026-12-18. The audit of 2026-12-19 found AC-025 unmet and two security
-defects; the remediation is `v0.2.1`; the owner's final acceptance is recorded after its publication. Deferred: SHOP-009, SHOP-060, SHOP-072, SHOP-074, SHOP-125.
-Do not start M8 until the owner approves it.
+M0 to M7 are complete: the owner gave the final acceptance on 2026-12-19, after the release of `v0.2.1`
+(`docs/ROADMAP.md` section 7, M7 acceptance record). `v0.1.0-portfolio`, `v0.2.0` and `v0.2.1` are published
+(amd64 images; arm64 deferred, CVE-2026-124747). Deferred: SHOP-009, SHOP-060, SHOP-072, SHOP-074, SHOP-125.
+Next is M8 (local Kubernetes, Helm, Argo CD, monitoring and Watchdog), not started. Do not install tools, create
+clusters or implement M8 tasks until the owner approves the SHOP-084 decisions.

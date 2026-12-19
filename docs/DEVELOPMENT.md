@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.2 |
 | Jira | SHOP-004; setup and verification commands completed in SHOP-020 |
-| Milestone | M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release); conditionally accepted 2026-12-18, final acceptance pending |
+| Milestone | M0 to M7 complete, accepted 2026-12-19 (release `v0.2.1`); M8 not started |
 | Last updated | 2026-12-19 |
 | Related | [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](../CONTRIBUTING.md) |
 
