@@ -35,8 +35,8 @@
 > **conditionally accepted** (2026-12-18): SHOP-075 to SHOP-083 and SHOP-123
 > are done, and `v0.1.0-portfolio` and `v0.2.0` are published. The M0–M7
 > audit of 2026-12-19 found AC-025 unmet and two security defects; their fixes
-> are implemented and **wait for the owner's final acceptance** (M7
-> acceptance record, section 7). Everything from M8 onwards is **planned**
+> are merged and released as `v0.2.1`; the **owner's final acceptance** is
+> recorded after that release (M7 acceptance record, section 7). Everything from M8 onwards is **planned**
 > and starts only after that acceptance.
 
 ## 1. How to Read This Roadmap
@@ -622,7 +622,7 @@ Each milestone adds its own criteria below.
 | SHOP-052 | Workers and scheduler: persisted job states, idempotent handlers, bounded retries, DLQ, single-run schedules; expired session and stale guest-cart cleanup job | MVP | Highest | 4 | SHOP-051 | Done (PR #86) |
 | SHOP-053 | Internal SDK and integration layer: ports, shared HTTP client, adapter conventions, mocks, contract test harness (follows ADR-0003) | MVP | High | 3 | SHOP-045 | Done (PR #85) |
 | SHOP-054 | Gatekeeper: inbound rate limits, outbound quotas, AI token budgets, fallbacks | MVP | High | 3 | SHOP-053 | Done (PR #88) |
-| SHOP-055 | CSV/JSON import: dry run, validation, idempotent upsert, GTIN/MPN duplicate detection, price history, job history, retry | MVP | Highest | 4 | SHOP-052, SHOP-053 | Done (PR #90); reopened by the audit of 2026-12-19 (AC-025, back-office price edits), fix awaiting merge |
+| SHOP-055 | CSV/JSON import: dry run, validation, idempotent upsert, GTIN/MPN duplicate detection, price history, job history, retry | MVP | Highest | 4 | SHOP-052, SHOP-053 | Done (PR #90); reopened by the audit of 2026-12-19 (AC-025, back-office price edits), fixed (PR #157) |
 | SHOP-056 | Admin UI for jobs, dead-letter queue and price history | MVP | High | 2 | SHOP-055 | Done (PR #92) |
 | SHOP-057 | Notification management (in-app and local mail catcher) and password reset | ADV | Medium | 3 | SHOP-052 | Done (PR #89) |
 | SHOP-058 | First authorized external source adapter with caching, quotas and `Retry-After` handling | ADV | Medium | 4 | SHOP-054, SHOP-055 | Done (PR #91) (local fixture source only; a real source needs owner approval, ADR-0017) |
@@ -914,13 +914,14 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
   disabling. The `v0.2.0` release notes state that AC-025 passed; that claim
   was wrong and is corrected in the
   [v0.2.1 release notes](releases/v0.2.1.md).
-- **Remediation (implemented, not yet merged or accepted):** one writer for
+- **Remediation (merged on 2026-12-19, released as `v0.2.1`):** one writer for
   every price change with its actor (migration `0024`), a search quota per
   visitor, and account disabling that PostgreSQL alone enforces; plus the
   missing architecture contracts and the document corrections of the audit
   (PR #157). A follow-up (PR #158) ends sessions with every role change, even
   while Redis is down, and counts registration and reset limits per IPv6
-  network.
+  network. PR #159 extends that to sign-in, MFA and image limits and shows the
+  catalog with the first request after the data load.
 - **Deferred (unchanged):** SHOP-009, SHOP-060, SHOP-072, SHOP-074 and
   SHOP-125.
 - **Final acceptance:** **pending the project owner.** M8 does not start before

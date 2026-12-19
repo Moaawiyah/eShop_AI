@@ -8,8 +8,8 @@ Objectives and scope: `docs/PRD.md`. Delivery plan: `docs/ROADMAP.md`.
 - Milestone: **M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release)**.
   M7 was conditionally accepted on 2026-12-18; `v0.1.0-portfolio` and `v0.2.0` are published (amd64
   images on GHCR; arm64 publishing deferred until the Alpine aarch64 busybox fix for CVE-2026-124747).
-  The M0–M7 audit of 2026-12-19 reopened SHOP-055 (AC-025); its remediation (proposed `v0.2.1`) waits
-  for the owner's final M7 acceptance (`docs/ROADMAP.md` section 7, M7 acceptance record).
+  The M0–M7 audit of 2026-12-19 reopened SHOP-055 (AC-025); its remediation is `v0.2.1`; the final
+  M7 acceptance is recorded after its publication (`docs/ROADMAP.md` section 7, M7 acceptance record).
   M6 was accepted on 2026-12-17 (deterministic mock provider, local operation) and the owner
   authorized the start of M7; M5 was conditionally accepted on 2026-12-16 (AC-026 deferred to M7
   under SHOP-081, where it was verified; M0 closed 2026-11-28, M1 and M2 2026-12-01, M3 2026-12-11, M4 2026-12-16).
