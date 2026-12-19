@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Astryx theme modules; the app uses only the stylesheets (npm run build:theme)
+src/themes/*/built/*.js
+src/themes/*/built/*.d.ts

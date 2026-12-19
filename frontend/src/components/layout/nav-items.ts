@@ -9,7 +9,6 @@ export type NavItem = {
 export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Home", href: "/" },
   { label: "AI assistant", href: "/assistant", requiresAssistant: true },
-  { label: "System status", href: "/status" },
 ];
 
 /** The items to show for the current public flags. */

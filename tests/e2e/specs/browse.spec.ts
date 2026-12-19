@@ -20,6 +20,50 @@ test("home shows the categories and navigates to a category page", async ({
   await expectNoCardFields(page);
 });
 
+test("a tap on a category drawing opens the category", async ({ page }) => {
+  await page.goto("/");
+  const card = page.locator("#categories li").filter({ has: page.locator("img") }).first();
+  const href = await card.getByRole("link").getAttribute("href");
+  const drawing = card.locator("img");
+  await drawing.scrollIntoViewIfNeeded();
+  // Real pointer input: the hover effect once lifted the drawing above the link.
+  const box = await drawing.boundingBox();
+  if (!box) throw new Error("the drawing is not visible");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page).toHaveURL(new RegExp(`${href}$`));
+});
+
+test("the hero scene leaves the whole buttons tappable on phones", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/");
+  for (const name of ["Ask the assistant", "See products"]) {
+    const button = page.getByRole("link", { name });
+    const box = await button.boundingBox();
+    if (!box) throw new Error(`${name} is not visible`);
+    // `trial` checks that the button itself receives the event at its lower edge.
+    await button.click({ trial: true, position: { x: box.width / 2, y: box.height - 3 } });
+  }
+  await page.getByRole("button", { name: "Pause animation" }).click();
+  await expect(page.getByRole("button", { name: "Play animation" })).toBeVisible();
+});
+
+test("the home product shelf switches order with pointer and keyboard", async ({ page }) => {
+  await page.goto("/");
+  const tabs = page.getByRole("tablist", { name: "Sort products" });
+  await expect(page.getByRole("list", { name: "New", exact: true })).toBeVisible();
+
+  await tabs.getByRole("tab", { name: "Lowest price" }).click();
+  const cheapest = page.getByRole("list", { name: "Lowest price" });
+  await expect(cheapest.getByRole("article").first()).toBeVisible();
+  await expect(page.getByRole("list", { name: "New", exact: true })).toBeHidden();
+
+  await page.keyboard.press("ArrowLeft");
+  await expect(tabs.getByRole("tab", { name: "Top rated" })).toBeFocused();
+  await expect(page.getByRole("list", { name: "Top rated" })).toBeVisible();
+});
+
 test("a product card opens the product page", async ({ page, catalog }) => {
   await page.goto(`/c/${catalog.category.slug}`);
   await page.getByRole("link", { name: catalog.product.name, exact: true }).click();

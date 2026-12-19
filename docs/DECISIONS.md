@@ -32,6 +32,7 @@ Architecture Decision Records (ADRs) live in [`docs/adr/`](adr/). Use the
 | [ADR-0023](adr/0023-semantic-retrieval-for-the-shopping-assistant.md) | Semantic retrieval for the shopping assistant (SHOP-072): defer, evidence recorded | Accepted (decision: defer; deciders: Project owner, 2026-12-17) | 2026-12-17 |
 | [ADR-0024](adr/0024-load-testing-and-web-vitals-tooling.md) | Load-testing and Web Vitals tooling (UD-12): k6 pinned by digest, Lighthouse, Playwright with web-vitals for INP | Accepted (deciders: Project owner, M7 direction: prefer k6; 2026-12-17) | 2026-12-17 |
 | [ADR-0025](adr/0025-container-registry-and-image-publishing.md) | Container registry (GHCR) and image publishing on version tags | Accepted (deciders: Project owner, M7 direction: prefer GHCR if free; 2026-12-18) | 2026-12-17 |
+| [ADR-0026](adr/0026-astryx-storefront-design-components.md) | Astryx components for the storefront design | Proposed (requested by the project owner on 2026-12-18) | 2026-12-19 |
 
 The project owner accepted ADR-0016 to ADR-0019 with the conditional M5
 acceptance on 2026-12-16.

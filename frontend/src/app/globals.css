@@ -1,3 +1,6 @@
+/* Must come first: ranks the Astryx layers (storefront) below Tailwind's utilities. */
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
+
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -35,6 +38,15 @@
   --input: oklch(0.86 0.01 265);
   --ring: oklch(0.5 0.2 265);
   --radius: 0.75rem;
+  /* Department surfaces: one lightness and chroma, so only the hue changes. */
+  --tint-blue: oklch(0.94 0.03 262);
+  --tint-purple: oklch(0.94 0.03 300);
+  --tint-cyan: oklch(0.94 0.03 232);
+  --tint-pink: oklch(0.94 0.03 350);
+  --tint-green: oklch(0.94 0.03 160);
+  --tint-teal: oklch(0.94 0.03 195);
+  --tint-orange: oklch(0.94 0.03 45);
+  --tint-yellow: oklch(0.94 0.03 85);
 }
 
 .dark {
@@ -60,6 +72,14 @@
   --border: oklch(1 0 0 / 12%);
   --input: oklch(1 0 0 / 18%);
   --ring: oklch(0.74 0.14 265);
+  --tint-blue: oklch(0.27 0.04 262);
+  --tint-purple: oklch(0.27 0.04 300);
+  --tint-cyan: oklch(0.27 0.04 232);
+  --tint-pink: oklch(0.27 0.04 350);
+  --tint-green: oklch(0.27 0.04 160);
+  --tint-teal: oklch(0.27 0.04 195);
+  --tint-orange: oklch(0.27 0.04 45);
+  --tint-yellow: oklch(0.27 0.04 85);
 }
 
 @theme inline {
@@ -114,6 +134,11 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+  /* Astryx's reset styles bare paragraphs; here they inherit from their container. */
+  p {
+    color: inherit;
+    font: inherit;
   }
   :focus-visible {
     outline: 2px solid var(--ring);

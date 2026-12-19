@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { NavListView } from "./nav-list";
+import { SiteFooter } from "./site-footer";
 import { SiteHeader } from "./site-header";
 import { SiteShell } from "./site-shell";
 
@@ -65,18 +66,24 @@ describe("SiteShell landmarks", () => {
   });
 });
 
+describe("SiteFooter", () => {
+  it("links the system status page, which is not in the shop's main menu", () => {
+    render(<SiteFooter />);
+    const footer = screen.getByRole("navigation", { name: "Footer" });
+    expect(
+      within(footer).getByRole("link", { name: "System status" }),
+    ).toHaveAttribute("href", "/status");
+    expect(screen.getByText(/all payments are simulated/)).toBeVisible();
+  });
+});
+
 describe("NavList", () => {
   it("marks the current page and hides the assistant while its flag is off", () => {
     render(<NavListView orientation="horizontal" pathname="/" />);
 
     const links = screen.getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual([
-      "Home",
-      "System status",
-    ]);
+    expect(links.map((link) => link.textContent)).toEqual(["Home"]);
     expect(links[0]).toHaveAttribute("aria-current", "page");
-    expect(links[1]).not.toHaveAttribute("aria-current");
-    expect(links[1]).toHaveAttribute("href", "/status");
     expect(screen.queryByText("AI assistant")).not.toBeInTheDocument();
   });
 

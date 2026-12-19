@@ -150,6 +150,7 @@ describe("Attribution and ProductDetailView", () => {
     );
     expect(screen.getByText("LC-GL-0001")).toBeInTheDocument();
     expect(screen.getByText("$1,499.99")).toBeInTheDocument();
+    expect(screen.getByText(/^Save \d+%$/)).toBeInTheDocument();
     expect(screen.getByText("In stock")).toBeInTheDocument();
     expect(
       screen.getByRole("navigation", { name: "Breadcrumb" }),

@@ -1,9 +1,11 @@
 "use client";
 
+import { Card } from "@astryxdesign/core/Card";
 import { useRef, useState, type KeyboardEvent } from "react";
 
 import { ProductImage } from "@/components/catalog/product-image";
 import type { Image } from "@/lib/api/models";
+import type { CategoryTint } from "@/lib/catalog/category-tint";
 import { cn } from "@/lib/utils";
 
 /**
@@ -11,7 +13,14 @@ import { cn } from "@/lib/utils";
  * each, Enter/Space selects, and the arrow keys, Home and End move between
  * them. The alt text comes from the API.
  */
-export function ImageGallery({ images }: { images: readonly Image[] }) {
+export function ImageGallery({
+  images,
+  tint = "muted",
+}: {
+  images: readonly Image[];
+  /** Colour of the product's department. */
+  tint?: CategoryTint;
+}) {
   const [index, setIndex] = useState(0);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const current = images[index] ?? null;
@@ -40,7 +49,11 @@ export function ImageGallery({ images }: { images: readonly Image[] }) {
 
   return (
     <div className="space-y-3">
-      <div className="relative aspect-square overflow-hidden rounded-2xl border bg-muted">
+      <Card
+        variant={tint}
+        padding={0}
+        className="relative aspect-[4/3] overflow-hidden lg:aspect-square"
+      >
         <ProductImage
           key={current?.url ?? "none"}
           image={current}
@@ -48,7 +61,7 @@ export function ImageGallery({ images }: { images: readonly Image[] }) {
           priority
           className="object-contain"
         />
-      </div>
+      </Card>
       {images.length > 1 ? (
         <div
           role="group"

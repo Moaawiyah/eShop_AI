@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { Breadcrumbs } from "@/components/catalog/breadcrumbs";
+import { CategoryBanner } from "@/components/catalog/category-banner";
 import { ListingInvalid } from "@/components/catalog/listing/listing-invalid";
 import { ListingRateLimited } from "@/components/catalog/listing/listing-rate-limited";
 import { ListingView } from "@/components/catalog/listing/listing-view";
@@ -69,7 +70,7 @@ export default async function CategoryPage({
       topLevel={await loadTopLevelMap()}
       breadcrumbs={<Breadcrumbs path={category.data.path} />}
       heading={
-        <h1 className="text-title font-semibold">{category.data.name}</h1>
+        <CategoryBanner name={category.data.name} path={category.data.path} />
       }
     />
   );

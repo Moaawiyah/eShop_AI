@@ -3,10 +3,12 @@ import type { ReactNode } from "react";
 import { AddToCart } from "@/components/cart/add-to-cart";
 import { AvailabilityBadge } from "@/components/catalog/availability-badge";
 import { Breadcrumbs } from "@/components/catalog/breadcrumbs";
-import { Price } from "@/components/catalog/price";
+import { discountPercent, Price } from "@/components/catalog/price";
 import { RatingSummary } from "@/components/catalog/rating-summary";
 import { CompareToggle } from "@/components/compare/compare-toggle";
+import { Badge } from "@/components/ui/badge";
 import type { ProductDetail } from "@/lib/api/models";
+import { categoryTint } from "@/lib/catalog/category-tint";
 import { toCompareItem } from "@/lib/compare/rules";
 
 import { Attribution } from "./attribution";
@@ -24,15 +26,20 @@ export function ProductDetailView({
   wishlist?: ReactNode;
 }) {
   const images = product.images.length > 0 ? product.images : [];
+  const discount = discountPercent(
+    product.price_cents,
+    product.list_price_cents,
+  );
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 pb-28 sm:px-6">
       <Breadcrumbs path={product.category_path} current={product.name} />
       <div className="mt-6 grid gap-8 lg:grid-cols-2 lg:gap-12">
-        <ImageGallery images={images} />
+        <ImageGallery
+          images={images}
+          tint={categoryTint(product.category_path[0]?.slug)}
+        />
         <div className="space-y-4">
-          <p className="text-sm font-medium tracking-wide text-muted-foreground uppercase">
-            {product.brand.name}
-          </p>
+          <p className="text-sm text-muted-foreground">{product.brand.name}</p>
           <h1 className="text-title font-semibold text-balance">
             {product.name}
           </h1>
@@ -40,11 +47,14 @@ export function ProductDetailView({
             SKU: <span className="font-mono">{product.sku}</span>
           </p>
           <RatingSummary rating={product.rating} />
-          <Price
-            priceCents={product.price_cents}
-            listPriceCents={product.list_price_cents}
-            className="[&>span:nth-child(2)]:text-3xl"
-          />
+          <div className="flex flex-wrap items-center gap-3">
+            <Price
+              priceCents={product.price_cents}
+              listPriceCents={product.list_price_cents}
+              className="[&>span:nth-child(2)]:text-3xl"
+            />
+            {discount ? <Badge>Save {discount}%</Badge> : null}
+          </div>
           <AvailabilityBadge availability={product.availability} />
           <p className="max-w-prose text-pretty">{product.description}</p>
           <AddToCart

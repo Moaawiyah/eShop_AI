@@ -19,6 +19,7 @@ export const steps = {
     ['close theme menu', () => page.keyboard.press('Escape')],
     ['search typing', typeInSearch(page)],
     ['tap heading', () => page.locator('h1').first().tap({ timeout: 3000 })],
+    ['sort products', tapByName(page, 'tab', 'Top rated')],
     ['open menu again', tapByName(page, 'button', 'Open menu')],
     ['close menu again', () => page.keyboard.press('Escape')],
   ],

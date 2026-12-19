@@ -25,7 +25,7 @@ export function ProductGrid({
     <ul
       aria-label={label}
       className={cn(
-        "grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3",
+        "grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-5 sm:gap-y-10 lg:grid-cols-3",
         wide ? "xl:grid-cols-4" : "",
       )}
     >

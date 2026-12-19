@@ -7,6 +7,17 @@ type PriceProps = {
   className?: string;
 };
 
+/** Whole percent below the list price, rounded down so a saving is never overstated. */
+export function discountPercent(
+  priceCents: number,
+  listPriceCents: number | null,
+): number | null {
+  if (listPriceCents === null || listPriceCents <= priceCents) return null;
+  return (
+    Math.floor(((listPriceCents - priceCents) * 100) / listPriceCents) || null
+  );
+}
+
 /** Current price; the list price is struck through only when it is higher. */
 export function Price({ priceCents, listPriceCents, className }: PriceProps) {
   const discounted = listPriceCents !== null && listPriceCents > priceCents;

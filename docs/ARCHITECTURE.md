@@ -975,6 +975,9 @@ a separate route group.
 
 - Feature folders own their components, hooks and API calls; shared UI
   lives in `components/ui` (shadcn/ui on accessible primitives).
+- Storefront pages also use Astryx `Card`, `Heading` and `Text` for surfaces and
+  type (SHOP-127, [ADR-0026](adr/0026-astryx-storefront-design-components.md)).
+  The back office uses shadcn/ui only.
 - Pages compose features; features never import other features' internals.
 
 ### 6.4 Server versus Client Components and State

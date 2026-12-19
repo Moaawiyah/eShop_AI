@@ -1,3 +1,4 @@
+import { Heading } from "@astryxdesign/core/Heading";
 import type { ReactNode } from "react";
 
 import { ProductGrid } from "@/components/catalog/product-grid";
@@ -8,19 +9,25 @@ import type {
 } from "@/lib/api/models";
 
 import { CategoryGrid } from "./category-grid";
+import { ProductShelf } from "./product-shelf";
 
-type SectionProps = { id: string; title: string; children: ReactNode };
+type SectionProps = { id: string; children: ReactNode };
 
-function Section({ id, title, children }: SectionProps) {
+function SectionHeading({ id, children }: SectionProps) {
+  return (
+    <Heading level={2} id={`${id}-heading`} className="tracking-tight">
+      {children}
+    </Heading>
+  );
+}
+
+function Section({ id, children }: SectionProps) {
   return (
     <section
       id={id}
       aria-labelledby={`${id}-heading`}
-      className="mx-auto max-w-6xl scroll-mt-20 px-4 py-12 sm:px-6"
+      className="mx-auto max-w-6xl scroll-mt-20 px-4 py-8 sm:px-6"
     >
-      <h2 id={`${id}-heading`} className="mb-8 text-title font-semibold">
-        {title}
-      </h2>
       {children}
     </section>
   );
@@ -45,7 +52,10 @@ export function CategoriesSection({
   categories: readonly CategoryNode[] | null;
 }) {
   return (
-    <Section id="categories" title="Shop by category">
+    <Section id="categories">
+      <div className="mb-6">
+        <SectionHeading id="categories">Shop by category</SectionHeading>
+      </div>
       {categories === null ? (
         <Unavailable what="Categories" />
       ) : categories.length === 0 ? (
@@ -57,27 +67,41 @@ export function CategoriesSection({
   );
 }
 
-export function NewArrivalsSection({
-  products,
+export type ProductView = {
+  value: string;
+  label: string;
+  products: readonly ProductSummary[] | null;
+};
+
+export function ProductsSection({
+  views,
   topLevel,
 }: {
-  products: readonly ProductSummary[] | null;
+  views: readonly ProductView[];
   topLevel?: Readonly<Record<string, CategoryRef>>;
 }) {
   return (
-    <Section id="new-arrivals" title="New arrivals">
-      {products === null ? (
-        <Unavailable what="New arrivals" />
-      ) : products.length === 0 ? (
-        <p className="text-muted-foreground">No products yet.</p>
-      ) : (
-        <ProductGrid
-          products={products}
-          label="New arrivals"
-          topLevel={topLevel}
-          wide
-        />
-      )}
+    <Section id="products">
+      <ProductShelf
+        title={<SectionHeading id="products">Products</SectionHeading>}
+        views={views.map(({ value, label, products }) => ({
+          value,
+          label,
+          content:
+            products === null ? (
+              <Unavailable what="Products" />
+            ) : products.length === 0 ? (
+              <p className="text-muted-foreground">No products yet.</p>
+            ) : (
+              <ProductGrid
+                products={products}
+                label={label}
+                topLevel={topLevel}
+                wide
+              />
+            ),
+        }))}
+      />
     </Section>
   );
 }
