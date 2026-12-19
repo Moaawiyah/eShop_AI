@@ -1,4 +1,4 @@
-// CW-07, AC-012, AC-013, AC-014, AC-029: simulated checkout in the browser.
+// CW-05, AC-012, AC-013, AC-014, AC-029: simulated checkout in the browser.
 import { addToCart, getCart, usd } from "../support/commerce";
 import {
   confirmedOrderNumber,

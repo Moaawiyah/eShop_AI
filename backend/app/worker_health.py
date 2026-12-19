@@ -5,8 +5,9 @@ job loop after each iteration and, for a long job, by the lease keep-alive) and 
 heartbeat (touched after each successful schedule tick). A hung or dead scheduler therefore turns
 the worker unhealthy even while jobs are processed, and a long job does not.
 
-This module imports only the standard library so `python -m app.worker_health` (the Compose
-healthcheck) starts in about 0.1 s; `python -m app.worker --healthcheck` calls the same `healthy`.
+This module imports only the standard library and one constant of `app.core`, so
+`python -m app.worker_health` (the Compose healthcheck) starts in about 0.1 s;
+`python -m app.worker --healthcheck` calls the same `healthy`.
 """
 
 from __future__ import annotations
@@ -16,8 +17,8 @@ import sys
 import time
 from pathlib import Path
 
-# Compose mounts a tmpfs at /tmp (the root file system is read-only); override on other systems.
-DEFAULT_HEARTBEAT_FILE = "/tmp/eshop-worker-heartbeat"  # noqa: S108
+from app.core.worker_heartbeat import DEFAULT_HEARTBEAT_FILE
+
 DEFAULT_MAX_AGE_SECONDS = 60.0
 SCHEDULER_SUFFIX = ".scheduler"
 
