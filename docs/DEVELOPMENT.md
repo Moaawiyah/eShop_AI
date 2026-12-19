@@ -38,7 +38,7 @@
 | npm | Bundled with Node.js | Frontend dependencies | Now |
 | Docker Desktop (Compose v2.24 or newer, needed for the optional `env_file`) | Recent | Compose stack, PostgreSQL for native work and integration tests; optional local Gitleaks | Now |
 | VS Code | Recent | Recommended editor (section 4) | Optional |
-| kind, kubectl, Helm | Recent | Local Kubernetes | M8 |
+| kind, Helm, `kubectl` | Pinned in `deployment/kubernetes/versions.env` (section 7.4); `kubectl` comes with Docker Desktop | Local Kubernetes | M8, optional |
 | Terraform | Pinned in `infrastructure/` | Infrastructure as code (offline checks only without approval) | M9 |
 
 Install commands (macOS; see each tool's site for Linux and WSL):
@@ -616,6 +616,51 @@ Notes:
 - Manual equivalent of `local`: copy `.env.example` to `.env`, set the four passwords, then
   `COMPOSE_PROFILES=mail docker compose up --build -d --wait` and `docker compose run --rm backend python -m app.seed demo`.
 
+### 7.4 Local Kubernetes cluster (SHOP-085)
+
+One kind cluster with one node ([ADR-0027](adr/0027-local-kubernetes-topology.md)). It runs beside the Compose
+stacks and never touches them. The Helm charts follow in SHOP-086, so today the cluster runs the **proofs** of
+Batch A, not yet a storefront to work with. Results: [cluster-batch-a-2026-12.md](evaluations/cluster-batch-a-2026-12.md).
+
+| Command | What it does |
+|---|---|
+| `scripts/cluster.sh tools [--install]` | Checks kind, Helm and `kubectl` against `deployment/kubernetes/versions.env`. `--install` downloads kind and Helm from their official releases into `~/.local/bin` after a checksum check |
+| `scripts/cluster.sh up` | Creates the cluster (about 30 s). If it exists, starts it when stopped and changes nothing else |
+| `scripts/cluster.sh images` | Builds both images for this computer from the checked-out commit, scans them, loads them and the pinned PostgreSQL and Redis images. Nothing is published |
+| `scripts/cluster.sh status` | Node, pods and memory in use |
+| `scripts/cluster.sh proofs` | Runs all Batch A checks in two throwaway namespaces and deletes them (about 2 minutes). `--keep` leaves them running, `--lifecycle` tests creating and deleting instead |
+| `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
+
+First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down` when you are done.
+
+- **Requirements:** Docker Desktop (Engine 28 or newer) with 8 GB and about 3 GB of free disk space. Other running
+  stacks use the same 8 GB. `kubectl` must be version 1.35 to 1.37; if Docker Desktop brings an older one, update it.
+- **Isolation:** the script uses its own `.cluster/<name>/kubeconfig` (git-ignored) and never reads or writes
+  `~/.kube`. It refuses names other than `eshop` or `eshop-<word>`, and it changes or deletes only a cluster
+  that was created from the same checkout. A second worktree needs its own `ESHOP_CLUSTER_NAME` and `ESHOP_CLUSTER_PORT`.
+  After an interrupted `up`, run `down`, then `up`. The storefront port (30080) and the Kubernetes API listen on `127.0.0.1` only.
+- **Images:** the tag is the commit, so commit changes in `backend/` and `frontend/` first. The ARM64 frontend image is
+  expected to show CVE-2026-124747; it may run here and must not be published. Any other finding stops the load. The official PostgreSQL and Redis images are
+  the versions Compose uses. They are scanned too, but their findings are only reported, because no gate covers them.
+- **Updating a version:** change it in `versions.env` with its checksum or digest, then `down`, `up`, `images`, `proofs`.
+
+**What `APP_ENV=development` changes.** The cluster uses plain HTTP on `127.0.0.1`, which staging and production refuse.
+Every other setting they enforce is configured in the cluster as well: `proofs` validates the same settings with
+`APP_ENV=staging` and checks that only the first two rows are refused. The other rows follow from them or from `APP_ENV`.
+
+| Point | In the cluster | Staging and production |
+|---|---|---|
+| Browser origins | `http://127.0.0.1:30080` | HTTPS only |
+| Session and MFA cookies | `HttpOnly`, `SameSite`, without `Secure` and without the `__Host-` name prefix | With both |
+| HSTS header | Not sent | Sent |
+| API documentation | `/api/v1/docs` and the OpenAPI file are served; that one page may load scripts from a CDN | Off |
+| Account commands (`app.manage`) | Run without an extra confirmation | Need a confirmation flag |
+| Demo data (`app.seed`) | Allowed | Allowed in staging, refused in production |
+| Local MCP server | Could be started by hand; it isn't part of the cluster | Refused |
+
+Unchanged: sign-in and permissions, required two-factor sign-in for staff, CSRF and `Origin` checks, rate limits, the
+trusted-proxy rule, log pseudonyms, and one Secret per component.
+
 ### 7.1 Planned Local Ports (Approved in SHOP-006)
 
 | Service | Port | Milestone |
@@ -629,6 +674,7 @@ Notes:
 | Prometheus | 9090 | M8 |
 | OpenTelemetry Collector (OTLP gRPC / HTTP) | 4317 / 4318 | M8 |
 | Argo CD UI (port-forward) | 8080 | M8 |
+| Storefront in the local Kubernetes cluster | 30080, bound to 127.0.0.1 | M8 (SHOP-085) |
 
 If a port is in use, override it in `.env`; never change the defaults in
 committed files for personal convenience.
@@ -971,7 +1017,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Seed demo data | `uv run python -m app.seed demo` (`backend/`; Compose: `docker compose run --rm backend python -m app.seed demo`) | **Available now** |
 | End-to-end tests | `npm test` in `tests/e2e/` against a running stack (section 10.4; ADR-0013) | **Available now** (storefront, account, cart, wishlist, simulated checkout, orders and the back office) |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
-| Local Kubernetes | `kind create cluster`, Helm and Argo CD steps defined in M8 | M8 |
+| Local Kubernetes | `scripts/cluster.sh up`, `images`, `proofs`, `down` (section 7.4) | **Available now** (proofs only; Helm and Argo CD later in M8) |
 
 ## 10. Testing, Linting and Type Checking
 

@@ -1,0 +1,25 @@
+# Local kind cluster (SHOP-085, ADR-0027). Created and deleted only by scripts/cluster.sh, which
+# fills in @NODE_IMAGE@ (pinned by digest in versions.env), @HOST_PORT@ and @STATE@ (.cluster/<name>).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  # The Kubernetes API is reachable from this computer only (random port).
+  apiServerAddress: 127.0.0.1
+  # Fixed ranges: the backend trusts X-Forwarded-For from the pod range, and only the frontend
+  # may reach it (NetworkPolicy).
+  podSubnet: 10.244.0.0/16
+  serviceSubnet: 10.96.0.0/16
+nodes:
+  - role: control-plane
+    image: "@NODE_IMAGE@"
+    extraMounts:
+      # Ownership: the script changes or deletes only a cluster that mounts the definition from its own folder.
+      - hostPath: "@STATE@/kind-cluster.yaml"
+        containerPath: /etc/eshop-ai-cluster.yaml
+        readOnly: true
+    extraPortMappings:
+      # The only way into the cluster from the browser: the frontend's NodePort, on localhost.
+      - containerPort: 30080
+        hostPort: @HOST_PORT@
+        listenAddress: 127.0.0.1
+        protocol: TCP
