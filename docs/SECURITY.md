@@ -6,14 +6,14 @@
 | Version | 0.1 — Draft |
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-004 |
-| Milestone | M0 — Project Initialization |
-| Last updated | 2026-11-25 |
+| Milestone | Written in M0; maintained through M7 |
+| Last updated | 2026-12-19 |
 | Related | [PRD](PRD.md) section 13 · [Architecture](ARCHITECTURE.md) section 12 · [ADR-0004](adr/0004-cookie-sessions-and-csrf.md) · [`.claude/rules/security.md`](../.claude/rules/security.md) |
 
-> **Implementation status:** no application code exists yet. Every
-> application control below is **Planned** and lists the task that
-> implements it. Only the repository controls in section 2 are
-> **Implemented**.
+> **Implementation status (2026-12-19, M7):** the application controls of M1
+> to M7 are implemented; each section and table row states its own status and
+> the task behind it. Controls for Kubernetes, AWS and the DevOps AI assistant
+> are **planned** (M8 and later).
 
 Normative rules live in `CLAUDE.md` section 11 and
 `.claude/rules/security.md`; requirements live in PRD section 13
@@ -95,7 +95,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-15 | Vulnerable container base image | TB-6 | Medium | Medium | Minimal pinned bases, Trivy | Implemented, SHOP-075, SHOP-079 |
 | T-16 | Over-privileged cloud credentials | TB-6 | Low | High | OIDC, least-privilege roles, no long-lived keys | Deferred, SHOP-094 |
 | T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Implemented (SHOP-041): database privileges and trigger, same-transaction writes |
-| T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented (SHOP-033); AI limits implemented (SHOP-054, SHOP-065, SHOP-067, SHOP-071): message length, tool-call cap (one counter per turn shared by the graph and the keyword fallback), provider-call timeout and turn deadline (4 times the call timeout), output tokens, assistant message rate (30 per session and 120 per client IP address per hour, 600 per minute globally), per-address hourly token budget, concurrent streams (2 per session, 4 per address) and Gatekeeper budgets, listed with defaults and bounds in ARCHITECTURE section 9.3 |
+| T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented per visitor, also for server-rendered searches (SHOP-033, SHOP-083); AI limits implemented (SHOP-054, SHOP-065, SHOP-067, SHOP-071): message length, tool-call cap (one counter per turn shared by the graph and the keyword fallback), provider-call timeout and turn deadline (4 times the call timeout), output tokens, assistant message rate (30 per session and 120 per client IP address per hour, 600 per minute globally), per-address hourly token budget, concurrent streams (2 per session, 4 per address) and Gatekeeper budgets, listed with defaults and bounds in ARCHITECTURE section 9.3 |
 | T-19 | Rate-limit evasion by spoofing `X-Forwarded-For` | TB-1, TB-2 | Medium | Medium | Trust the header only from configured proxies; rightmost untrusted entry; shared environments put an edge proxy in front of the frontend; per-account limits independent of the address | Resolved (SHOP-040): frontend trusted-proxy boundary (`TRUSTED_PROXY_ADDRESSES`) plus the backend side (SHOP-033, ADR-0014); list the edge proxy before any shared environment (M10) |
 | T-20 | Account lockout denial of service through failed sign-ins | TB-2 | Medium | Medium | Per-account limits are plain windows of failed attempts (5 per minute, 30 per hour; never escalate, so a lockout lasts at most an hour); back-off keyed on address and (address, account) only | Implemented (SHOP-033, ADR-0014); residual availability risk accepted temporarily by the project owner (2026-12-11, M3 acceptance); brute-force protection must not be weakened |
 
@@ -147,7 +147,7 @@ Active only with `FEATURE_NOTIFICATIONS=true`; with the flag off the request end
 | Token leakage by URL | The link carries the token in the URL fragment (`/reset-password#token=...`), which browsers never send to servers or in `Referer`; the page removes it from the address bar at once. |
 | Guessing and flooding | Request: per account address (5 per hour) and per client IP (20 per hour); confirmation: per client IP with progressive back-off. All fail closed on a Redis outage. CSRF token and `Origin` check apply as for every unsafe request. |
 | Weak new password | The ordinary policy (12 to 128 characters, common-password list, Argon2id) applies; a rejected password does not consume the token. |
-| Hijacked sessions | **Synchronous guarantee (SHOP-057 closeout):** the commit of the new hash increments `users.credential_version` in the same transaction, every session stores the version it was issued with (taken from the user row its password was verified against, also for MFA-pending sign-ins), and every authenticated request compares it with the database (one indexed read of one column on the request's own database session) and deletes a session whose version differs. Sessions created before the reset, and sessions created with the old password in the window before the commit, are therefore rejected on their next request after the commit, even when Redis is down, the post-commit revocation failed or the durable job has not run. The same applies to the authenticated password change. Layered on that, a successful reset revokes every session of the user (generation bump) BEFORE the new hash is committed: if the session store is down the request fails with the central 503, the token is not consumed and the password is unchanged. The same transaction enqueues an idempotent `auth.revoke_user_sessions` job (retried by the job runner until it succeeds), so a session created with the old password in the window before the commit cannot survive; a best-effort second revocation follows the commit. An in-app and an email notice are queued. |
+| Hijacked sessions | **Synchronous guarantee (SHOP-057 closeout):** the commit of the new hash increments `users.credential_version` in the same transaction, every session stores the version it was issued with (taken from the user row its password was verified against, also for MFA-pending sign-ins), and every authenticated request compares it with the database (one indexed read of one column on the request's own database session) and deletes a session whose version differs. Sessions created before the reset, and sessions created with the old password in the window before the commit, are therefore rejected on their next request after the commit, even when Redis is down, the post-commit revocation failed or the durable job has not run. The same applies to the authenticated password change and to disabling an account; a disabled or missing account matches no session at all. If PostgreSQL cannot answer, the request fails with 503: access is never granted from the Redis session alone. Layered on that, a successful reset revokes every session of the user (generation bump) BEFORE the new hash is committed: if the session store is down the request fails with the central 503, the token is not consumed and the password is unchanged. The same transaction enqueues an idempotent `auth.revoke_user_sessions` job (retried by the job runner until it succeeds), so a session created with the old password in the window before the commit cannot survive; a best-effort second revocation follows the commit. An in-app and an email notice are queued. |
 | Back-office accounts | Not eligible: they are protected by role grants and TOTP MFA, and an email-only reset (mailbox access) would bypass that. No token is created, and a token for an account that later gained a role is refused. Administrators set staff credentials through the management command. MFA enrollment is never touched by a reset. |
 | Real email leaving the system | The only email adapter is SMTP to the local mail catcher; the host setting must be loopback, a private address or a Compose service name (link-local, 169.254.0.0/16 and fe80::/10, and cloud metadata addresses are refused), and there is no credential or TLS setting. Email is off while `MAIL_CATCHER_HOST` is empty. Unit and integration tests run with an in-memory sender and the no-network fixture. |
 | Header and HTML injection | Templates are plain text with literal value insertion; control characters are stripped from values; the SMTP adapter rejects CR, LF and NUL in addresses and subjects. |
@@ -165,7 +165,7 @@ Known limitation: email delivery is at least once. A message is never sent again
 | Cookie attributes | `HttpOnly`; `Secure` outside local HTTP development; `SameSite=Lax`; `Path=/`; `__Host-` prefix in TLS environments; no `Domain` attribute. Implemented: `SESSION_COOKIE_SECURE` (required `true` in staging and production, which enables the `__Host-eshop_session` name) and `SESSION_COOKIE_SAMESITE` (`lax` or `strict`). |
 | Rotation | New session ID on sign-in and password change; the previous record is deleted. Sign-out deletes the record and clears the cookie (FR-AUTH-004). |
 | Timeouts | Configurable idle and absolute timeouts, enforced both by the Redis TTL and in code against an injectable clock; `last_seen_at` is refreshed at most once per minute (`SESSION_IDLE_TIMEOUT_MINUTES`, `SESSION_ABSOLUTE_TIMEOUT_HOURS`) (FR-AUTH-005). **Approved initial defaults (SHOP-006):** customers 30 minutes idle / 7 days maximum lifetime; back-office (staff) sessions 15 minutes idle / 8 hours maximum lifetime (`ADMIN_SESSION_IDLE_TIMEOUT_MINUTES`, `ADMIN_SESSION_ABSOLUTE_TIMEOUT_HOURS`, implemented in SHOP-040). |
-| Revocation | Sign-out deletes the server-side session; password change (and reset) increments `users.credential_version`, which invalidates every older session at its next request regardless of Redis (synchronous; section 5.2), revokes all sessions of the user (`eshop:user-sessions:<id>`) and issues a fresh one (implemented); a role grant or revoke revokes all sessions of the user (implemented, SHOP-040); disabling a customer account does the same (implemented, SHOP-044). Users list and revoke their own sessions (implemented, SHOP-048, FR-AUTH-011): see below. |
+| Revocation | Sign-out deletes the server-side session; password change (and reset) increments `users.credential_version`, which invalidates every older session at its next request regardless of Redis (synchronous; section 5.2), revokes all sessions of the user (`eshop:user-sessions:<id>`) and issues a fresh one (implemented); a role grant or revoke revokes all sessions of the user (implemented, SHOP-040); disabling an account increments `users.credential_version` in the same transaction as `is_active = false` (and enabling increments it again), so its sessions are refused at their next request and stay invalid after the account is enabled again, whatever Redis does; deleting them from Redis is cleanup (implemented, SHOP-044, SHOP-083; section 7.4). Users list and revoke their own sessions (implemented, SHOP-048, FR-AUTH-011): see below. |
 | Session management (SHOP-048) | `GET /api/v1/auth/sessions` lists the caller's live sessions (customers and staff, own sessions only): an opaque random `id` stored in the session record (never the cookie token and never the Redis key hash), `created_at`, `last_seen_at`, a coarse `device` label (browser and OS family parsed from the User-Agent by a dependency-free parser; the raw header is not stored) and `current`. **IP addresses are deliberately not stored or shown** (personal data, little value for a demo-scale product). Stale members of `eshop:user-sessions:<id>` are pruned while listing. `DELETE /sessions/{id}` and `POST /sessions/revoke-others` need CSRF and are rate limited per user (`RATE_LIMIT_SESSION_WRITE_PER_MINUTE`, default 30); lookups are scoped to the caller's own set, so another user's ID and an unknown ID are both `404 session_not_found`. Deleting a record revokes it immediately: every protected route (customer and admin) loads the record from Redis on each request. Revoking the current session behaves like sign-out. Security events `session_revoked` and `sessions_revoked_others` carry only the user ID and counts; staff revocations also write a `session.revoke` audit entry (explicitly in the endpoint: it is not an admin route, so the admin audit-registry guard does not apply). Customers use the Sessions section of `/account`; staff, who cannot use customer pages, use `/admin/account` ("My account"). |
 | CSRF | Synchronizer token bound to the session, returned by `GET /api/v1/auth/csrf`, sent in the `X-CSRF-Token` header on every unsafe method, compared in constant time. The `Origin` header (or the `Referer`'s origin when `Origin` is absent) must match an allowed origin; a request with neither header still needs the token. Failures return 403 (`csrf_failed`, `origin_not_allowed`) and `csrf_failed` is logged as a security event (never the token). Enforced by a dependency on the whole `/api/v1` router (`backend/app/modules/auth/csrf.py`); sign-in and registration are protected too (login CSRF), so clients call `GET /auth/csrf` first. The token rotates with the session. Health endpoints are exempt; safe methods never touch the session store. |
 | Same-origin API | The browser calls `/api/v1` on the frontend origin ([ARCHITECTURE section 6.5](ARCHITECTURE.md#65-api-client-and-same-origin-access)). CORS allows only configured origins (NFR-SEC-009). |
@@ -233,13 +233,13 @@ fine-grained roles Catalog Manager, Order Manager and DevOps Operator (SHOP-049)
 | `orders.write` | Administrator, Order Manager | `POST /admin/orders/{order_number}/transitions` |
 | `customers.read` | Administrator, Order Manager (masked list and detail) | `GET /admin/customers`, `GET /admin/customers/{user_id}` |
 | `customers.write` | Administrator | `POST /admin/customers/{user_id}/disable` and `/enable` (a back-office target also needs `roles.manage`) |
-| `imports.read` | Administrator, Catalog Manager, DevOps Operator (read-only, SHOP-082) | `GET /admin/imports`, `/imports/{id}`, `/imports/{id}/errors`, `/imports/{id}/errors.csv` (SHOP-055), `/imports/{id}/duplicates` (SHOP-061), `GET /admin/price-history` (SHOP-056; old and new price in cents, source, simulated flag) |
+| `imports.read` | Administrator, Catalog Manager, DevOps Operator (read-only, SHOP-082) | `GET /admin/imports`, `/imports/{id}`, `/imports/{id}/errors`, `/imports/{id}/errors.csv` (SHOP-055), `/imports/{id}/duplicates` (SHOP-061), `GET /admin/price-history` (SHOP-056; old and new price in cents, source, simulated flag; the stored actor of a back-office change is not returned, the audit log is the evidence) |
 | `imports.write` | Administrator, Catalog Manager | `POST /admin/imports/dry-runs`, `POST /admin/imports`, `POST /admin/imports/{id}/retry`, `POST /admin/imports/{id}/retry-records` and `POST /admin/imports/{id}/duplicates/{candidate_id}/decision` (SHOP-061); audited as `import.requested`, `import.confirmed`, `import.retried`, `import.records_retried`, `import.duplicate_decided`, one entry each (a replay records none) |
 | `jobs.read` | Administrator, DevOps Operator (PRD section 5: DevOps reads job state) | `GET /admin/jobs`, `/jobs/dead-letter`, `/jobs/{id}` (SHOP-056): payloads, results and errors are shown redacted (secret-looking keys replaced, errors scrubbed again on output) |
 | `jobs.write` | Administrator | `POST /admin/jobs/{id}/retry`, `POST /admin/jobs/{id}/discard`; audited as `job.retry` and `job.discard`, one entry each (a replay or refusal records none); retrying an import job records `import.retried` instead (it creates the linked import record) |
 | `imports.read` / `imports.write` (price sync, SHOP-059) | read: Administrator, Catalog Manager, DevOps Operator; write: Administrator, Catalog Manager | `GET /admin/price-sync/runs`, `/approvals`; `POST /admin/price-sync/runs`, `/approvals/{id}/approve`, `/approvals/{id}/reject`; audited as `price_sync.requested`, `price_change.approved`, `price_change.rejected`, one entry each (a repeated decision or a repeated request in the same window records none) |
 | `dashboard.read` | Administrator, Order Manager | `GET /admin/dashboard`, `GET /admin/analytics` (read-only, not audited) |
-| `ops.read`, `ops.ai` | DevOps Operator | none yet: reserved for M7 (operational dashboards) and M8 (DevOps AI) |
+| `ops.read`, `ops.ai` | DevOps Operator | none yet: reserved for operational dashboards (M8) and the DevOps AI assistant (M11) |
 
 All routes are under `/api/v1/admin`. State-changing routes need the CSRF token
 and an allowed `Origin`. Customers receive 403 on every admin route (AC-019,
@@ -262,7 +262,7 @@ deleted; no hard-delete endpoint exists.
 | Administrator | all (`roles.manage`, `audit.read`, `customers.write` and everything below) | Full back office |
 | Catalog Manager | `catalog.read/write`, `inventory.read/write`, `imports.read/write`, `audit.read_own` | Products, categories, stock, product imports. Price tools arrive in M5 |
 | Order Manager | `orders.read/write`, `customers.read`, `catalog.read`, `inventory.read`, `dashboard.read`, `audit.read_own` | Order processing and support; no catalog or stock changes, cannot disable accounts |
-| DevOps Operator | `ops.read`, `ops.ai`, `jobs.read`, `imports.read` | Read-only job history, dead-letter queue (SHOP-056) and import history, row errors and price-sync views (SHOP-082); no write of any kind; operational dashboards and the DevOps AI (M8) are reserved, no route uses `ops.*` yet |
+| DevOps Operator | `ops.read`, `ops.ai`, `jobs.read`, `imports.read` | Read-only job history, dead-letter queue (SHOP-056) and import history, row errors and price-sync views (SHOP-082); no write of any kind; operational dashboards (M8) and the DevOps AI (M11) are reserved, no route uses `ops.*` yet |
 
 A user may hold several roles and gets the union. The administrator-only rules
 (role grants and revokes, `/admin/users`, disabling any account, the full audit
@@ -271,14 +271,14 @@ checks every admin route for anonymous, customer and each role against a
 hand-written copy of this table as well as the permissions derived from
 `ROLE_PERMISSIONS`, and `tests/unit/test_role_permissions.py` pins the table.
 
-**Decision: DevOps Operator gets no audit access until M7.** The PRD lists read
+**Decision: DevOps Operator has no audit access.** The PRD lists read
 access to audit logs for DevOps, but audit entries carry customer personal data
 (actor and target labels with customer emails, customer disable and enable
 records, role changes) and the PRD forbids giving a DevOps Operator customer
 information automatically. Redaction in the audit read path would be new
-untested surface; withholding the permission is the safer option. M7 may add a
-redacted operational audit view (for example `audit.read_ops`) through its own
-task and review. Until then DevOps holds no customer, order, catalog-write,
+untested surface; withholding the permission is the safer option. M7 did not add
+one. A redacted operational audit view (for example `audit.read_ops`) needs its
+own task and review. Until then DevOps holds no customer, order, catalog-write,
 role, dashboard-revenue or audit permission.
 
 **Decision: `dashboard.read` for the Administrator and the Order Manager only.**
@@ -402,9 +402,14 @@ command writes an audit entry with the actor `system:cli`. Both refuse
   code and country; street lines and recipient names are never returned. Responses are
   `Cache-Control: no-store`. Emails are not written to logs or audit entries (the audit target is
   the user ID).
-- **Disable / enable (`customers.write`):** disabling sets `is_active = false` and revokes every
-  session of the user (generation counter) after the commit; authorization and sign-in also
-  re-read `is_active`, so a disabled account is refused even before revocation completes. A
+- **Disable / enable (`customers.write`):** disabling sets `is_active = false` and increments
+  `credential_version` in one transaction. That commit is authoritative: every request of a signed-in
+  user, customer or staff, re-reads both (one indexed read), so the account is refused at its next
+  request. Deleting its Redis sessions follows the commit; if Redis is down, the disabling still
+  succeeds after at most 3 seconds, a `sessions_revoke_deferred` security event is logged, and the left-over sessions are
+  rejected and deleted when used, also after Redis recovers or the account is enabled again. A request
+  that had passed the check before the commit may still finish. If Redis is already down, the
+  administrator's own request gets 503 and nothing changes. A
   disabled user's sign-in fails with the same generic `invalid_credentials` response as a wrong
   password or an unknown email. Enabling restores sign-in. You cannot disable yourself
   (`cannot_disable_self`, 409), and the last active administrator cannot be disabled
@@ -555,7 +560,7 @@ The design choices are recorded in [ADR-0014](adr/0014-redis-rate-limiter.md).
 |---|---|
 | Sign-in | 5 failed attempts per minute and 30 per hour per account identifier (plain windows, never escalate); 5 per minute per client IP address and per (client IP, account) pair, both with progressive back-off. Successful sign-ins do not count |
 | Registration | 10 requests per hour per client IP address |
-| Search | 60 requests per minute per client IP address |
+| Search | 60 requests per minute per client network: one IPv4 address or one IPv6 /64 |
 | Public media (`/api/v1/media`) | 600 requests per minute per client IP address (`RATE_LIMIT_MEDIA_PER_MINUTE`, fails open like search); files are streamed in chunks, never loaded whole |
 | Assistant | 30 messages per session per hour (NFR-AI-014), 120 per client IP address per hour (`RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR`) and 600 per minute globally (`RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE`, charged only by requests the narrower rules allowed) |
 | Real-provider AI tokens | Daily budget 0 by default: no real-provider token use until the owner explicitly configures a budget (NFR-AI-015, UD-06) |
@@ -587,11 +592,22 @@ Implementation notes (SHOP-033):
   `RATE_LIMIT_BACKOFF_MAX_SECONDS` (default 900 s); locked attempts are not counted.
   Password changes have their own rule per user, with progressive back-off: only the
   session holder can trigger it, so it cannot lock out anybody else.
-- Search: `GET /api/v1/search` and `GET /api/v1/products` with `q`, per client IP.
+- Search: `GET /api/v1/search` and `GET /api/v1/products` with `q`, per client network. Pages that
+  search while rendering on the frontend server (`/search`, and `/c/[slug]` with `q`) forward the
+  visitor's resolved address (`serverApiForVisitor`), so each visitor has a separate quota; cached
+  catalog reads send no address and are not limited. A visitor over the limit sees a page with the
+  remaining wait; its HTTP status is 200 because the page is streamed. If the address is missing or
+  ambiguous it is not forwarded, and the request counts against the frontend server's own address.
 - Client address: Uvicorn applies `X-Forwarded-For` only when the direct peer is in
   `FORWARDED_ALLOW_IPS` (default loopback; Compose: the frontend container's fixed
   address) and takes the rightmost entry that is not a trusted proxy. `*` is refused.
-  Clients behind one NAT share the per-address limits.
+  Clients behind one NAT share the per-address limits, search included: an address is the finest
+  identity the server can trust for an anonymous visitor. Search and the assistant count an IPv6 /64
+  as one client (`app/platform/client_network.py`), because one host can use every address in it; the
+  authentication limits still count single IPv6 addresses. Sign-in also has a limit per account, but
+  registration and the reset confirmation have only the address limit, so a host that rotates IPv6
+  addresses can exceed them. **Open gap (low, local only): group these by `client_network` before any
+  shared environment.**
 - **X-Forwarded-For spoofing (T-19), resolved (SHOP-040).** Next.js fills `x-forwarded-for`
   from the socket only when the header is absent, and a route handler cannot see the socket.
   The frontend server therefore preloads `frontend/server/trusted-proxy.cjs` (container
@@ -766,7 +782,7 @@ Numbering follows the M6 acceptance report; SHOP-082 (M7 Batch A) changed R4 to 
 | R8 | Names and addresses typed freely by the shopper were not redacted | **Reduced, not closed (SHOP-082):** heuristic masks plus `AI_PRIVACY_STRICT` (required before a real provider). Names without a cue phrase and unusual formats pass (see 11.2); the real provider stays disabled |
 | R9 | Imported product text is sanitized but its instruction meaning is not removed | Accepted; no tool authority, delimiting and grounding |
 | R10 | The external MCP server used the application database role (read-only transactions) | **Closed (PR #126):** dedicated SELECT-only role (section 7.7) |
-| R11 | About 40 new transitive packages in the production image; pip-audit report-only until M7 | Gate pip-audit in M7 |
+| R11 | About 40 new transitive packages in the production image | **Closed (SHOP-079):** pip-audit blocks on any known vulnerability |
 | R12 | Real-provider behaviour is untested (mock transport only) | Disabled by default; a budget-capped evaluation after approval (SHOP-074) |
 
 Other limits:

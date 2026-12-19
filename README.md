@@ -9,11 +9,14 @@ observability, AWS and agentic AI. It runs **locally** in Docker with one comman
 > adapter is disabled and gated; no paid API is used), and the project is **local only**: it is not deployed
 > to AWS or any cloud and is not production-ready for real commerce.
 
-> **Status (2026-12-18): M7 (Docker, integration testing, security scanning, mature CI/CD, MVP release) is
+> **Status (2026-12-19): M7 (Docker, integration testing, security scanning, mature CI/CD, MVP release) is
 > conditionally accepted by the owner.** SHOP-075 to SHOP-083 and SHOP-123 are done; `v0.1.0-portfolio` and
 > `v0.2.0` "MVP" are published ([release notes](docs/releases/), amd64 images on GHCR:
 > `ghcr.io/moaawiyah/eshop-ai-backend` and `ghcr.io/moaawiyah/eshop-ai-frontend`; arm64 publishing is deferred
-> until Alpine ships the aarch64 busybox fix for CVE-2026-124747). M8 has not started. M6 was accepted on 2026-12-17 (mock provider). M5 was conditionally
+> until Alpine ships the aarch64 busybox fix for CVE-2026-124747). The M0–M7 audit of
+> 2026-12-19 found three defects (price history of admin edits, shared search quota, disabled accounts during a
+> Redis outage); the fixes are proposed as [v0.2.1](docs/releases/v0.2.1.md) and wait for the owner's final M7
+> acceptance. M8 has not started. M6 was accepted on 2026-12-17 (mock provider). M5 was conditionally
 > accepted on 2026-12-16 (AC-026, now measured, was deferred to SHOP-081). Deferred: SHOP-009, SHOP-060,
 > SHOP-072, SHOP-074 (needs paid API approval) and SHOP-125. **Planned, not built:** Kubernetes, Helm, Argo CD,
 > the observability stack, AWS staging and the DevOps AI assistant (M8 and later).
