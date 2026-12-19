@@ -1,0 +1,177 @@
+"""Local cluster files (SHOP-085): pins, isolation and the refusals of scripts/cluster.sh.
+
+No cluster and no Docker needed: `docker`, `kind`, `helm` and `kubectl` are replaced by stubs that log
+their calls. The behaviour inside a real cluster is proven by `scripts/cluster.sh proofs`.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "scripts" / "cluster.sh"
+K8S = REPO / "deployment" / "kubernetes"
+PROOFS = K8S / "proofs"
+PLATFORMS = ("darwin_arm64", "linux_amd64", "linux_arm64")
+STUB = """#!/usr/bin/env bash
+echo "{name} $*" >> "$STUB_LOG"
+case "{name} $*" in
+  "docker ps"*) printf '%s' "${{STUB_CLUSTER:-}}" ;;
+  "docker info --format"*) echo "${{STUB_MEMORY:-8319705088}}" ;;
+  "docker inspect"*) echo true ;;
+  "kind version"*) echo "kind ${{STUB_KIND:-v0.33.0}} go1.26.7 darwin/arm64" ;;
+  "helm version"*) printf 'v4.3.3' ;;
+  "kubectl version"*) echo '{{"clientVersion": {{"gitVersion": "'"${{STUB_KUBECTL:-v1.36.1}}"'"}}}}' ;;
+  "docker cp"*) [ -z "${{STUB_MARK:-}}" ] || {{ printf '%s' "$STUB_MARK" >"$HOME/mark"; tar -cf - -C "$HOME" mark; }} ;;
+esac
+"""
+
+
+def versions() -> dict[str, str]:
+    lines = (K8S / "versions.env").read_text(encoding="utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if line and not line.startswith("#"))
+
+
+def documents() -> list[tuple[str, str]]:
+    """Every object of the proof manifests as (file name, text)."""
+    return [(path.name, text) for path in sorted(PROOFS.glob("*.yaml"))
+            for text in re.split(r"^---$", path.read_text(encoding="utf-8"), flags=re.M)]  # fmt: skip
+
+
+class PinTests(unittest.TestCase):
+    def test_tools_have_a_checksum_per_platform_and_images_a_digest(self) -> None:
+        pins = versions()
+        for tool in ("KIND", "HELM"):
+            self.assertRegex(pins[f"{tool}_VERSION"], r"^v\d+\.\d+\.\d+$")
+            for platform in PLATFORMS:
+                self.assertRegex(pins[f"{tool}_SHA256_{platform}"], r"^[0-9a-f]{64}$")
+        for image in ("NODE_IMAGE", "POSTGRES_IMAGE", "REDIS_IMAGE"):
+            self.assertRegex(pins[image], r"^[a-z/]+:[\w.-]+@sha256:[0-9a-f]{64}$")
+        self.assertIn(f":{pins['KUBERNETES_VERSION']}@", pins["NODE_IMAGE"])
+
+    def test_data_images_have_the_versions_of_compose(self) -> None:
+        compose = (REPO / "compose.yaml").read_text(encoding="utf-8")
+        manifests = (PROOFS / "data.yaml").read_text(encoding="utf-8")
+        for key in ("POSTGRES_IMAGE", "REDIS_IMAGE"):
+            tag = versions()[key].split("@")[0]
+            self.assertIn(f"image: {tag}\n", compose)
+            self.assertIn(f"image: eshop-local/{tag}\n", manifests)
+
+
+class ManifestTests(unittest.TestCase):
+    def test_cluster_is_reachable_from_this_computer_only(self) -> None:
+        text = (K8S / "kind-cluster.yaml").read_text(encoding="utf-8")
+        self.assertIn("apiServerAddress: 127.0.0.1", text)
+        self.assertEqual(text.count("containerPort:"), 1)
+        self.assertEqual(text.count("listenAddress: 127.0.0.1"), 1)
+        self.assertEqual(text.count("role:"), 1)
+        pod_range = re.search(r"podSubnet: (\S+)", text)
+        assert pod_range
+        self.assertIn(f"FORWARDED_ALLOW_IPS, value: {pod_range[1]}}}", (PROOFS / "app.yaml").read_text(encoding="utf-8"))
+
+    def test_every_pod_is_locked_down(self) -> None:
+        pods = [(name, text) for name, text in documents() if "containers:" in text]
+        self.assertEqual(len(pods), 11)
+        for name, text in pods:
+            for line in ("enableServiceLinks: false", "automountServiceAccountToken: false", "runAsNonRoot: true",
+                         "seccompProfile: {type: RuntimeDefault}", "allowPrivilegeEscalation: false",
+                         "readOnlyRootFilesystem: true", "capabilities: {drop: [ALL]}",
+                         "imagePullPolicy: Never"):  # fmt: skip
+                self.assertEqual(text.count(line), 1, f"{name}: {line}")
+            self.assertRegex(text, r"limits: \{.*memory: \d+Mi\}", name)
+            self.assertNotIn(":latest", text)
+            self.assertNotRegex(text, r"hostNetwork|hostPath|hostPort|privileged: true")
+
+    def test_secrets_are_never_in_a_manifest_and_the_frontend_gets_none(self) -> None:
+        for name, text in documents():
+            self.assertNotRegex(text, r"kind: Secret\b", name)
+            self.assertNotRegex(text, r"(?i)(password|_key|salt)\w*(:|, value:)", name)
+        frontend = [text for _, text in documents() if "name: frontend" in text and "containers:" in text]
+        self.assertEqual(len(frontend), 1)
+        self.assertNotRegex(frontend[0], r"secretRef|configMapRef|secretKeyRef")
+
+    def test_only_the_migration_job_gets_the_migration_secret(self) -> None:
+        users = [text for _, text in documents() if "migrate-secrets" in text and "containers:" in text]
+        self.assertEqual(len(users), 1)
+        self.assertIn("kind: Job", users[0])
+
+    def test_policies_start_with_deny_and_only_the_frontend_is_open_to_the_host(self) -> None:
+        policies = [text for name, text in documents() if name == "network-policies.yaml"]
+        self.assertIn("podSelector: {}\n  policyTypes: [Ingress, Egress]\n", policies[0])
+        self.assertNotRegex(policies[0], r"(?m)^  (ingress|egress):")
+        open_to_host = [text for text in policies if "ipBlock" in text]
+        self.assertEqual(len(open_to_host), 1)
+        self.assertIn("metadata: {name: frontend,", open_to_host[0])
+        self.assertIn("except: [10.244.0.0/16]", open_to_host[0])
+
+
+class ScriptTests(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        self.log = self.home / "calls.log"
+        self.log.touch()
+        for name in ("docker", "kind", "helm", "kubectl"):
+            stub = self.home / name
+            stub.write_text(STUB.format(name=name), encoding="utf-8")
+            stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+
+    def run_script(self, *args: str, **env: str) -> tuple[int, str]:
+        # A name no real cluster uses, so that a file in .cluster/ can never belong to the developer.
+        base = {"PATH": f"{self.home}:{os.environ['PATH']}", "HOME": str(self.home), "STUB_LOG": str(self.log),
+                "ESHOP_CLUSTER_NAME": "eshop-unittest", "ESHOP_CLUSTER_PORT": "39999"}  # fmt: skip
+        run = subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, check=False,
+                             stdin=subprocess.DEVNULL, env=base | env)  # fmt: skip
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(REPO / ".cluster" / "eshop-unittest")], check=False)
+        return run.returncode, run.stdout + run.stderr
+
+    def deletions(self) -> list[str]:
+        lines = self.log.read_text(encoding="utf-8").splitlines()
+        return [line for line in lines if re.search(r"delete| rm |create cluster", line)]
+
+    def test_help_and_unknown_input(self) -> None:
+        self.assertEqual(self.run_script("--help")[0], 0)
+        for args in ((), ("nonsense",), ("up", "--force"), ("down", "everything")):
+            self.assertNotEqual(self.run_script(*args)[0], 0, args)
+        self.assertEqual(self.deletions(), [])
+
+    def test_foreign_cluster_names_and_ports_are_refused(self) -> None:
+        for name in ("kind", "production", "eshop;ls", "../eshop"):
+            code, output = self.run_script("down", "--yes", ESHOP_CLUSTER_NAME=name)
+            self.assertEqual((code, "refused" in output), (1, True), name)
+        self.assertEqual(self.run_script("up", ESHOP_CLUSTER_PORT="80")[0], 1)
+        self.assertEqual(self.log.read_text(encoding="utf-8"), "")
+
+    def test_wrong_tool_versions_stop_before_anything_is_created(self) -> None:
+        for env in ({"STUB_KIND": "v0.32.0"}, {"STUB_KUBECTL": "v1.34.0"}, {"STUB_KUBECTL": "v1.38.0"}):
+            self.assertEqual(self.run_script("up", **env)[0], 1, env)
+        self.assertEqual(self.run_script("up", STUB_MEMORY="4294967296")[0], 1)
+        self.assertEqual(self.deletions(), [])
+
+    def test_a_cluster_of_someone_else_or_another_definition_is_left_alone(self) -> None:
+        for mark, expected in (("", "not created by this script"), ("0" * 64, "another definition")):
+            code, output = self.run_script("up", STUB_CLUSTER="abc\n", STUB_MARK=mark)
+            self.assertEqual((code, expected in output), (1, True), output)
+        self.assertEqual(self.deletions(), [])
+
+    def test_down_asks_first_and_deletes_only_its_own_cluster(self) -> None:
+        self.assertEqual(self.run_script("down")[0], 0)  # nothing there
+        code, output = self.run_script("down", STUB_CLUSTER="abc\n", STUB_MARK="0" * 64)
+        self.assertEqual((code, "--yes" in output), (1, True))
+        code, output = self.run_script("down", "--yes", STUB_CLUSTER="abc\n")
+        self.assertEqual((code, "not created by this script" in output), (1, True))
+        self.assertEqual(self.deletions(), [])
+        code, output = self.run_script("down", "--yes", STUB_CLUSTER="abc\n", STUB_MARK="0" * 64)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(len([line for line in self.deletions() if "kind delete cluster --name eshop-unittest " in line]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

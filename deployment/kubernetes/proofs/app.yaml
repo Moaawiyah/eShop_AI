@@ -1,0 +1,233 @@
+# The application from the locally built images (SHOP-085). The proof runner replaces @IMAGE_TAG@ with the
+# commit and creates the Secrets at run time. Batch B replaces these manifests with the `eshop-app` chart.
+#
+# Every setting that staging and production enforce is on here too (MFA for staff, sealing keys, log
+# pseudonyms, rate limits, trusted proxy). What APP_ENV=development changes: docs/DEVELOPMENT.md 7.4.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: app-config, namespace: eshop-proofs}
+data:
+  APP_ENV: development
+  APP_DEBUG: "false"
+  BACKEND_HOST: 0.0.0.0
+  BACKEND_PORT: "8000"
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: eshop
+  POSTGRES_USER: eshop_app
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_USER: eshop_app
+  STORAGE_ADAPTER: local
+  STORAGE_LOCAL_ROOT: /var/media
+  LANGSMITH_TRACING: "false"
+  LANGCHAIN_TRACING_V2: "false"
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: migrate, namespace: eshop-proofs}
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 180
+  template:
+    metadata: {labels: {app.kubernetes.io/component: migrate}}
+    spec:
+      restartPolicy: Never
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: migrate
+          image: eshop-ai-backend:@IMAGE_TAG@
+          imagePullPolicy: Never
+          command: [alembic, upgrade, head]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: APP_ENV, value: development}
+            - {name: POSTGRES_HOST, value: postgres}
+            - {name: POSTGRES_PORT, value: "5432"}
+            - {name: POSTGRES_DB, value: eshop}
+            - {name: POSTGRES_MIGRATION_USER, value: eshop_migrator}
+          # The only workload with the migration role.
+          envFrom: [{secretRef: {name: migrate-secrets}}]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 384Mi}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {sizeLimit: 64Mi}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: backend, namespace: eshop-proofs}
+spec:
+  selector: {app.kubernetes.io/component: backend}
+  ports: [{port: 8000, targetPort: 8000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: backend, namespace: eshop-proofs}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/component: backend}}
+  template:
+    metadata: {labels: {app.kubernetes.io/component: backend}}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: backend
+          image: eshop-ai-backend:@IMAGE_TAG@
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          envFrom:
+            - {configMapRef: {name: app-config}}
+            - {secretRef: {name: backend-secrets}}
+          env:
+            # Frontend pods have no fixed address, so the pod range is trusted. Safe only because the
+            # NetworkPolicy lets nothing but the frontend reach this port.
+            - {name: FORWARDED_ALLOW_IPS, value: 10.244.0.0/16}
+            - {name: ALLOWED_ORIGINS, value: "@ORIGIN@"}
+            - {name: APP_PUBLIC_URL, value: "@ORIGIN@"}
+            - {name: ADMIN_MFA_REQUIRED, value: "true"}
+            - {name: FEATURE_AI_ASSISTANT, value: "true"}
+            - {name: LLM_PROVIDER, value: mock}
+          ports: [{containerPort: 8000}]
+          # Keeps serving while the Service moves to the new pod; without it an update answers some requests with 502.
+          lifecycle: {preStop: {sleep: {seconds: 5}}}
+          startupProbe: {httpGet: {path: /health/live, port: 8000}, periodSeconds: 2, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: /health/ready, port: 8000}, periodSeconds: 5, timeoutSeconds: 3}
+          livenessProbe: {httpGet: {path: /health/live, port: 8000}, periodSeconds: 10, timeoutSeconds: 3}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: media, mountPath: /var/media, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+        - {name: media, emptyDir: {sizeLimit: 64Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: worker, namespace: eshop-proofs}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app.kubernetes.io/component: worker}}
+  template:
+    metadata: {labels: {app.kubernetes.io/component: worker}}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: worker
+          image: eshop-ai-backend:@IMAGE_TAG@
+          imagePullPolicy: Never
+          command: [python, -m, app.worker]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          envFrom:
+            - {configMapRef: {name: app-config}}
+            - {secretRef: {name: worker-secrets}}
+          readinessProbe: {exec: {command: [python, -m, app.worker_health]}, periodSeconds: 15, timeoutSeconds: 10}
+          livenessProbe:
+            exec: {command: [python, -m, app.worker_health]}
+            initialDelaySeconds: 20
+            periodSeconds: 15
+            timeoutSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 448Mi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: media, mountPath: /var/media}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+        - {name: media, emptyDir: {sizeLimit: 64Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: frontend, namespace: eshop-proofs}
+spec:
+  type: NodePort
+  # Keeps the caller's address, so the policy can tell the browser from a pod.
+  externalTrafficPolicy: Local
+  selector: {app.kubernetes.io/component: frontend}
+  ports: [{port: 3000, targetPort: 3000, nodePort: 30080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: frontend, namespace: eshop-proofs}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/component: frontend}}
+  template:
+    metadata: {labels: {app.kubernetes.io/component: frontend}}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: frontend
+          image: eshop-ai-frontend:@IMAGE_TAG@
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          # No Secret and no backend setting: only where the backend is.
+          env:
+            - {name: BACKEND_INTERNAL_URL, value: "http://backend:8000"}
+            - {name: TRUSTED_PROXY_ADDRESSES, value: ""}
+          ports: [{containerPort: 3000}]
+          lifecycle: {preStop: {sleep: {seconds: 5}}}
+          # A new pod gets traffic only after it has reached the backend once: the policy agent drops the first
+          # packets of a pod it doesn't know yet, and visitors would wait for the retries. Only at start, so a
+          # backend failure later doesn't take the storefront away.
+          startupProbe:
+            httpGet: {path: /api/v1/config/public-flags, port: 3000}
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 60
+          # TCP until the frontend has a health route (SHOP-086): an HTTP probe would render a page.
+          readinessProbe: {tcpSocket: {port: 3000}, periodSeconds: 3}
+          livenessProbe: {tcpSocket: {port: 3000}, periodSeconds: 10}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 320Mi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: cache, mountPath: /app/.next/cache}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+        - {name: cache, emptyDir: {sizeLimit: 128Mi}}
