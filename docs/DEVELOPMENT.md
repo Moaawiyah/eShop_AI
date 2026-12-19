@@ -4,8 +4,8 @@
 |---|---|
 | Version | 0.2 |
 | Jira | SHOP-004; setup and verification commands completed in SHOP-020 |
-| Milestone | M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release); M6 accepted 2026-12-17 |
-| Last updated | 2026-12-17 |
+| Milestone | M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release); conditionally accepted 2026-12-18, final acceptance pending |
+| Last updated | 2026-12-19 |
 | Related | [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](../CONTRIBUTING.md) |
 
 > **Status:** the backend, the frontend and the basic Docker Compose stack
@@ -372,7 +372,7 @@ need 12 to 128 characters and must not be common (bundled list) or equal to
 the email. `SESSION_COOKIE_SECURE` stays `false` for local HTTP development. Sign-in is
 limited to 5 failed attempts per minute per account and per client address
 (back-off for the address up to 15 minutes), registration to 10 per hour and search to 60 per minute per
-address (`RATE_LIMIT_*`); the answer is `429` with `Retry-After`. While you test
+address (an IPv6 /64 counts as one address for search; `RATE_LIMIT_*`); the answer is `429` with `Retry-After`. While you test
 locally, clear the counters by restarting Redis (`docker compose restart redis`).
 
 Try the cart (**available now**, SHOP-036) with the same cookie jar: `PUT $API/cart/items/<product_id>`
@@ -597,7 +597,7 @@ Notes:
 
 - **Profiles.** Mailpit is the optional service: it is in the Compose profile `mail`, so
   `docker compose up` alone starts no mail catcher; `COMPOSE_PROFILES=mail docker compose up -d` (and the script)
-  does, and the e2e override keeps it always on. The e2e override also defines the `degraded` profile (SHOP-078).
+  does, and the e2e override keeps it always on. The e2e override also defines the `degraded` profile (SHOP-078), which includes `backend-limited` and `frontend-limited` for the search limit test.
   The `test` overlay puts the application services in an `apps` profile that it never enables.
 - **Existing env files.** The script never edits an env file that exists. Add new required secrets by hand, for
   example `AI_KEY_SALT` (needed when `FEATURE_AI_ASSISTANT=true`; `python3 -c "import secrets; print(secrets.token_hex(32))"`).
@@ -850,7 +850,7 @@ transaction), `IMPORT_REPORT_MAX_ROWS` (1000 problems listed per dry run; counts
 `IMPORT_STAGED_RETENTION_HOURS` (24) and `IMPORT_STAGED_MAX_PER_USER` (10) for unconfirmed uploads,
 `IMPORT_FUZZY_THRESHOLD` (0.8, title similarity from which a new product is held for review).
 Measured throughput on a developer laptop (local PostgreSQL): 10,000 records in about 22 s
-(about 27,000 records per minute; AC-026 asks for 1,000); the PE-1 figure (container limits, loaded machine) is 6,000 to 13,700 records per minute, see `docs/evaluations/performance-baseline-2026-12.md`.
+(about 27,000 records per minute; AC-026 asks for 1,000); the PE-1 figure (container limits, end to end) is a median of 18,696 records per minute, see `docs/evaluations/performance-baseline-2026-12.md`.
 
 ### 8.1.2 Local fixture product source (SHOP-058)
 

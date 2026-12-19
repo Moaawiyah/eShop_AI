@@ -1,10 +1,11 @@
 import "server-only";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 import { getServerConfig } from "@/lib/config/server";
 
 import { createApiClient } from "./client";
+import { visitorAddress } from "./visitor-address";
 
 type CookieSource = {
   getAll(): readonly { name: string; value: string }[];
@@ -39,4 +40,17 @@ export const serverApi = createServerApi();
 /** Authenticated calls on behalf of the current request: `(await serverApiForRequest())`. */
 export async function serverApiForRequest() {
   return createServerApi(await cookies());
+}
+
+/**
+ * Public calls the backend rate-limits per visitor (search): forwards the visitor's resolved
+ * address and no cookies. Without it every visitor would share this server's quota. Never use it
+ * inside `"use cache"`: the request headers are not available there and must not reach the cache.
+ */
+export async function serverApiForVisitor() {
+  const address = visitorAddress(await headers());
+  return createApiClient({
+    baseUrl: () => getServerConfig().backendInternalUrl,
+    headers: address ? { "x-forwarded-for": address } : undefined,
+  });
 }

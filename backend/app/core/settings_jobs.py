@@ -9,7 +9,7 @@ from __future__ import annotations
 from pydantic import Field
 from pydantic_settings import BaseSettings
 
-from app.worker_health import DEFAULT_HEARTBEAT_FILE
+from app.core.worker_heartbeat import DEFAULT_HEARTBEAT_FILE
 
 
 class JobSettings(BaseSettings):

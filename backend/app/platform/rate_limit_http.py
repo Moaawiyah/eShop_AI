@@ -15,6 +15,7 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.core.errors import AppError
 from app.core.security_events import security_event
+from app.platform.client_network import client_network
 from app.platform.rate_limit import RateDecision, RateLimiter, RateRule, RateRules
 
 logger = logging.getLogger(__name__)
@@ -68,12 +69,14 @@ async def enforce(limiter: RateLimiter, checks: list[tuple[RateRule, str]], *, r
 
 
 async def search_rate_limit(request: Request) -> None:
-    """Dependency for `/search` and `/products?q=`: per client IP, fails open."""
+    """Dependency for `/search` and `/products?q=`: per client network, fails open. Searches the
+    storefront renders on its server arrive with the visitor's address (SECURITY section 9)."""
     if not request.query_params.get("q"):
         return
     rule = get_rules(request).search
+    visitor = client_network(client_ip(request))
     try:
-        await enforce(get_limiter(request), [(rule, client_ip(request))], route=request.url.path)
+        await enforce(get_limiter(request), [(rule, visitor)], route=request.url.path)
     except (RedisConnectionError, RedisTimeoutError):
         logger.warning("Search rate limit skipped: Redis unavailable")  # fail open
 

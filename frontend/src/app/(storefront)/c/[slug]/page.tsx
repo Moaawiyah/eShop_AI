@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { Breadcrumbs } from "@/components/catalog/breadcrumbs";
 import { ListingInvalid } from "@/components/catalog/listing/listing-invalid";
+import { ListingRateLimited } from "@/components/catalog/listing/listing-rate-limited";
 import { ListingView } from "@/components/catalog/listing/listing-view";
 import {
   clearFilters,
@@ -10,7 +11,7 @@ import {
   parseListingState,
   type RawParams,
 } from "@/lib/catalog/listing-state";
-import { load } from "@/lib/catalog/load";
+import { load, loadListing } from "@/lib/catalog/load";
 import { isValidSlug } from "@/lib/catalog/slug";
 import {
   fetchCategory,
@@ -43,10 +44,18 @@ export default async function CategoryPage({
   const state = { ...parseListingState(await searchParams), category: slug };
   const [category, list] = await Promise.all([
     load(() => fetchCategory(slug)),
-    load(() => fetchListing(state)),
+    loadListing(() => fetchListing(state)),
   ]);
   if (category.kind !== "ok" || list.kind === "not_found") notFound();
   const route = { type: "category", slug } as const;
+  if (list.kind === "rate_limited") {
+    return (
+      <ListingRateLimited
+        retryAfterSeconds={list.retryAfterSeconds}
+        retryHref={listingHref(route, state)}
+      />
+    );
+  }
   if (list.kind === "invalid") {
     return (
       <ListingInvalid clearAllHref={listingHref(route, clearFilters(state))} />

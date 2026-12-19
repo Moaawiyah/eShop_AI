@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { get, cacheLife } = vi.hoisted(() => ({
+const { get, visitorGet, cacheLife } = vi.hoisted(() => ({
   get: vi.fn(),
+  visitorGet: vi.fn(),
   cacheLife: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ cacheLife }));
-vi.mock("@/lib/api/server-client", () => ({ serverApi: { get } }));
+vi.mock("@/lib/api/server-client", () => ({
+  serverApi: { get },
+  serverApiForVisitor: async () => ({ get: visitorGet }),
+}));
 
 import { EMPTY_STATE } from "./listing-state";
 import {
@@ -22,6 +26,8 @@ describe("public catalog reads (SHOP-081, LCP)", () => {
   beforeEach(() => {
     get.mockReset();
     get.mockResolvedValue({ items: [] });
+    visitorGet.mockReset();
+    visitorGet.mockResolvedValue({ items: [] });
     cacheLife.mockReset();
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -47,7 +53,8 @@ describe("public catalog reads (SHOP-081, LCP)", () => {
 
   it("sends keyword searches to the search endpoint and never caches them", async () => {
     await fetchListing({ ...EMPTY_STATE, q: "laptop" });
-    expect(get.mock.calls[0]?.[0]).toBe("/api/v1/search");
+    expect(visitorGet.mock.calls[0]?.[0]).toBe("/api/v1/search");
+    expect(get).not.toHaveBeenCalled(); // never the client without the visitor's address
     expect(cacheLife).not.toHaveBeenCalled();
   });
 
@@ -87,7 +94,7 @@ describe("public catalog reads (SHOP-081, LCP)", () => {
     const state = { ...EMPTY_STATE, q: "laptop" };
     await fetchListing(state);
     await fetchListing(state);
-    expect(get.mock.calls.map(([path]) => path)).toEqual([
+    expect(visitorGet.mock.calls.map(([path]) => path)).toEqual([
       "/api/v1/search",
       "/api/v1/search",
     ]);

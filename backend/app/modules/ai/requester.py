@@ -16,28 +16,16 @@ Every key is an HMAC-SHA256 under `AI_KEY_SALT` (`KeyHasher`, SHOP-082), never a
 
 from __future__ import annotations
 
-import ipaddress
 from dataclasses import dataclass
 
 from app.modules.ai.keys import KeyHasher
+from app.platform.client_network import client_network
 
 
 def address_key(client_ip: str, hasher: KeyHasher) -> str:
     """One key per client address; an IPv6 address counts as its /64 network (a household or
     host can rotate through 2^64 addresses). An unparsable value is used as is."""
-    return hasher.digest("ip", _network(client_ip))
-
-
-def _network(client_ip: str) -> str:
-    try:
-        address = ipaddress.ip_address(client_ip)
-    except ValueError:
-        return client_ip
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped  # ::ffff:a.b.c.d is the IPv4 client, not one shared /64
-    if isinstance(address, ipaddress.IPv6Address):
-        address = ipaddress.ip_network(f"{address}/64", strict=False).network_address
-    return str(address)
+    return hasher.digest("ip", client_network(client_ip))
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,5 +50,5 @@ class Requester:
         return cls(
             session_id, client_ip, key, ip_key,
             rate_session=hasher.digest("rate-session", session_id),
-            rate_ip=hasher.digest("rate-ip", _network(client_ip)),
+            rate_ip=hasher.digest("rate-ip", client_network(client_ip)),
         )  # fmt: skip

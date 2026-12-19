@@ -182,17 +182,17 @@ class AuthService:
         violation = check_password(new_password, email=user.email)
         if violation is not None:
             raise PasswordPolicyError(violation)
-        await self._users.update_password_hash(user.id, await self._passwords.hash(new_password))
+        new_hash = await self._passwords.hash(new_password)
+        version = await self._users.update_password_hash(user.id, new_hash)
+        if version is None:  # disabled since the check above
+            raise NotAuthenticatedError
         revoked = await self._sessions.revoke_user(user.id)
         security_event("password_changed", account=account_ref(user.email))
         security_event("sessions_revoked", account=account_ref(user.email), count=revoked)
-        changed = await self._users.get_by_id(user.id)  # the committed credential version
-        if changed is None:
-            raise NotAuthenticatedError
         return await self._sessions.create(
             user_id=user.id,
             role=await self._session_kind(user.id),
-            credential_version=changed.credential_version,
+            credential_version=version,  # the one written above: a later disabling outdates it
             device=device,
         )
 

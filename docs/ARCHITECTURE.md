@@ -110,10 +110,10 @@ flowchart TB
   subgraph units["eShop_AI deployable units"]
     fe["Frontend<br/>Next.js server and client"]:::approved
     api["Backend API<br/>FastAPI modular monolith"]:::approved
-    worker["Worker process<br/>same backend codebase, M5"]:::proposed
+    worker["Worker process<br/>same backend codebase, M5"]:::approved
     pg[("PostgreSQL<br/>system of record")]:::approved
-    redis[("Redis<br/>sessions and rate limits (ADR-0012); cache, queue later")]:::approved
-    obj[("Object storage<br/>product images, UD-09")]:::deferred
+    redis[("Redis<br/>sessions, rate limits, quotas,<br/>assistant state (ADR-0012)")]:::approved
+    obj[("Image storage<br/>local volume (ADR-0018); cloud UD-09")]:::approved
   end
   ext["External providers<br/>LLM, data sources, Jira"]:::deferred
 
@@ -139,16 +139,23 @@ flowchart TB
   classDef approved fill:#dcfce7,stroke:#15803d,color:#052e16
   classDef proposed fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
 
-  boot["main.py and bootstrap<br/>composition root"]:::proposed
+  boot["main.py and bootstrap<br/>composition root"]:::approved
   api["api/<br/>routers assembly, dependencies, middleware, errors"]:::approved
-  modules["modules/<br/>auth, users, catalog, inventory, cart,<br/>orders, payments, admin, imports, ai"]:::approved
+  modules["modules/<br/>auth, users, catalog, inventory, cart,<br/>orders, payments, admin, imports, notifications, ai"]:::approved
   integ["integrations/<br/>http, product_data, storage, llm, aws, jira, mcp"]:::approved
   platform["platform/<br/>gatekeeper, jobs, scheduler, audit, flags,<br/>notifications, resilience, watchdog"]:::approved
   db["database/<br/>PostgreSQL sessions, Redis client, migrations"]:::approved
   core["core/<br/>config, logging, errors, security primitives"]:::approved
 
+  entry["worker.py, mcp_server/, manage.py, seed.py<br/>other entry points"]:::approved
+  health["worker_health.py<br/>container health check, standard library only"]:::approved
+
   boot --> api
   boot --> integ
+  entry --> boot
+  entry --> modules
+  entry --> health
+  health -->|"one constant"| core
   api --> modules
   api --> platform
   modules --> integ
@@ -169,44 +176,53 @@ flowchart LR
   auth["auth"]:::approved --> users["users"]:::approved
   cart["cart"]:::approved --> catalog["catalog"]:::approved
   cart --> inventory["inventory"]:::approved
+  cart --> auth
   catalog --> inventory
   orders["orders"]:::approved --> cart
   orders --> catalog
   orders --> inventory
   orders --> payments["payments (simulated)"]:::approved
+  orders --> users
+  orders --> auth
   admin["admin"]:::approved --> catalog
   admin --> inventory
   admin --> orders
   admin --> users
   admin --> auth
   imports["imports"]:::approved --> catalog
+  imports --> auth
+  imports -.->|"audit action constants"| admin
+  notifications["notifications"]:::approved --> auth
   ai["ai"]:::approved --> catalog
   ai --> inventory
+  ai --> auth
 ```
+
+The arrows to `auth` are the request dependencies a router needs (`CurrentSession`,
+`RequireCustomer`, `require_permission`); `users`, `inventory` and `payments` call no module.
 
 ### 2.4 Frontend Architecture
 
 ```mermaid
 flowchart TB
   classDef approved fill:#dcfce7,stroke:#15803d,color:#052e16
-  classDef proposed fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
   classDef deferred fill:#f1f5f9,stroke:#64748b,color:#0f172a,stroke-dasharray:5 5
 
   subgraph app["src/app (App Router route groups)"]
-    sf["(storefront)<br/>home, category, product, search, compare, cart, checkout"]:::proposed
-    authg["(auth)<br/>sign in, register"]:::proposed
-    acct["(account)<br/>profile, orders, wishlist, addresses"]:::proposed
-    adm["(admin)<br/>dashboard, catalog, inventory, orders, imports, audit"]:::proposed
+    sf["(storefront)<br/>home, category, product, search, compare, cart, checkout"]:::approved
+    authg["(auth)<br/>sign in, register"]:::approved
+    acct["(account)<br/>profile, orders, wishlist, addresses"]:::approved
+    adm["(admin)<br/>dashboard, catalog, inventory, orders, imports, audit"]:::approved
   end
-  subgraph features["src/features"]
-    feat["catalog, search, product, compare, cart, checkout,<br/>orders, account, assistant, admin"]:::proposed
+  subgraph features["src/components and src/lib, by area"]
+    feat["catalog, search, product, compare, cart, checkout,<br/>orders, account, assistant, admin"]:::approved
   end
   subgraph shared["Shared"]
     ui["components/ui<br/>shadcn/ui primitives"]:::approved
     client["lib/api<br/>typed client, generated types"]:::approved
     fmt["lib/format<br/>USD formatter from cents"]:::approved
   end
-  mw["middleware<br/>UX route gating only"]:::proposed
+  mw["proxy.ts<br/>CSP nonce and UX route gating only"]:::approved
   backend["Backend /api/v1"]:::approved
   hosting["Cloud hosting model<br/>UD-02"]:::deferred
 
@@ -233,7 +249,7 @@ flowchart LR
     api["backend<br/>M1"]:::approved
     pg[("postgres<br/>M2")]:::approved
     redis[("redis<br/>M3")]:::approved
-    worker["worker<br/>M5"]:::proposed
+    worker["worker<br/>M5"]:::approved
     mail["mail catcher (Mailpit)<br/>ADR-0019"]:::approved
     obs["observability profile<br/>optional, M8"]:::proposed
   end
@@ -340,10 +356,10 @@ flowchart LR
   quality --> tests["Unit and integration<br/>tests"]:::approved
   tests --> scans["Gitleaks, pip-audit,<br/>npm audit, M1"]:::approved
   scans --> build["Build images<br/>M1 basic"]:::approved
-  build --> trivy["Trivy scan<br/>blocking from M7"]:::proposed
-  trivy --> e2e["E2E on Compose<br/>M7"]:::proposed
+  build --> trivy["Trivy scan<br/>blocking from M7"]:::approved
+  trivy --> e2e["E2E on Compose<br/>M7"]:::approved
   e2e --> review{"Review and<br/>required checks"}:::approved
-  review -->|"merge to main"| publish["Publish image<br/>tagged with commit SHA, M7"]:::proposed
+  review -->|"merge to main,<br/>then a version tag"| publish["Publish image<br/>version tags only, GHCR (ADR-0025)"]:::approved
   publish --> deploycfg["Update deployment config<br/>M8 kind, M10 cloud"]:::deferred
 ```
 
@@ -433,7 +449,7 @@ sequenceDiagram
   participant W as Worker
   participant GK as Gatekeeper
   participant AUD as Audit service
-  Note over API,W: Status: proposed, M5 (SHOP-052, SHOP-055). External sources are ADV.
+  Note over API,W: Status: implemented, M5 (SHOP-052, SHOP-055). External sources are ADV, off.
   M->>API: Upload CSV or JSON with dry_run=true
   API->>IMP: Validate file
   IMP->>SRC: Parse and validate rows (no writes)
@@ -582,6 +598,12 @@ which runs in CI from SHOP-017.
   interface (dependency inversion).
 - Modules never import `api`. Routers live inside each module and are
   assembled by `api/`.
+- The entry points next to the packages (`main.py`, `worker.py`, `manage.py`, `seed.py`,
+  `mcp_server/`, `bootstrap*.py`, `handlers.py`, `model_registry.py`) may use every layer; `core`
+  may import none of them (its own contract, because the layers contract only sees packages).
+- `worker_health.py` is the container health check. It imports the standard library and one
+  constant of `core` (`core/worker_heartbeat.py`), so it starts in about 0.1 s; a contract keeps
+  settings, database, Redis, modules and platform out of it.
 
 ### 3.3 Domain Modules
 
@@ -589,20 +611,21 @@ which runs in CI from SHOP-017.
 |---|---|---|---|
 | auth | Implemented (SHOP-031, SHOP-040): registration, sign-in/out, sessions (customer and staff kinds), CSRF tokens, password policy and hashing, `require_permission` authorization | sessions (Redis, ADR-0012); per-request credential-version check against `users` | users |
 | users | Accounts implemented (SHOP-031); profile and saved addresses implemented (SHOP-038, `AddressBook`; the `/me` routes live in `app.api.profile` because users may not import auth); back-office role assignments implemented (SHOP-040, `UserRoles`) | users, roles, user_roles, addresses | (none) |
-| catalog | Categories, brands, attribute schemas, products, specifications, images, demo reviews, search and facets, back-office administration; (SHOP-055) price history and the public import interface `CatalogImportWriter` (plan without writing, idempotent upsert by source and external ID, GTIN then brand + MPN duplicate rules, one `price_history` row per price change) | categories, brands, products, specs, images, product_reviews, price_history | inventory |
-| imports | Implemented (SHOP-055): CSV and JSON upload with streamed size limit and type checks, dry run (row errors, duplicate report, nothing written), confirmation that enqueues the `import_products` job, the job handler (per-batch transactions, counts, per-row errors, `partially_succeeded`), history, error export (CSV with formula neutralization), retry as a linked attempt; (SHOP-061) probable duplicates (pg_trgm title similarity, same brand and category, other sources only) are held in the `import_duplicate_candidates` review queue, never merged, decided by a person and released by a record retry that processes only failed and released rows as a new linked job. Router `/api/v1/admin/imports` with `imports.read`/`imports.write`; mounted by `app.api.router`, handler registered in `app.handlers`. Also (SHOP-056) the job administration API `/api/v1/admin/jobs` (history with status, type and date filters, detail with attempts and redacted payload and error, dead-letter list, retry, discard; permissions `jobs.read`/`jobs.write`, retry of an `import_products` job delegates to the import retry) and the read-only `/api/v1/admin/price-history` (through the public `catalog.PriceHistoryReader`, permission `imports.read`). Uses only the public catalog interface and the audit action constants of admin Price synchronization (SHOP-059): the `price_sync` job (handler in `app.handlers`, schedule `price-sync`, off by default) reprices products in `PRICE_SYNC_PRODUCT_STATUSES` (default `active` only; `draft` opt-in, `archived` refused at start-up; scheduled and manual runs alike) from the seeded `SimulatedPriceSource` (an internal `product_data` adapter: deterministic per seed and slot, labelled simulated, no network call, so no Gatekeeper check). A change within `PRICE_SYNC_THRESHOLD_PERCENT` (default 30, exactly 30% applies) is applied through the public `CatalogPriceSync` and writes one `price_history` row (source `simulator`, simulated); a larger one becomes a pending `price_change_approvals` row and the price is not touched. One run is one transaction guarded by the unique `price_sync_runs.slot_start`; a newer proposal or applied change supersedes the pending approval. Router `/api/v1/admin/price-sync` (`GET /runs`, `POST /runs` run now, `GET /approvals`, `POST /approvals/{id}/approve` and `/reject`; `imports.read` / `imports.write`; each write audited once). Frontend `/admin/price-sync` | import_files, import_jobs, import_job_errors, price_sync_runs, price_change_approvals, import_duplicate_candidates | catalog |
+| catalog | Categories, brands, attribute schemas, products, specifications, images, demo reviews, search and facets, back-office administration; (SHOP-055) price history and the public import interface `CatalogImportWriter` (plan without writing, idempotent upsert by source and external ID, GTIN then brand + MPN duplicate rules). Every price change of an existing product, by an administrator, an import, a price sync, an approval or a demo re-seed, goes through `price_changes.record_price_change`, which adds one `price_history` row in the same transaction | categories, brands, products, specs, images, product_reviews, price_history | inventory |
+| imports | Implemented (SHOP-055): CSV and JSON upload with streamed size limit and type checks, dry run (row errors, duplicate report, nothing written), confirmation that enqueues the `import_products` job, the job handler (per-batch transactions, counts, per-row errors, `partially_succeeded`), history, error export (CSV with formula neutralization), retry as a linked attempt; (SHOP-061) probable duplicates (pg_trgm title similarity, same brand and category, other sources only) are held in the `import_duplicate_candidates` review queue, never merged, decided by a person and released by a record retry that processes only failed and released rows as a new linked job. Router `/api/v1/admin/imports` with `imports.read`/`imports.write`; mounted by `app.api.router`, handler registered in `app.handlers`. Also (SHOP-056) the job administration API `/api/v1/admin/jobs` (history with status, type and date filters, detail with attempts and redacted payload and error, dead-letter list, retry, discard; permissions `jobs.read`/`jobs.write`, retry of an `import_products` job delegates to the import retry) and the read-only `/api/v1/admin/price-history` (through the public `catalog.PriceHistoryReader`, permission `imports.read`). Uses only the public catalog interface and the audit action constants of admin Price synchronization (SHOP-059): the `price_sync` job (handler in `app.handlers`, schedule `price-sync`, off by default) reprices products in `PRICE_SYNC_PRODUCT_STATUSES` (default `active` only; `draft` opt-in, `archived` refused at start-up; scheduled and manual runs alike) from the seeded `SimulatedPriceSource` (an internal `product_data` adapter: deterministic per seed and slot, labelled simulated, no network call, so no Gatekeeper check). A change within `PRICE_SYNC_THRESHOLD_PERCENT` (default 30, exactly 30% applies) is applied through the public `CatalogPriceSync` and writes one `price_history` row (source `simulator`, simulated); a larger one becomes a pending `price_change_approvals` row and the price is not touched. One run is one transaction guarded by the unique `price_sync_runs.slot_start`; a newer proposal or applied change supersedes the pending approval. Router `/api/v1/admin/price-sync` (`GET /runs`, `POST /runs` run now, `GET /approvals`, `POST /approvals/{id}/approve` and `/reject`; `imports.read` / `imports.write`; each write audited once). Frontend `/admin/price-sync` | import_files, import_jobs, import_job_errors, price_sync_runs, price_change_approvals, import_duplicate_candidates | auth, catalog, admin (audit action constants only) |
 | inventory | Stock levels, availability categories and (SHOP-037, SHOP-038) the movement ledger with `lock_and_check` / `decrement_for_order` / `restock_for_order` for checkout and cancellation; low-stock thresholds; (SHOP-043) `StockAdministration`, the only exit for exact counts, used by the back office | inventory_items, inventory_movements | (none) |
-| cart | Implemented (SHOP-036): guest and customer carts, wishlist, cart merge on sign-in (through the auth sign-in hook, registered in `app.bootstrap`; auth never imports cart), server-side totals | carts, cart_items, wishlist_items | catalog, inventory |
-| orders | Implemented (SHOP-037, SHOP-038): checkout in one transaction with idempotency, order state machine, history, simulated tracking timeline, customer cancellation with restock | orders, order_items, order_status_events | cart, catalog, inventory, payments |
+| cart | Implemented (SHOP-036): guest and customer carts, wishlist, cart merge on sign-in (through the auth sign-in hook, registered in `app.bootstrap`; auth never imports cart), server-side totals | carts, cart_items, wishlist_items | auth, catalog, inventory |
+| orders | Implemented (SHOP-037, SHOP-038): checkout in one transaction with idempotency, order state machine, history, simulated tracking timeline, customer cancellation with restock | orders, order_items, order_status_events | auth, cart, catalog, inventory, payments, users |
 | payments | Implemented (SHOP-037): deterministic payment simulator behind the `PaymentAuthorizer` port, payment records for every attempt | simulated_payments | (none) |
 | admin | Implemented (SHOP-040, SHOP-041, SHOP-042, SHOP-043, SHOP-044): `/api/v1/admin` router, role management (grant, revoke, last-administrator rule), audit search, product and category administration (`CatalogAdministration` records the audit entry and commits; the catalog module's `ProductAdministration` and `CategoryAdministration` never commit) and inventory administration (overview, adjustments, movement history, thresholds), order search and transitions and customer management (SHOP-044); later dashboard use cases. Every route declares a permission; every write is mapped to an audit action | (none) | auth, catalog, inventory, orders, users |
-| ai | Shopping assistant, later DevOps assistant, MCP tool definitions, evaluation hooks | assistant session state | catalog, inventory |
+| notifications | Implemented (SHOP-057): the signed-in user's in-app inbox (`GET /me/notifications`, mark as read), own entries only. Creating and sending notifications is the platform component `platform/notifications`, which modules call directly, so no module depends on this one | (none; reads its table through the platform component) | auth |
+| ai | Shopping assistant, later DevOps assistant, MCP tool definitions, evaluation hooks | assistant session state | auth, catalog, inventory |
 
 The module call graph (section 2.3) is acyclic. Product imports live in their own
 `imports` module (SHOP-055): it validates files and runs the job, but writes catalog data only
 through `CatalogImportWriter`, so no module touches another's tables. import-linter contracts
 keep `imports` on the public catalog interface (and admin's audit constants) and forbid any
-module from depending on `imports`; only the composition root (`app.api.router`,
+module from depending on `imports` or `notifications`; only the composition root (`app.api.router`,
 `app.handlers`, `app.model_registry`) wires it. Import execution uses `platform` jobs.
 
 ### 3.4 API Boundaries
@@ -1491,7 +1514,7 @@ explicit row locks; the choice is confirmed in SHOP-037.
 | Place order | Stock check and decrement, order, items, payment, audit | Row locks or conditional update; idempotency key unique constraint |
 | Cancel order before shipment | Status change, restock movement, audit | Row lock on the order |
 | Admin stock adjustment (implemented, SHOP-043) | Inventory update, movement, audit | `SELECT ... FOR UPDATE` on the inventory row (the lock checkout and cancellation take), so adjustments serialize with them; negative result refused (`stock_would_be_negative`) |
-| Admin product update | Product, specifications, price history, audit | Optimistic concurrency on an update timestamp |
+| Admin product update | Product, specifications, price history, audit | Row lock plus optimistic concurrency on an update timestamp: a retry or a concurrent edit gets 409 and adds no history row |
 | Import batch | One batch of upserts with price history | Unique source and external ID; idempotent upserts |
 | Cart merge on sign-in | Cart lines merge | Unique cart and product pair |
 
@@ -1499,7 +1522,10 @@ explicit row locks; the choice is confirmed in SHOP-037.
 
 Order items copy `sku`, `product_name` and `unit_price_cents` at purchase
 time, and orders copy the shipping address. Later catalog changes never
-alter past orders. Price changes are also recorded in `price_history`.
+alter past orders. Price changes are also recorded in `price_history` with the old and new price, the
+source, the time and, for a back-office edit or approval, the acting user (`actor_user_id`,
+migration `0024`; NULL for imports, scheduled syncs and rows older than that migration). The price
+history API does not return the actor: staff identities are read in the audit log.
 
 ### 7.7 Payment Data
 
@@ -2037,7 +2063,7 @@ Design: streaming reports a turn; it does not change it.
 | GitHub Actions | Lint, type checks, tests, M1 | E2E, gates, publishing, M7; Terraform checks, M9; promotion, M10 | Approved |
 | Automated testing | Unit M1; integration M2; E2E (Playwright and axe-core, `tests/e2e/`) locally and in CI from M3 (SHOP-039, ADR-0013) | E2E in CI, coverage gate, performance baseline, M7 | Approved |
 | Security scanning | Gitleaks, Dependabot, pip-audit, npm audit, M1 | Trivy images and IaC, blocking thresholds, SBOM, M7 | Approved |
-| Container registry | Local images | CI-published images, M7 (registry by ADR); ECR or alternative, M9 | Proposed |
+| Container registry | Local images | GHCR images published on version tags, M7 (ADR-0025, implemented; amd64 only for now); ECR or alternative, M9 | Approved |
 | Terraform | Offline `fmt`/`validate`, M9 | Approved foundation, M9; environments, M10 | Approved tool; resources need approval |
 | Kubernetes | kind, M8 | Cloud only if UD-01 selects Kubernetes | Approved (local) |
 | Helm | Charts, M8 | Per-environment values, M10 | Approved |

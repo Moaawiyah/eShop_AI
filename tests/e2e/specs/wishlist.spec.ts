@@ -1,4 +1,4 @@
-// CW-06: wishlist on the product page and in the account area.
+// CW-07: wishlist on the product page and in the account area.
 import { getCart } from "../support/commerce";
 import { expect, test } from "../support/fixtures";
 

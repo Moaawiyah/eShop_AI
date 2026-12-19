@@ -4,9 +4,9 @@ import { defineConfig, devices } from "@playwright/test";
 const baseURL = process.env.BASE_URL ?? "http://127.0.0.1:3000";
 const ci = Boolean(process.env.CI);
 
-// The rate-limit spec locks the client address for a minute, so it runs alone
+// The rate-limit specs lock the client address for a minute, so they run alone
 // and last (the `ratelimit` project depends on the others).
-const RATE_LIMIT_SPEC = /security-rate-limit\.spec\.ts/;
+const RATE_LIMIT_SPEC = /security-(rate|search)-limit\.spec\.ts/;
 // Specs that must also pass on a 360 px touch viewport (NFR-USE-001).
 const MOBILE_SPECS = /(browse|assistant|filters|product|responsive|cart|checkout|orders|account|wishlist|commerce-pages|admin-products|admin-orders|admin-responsive)\.spec\.ts/;
 

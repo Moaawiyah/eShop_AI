@@ -1,4 +1,4 @@
-// CW-08, AC-017, AC-018: order history, simulated tracking, cancellation, object-level access.
+// CW-06, AC-017, AC-018: order history, simulated tracking, cancellation, object-level access.
 import { apiShopper, orderViaApi, send, usd } from "../support/commerce";
 import { NOTICE } from "../support/checkout-ui";
 import { expectNoExactStock } from "../support/checks";

@@ -1,6 +1,6 @@
 """Public price history reader for the back office (SHOP-056, FR-IMP-010, AC-025).
 
-Read-only: rows are written by the import writer (and later by price sync) in the same
+Read-only: rows are written only by `price_changes.record_price_change`, in the same
 transaction as the price change. Other modules use `PriceHistoryReader` and the dataclasses
 here, never the `PriceHistory` ORM model.
 """

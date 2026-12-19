@@ -7,12 +7,13 @@
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-001, SHOP-002, SHOP-003, SHOP-009 |
 | Milestone | M0 — Project Initialization |
-| Last updated | 2026-11-25 |
+| Last updated | 2026-12-19 |
 | Owner | Project owner |
 
-> **Implementation status:** nothing in this document is implemented yet.
-> Every requirement below is **planned**. Delivery order is defined in
-> `docs/ROADMAP.md`.
+> **Implementation status (2026-12-19):** the requirements of M1 to M7 are
+> implemented except the deferred ones; later milestones are **planned**.
+> This document specifies requirements and does not track their status:
+> delivery order, status and deferrals are in `docs/ROADMAP.md`.
 
 ### Revision History
 
@@ -928,9 +929,9 @@ repeatable check.
 
 ### 20.3 Unresolved Decisions
 
-All items remain **deferred**. Each requires an ADR or explicit project
-owner decision before the milestone that depends on it (mapped in
-`docs/ROADMAP.md`).
+Items marked **Decided** name the ADR. The others remain **deferred**: each
+requires an ADR or explicit project owner decision before the milestone that
+depends on it (mapped in `docs/ROADMAP.md`).
 
 | ID | Decision | Options under consideration | Needed by |
 |---|---|---|---|
@@ -940,14 +941,14 @@ owner decision before the milestone that depends on it (mapped in
 | UD-04 | **Decided (ADR-0016, SHOP-051):** PostgreSQL-backed runner. Background job runner | Library-based worker on Redis; PostgreSQL-backed queue; scheduler library | Before import implementation |
 | UD-05 | Monthly AWS budget ceiling | Owner-defined amount | Before cloud deployment |
 | UD-06 | **Decided (ADR-0020, SHOP-064):** mock default; Anthropic adapter disabled until owner approval; Gatekeeper token budgets. LLM providers and daily token budget | Commercial API(s), local open-weight model runtime, mock only | Before enabling a real provider |
-| UD-07 | Search implementation | PostgreSQL full-text + trigram; pgvector for semantic search; dedicated search engine | Before catalog search implementation |
-| UD-08 | Session store | Redis; PostgreSQL | Before authentication implementation |
+| UD-07 | **Decided (ADR-0011, SHOP-021):** PostgreSQL full-text and trigram search. Search implementation | PostgreSQL full-text + trigram; pgvector for semantic search; dedicated search engine | Before catalog search implementation |
+| UD-08 | **Decided (ADR-0012, SHOP-030):** Redis. Session store | Redis; PostgreSQL | Before authentication implementation |
 | UD-09 | **Local decided (ADR-0018, SHOP-051); cloud open (SHOP-093).** Local and cloud object storage for images | Filesystem, S3-compatible local storage, Amazon S3 | Before image import |
 | UD-10 | **Decided (ADR-0021, SHOP-064):** in-process for the assistant; stdio local-only for the public tools; HTTP deferred. MCP transport and external exposure | In-process only; stdio for local clients; HTTP transport with authentication | Before MCP implementation |
-| UD-11 | Repository visibility | Public; private until MVP | Before first push |
-| UD-12 | Load-testing and end-to-end testing tools | Resolved: end-to-end ADR-0013; load testing ADR-0024 (k6, Lighthouse, Playwright with web-vitals) | Before performance and E2E testing |
-| UD-13 | Feature flag implementation | Typed settings only; database-backed flags; OpenFeature-compatible library | Before feature flag implementation |
-| UD-14 | OpenAPI-to-TypeScript generator | To be selected by ADR | Before typed API client implementation |
+| UD-11 | **Decided (owner, SHOP-006, SHOP-008):** public. Repository visibility | Public; private until MVP | Before first push |
+| UD-12 | **Decided (ADR-0013, ADR-0024):** Playwright with axe-core; k6, Lighthouse and web-vitals. Load-testing and end-to-end testing tools | To be selected by ADR | Before performance and E2E testing |
+| UD-13 | **Decided (ADR-0009, SHOP-016):** typed settings. Feature flag implementation | Typed settings only; database-backed flags; OpenFeature-compatible library | Before feature flag implementation |
+| UD-14 | **Decided (ADR-0010, SHOP-015):** generated types with a thin hand-written client. OpenAPI-to-TypeScript generator | To be selected by ADR | Before typed API client implementation |
 | UD-15 | **Decided (ADR-0019, SHOP-057):** Mailpit. Local mail catcher for notifications | To be selected by ADR | Before notification implementation |
 
 ## Glossary

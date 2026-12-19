@@ -81,3 +81,35 @@ export async function psql(sql: string): Promise<string> {
   ]);
   return out.trim();
 }
+
+export type ContainerSearch = { status: number; limited: boolean };
+
+/**
+ * Sends `times` GET requests from inside a container of the stack, i.e. as a visitor with another
+ * network address than the browser. `limited` is true when the answer is the API's 429 or the
+ * storefront page that explains it.
+ */
+export async function getFromContainer(
+  service: Service,
+  url: string,
+  times: number,
+  headers: Record<string, string> = {},
+): Promise<ContainerSearch[]> {
+  const script = `
+import json, sys, urllib.error, urllib.request
+url, times, headers = sys.argv[1], int(sys.argv[2]), json.loads(sys.argv[3])
+results = []
+for _ in range(times):
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            status, body = response.status, response.read().decode()
+    except urllib.error.HTTPError as error:
+        status, body = error.code, ""
+    results.append({"status": status, "limited": status == 429 or "Too many searches" in body})
+print(json.dumps(results))
+`;
+  const args = [url, String(times), JSON.stringify(headers)];
+  const out = await docker(["compose", "exec", "-T", service, "python", "-c", script, ...args]);
+  return JSON.parse(out) as ContainerSearch[];
+}

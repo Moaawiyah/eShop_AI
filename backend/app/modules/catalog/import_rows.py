@@ -22,7 +22,8 @@ from app.modules.catalog.import_directory import ImportCategory
 from app.modules.catalog.import_keys import brand_slug, comparable, derive_slug
 from app.modules.catalog.import_models import ImportAction, ProductUpsert, RowOutcome
 from app.modules.catalog.import_state import ImageKey, Lookups, current_specs, first_images
-from app.modules.catalog.models import PriceHistory, Product, ProductSpec
+from app.modules.catalog.models import Product, ProductSpec
+from app.modules.catalog.price_changes import record_price_change
 from app.modules.inventory import InventoryService
 
 
@@ -199,17 +200,14 @@ class RowWriter:
             await self._upsert_specs(product.id, category, dict(row.specifications))
         if "image" in changed:
             await self._repository.replace_images(product.id, self._image_rows(product.id, row))
-        if "price_cents" in changed:
-            self._session.add(
-                PriceHistory(
-                    product_id=product.id,
-                    old_price_cents=old_price,
-                    new_price_cents=row.price_cents,
-                    source=self._source,
-                    simulated=False,
-                    changed_at=self._now,
-                )
-            )
+        record_price_change(
+            self._session,
+            product.id,
+            old_price,
+            row.price_cents,
+            source=self._source,
+            changed_at=self._now,
+        )
         await self._session.flush()
         self._lookups.add(product, self._source)
 

@@ -59,6 +59,7 @@ from app.modules.catalog.domain import (
 )
 from app.modules.catalog.errors import CategoryNotFoundError, ProductNotFoundError
 from app.modules.catalog.models import Category, Product
+from app.modules.catalog.price_changes import record_price_change
 from app.modules.inventory import InventoryService
 
 ADMIN_SOURCE = "admin"
@@ -202,7 +203,9 @@ class ProductAdministration:
         ensure_fresh(product.updated_at, payload_version)
         return product
 
-    async def update(self, product_id: int, payload: ProductUpdate) -> Written[AdminProduct]:
+    async def update(
+        self, product_id: int, payload: ProductUpdate, *, actor_user_id: int
+    ) -> Written[AdminProduct]:
         product = await self._locked(product_id, payload.updated_at)
         sent = payload.model_fields_set - {"updated_at"}
         current = await views.detail(self._repository, product)
@@ -263,6 +266,14 @@ class ProductAdministration:
             if before != _image_json(rows):
                 changes["images"] = change(before, _image_json(rows))
                 await self._repository.replace_images(product.id, rows)
+        record_price_change(  # under the row lock, in the caller's transaction (AC-025)
+            self._session,
+            product.id,
+            product.price_cents,
+            scalars.get("price_cents", product.price_cents),
+            source=ADMIN_SOURCE,
+            actor_user_id=actor_user_id,
+        )
         for field, value in scalars.items():
             old = getattr(product, field)
             if value != old:

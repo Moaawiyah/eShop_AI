@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +26,7 @@ from app.modules.catalog.models import (
     ProductReview,
     ProductSpec,
 )
+from app.modules.catalog.price_changes import record_price_change
 from app.modules.catalog.seeding_rows import (
     DEMO_SOURCE,
     DEMO_SYNCED_AT,
@@ -141,7 +142,16 @@ class CatalogSeeder:
         schema = self._dataset.schemas[product.category_slug]
         values = product_values(product, category_ids, brand_ids[brand_slug(product.brand)])
         values["search_text"] = self._search_text(product, schema)
+        old_price = await session.scalar(  # a re-seed may restore an edited demo price (AC-025)
+            select(Product.price_cents)
+            .where(Product.source == DEMO_SOURCE, Product.external_id == product.external_id)
+            .with_for_update()
+        )
         product_id = await self._upsert(Product, values, [Product.source, Product.external_id])
+        if old_price is not None:
+            record_price_change(
+                session, product_id, old_price, product.price_cents, source=DEMO_SOURCE
+            )
         by_slug = self._categories_by_slug
         owners = {
             a.key: slug

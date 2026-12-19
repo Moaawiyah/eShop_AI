@@ -39,7 +39,11 @@ acceptance on 2026-12-16.
 ## Pending Decisions
 
 Unresolved decisions are tracked in PRD section 20.3 and become ADRs when
-they are made. Decided: UD-06 (ADR-0020) and UD-10 (ADR-0021), SHOP-064.
+they are made. Decided: UD-03 (ADR-0017), UD-04 (ADR-0016), UD-06 (ADR-0020),
+UD-07 (ADR-0011), UD-08 (ADR-0012), UD-10 (ADR-0021), UD-11 (repository is
+public: owner decision, verified 2026-11-25, SHOP-006 and SHOP-008), UD-12
+(ADR-0013, ADR-0024), UD-13 (ADR-0009), UD-14 (ADR-0010) and UD-15 (ADR-0019).
+Still open:
 
 | PRD ID | Decision | Decided in |
 |---|---|---|
@@ -47,8 +51,6 @@ they are made. Decided: UD-06 (ADR-0020) and UD-10 (ADR-0021), SHOP-064.
 | UD-02 | Frontend hosting model | SHOP-093 |
 | UD-05 | Monthly AWS budget ceiling | Before cloud deployment |
 | UD-09 | Cloud object storage for images (local storage decided in ADR-0018) | SHOP-093 |
-| UD-11 | Repository visibility | Public, verified 2026-11-25 (SHOP-006); recorded in SHOP-008 |
-| UD-12 | Load-testing tool (end-to-end tool decided in ADR-0013) | SHOP-081 |
 
 ## Process
 

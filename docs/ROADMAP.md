@@ -7,7 +7,7 @@
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-002, SHOP-003, SHOP-004, SHOP-006, SHOP-007, SHOP-008, SHOP-009, SHOP-124 |
 | Current milestone | M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release) |
-| Last updated | 2026-12-17 |
+| Last updated | 2026-12-19 |
 | Related | `docs/PRD.md` v0.3, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/rules/` |
 
 > **Implementation status:** M0 is closed (2026-11-28): SHOP-001 to
@@ -23,19 +23,21 @@
 > acceptance passed and the project owner approved the final acceptance and
 > the start of M5. M5 is **conditionally accepted** (2026-12-16): all M5
 > tasks are done except SHOP-060 (circuit breaker), whose deferral the
-> project owner approved; AC-026 remains NOT VERIFIED and is deferred to M7
-> (SHOP-081); the owner accepted ADR-0016 to ADR-0019 and approved the
+> project owner approved; AC-026, not yet measured then, was verified in M7
+> (SHOP-081: median 18,696 records per minute on PE-1); the owner accepted ADR-0016 to ADR-0019 and approved the
 > start of M6 after the closeout fixes (M5 acceptance record, section 7).
 > M6 is accepted (2026-12-17) for local operation with the deterministic mock
 > provider: SHOP-064 to SHOP-071 and SHOP-073 are done, SHOP-072 is deferred
 > with evidence (ADR-0023, Accepted: defer) and SHOP-074 stays deferred (it
 > needs paid API approval). The owner accepted ADR-0020 to ADR-0023, with the
 > ADR-0020 and ADR-0022 amendments subject to the M7 Batch A hardening, and
-> authorized the start of M7 (M6 acceptance record, section 7). M7 is **in
-> progress**: SHOP-075 to SHOP-082 are done and the release package
-> (SHOP-123, `v0.1.0-portfolio`; SHOP-083, `v0.2.0` MVP) is in progress;
-> the owner has not accepted M7 yet. Everything from M8 onwards is
-> **planned**.
+> authorized the start of M7 (M6 acceptance record, section 7). M7 is
+> **conditionally accepted** (2026-12-18): SHOP-075 to SHOP-083 and SHOP-123
+> are done, and `v0.1.0-portfolio` and `v0.2.0` are published. The M0–M7
+> audit of 2026-12-19 found AC-025 unmet and two security defects; their fixes
+> are implemented and **wait for the owner's final acceptance** (M7
+> acceptance record, section 7). Everything from M8 onwards is **planned**
+> and starts only after that acceptance.
 
 ## 1. How to Read This Roadmap
 
@@ -620,7 +622,7 @@ Each milestone adds its own criteria below.
 | SHOP-052 | Workers and scheduler: persisted job states, idempotent handlers, bounded retries, DLQ, single-run schedules; expired session and stale guest-cart cleanup job | MVP | Highest | 4 | SHOP-051 | Done (PR #86) |
 | SHOP-053 | Internal SDK and integration layer: ports, shared HTTP client, adapter conventions, mocks, contract test harness (follows ADR-0003) | MVP | High | 3 | SHOP-045 | Done (PR #85) |
 | SHOP-054 | Gatekeeper: inbound rate limits, outbound quotas, AI token budgets, fallbacks | MVP | High | 3 | SHOP-053 | Done (PR #88) |
-| SHOP-055 | CSV/JSON import: dry run, validation, idempotent upsert, GTIN/MPN duplicate detection, price history, job history, retry | MVP | Highest | 4 | SHOP-052, SHOP-053 | Done (PR #90) |
+| SHOP-055 | CSV/JSON import: dry run, validation, idempotent upsert, GTIN/MPN duplicate detection, price history, job history, retry | MVP | Highest | 4 | SHOP-052, SHOP-053 | Done (PR #90); reopened by the audit of 2026-12-19 (AC-025, back-office price edits), fix awaiting merge |
 | SHOP-056 | Admin UI for jobs, dead-letter queue and price history | MVP | High | 2 | SHOP-055 | Done (PR #92) |
 | SHOP-057 | Notification management (in-app and local mail catcher) and password reset | ADV | Medium | 3 | SHOP-052 | Done (PR #89) |
 | SHOP-058 | First authorized external source adapter with caching, quotas and `Retry-After` handling | ADV | Medium | 4 | SHOP-054, SHOP-055 | Done (PR #91) (local fixture source only; a real source needs owner approval, ADR-0017) |
@@ -658,7 +660,8 @@ Each milestone adds its own criteria below.
 - **Decision:** conditionally accepted by the project owner on 2026-12-16.
   The integrated acceptance on `main` at `094b297` passed every M5
   acceptance criterion except AC-026, which was not measured on PE-1.
-- **AC-026:** NOT VERIFIED — DEFERRED TO M7 (SHOP-081). It is marked PASS
+- **AC-026** (decision at that time; **verified in M7**, see the M7 acceptance
+  record): NOT VERIFIED — DEFERRED TO M7 (SHOP-081). It is marked PASS
   only after importing 10,000 valid records at ≥ 1,000 records per minute
   is measured on the reference environment PE-1. A developer-laptop run
   (about 14,600 to 27,400 records per minute) is indicative only.
@@ -719,7 +722,7 @@ Each milestone adds its own criteria below.
 
 | Item | Roadmap ID | Target |
 |---|---|---|
-| AC-026 / NFR-PERF-009 import throughput on PE-1 | SHOP-081 | M7 |
+| AC-026 / NFR-PERF-009 import throughput on PE-1 | SHOP-081 | M7: **done**, PASS (median 18,696 records per minute) |
 | FR-PLAT-010 circuit breakers (conditions above) | SHOP-060 | With the first approved real source |
 | Least-privilege job permissions review (retry and discard stay Administrator-only until then) | SHOP-082 (security review) | M7 |
 | DevOps Operator read access to import jobs | SHOP-082 (security review) | M7 |
@@ -894,6 +897,31 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
   exception is added.
 - **Exit criteria:** **MVP release:** all `MVP` acceptance criteria in PRD
   section 19 pass; the project owner approves the MVP.
+
+#### M7 acceptance record
+
+- **Conditional acceptance:** by the project owner on 2026-12-18.
+  `v0.1.0-portfolio` and `v0.2.0` were published from commit `5924c43` (amd64
+  images; arm64 deferred, CVE-2026-124747).
+- **AC-026:** **verified.** Importing 10,000 valid records on PE-1 reached a
+  median of 18,696 records per minute against the required 1,000
+  ([performance baseline](evaluations/performance-baseline-2026-12.md)).
+- **M0–M7 audit (2026-12-19, commit `7209259`):** 45 of 46 acceptance criteria
+  in scope passed. **AC-025 failed:** a price changed by an administrator left
+  no price history record, so SHOP-055 was reopened. Two security defects were
+  confirmed: visitors shared one search quota on server-rendered pages, and a
+  disabled customer kept an open session when Redis failed during the
+  disabling. The `v0.2.0` release notes state that AC-025 passed; that claim
+  was wrong and is corrected in the
+  [v0.2.1 release notes](releases/v0.2.1.md).
+- **Remediation (implemented, not yet merged or accepted):** one writer for
+  every price change with its actor (migration `0024`), a search quota per
+  visitor, and account disabling that PostgreSQL alone enforces; plus the
+  missing architecture contracts and the document corrections of the audit.
+- **Deferred (unchanged):** SHOP-009, SHOP-060, SHOP-072, SHOP-074 and
+  SHOP-125.
+- **Final acceptance:** **pending the project owner.** M8 does not start before
+  it.
 
 ### M8 — Local Kubernetes, Helm, Argo CD, Monitoring and Watchdog
 
@@ -1188,7 +1216,7 @@ and no stage that costs money starts without explicit approval.
 | NFR-PERF-001 to 006 | Performance | M7 (baseline), M11 | SHOP-081, 112 | AC-030, AC-031 |
 | NFR-PERF-007 | AI performance (mock) | M6 | SHOP-069 | — |
 | NFR-PERF-008 | AI performance (real provider) | M11 (ADV) | SHOP-112 | — |
-| NFR-PERF-009 | Import throughput | M5, M7 | SHOP-055, 081 | AC-026 (not verified; deferred to M7) |
+| NFR-PERF-009 | Import throughput | M5, M7 | SHOP-055, 081 | AC-026 (verified in M7: 18,696 records per minute) |
 | NFR-REL-001, 002 | Overselling, idempotency | M3 | SHOP-037 | AC-015, AC-016 |
 | NFR-REL-003 | Graceful degradation | M6 | SHOP-068 | AC-044 |
 | NFR-REL-004 | Job retries | M5 | SHOP-052 | AC-047 |

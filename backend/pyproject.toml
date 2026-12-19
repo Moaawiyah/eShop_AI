@@ -137,6 +137,10 @@ source_modules = [
     "app.modules.inventory",
     "app.modules.orders",
     "app.modules.cart",
+    "app.modules.ai",
+    "app.modules.imports",
+    "app.modules.notifications",
+    "app.modules.payments",
 ]
 forbidden_modules = [
     "app.modules.users.models",
@@ -257,6 +261,9 @@ source_modules = [
     "app.modules.inventory",
     "app.modules.payments",
     "app.modules.users",
+    "app.modules.ai",
+    "app.modules.imports",
+    "app.modules.notifications",
 ]
 forbidden_modules = ["app.modules.orders"]
 
@@ -270,7 +277,8 @@ dev = [
 ]
 
 [[tool.importlinter.contracts]]
-# ARCHITECTURE 3.3: the admin module composes the others; nothing may depend on it.
+# ARCHITECTURE 3.3: the admin module composes the others; nothing may depend on it. The one
+# exception is `imports`, which uses its audit action constants (see the imports contract).
 name = "No module depends on admin"
 type = "forbidden"
 source_modules = [
@@ -281,6 +289,8 @@ source_modules = [
     "app.modules.cart",
     "app.modules.orders",
     "app.modules.payments",
+    "app.modules.ai",
+    "app.modules.notifications",
 ]
 forbidden_modules = ["app.modules.admin"]
 
@@ -375,6 +385,8 @@ source_modules = [
     "app.modules.orders",
     "app.modules.payments",
     "app.modules.users",
+    "app.modules.ai",
+    "app.modules.notifications",
 ]
 forbidden_modules = ["app.modules.imports"]
 
@@ -386,6 +398,83 @@ type = "forbidden"
 source_modules = ["app.modules"]
 forbidden_modules = ["app.platform.notifications.models"]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# SHOP-057, ARCHITECTURE 3.3: the notifications module is the HTTP inbox. Only the composition root
+# may depend on it; modules that send use `app.platform.notifications`.
+name = "No module depends on notifications"
+type = "forbidden"
+source_modules = [
+    "app.modules.admin",
+    "app.modules.ai",
+    "app.modules.auth",
+    "app.modules.cart",
+    "app.modules.catalog",
+    "app.modules.imports",
+    "app.modules.inventory",
+    "app.modules.orders",
+    "app.modules.payments",
+    "app.modules.users",
+]
+forbidden_modules = ["app.modules.notifications"]
+
+[[tool.importlinter.contracts]]
+# The inbox needs the signed-in user and the platform component, nothing else.
+name = "Notifications use only the public auth interface"
+type = "forbidden"
+source_modules = ["app.modules.notifications"]
+forbidden_modules = [
+    "app.modules.admin",
+    "app.modules.ai",
+    "app.modules.auth.components",
+    "app.modules.auth.sessions",
+    "app.modules.cart",
+    "app.modules.catalog",
+    "app.modules.imports",
+    "app.modules.inventory",
+    "app.modules.orders",
+    "app.modules.payments",
+    "app.modules.users",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# The layers contract does not know the top-level entry points, so it did not see core importing one.
+name = "Core does not depend on entry points"
+type = "forbidden"
+source_modules = ["app.core"]
+forbidden_modules = [
+    "app.__main__",
+    "app.bootstrap",
+    "app.bootstrap_images",
+    "app.bootstrap_integrations",
+    "app.handlers",
+    "app.main",
+    "app.manage",
+    "app.mcp_server",
+    "app.model_registry",
+    "app.seed",
+    "app.worker",
+    "app.worker_health",
+]
+
+[[tool.importlinter.contracts]]
+# SHOP-075: the container health check runs every few seconds and starts on the standard library.
+name = "The worker health check stays free of the application"
+type = "forbidden"
+source_modules = ["app.worker_health"]
+forbidden_modules = [
+    "app.api",
+    "app.core.settings",
+    "app.database",
+    "app.integrations",
+    "app.modules",
+    "app.platform",
+    "pydantic",
+    "pydantic_settings",
+    "redis",
+    "sqlalchemy",
+]
 
 [[tool.importlinter.contracts]]
 # ADR-0020: the vendor SDK is confined to the single Anthropic adapter module (lazy import);

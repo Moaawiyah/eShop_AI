@@ -1,4 +1,4 @@
-// AW-01 roles and accounts: role grant and revocation, account disabling and re-enabling.
+// FR-ADM-002, FR-ADM-009 (roles and accounts): role grant and revocation, account disabling and re-enabling.
 import type { Page } from "@playwright/test";
 
 import { customerPage, expect, test } from "../support/admin-fixtures";
