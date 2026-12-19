@@ -13,8 +13,8 @@
 > **Implementation status (2026-12-18, M7):** the modular monolith, the frontend, the worker, the
 > internal SDK, the Gatekeeper, the assistant (deterministic mock provider) and the local Docker
 > Compose stack are implemented; sections 2.5a, 10.4, 10.5 and 10.6 describe what runs today.
-> Kubernetes, Helm, Argo CD, the observability stack, AWS and the DevOps AI assistant are **planned**
-> (M8 and later). Individual sections carry their own status. Requirements are specified in the PRD
+> M8 has started: a local kind cluster with proofs exists (SHOP-085, ADR-0027). Helm, Argo CD, the
+> observability stack, AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
 > and are referenced by ID rather than repeated here.
 
 ## Status Legend
@@ -273,7 +273,7 @@ flowchart LR
 
 What `scripts/up.sh --seed` starts today (Docker Compose project `eshop`, ports bound to `127.0.0.1`,
 hardened images: non-root, read-only root file system, all capabilities dropped). Nothing here is
-deployed to a cloud account; Kubernetes, observability and AWS are planned for M8 and later.
+deployed to a cloud account. The local kind cluster (ADR-0027) runs only proofs so far; Helm, observability and AWS are planned.
 
 ```mermaid
 flowchart LR

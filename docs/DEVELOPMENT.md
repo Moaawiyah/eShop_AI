@@ -631,24 +631,29 @@ Batch A, not yet a storefront to work with. Results: [cluster-batch-a-2026-12.md
 | `scripts/cluster.sh proofs` | Runs all Batch A checks in two throwaway namespaces and deletes them (about 2 minutes). `--keep` leaves them running, `--lifecycle` tests creating and deleting instead |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
 
-- **Requirements:** Docker Desktop with 8 GB and about 3 GB of free disk space. Other running stacks use the same 8 GB.
+First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down` when you are done.
+
+- **Requirements:** Docker Desktop (Engine 28 or newer) with 8 GB and about 3 GB of free disk space. Other running
+  stacks use the same 8 GB. `kubectl` must be version 1.35 to 1.37; if Docker Desktop brings an older one, update it.
 - **Isolation:** the script uses its own `.cluster/<name>/kubeconfig` (git-ignored) and never reads or writes
   `~/.kube/config`. It refuses names other than `eshop` or `eshop-<word>`, and it changes or deletes only a cluster
-  that carries its own mark. The storefront port (30080) and the Kubernetes API listen on `127.0.0.1` only.
+  that was created from the same checkout. A second worktree needs its own `ESHOP_CLUSTER_NAME` and `ESHOP_CLUSTER_PORT`.
+  After an interrupted `up`, run `down`, then `up`. The storefront port (30080) and the Kubernetes API listen on `127.0.0.1` only.
 - **Images:** the tag is the commit, so commit changes in `backend/` and `frontend/` first. The ARM64 frontend image is
-  expected to show CVE-2026-124747; it may run here and must not be published. Any other finding stops the load.
+  expected to show CVE-2026-124747; it may run here and must not be published. Any other finding stops the load. The official PostgreSQL and Redis images are
+  the versions Compose uses. They are scanned too, but their findings are only reported, because no gate covers them.
 - **Updating a version:** change it in `versions.env` with its checksum or digest, then `down`, `up`, `images`, `proofs`.
 
 **What `APP_ENV=development` changes.** The cluster uses plain HTTP on `127.0.0.1`, which staging and production refuse.
-Every other setting they enforce is configured in the cluster as well, so this list is complete; `proofs` checks it by
-starting the same settings with `APP_ENV=staging`.
+Every other setting they enforce is configured in the cluster as well: `proofs` validates the same settings with
+`APP_ENV=staging` and checks that only the first two rows are refused. The other rows follow from them or from `APP_ENV`.
 
 | Point | In the cluster | Staging and production |
 |---|---|---|
 | Browser origins | `http://127.0.0.1:30080` | HTTPS only |
-| Session cookie | `HttpOnly`, `SameSite`, without `Secure` | Also `Secure` |
+| Session and MFA cookies | `HttpOnly`, `SameSite`, without `Secure` and without the `__Host-` name prefix | With both |
 | HSTS header | Not sent | Sent |
-| API documentation | `/api/v1/docs` is served | Off |
+| API documentation | `/api/v1/docs` and the OpenAPI file are served; that one page may load scripts from a CDN | Off |
 | Account commands (`app.manage`) | Run without an extra confirmation | Need a confirmation flag |
 | Demo data (`app.seed`) | Allowed | Allowed in staging, refused in production |
 | Local MCP server | Could be started by hand; it isn't part of the cluster | Refused |
