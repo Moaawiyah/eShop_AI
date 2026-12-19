@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="TVs &amp; Monitors">
 <title>TVs &amp; Monitors</title>
-<rect width="400" height="300" rx="24" fill="#f1f5f9"/>
-<g fill="none" stroke="#475569" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M160 130v-30a40 40 0 0 1 80 0v30"/><rect x="150" y="110" width="20" height="36" rx="6"/><rect x="230" y="110" width="20" height="36" rx="6"/></g>
-<text x="200" y="224" text-anchor="middle" font-family="sans-serif" font-size="22" fill="#334155">TVs &amp; Monitors</text>
+<defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#179fd4"/><stop offset="1" stop-color="#0083bb"/></linearGradient><linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#dbf3ff"/><stop offset="1" stop-color="#8acef2"/></linearGradient></defs>
+<ellipse cx="200" cy="240" rx="92" ry="7" fill="#005078" opacity=".22"/><rect x="70" y="56" width="260" height="152" rx="12" fill="#005078"/><rect x="79" y="65" width="242" height="134" rx="5" fill="url(#s)"/><circle cx="256" cy="104" r="18" fill="#179fd4"/><path d="M79 170l58-56 44 42 30-26 110 69H84a5 5 0 0 1-5-5z" fill="#179fd4"/><path d="M79 188l40-32 62 43H84a5 5 0 0 1-5-5z" fill="#0083bb"/><path d="M182 208h36l6 22h-48z" fill="#0083bb"/><rect x="140" y="228" width="120" height="11" rx="5.5" fill="url(#b)"/>
 </svg>

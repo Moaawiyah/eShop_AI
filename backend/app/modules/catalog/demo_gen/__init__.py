@@ -95,7 +95,6 @@ def _product(rng: random.Random, profile: Profile, number: int, used: set[str]) 
     price = _price(tier, *profile.price_cents)
     index = number - FIRST_NUMBER
     status = "draft" if index % 61 == 60 else "archived" if index % 97 == 96 else "active"
-    highlights = ", ".join(f"{k.replace('_', ' ')} {specs[k]}" for k in list(specs)[:3])
     return {
         "external_id": f"demo-{number:04d}",
         "sku": f"{profile.code}-{number:04d}",
@@ -105,7 +104,7 @@ def _product(rng: random.Random, profile: Profile, number: int, used: set[str]) 
         "category": profile.category,
         "mpn": f"{brand[:2].upper()}-{profile.code[-2:]}{number:04d}",
         "gtin": restricted_gtin13(number),
-        "description": f"{name} is a synthetic demo product with {highlights}.",
+        "description": f"{name} is a synthetic demo product. Its specifications are listed below.",
         "price_cents": price,
         "list_price_cents": _list_price(rng, price),
         "status": status,

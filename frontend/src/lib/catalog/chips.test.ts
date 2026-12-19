@@ -47,6 +47,15 @@ describe("buildFilterChips", () => {
     ]);
   });
 
+  it("uses the singular for a one-star minimum", () => {
+    const labels = buildFilterChips(
+      route,
+      { ...EMPTY_STATE, ratingMin: 1 },
+      FACETS,
+    ).map((chip) => chip.label);
+    expect(labels).toEqual(["Rating: 1 star & up"]);
+  });
+
   it("builds removal links that drop only that filter and reset the page", () => {
     const brand = chips.find((chip) => chip.id === "brand:vexel");
     expect(brand?.removeHref).toBe(

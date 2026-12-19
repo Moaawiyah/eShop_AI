@@ -16,8 +16,8 @@ const READINESS_LABEL: Record<ReadinessState, string> = {
 };
 
 function aiLabel(enabled: boolean | null): string {
-  if (enabled === null) return "AI assistant: unavailable";
-  return `AI assistant: ${enabled ? "enabled" : "disabled"} (coming soon)`;
+  if (enabled === null) return "Status unavailable";
+  return enabled ? "Available" : "Switched off";
 }
 
 function Row({
@@ -51,7 +51,7 @@ export function StatusView({ status }: { status: SystemStatus }) {
         {READINESS_LABEL[status.readiness]}
       </Row>
       <Row
-        term="Feature flags"
+        term="AI assistant"
         tone={status.aiAssistant === null ? "warn" : "good"}
       >
         {aiLabel(status.aiAssistant)}

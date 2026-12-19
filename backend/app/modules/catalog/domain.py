@@ -93,9 +93,9 @@ def validate_spec_value(data_type: AttributeType, value: object) -> SpecValue:
 
 
 def format_spec_value(value: SpecValue, unit: str | None) -> str:
-    """Human-readable value, e.g. `16 GB`, `15.6 in`, `OLED`, `yes`."""
+    """Human-readable value, e.g. `16 GB`, `15.6 in`, `OLED`, `Yes`."""
     if isinstance(value, bool):
-        return "yes" if value else "no"
+        return "Yes" if value else "No"
     text = format(value.normalize(), "f") if isinstance(value, Decimal) else value
     return f"{text} {unit}" if unit else text
 

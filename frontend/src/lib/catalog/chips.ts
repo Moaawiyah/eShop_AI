@@ -1,5 +1,6 @@
 import type { AttributeFacet, Facets, FacetValue } from "@/lib/api/models";
 import { formatUsd } from "@/lib/format/money";
+import { pluralize } from "@/lib/format/plural";
 
 import {
   listingHref,
@@ -116,7 +117,7 @@ export function buildFilterChips(
   if (state.ratingMin !== null) {
     chips.push({
       id: "rating",
-      label: `Rating: ${state.ratingMin} stars & up`,
+      label: `Rating: ${state.ratingMin} ${pluralize(state.ratingMin, "star")} & up`,
       removeHref: href({ ratingMin: null }),
     });
   }

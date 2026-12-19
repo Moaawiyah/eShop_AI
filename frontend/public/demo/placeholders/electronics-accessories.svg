@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Electronics Accessories">
 <title>Electronics Accessories</title>
-<rect width="400" height="300" rx="24" fill="#f1f5f9"/>
-<g fill="none" stroke="#475569" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M150 140l30-60h40l30 60z"/><circle cx="200" cy="112" r="8"/></g>
-<text x="200" y="224" text-anchor="middle" font-family="sans-serif" font-size="22" fill="#334155">Electronics Accessories</text>
+<defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#b68b16"/><stop offset="1" stop-color="#9d6e00"/></linearGradient><linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f8edd8"/><stop offset="1" stop-color="#ddc084"/></linearGradient></defs>
+<ellipse cx="252" cy="238" rx="58" ry="7" fill="#624100" opacity=".22"/><ellipse cx="134" cy="216" rx="50" ry="7" fill="#624100" opacity=".22"/><path d="M134 206v18c0 18 14 24 30 24h14c18 0 18-18 18-34V108c0-30 12-42 32-42 16 0 26 8 26 26" fill="none" stroke="#b68b16" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><rect x="112" y="74" width="11" height="34" rx="4" fill="#9d6e00"/><rect x="146" y="74" width="11" height="34" rx="4" fill="#9d6e00"/><rect x="84" y="100" width="100" height="108" rx="22" fill="url(#b)"/><path d="M140 122l-28 38h18l-6 28 30-40h-19z" fill="#f8edd8"/><rect x="208" y="90" width="92" height="146" rx="46" fill="url(#b)"/><path d="M254 92v50M210 142h88" fill="none" stroke="#624100" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><rect x="247" y="104" width="14" height="28" rx="7" fill="url(#s)"/>
 </svg>

@@ -120,7 +120,7 @@ exactly one tier):
 | M9 | — | 093, 094, 095, 096, 097, 098, 099 | — |
 | M10 | — | 100, 101, 102, 103, 105, 106, 107 | 104, 108 |
 | M11 | — | 109, 110, 111, 114, 115, 116 | 112, 113 |
-| Backlog | — | — | 117, 118, 119, 120, 121 |
+| Backlog | — | 126, 127 | 117, 118, 119, 120, 121 |
 
 Tier 1 tasks depend only on Tier 1 tasks; Tier 2 tasks depend only on
 Tier 1 or Tier 2 tasks (verified by the documentation validation script).
@@ -1110,6 +1110,16 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 - **Definition of Done (additional):** portfolio reviewed by the owner.
 - **Exit criteria:** the project owner accepts the final portfolio
   release.
+
+### Storefront Refresh (after M7, before M8)
+
+Owner decision of 2026-12-19: integrate the prepared storefront changes before
+M8, as two pull requests. The tasks have no Jira issue yet. They do not reopen M7.
+
+| ID | Task | Track | Priority | Effort | Depends on | Status |
+|---|---|---|---|---|---|---|
+| SHOP-126 | Storefront content defects: generated catalog text, placeholder artwork, status page wording, comparison bar on phones (added after M7) | MVP | High | 1 | SHOP-083 | In review |
+| SHOP-127 | Storefront redesign: department colours, home page, product cards, hero scene, Astryx theme (added after M7) | ADV | Medium | 3 | SHOP-126 | In progress |
 
 ### Advanced Commerce Backlog (unscheduled, after M7)
 

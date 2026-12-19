@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Computer Components">
 <title>Computer Components</title>
-<rect width="400" height="300" rx="24" fill="#f1f5f9"/>
-<g fill="none" stroke="#475569" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><rect x="150" y="84" width="100" height="56" rx="10"/><circle cx="200" cy="112" r="14"/></g>
-<text x="200" y="224" text-anchor="middle" font-family="sans-serif" font-size="22" fill="#334155">Computer Components</text>
+<defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#35aa76"/><stop offset="1" stop-color="#008f5a"/></linearGradient><linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#def5e8"/><stop offset="1" stop-color="#93d6b1"/></linearGradient></defs>
+<path d="M142 54v192M171 54v192M200 54v192M229 54v192M258 54v192M104 92h192M104 121h192M104 150h192M104 179h192M104 208h192" fill="none" stroke="#008f5a" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><rect x="118" y="68" width="164" height="164" rx="18" fill="url(#b)"/><rect x="142" y="92" width="116" height="116" rx="10" fill="url(#s)"/><path d="M158 120h22v14M158 180h22v-14M242 120h-22v14M242 180h-22v-14" fill="none" stroke="#35aa76" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="172" y="122" width="56" height="56" rx="9" fill="#005932"/><rect x="183" y="133" width="34" height="34" rx="5" fill="#008f5a"/><path d="M130 80h14l-14 14z" fill="#def5e8"/>
 </svg>

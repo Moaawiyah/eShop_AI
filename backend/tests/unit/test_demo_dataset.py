@@ -47,6 +47,14 @@ def test_profiles_cover_distinct_existing_categories(dataset: DemoDataset) -> No
     assert set(categories) <= set(paths)
 
 
+def test_generated_descriptions_are_plain_sentences(dataset: DemoDataset) -> None:
+    """No raw specification values such as `wireless False` (they are listed separately)."""
+    for product in dataset.products[60:]:
+        assert product.description == (
+            f"{product.name} is a synthetic demo product. Its specifications are listed below."
+        )
+
+
 def test_gtins_are_valid_unique_and_in_the_restricted_range(dataset: DemoDataset) -> None:
     gtins = [p.gtin for p in dataset.products[60:]]
     assert all(g is not None and is_valid_gtin(g) and import_is_valid_gtin(g) for g in gtins)

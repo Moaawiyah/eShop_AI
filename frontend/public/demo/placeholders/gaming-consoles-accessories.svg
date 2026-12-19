@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Gaming Consoles &amp; Accessories">
 <title>Gaming Consoles &amp; Accessories</title>
-<rect width="400" height="300" rx="24" fill="#f1f5f9"/>
-<g fill="none" stroke="#475569" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><rect x="140" y="76" width="120" height="66" rx="6"/><path d="M180 142v14h40v-14"/></g>
-<text x="200" y="224" text-anchor="middle" font-family="sans-serif" font-size="22" fill="#334155">Gaming Consoles &amp; Accessories</text>
+<defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#cc6f9d"/><stop offset="1" stop-color="#b25083"/></linearGradient><linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffe7f1"/><stop offset="1" stop-color="#efaecc"/></linearGradient></defs>
+<ellipse cx="200" cy="232" rx="112" ry="7" fill="#712a50" opacity=".22"/><path d="M140 92h120c36 0 56 26 66 74 8 36-2 60-24 60-19 0-28-18-42-36H140c-14 18-23 36-42 36-22 0-32-24-24-60 10-48 30-74 66-74z" fill="url(#b)"/><rect x="166" y="92" width="68" height="36" rx="10" fill="#712a50"/><rect x="172" y="96" width="56" height="28" rx="6" fill="url(#s)"/><rect x="122" y="118" width="13" height="41" rx="4" fill="#712a50"/><rect x="108" y="132" width="41" height="13" rx="4" fill="#712a50"/><circle cx="271" cy="120" r="8" fill="#ffe7f1"/><circle cx="271" cy="156" r="8" fill="#ffe7f1"/><circle cx="253" cy="138" r="8" fill="#efaecc"/><circle cx="289" cy="138" r="8" fill="#efaecc"/><circle cx="168" cy="166" r="19" fill="#712a50"/><circle cx="168" cy="166" r="11" fill="#cc6f9d"/><circle cx="232" cy="166" r="19" fill="#712a50"/><circle cx="232" cy="166" r="11" fill="#cc6f9d"/>
 </svg>

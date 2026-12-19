@@ -106,7 +106,7 @@ def test_format_spec_value() -> None:
     assert format_spec_value(Decimal("15.600"), "in") == "15.6 in"
     assert format_spec_value(Decimal("1E+3"), None) == "1000"
     assert format_spec_value("OLED", None) == "OLED"
-    assert (format_spec_value(True, None), format_spec_value(False, "x")) == ("yes", "no")
+    assert (format_spec_value(True, None), format_spec_value(False, "x")) == ("Yes", "No")
 
 
 def test_build_search_text_joins_and_limits() -> None:

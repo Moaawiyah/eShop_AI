@@ -28,9 +28,8 @@ describe("StatusPanel", () => {
     api.get.mockResolvedValue({ ai_assistant: false });
     render(await StatusPanel());
     expect(screen.getByText("Backend ready")).toBeInTheDocument();
-    expect(
-      screen.getByText("AI assistant: disabled (coming soon)"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("AI assistant")).toBeInTheDocument();
+    expect(screen.getByText("Switched off")).toBeInTheDocument();
   });
 
   it("shows enabled flags", async () => {
@@ -41,9 +40,8 @@ describe("StatusPanel", () => {
     });
     api.get.mockResolvedValue({ ai_assistant: true });
     render(await StatusPanel());
-    expect(
-      screen.getByText("AI assistant: enabled (coming soon)"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Available")).toBeInTheDocument();
+    expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument();
   });
 
   it("shows a backend that is not ready (503)", async () => {
@@ -62,7 +60,7 @@ describe("StatusPanel", () => {
     api.get.mockRejectedValue(unreachable());
     const { container } = render(await StatusPanel());
     expect(screen.getByText("Backend unreachable")).toBeInTheDocument();
-    expect(screen.getByText("AI assistant: unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Status unavailable")).toBeInTheDocument();
     expect(container).not.toHaveTextContent(/network_error|ECONN/);
   });
 });

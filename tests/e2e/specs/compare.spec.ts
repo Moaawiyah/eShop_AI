@@ -37,6 +37,34 @@ test("three products compare side by side with aligned specification rows", asyn
   await expect(page.getByText(/differs|different/i).first()).toBeVisible();
 });
 
+test("on a phone the comparison bar never covers the selected products", async ({
+  page,
+  catalog,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(`/c/${catalog.category.slug}`);
+  for (const product of catalog.compare) {
+    await page.getByRole("button", { name: `Add to compare ${product.name}` }).click();
+  }
+  const tray = page.getByRole("region", { name: "Product comparison" });
+  const chips = tray.getByRole("listitem");
+  await expect(chips).toHaveCount(catalog.compare.length);
+  const actions = [
+    tray.getByRole("button", { name: "Clear" }),
+    tray.getByRole("link", { name: "Compare now" }),
+  ];
+  for (const action of actions) {
+    const a = await action.boundingBox();
+    for (const chip of await chips.all()) {
+      const c = await chip.boundingBox();
+      if (!a || !c) throw new Error("the comparison bar is not visible");
+      const overlaps =
+        a.x < c.x + c.width && c.x < a.x + a.width && a.y < c.y + c.height && c.y < a.y + a.height;
+      expect(overlaps).toBe(false);
+    }
+  }
+});
+
 test("an invalid comparison link shows a message instead of a table", async ({ page }) => {
   await page.goto("/compare?products=only-one");
   await expect(page.getByRole("table")).toHaveCount(0);

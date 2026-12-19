@@ -25,7 +25,7 @@ export function CompareTray() {
               type="button"
               onClick={dismissMessage}
               aria-label="Dismiss message"
-              className="rounded-sm p-0.5 hover:bg-muted"
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-muted pointer-coarse:-my-2.5 pointer-coarse:size-11"
             >
               <XIcon className="size-4" aria-hidden="true" />
             </button>
@@ -37,21 +37,22 @@ export function CompareTray() {
           aria-label="Product comparison"
           className="pointer-events-auto flex w-full max-w-4xl flex-wrap items-center gap-3 rounded-2xl border bg-popover p-3 text-popover-foreground shadow-lg"
         >
-          <p className="text-sm font-medium">
+          <p className="mr-auto text-sm font-medium sm:mr-0">
             Compare ({items.length} of {MAX_COMPARE})
           </p>
-          <ul className="flex min-w-0 flex-1 flex-wrap gap-2">
+          {/* Phones: one scrolling row of its own, so products never run under the buttons. */}
+          <ul className="order-last -m-1 flex min-w-0 basis-full gap-2 overflow-x-auto p-1 sm:order-none sm:m-0 sm:flex-1 sm:basis-0 sm:flex-wrap sm:overflow-visible sm:p-0">
             {items.map((item) => (
               <li
                 key={item.slug}
-                className="flex items-center gap-1 rounded-full border bg-secondary py-0.5 pr-0.5 pl-3 text-sm"
+                className="flex shrink-0 items-center gap-1 rounded-full border bg-secondary py-0.5 pr-0.5 pl-3 text-sm"
               >
                 <span className="max-w-40 truncate">{item.name}</span>
                 <button
                   type="button"
                   onClick={() => remove(item.slug)}
                   aria-label={`Remove ${item.name} from comparison`}
-                  className="rounded-full p-1.5 hover:bg-muted"
+                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-full hover:bg-muted pointer-coarse:size-11"
                 >
                   <XIcon className="size-3.5" aria-hidden="true" />
                 </button>
