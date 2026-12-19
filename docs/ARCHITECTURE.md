@@ -375,7 +375,7 @@ sequenceDiagram
   participant CFG as Deployment config in Git
   participant ARGO as Argo CD
   participant K8S as Kubernetes cluster
-  Note over ARGO,K8S: Status: proposed for kind (M8). Cloud use depends on UD-01.
+  Note over ARGO,K8S: Approved for kind (M8, ADR-0027), where a script loads the images. Cloud use depends on UD-01.
   Dev->>GH: Merge pull request
   GH->>CI: Run main pipeline
   CI->>REG: Push image tagged with commit SHA
@@ -2068,12 +2068,12 @@ Design: streaming reports a turn; it does not change it.
 | Security scanning | Gitleaks, Dependabot, pip-audit, npm audit, M1 | Trivy images and IaC, blocking thresholds, SBOM, M7 | Approved |
 | Container registry | Local images | GHCR images published on version tags, M7 (ADR-0025, implemented; amd64 only for now); ECR or alternative, M9 | Approved |
 | Terraform | Offline `fmt`/`validate`, M9 | Approved foundation, M9; environments, M10 | Approved tool; resources need approval |
-| Kubernetes | kind, M8 | Cloud only if UD-01 selects Kubernetes | Approved (local) |
+| Kubernetes | kind, M8 ([ADR-0027](adr/0027-local-kubernetes-topology.md)) | Cloud only if UD-01 selects Kubernetes | Approved (local) |
 | Helm | Charts, M8 | Per-environment values, M10 | Approved |
 | Argo CD | kind, M8 | Cloud only if Kubernetes-based | Approved (local) |
-| Monitoring and alerts | Health checks, M1 | Prometheus, Grafana, Alertmanager, M8; CloudWatch, M10 | Proposed |
-| Logging | Structured JSON with correlation IDs, M1 | Aggregation, M8; CloudWatch Logs, M10 | Approved |
-| Tracing | — | OpenTelemetry, M8 | Proposed |
+| Monitoring and alerts | Health checks, M1 | Prometheus, Grafana, Alertmanager, M8 ([ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
+| Logging | Structured JSON with correlation IDs, M1 | `kubectl logs` in M8, no aggregation (ADR-0028); CloudWatch Logs, M10 | Approved |
+| Tracing | — | OpenTelemetry and Jaeger, M8, off by default (ADR-0028) | Approved (local) |
 | Rollback | Revert-based, M7 | Rehearsed Argo CD or Helm rollback, M8; cloud runbooks, M10 | Proposed |
 
 ### 10.2 Environments
