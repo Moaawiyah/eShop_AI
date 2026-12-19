@@ -2,13 +2,13 @@
 
 | Field | Value |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-12-19 |
 | Deciders | Project owner |
 | Jira | SHOP-127 |
 
 The project owner asked for a storefront design with Astryx on 2026-12-18 and ordered its
-integration on 2026-12-19. The status stays Proposed until the owner accepts this record.
+integration on 2026-12-19. The owner accepted this record on 2026-12-19.
 
 ## Context
 

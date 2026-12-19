@@ -1115,11 +1115,13 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 
 Owner decision of 2026-12-19: integrate the prepared storefront changes before
 M8, as two pull requests. The tasks have no Jira issue yet. They do not reopen M7.
+The owner accepted both tasks and ADR-0026 on 2026-12-19. The changes are on `main`,
+not in the images of `v0.2.1`.
 
 | ID | Task | Track | Priority | Effort | Depends on | Status |
 |---|---|---|---|---|---|---|
 | SHOP-126 | Storefront content defects: generated catalog text, placeholder artwork, status page wording, comparison bar on phones (added after M7) | MVP | High | 1 | SHOP-083 | Done (PR #162, merged 2026-12-19) |
-| SHOP-127 | Storefront redesign: department colours, home page, product cards, hero scene, Astryx theme (added after M7) | ADV | Medium | 3 | SHOP-126 | In review |
+| SHOP-127 | Storefront redesign: department colours, home page, product cards, hero scene, Astryx theme (added after M7) | ADV | Medium | 3 | SHOP-126 | Done (PR #163, merged 2026-12-19) |
 
 ### Advanced Commerce Backlog (unscheduled, after M7)
 

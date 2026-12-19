@@ -20,7 +20,8 @@ observability, AWS and agentic AI. It runs **locally** in Docker with one comman
 
 ## Screenshots
 
-Taken from a fresh clone running with `scripts/up.sh --seed` (synthetic accounts, mock assistant). Full set in
+Taken from a local stack started with `scripts/up.sh --seed` (synthetic accounts, mock assistant). The storefront
+pictures show the design on `main` (SHOP-127), which is newer than `v0.2.1`. Full set in
 [docs/screenshots/](docs/screenshots/).
 
 | Storefront | Listing with facets | Product |
