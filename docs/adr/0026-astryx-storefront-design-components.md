@@ -62,6 +62,9 @@ shadcn/ui way. They are our source code, not a dependency, and their registry is
 - `@astryxdesign/core` and `@astryxdesign/cli` run an install script. Reviewed in version 0.7.29: it only
   prints a setup hint, without network access or file changes. Do not run the `astryx init` it
   suggests: that command writes to `AGENTS.md`. Review the script again when upgrading.
+- Measured on 2026-12-19 (PE-1, mobile profile, median of three): LCP 1.36 s on the home page, 2.39 s
+  on a listing and 1.14 s on a product page, against 0.93, 2.16 and 0.93 s before. The limit is
+  2.5 s, so the listing page has little room left. INP is 80 ms on all three pages (limit 200 ms).
 - Astryx is young (version 0.x), so an upgrade can rename classes. Rebuild the theme with every upgrade.
 
 ## Related Requirements and Tasks
