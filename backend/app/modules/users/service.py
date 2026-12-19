@@ -98,6 +98,7 @@ class UsersService:
         *,
         password_changed: bool = True,
         expected_hash: str | None = None,
+        expected_version: int | None = None,
     ) -> int | None:
         """Store a new hash; `password_changed=False` for a mere rehash on sign-in.
 
@@ -105,11 +106,16 @@ class UsersService:
         it, so a rehash can never overwrite a password changed in the meantime.
 
         Returns the credential version this update wrote. A password change applies to an
-        active account only: if it was disabled in the meantime, the caller's whole
-        transaction is rolled back and None is returned.
+        active account only and, with `expected_version`, only while nothing else ended the
+        account's sessions (another password change, a role change, a disabling). Otherwise the
+        caller's whole transaction is rolled back and None is returned.
         """
         version = await self._repository.set_password_hash(
-            user_id, password_hash, changed=password_changed, expected_hash=expected_hash
+            user_id,
+            password_hash,
+            changed=password_changed,
+            expected_hash=expected_hash,
+            expected_version=expected_version,
         )
         if password_changed and version is None:
             await self._session.rollback()

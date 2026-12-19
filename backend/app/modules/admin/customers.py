@@ -10,12 +10,10 @@ record nothing. Back-office accounts can be targeted too, but only by an actor h
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Sequence
 from math import ceil
 
-from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.permissions import Permission, Role
@@ -33,6 +31,7 @@ from app.modules.admin.errors import (
     LastAdministratorError,
 )
 from app.modules.admin.schemas import AdminPagination
+from app.modules.admin.session_cleanup import delete_ended_sessions
 from app.modules.auth.authorization import Actor
 from app.modules.auth.errors import PermissionDeniedError
 from app.modules.auth.sessions import SessionStore
@@ -45,9 +44,6 @@ from app.modules.users import (
     normalize_email,
 )
 from app.platform import audit
-
-# Below the frontend proxy timeout (10 s), so a hanging Redis does not turn into a 502.
-SESSION_CLEANUP_SECONDS = 3.0
 
 
 class CustomerAdministration:
@@ -102,15 +98,7 @@ class CustomerAdministration:
             security_event("customer_change_refused", actor_id=actor.user_id, reason="self")
             raise CannotDisableSelfError
         await self._set_active(actor, user_id, active=False)
-        # The commit above already ended the account's access: every request re-reads the account
-        # state and credential version. Deleting the Redis records is cleanup, so an outage here
-        # must not report a failure, or keep the administrator waiting, for a change that is in
-        # force (SECURITY 5.2).
-        try:
-            async with asyncio.timeout(SESSION_CLEANUP_SECONDS):  # TimeoutError is an OSError
-                await self._sessions.revoke_user(user_id)
-        except (RedisError, OSError):
-            security_event("sessions_revoke_deferred", actor_id=actor.user_id, user_id=user_id)
+        await delete_ended_sessions(self._sessions, actor_id=actor.user_id, user_id=user_id)
         return await self.detail(user_id)
 
     async def enable(self, actor: Actor, user_id: int) -> CustomerDetailResponse:

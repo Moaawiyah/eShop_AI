@@ -372,7 +372,7 @@ need 12 to 128 characters and must not be common (bundled list) or equal to
 the email. `SESSION_COOKIE_SECURE` stays `false` for local HTTP development. Sign-in is
 limited to 5 failed attempts per minute per account and per client address
 (back-off for the address up to 15 minutes), registration to 10 per hour and search to 60 per minute per
-address (an IPv6 /64 counts as one address for search; `RATE_LIMIT_*`); the answer is `429` with `Retry-After`. While you test
+address (for registration, password resets and search an IPv6 /64 counts as one address; `RATE_LIMIT_*`); the answer is `429` with `Retry-After`. While you test
 locally, clear the counters by restarting Redis (`docker compose restart redis`).
 
 Try the cart (**available now**, SHOP-036) with the same cookie jar: `PUT $API/cart/items/<product_id>`

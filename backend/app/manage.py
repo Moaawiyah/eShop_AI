@@ -30,6 +30,7 @@ from app.core.settings import SHARED_ENVIRONMENTS, Settings, get_settings
 from app.database.engine import Database
 from app.database.redis import RedisStore
 from app.modules.admin.audit_actions import AuditAction
+from app.modules.admin.session_cleanup import SESSION_CLEANUP_SECONDS
 from app.modules.auth.password_policy import VIOLATION_MESSAGES, check_password
 from app.modules.auth.passwords import PasswordService
 from app.modules.auth.schemas import DisplayName
@@ -105,9 +106,10 @@ async def create_admin(
 async def _revoke_sessions(settings: Settings, user_id: int) -> None:
     redis = RedisStore(settings)
     try:
-        await SessionStore(redis, settings).revoke_user(user_id)
-    except RedisError:
-        logger.warning("Sessions could not be revoked; the user must sign in again")
+        async with asyncio.timeout(SESSION_CLEANUP_SECONDS):  # TimeoutError is an OSError
+            await SessionStore(redis, settings).revoke_user(user_id)
+    except (RedisError, OSError):  # the commit already ended them (credential version)
+        logger.warning("Ended sessions could not be deleted; the user must sign in again")
     finally:
         await redis.close()
 
@@ -121,6 +123,7 @@ async def grant_role(settings: Settings, *, email: str, role: Role) -> int:
             if user is None:
                 logger.error("No account with this email")
                 return EXIT_REFUSED
+            await users.roles.lock_user(user.id)
             before = await users.roles.roles_of(user.id)
             if not await users.roles.grant(user.id, role, None):
                 logger.info("The account already holds the role")

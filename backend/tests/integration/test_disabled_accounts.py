@@ -14,7 +14,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 
 from app.core.settings import Settings
-from app.modules.admin import customers
+from app.modules.admin import session_cleanup
 from app.modules.auth.sessions import SessionStore
 from app.modules.users import UsersService
 from tests.conftest import LogCapture
@@ -243,7 +243,7 @@ async def test_a_hanging_redis_does_not_keep_the_administrator_waiting(
         signed_in(database_settings, clean_tables) as (_, admin, _),
         signed_in(database_settings, clean_tables, ADA, role=None) as (_, ada, ada_id),
     ):
-        monkeypatch.setattr(customers, "SESSION_CLEANUP_SECONDS", 0.05)
+        monkeypatch.setattr(session_cleanup, "SESSION_CLEANUP_SECONDS", 0.05)
         monkeypatch.setattr(SessionStore, "revoke_user", hangs)
         async with asyncio.timeout(5):
             response = await admin.post(f"{CUSTOMERS_URL}/{ada_id}/disable")

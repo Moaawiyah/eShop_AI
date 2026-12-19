@@ -8,7 +8,9 @@ refunded when the sign-in succeeds. Four counters apply:
 - per (client IP, account) pair and per client IP: the same limit with progressive
   back-off (lockout doubles up to the cap), so rotating accounts or hammering one
   account from one address is slowed down for that address only.
-Registration is counted per IP. A Redis outage propagates as the central 503.
+Registration and password resets are counted per client network: one IPv4 address or one IPv6
+/64, because a host can rotate through every address of its /64. A Redis outage propagates as
+the central 503.
 Password changes have their own escalating rule per user ID. Identifiers are hashed
 before they reach Redis.
 """
@@ -23,11 +25,16 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.modules.auth.dependencies import RequireSignedIn
+from app.platform.client_network import client_network
 from app.platform.rate_limit import RateRule
 from app.platform.rate_limit_http import client_ip, enforce, get_limiter, get_rules
 
 logger = logging.getLogger(__name__)
 SignInCharges = list[tuple[RateRule, str]]
+
+
+def _visitor(request: Request) -> str:
+    return client_network(client_ip(request))
 
 
 async def enforce_sign_in_limits(request: Request, email: str) -> SignInCharges:
@@ -57,7 +64,7 @@ async def refund_sign_in(request: Request, charges: SignInCharges) -> None:
 async def limit_registration(request: Request) -> None:
     await enforce(
         get_limiter(request),
-        [(get_rules(request).registration, client_ip(request))],
+        [(get_rules(request).registration, _visitor(request))],
         route="/auth/register",
     )
 
@@ -95,11 +102,11 @@ PasswordChangeLimit = Annotated[None, Depends(limit_password_change)]
 
 
 async def limit_password_reset_request(request: Request, email: str) -> None:
-    """Per client IP and per account address; unknown addresses are counted the same."""
+    """Per client network and per account address; unknown addresses are counted the same."""
     rules = get_rules(request)
     await enforce(
         get_limiter(request),
-        [(rules.password_reset_ip, client_ip(request)), (rules.password_reset_account, email)],
+        [(rules.password_reset_ip, _visitor(request)), (rules.password_reset_account, email)],
         route="/auth/password-reset/request",
     )
 
@@ -107,7 +114,7 @@ async def limit_password_reset_request(request: Request, email: str) -> None:
 async def limit_password_reset_confirm(request: Request) -> None:
     await enforce(
         get_limiter(request),
-        [(get_rules(request).password_reset_confirm, client_ip(request))],
+        [(get_rules(request).password_reset_confirm, _visitor(request))],
         route="/auth/password-reset/confirm",
     )
 

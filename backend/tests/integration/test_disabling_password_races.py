@@ -56,10 +56,12 @@ async def test_a_password_change_racing_a_disabling_leaves_no_session(
             response = await admin.post(f"{CUSTOMERS_URL}/{ada_id}/disable")
             assert response.status_code == 200
 
-        async def racing(self: UsersService, user_id: int, new_hash: str) -> int | None:
+        async def racing(
+            self: UsersService, user_id: int, new_hash: str, **checks: int
+        ) -> int | None:
             if moment == "before the write":
                 await disable()
-            version = await real(self, user_id, new_hash)
+            version = await real(self, user_id, new_hash, **checks)
             if moment == "after the write":
                 await disable()
             return version
@@ -86,10 +88,12 @@ async def test_a_password_reset_racing_a_disabling_changes_nothing(
         real, before = UsersService.update_password_hash, password_hash(clean_tables)
         jobs = count(clean_tables, "SELECT count(*) FROM jobs")
 
-        async def racing(self: UsersService, user_id: int, new_hash: str) -> int | None:
+        async def racing(
+            self: UsersService, user_id: int, new_hash: str, **checks: int
+        ) -> int | None:
             with clean_tables.begin() as conn:
                 conn.execute(DISABLE, {"email": ADA})
-            return await real(self, user_id, new_hash)
+            return await real(self, user_id, new_hash, **checks)
 
         monkeypatch.setattr(UsersService, "update_password_hash", racing)
         body = {"token": token, "new_password": NEW_PASSWORD}

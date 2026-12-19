@@ -183,8 +183,10 @@ class AuthService:
         if violation is not None:
             raise PasswordPolicyError(violation)
         new_hash = await self._passwords.hash(new_password)
-        version = await self._users.update_password_hash(user.id, new_hash)
-        if version is None:  # disabled since the check above
+        version = await self._users.update_password_hash(
+            user.id, new_hash, expected_version=record.credential_version
+        )
+        if version is None:  # this session was ended meanwhile (disabled, role or password changed)
             raise NotAuthenticatedError
         revoked = await self._sessions.revoke_user(user.id)
         security_event("password_changed", account=account_ref(user.email))
