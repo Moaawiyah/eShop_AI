@@ -18,14 +18,14 @@ class LimitSettings(AuthSettings, BaseSettings):
     rate_limit_signin_account_per_hour: int = Field(default=30, ge=1, le=100_000)
     rate_limit_registration_per_hour: int = Field(default=10, ge=1, le=100_000)
     rate_limit_search_per_minute: int = Field(default=60, ge=1, le=100_000)
-    # Public media route (`/api/v1/media`), per client IP; generous: pages load many images.
+    # Public media route (`/api/v1/media`), per client network; generous: pages load many images.
     rate_limit_media_per_minute: int = Field(default=600, ge=1, le=1_000_000)
     # Session revocation (SHOP-048), per signed-in user.
     rate_limit_session_write_per_minute: int = Field(default=30, ge=1, le=10_000)
-    # Password reset requests (SHOP-057): per account address and per client IP.
+    # Password reset requests (SHOP-057): per account address and per client network.
     rate_limit_password_reset_account_per_hour: int = Field(default=5, ge=1, le=100_000)
     rate_limit_password_reset_ip_per_hour: int = Field(default=20, ge=1, le=100_000)
-    # AI assistant messages (SHOP-065, SHOP-067): per session, per client IP (a guest cannot
+    # AI assistant messages (SHOP-065, SHOP-067): per session, per client network (a guest cannot
     # reset the limit by rotating sessions) and one global ceiling per minute (cost abuse).
     rate_limit_assistant_per_session_per_hour: int = Field(default=30, ge=1, le=100_000)
     rate_limit_assistant_per_ip_per_hour: int = Field(default=120, ge=1, le=1_000_000)

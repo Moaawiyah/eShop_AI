@@ -72,7 +72,7 @@ return 0
 class RateRules:
     """Sign-in: per-account limits are plain windows of failed attempts (a minute and an
     hour; an attacker cannot escalate them to lock the real user out for longer);
-    progressive back-off applies to the client IP and the (client IP, account) pair.
+    progressive back-off applies to the client network and the (network, account) pair.
     Password changes have their own escalating rule per user: only the session holder
     can trigger it, so it cannot lock out anybody else."""
 
@@ -91,7 +91,7 @@ class RateRules:
     password_reset_ip: RateRule
     password_reset_confirm: RateRule
     assistant: RateRule  # per assistant session (SHOP-065, SHOP-067)
-    assistant_ip: RateRule  # per client IP: rotating guest sessions does not reset it
+    assistant_ip: RateRule  # per client network: rotating guest sessions does not reset it
     assistant_global: RateRule  # all clients together, per minute (cost ceiling)
 
     @classmethod
