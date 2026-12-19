@@ -92,7 +92,7 @@ class FacetQueries:
         query = select(*(func.count().filter(average >= n) for n in RATING_THRESHOLDS))
         counts = (await self._rows(query))[0]
         return [
-            FacetValue(value=str(n), label=f"{n} stars & up", count=count)
+            FacetValue(value=str(n), label=f"{n} {'star' if n == 1 else 'stars'} & up", count=count)
             for n, count in zip(RATING_THRESHOLDS, counts, strict=True)
         ]
 

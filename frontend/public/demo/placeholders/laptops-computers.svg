@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Laptops &amp; Computers">
 <title>Laptops &amp; Computers</title>
-<rect width="400" height="300" rx="24" fill="#f1f5f9"/>
-<g fill="none" stroke="#475569" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><rect x="150" y="70" width="100" height="64" rx="6"/><path d="M130 150h140"/></g>
-<text x="200" y="224" text-anchor="middle" font-family="sans-serif" font-size="22" fill="#334155">Laptops &amp; Computers</text>
+<defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#6591e1"/><stop offset="1" stop-color="#4874c9"/></linearGradient><linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e4efff"/><stop offset="1" stop-color="#a6c5fc"/></linearGradient></defs>
+<ellipse cx="200" cy="222" rx="128" ry="7" fill="#254582" opacity=".22"/><rect x="104" y="68" width="192" height="132" rx="14" fill="url(#b)"/><rect x="114" y="78" width="172" height="112" rx="6" fill="url(#s)"/><circle cx="248" cy="112" r="15" fill="#6591e1"/><path d="M114 166c30-34 52-34 82-8s58 18 90-12v38a6 6 0 0 1-6 6H120a6 6 0 0 1-6-6z" fill="#4874c9"/><path d="M114 182c36-20 62-16 92-4s54 8 80-8v14a6 6 0 0 1-6 6H120a6 6 0 0 1-6-6z" fill="#254582"/><path d="M76 200h248v4a14 14 0 0 1-14 14H90a14 14 0 0 1-14-14z" fill="#254582"/><path d="M172 200h56a7 7 0 0 1-7 7h-42a7 7 0 0 1-7-7z" fill="#a6c5fc"/>
 </svg>
