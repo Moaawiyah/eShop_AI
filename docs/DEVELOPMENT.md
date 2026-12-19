@@ -875,7 +875,9 @@ measurements: 10,000 products across eight top-level categories (with
 specifications, synthetic reviews, images and stock in all three availability
 categories), 500 customers and 5,000 orders. It is generated from a fixed seed
 (default `20261201`, version `perf-v1`); the same seed gives byte-identical
-output. The tooling lives in `backend/perf/` (outside `app`, so it never ships
+output. (SHOP-126 changed the display text of yes/no specifications, so the checksum of
+`products.jsonl` differs from earlier runs; the values and the workload are the same.) The tooling
+lives in `backend/perf/` (outside `app`, so it never ships
 in the backend image) and runs from `backend/`:
 
 ```bash

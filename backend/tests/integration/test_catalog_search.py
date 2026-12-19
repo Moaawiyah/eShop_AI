@@ -96,6 +96,12 @@ async def test_facets_exclude_their_own_filter(client: httpx.AsyncClient) -> Non
         ("low_stock", 0),
         ("out_of_stock", 0),
     ]
+    assert [f["label"] for f in facets["rating"]] == [
+        "4 stars & up",
+        "3 stars & up",
+        "2 stars & up",
+        "1 star & up",
+    ]
     ram = next(a for a in facets["attributes"] if a["key"] == "ram_gb")
     assert [(f["value"], f["label"], f["count"]) for f in ram["values"]] == [("16", "16 GB", 1)]
     assert [a["key"] for a in facets["attributes"]] == ["ram_gb"]
