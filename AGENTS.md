@@ -48,5 +48,5 @@ accepted on 2026-12-17 (mock provider, local operation) and M5 conditionally on 
 hardening, within their roadmap scope. SHOP-075 to SHOP-083 and SHOP-123 are done, and
 `v0.1.0-portfolio` and `v0.2.0` are published (amd64 images; arm64 deferred, CVE-2026-124747). The owner
 conditionally accepted M7 on 2026-12-18. The audit of 2026-12-19 found AC-025 unmet and two security
-defects; the remediation (proposed `v0.2.1`) waits for the owner's final acceptance. Deferred: SHOP-009, SHOP-060, SHOP-072, SHOP-074, SHOP-125.
+defects; the remediation is `v0.2.1`; the owner's final acceptance is recorded after its publication. Deferred: SHOP-009, SHOP-060, SHOP-072, SHOP-074, SHOP-125.
 Do not start M8 until the owner approves it.

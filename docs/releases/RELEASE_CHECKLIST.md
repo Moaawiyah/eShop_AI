@@ -4,7 +4,7 @@ Used for `v0.1.0-portfolio` (SHOP-123, Tier 1 essential release) and `v0.2.0` (S
 for every later tag. The **project owner** (or the orchestrator acting on the owner's instruction) runs the
 tag commands; nothing in this repository creates a tag, a release or a package on its own except the
 **Images** workflow, which runs when a `v*` tag is pushed ([ADR-0025](../adr/0025-container-registry-and-image-publishing.md)).
-Notes: [v0.1.0-portfolio](v0.1.0-portfolio.md), [v0.2.0](v0.2.0.md), [v0.2.1](v0.2.1.md) (proposed; its extra
+Notes: [v0.1.0-portfolio](v0.1.0-portfolio.md), [v0.2.0](v0.2.0.md), [v0.2.1](v0.2.1.md) (its extra
 steps are in section 5).
 
 Release order: both tags point at commits on `main`. `v0.1.0-portfolio` goes first; `v0.2.0` follows on the
@@ -114,7 +114,7 @@ Prefer rolling forward.
 Never force-push or move a tag that has been published. Moving a tag changes what `git checkout` and the
 Images workflow mean for everyone who already saw it.
 
-## 5. v0.2.1 (proposed, not authorized)
+## 5. v0.2.1 (authorized by the owner on 2026-12-19)
 
 Sections 1 to 4 apply with `v0.2.1`. `v0.1.0-portfolio` and `v0.2.0` are not moved, deleted or republished.
 In addition:
@@ -123,15 +123,16 @@ Before the tag:
 
 - [ ] Pull requests #157, #158 and the pre-release maintenance are merged to `main`, in this order, and section 1 was run on the
   resulting commit. A green run on a pull request does not replace the run on `main`.
-- [ ] The owner accepted M7 and approved this tag in writing. The ROADMAP acceptance record and the status lines in
-  `README.md` and `CLAUDE.md` say so.
-- [ ] `v0.2.1.md` no longer says "proposed", and its validation table names the tagged commit.
+- [ ] The owner approved this tag in writing (2026-12-19). By the owner's instruction the final M7 acceptance is
+  recorded in ROADMAP, `README.md` and `CLAUDE.md` after publication, in a follow-up pull request.
+- [ ] `v0.2.1.md` no longer says "proposed", and it names the validated commit. The tagged commit may add only
+  documents to it.
 - [ ] `PUBLISH_PLATFORMS` in `images.yml` is still `amd64`. ARM64 stays unpublished until its scan passes the
   existing policy (CVE-2026-124747); no exception is added for it.
 - [ ] Migration `0024` was applied to a copy of a v0.2.0 database, and a database backup exists wherever data
   matters.
 
-Tag and release, only after that approval:
+Tag and release:
 
 ```text
 git fetch origin
