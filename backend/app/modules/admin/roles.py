@@ -1,8 +1,9 @@
 """Role management use cases (SHOP-040, FR-ADM-002); the transaction boundary is here.
 
-A grant or revoke writes the role change and its audit entry in ONE transaction, then revokes
-every session of the target (after the commit, through the session generation counter) so the
-new access level applies at once. Refusals and no-ops record no audit entry.
+A grant or revoke writes the role change, the target's next credential version and the audit
+entry in ONE transaction. That commit ends every session of the target, so the new access level
+applies at once; deleting the Redis records afterwards is cleanup and may fail without changing
+the answer. Refusals and no-ops record no audit entry and end no session.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from app.core.permissions import Role
 from app.core.security_events import security_event
 from app.modules.admin.audit_actions import AuditAction
 from app.modules.admin.errors import LastAdministratorError, TargetNotFoundError
+from app.modules.admin.session_cleanup import delete_ended_sessions
 from app.modules.auth.authorization import Actor
 from app.modules.auth.sessions import SessionStore
 from app.modules.users import StaffMember, UserAccount, UsersService
@@ -64,13 +66,14 @@ class RoleAdministration:
         user = await self._users.get_by_id(user_id)
         if user is None:
             raise TargetNotFoundError
+        await self._users.roles.lock_user(user_id)  # `before` is now the state being changed
         before = await self._users.roles.roles_of(user_id)
         if not await self._users.roles.grant(user_id, role, actor.user_id):
             return _with_roles(user, before)
         after = before | {role}
         await self._record(actor, AuditAction.ROLE_GRANT, user_id, before, after)
         await self._session.commit()
-        await self._sessions.revoke_user(user_id)
+        await delete_ended_sessions(self._sessions, actor_id=actor.user_id, user_id=user_id)
         security_event(
             "role_granted",
             level=logging.INFO,
@@ -87,6 +90,7 @@ class RoleAdministration:
             raise TargetNotFoundError
         if role is Role.ADMINISTRATOR:
             await self._users.roles.lock_administrators()  # serializes concurrent revokes
+        await self._users.roles.lock_user(user_id)
         before = await self._users.roles.roles_of(user_id)
         if not await self._users.roles.revoke(user_id, role):
             await self._session.rollback()
@@ -101,7 +105,7 @@ class RoleAdministration:
         after = before - {role}
         await self._record(actor, AuditAction.ROLE_REVOKE, user_id, before, after)
         await self._session.commit()
-        await self._sessions.revoke_user(user_id)
+        await delete_ended_sessions(self._sessions, actor_id=actor.user_id, user_id=user_id)
         security_event(
             "role_revoked",
             level=logging.INFO,

@@ -2,7 +2,10 @@
 
 Methods never commit: the caller (a use case in the admin or auth module, or the CLI) owns the
 transaction, so a role change and its audit entry commit or roll back together (ARCHITECTURE
-3.7). Reads bypass the identity map so they always see rows committed by other transactions.
+3.7). A grant or revoke that changes something also advances `credential_version`, so sessions
+issued with the former access level are refused from the commit on, whatever Redis does
+(SECURITY 5.2). Reads bypass the identity map so they always see rows committed by other
+transactions.
 """
 
 from __future__ import annotations
@@ -11,7 +14,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -70,6 +73,16 @@ class UserRoles:
         )
         return _roles(rows.scalars().all())
 
+    async def lock_user(self, user_id: int) -> None:
+        """Serialize role changes of one user, so `roles_of` read next stays true until the commit.
+
+        NO KEY: audit entries of other administrators may still reference the user, which a full
+        row lock would block (two administrators changing each other would deadlock).
+        """
+        await self._session.execute(
+            select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+        )
+
     async def grant(self, user_id: int, role: Role, granted_by: int | None) -> bool:
         """Grant a role; False when the user already held it (idempotent)."""
         statement = (
@@ -78,7 +91,10 @@ class UserRoles:
             .on_conflict_do_nothing()
             .returning(UserRoleRow.user_id)
         )
-        return (await self._session.execute(statement)).first() is not None
+        changed = (await self._session.execute(statement)).first() is not None
+        if changed:
+            await self._end_sessions(user_id)
+        return changed
 
     async def revoke(self, user_id: int, role: Role) -> bool:
         """Revoke a role; False when the user did not hold it."""
@@ -87,7 +103,17 @@ class UserRoles:
             .where(UserRoleRow.user_id == user_id, UserRoleRow.role == role.value)
             .returning(UserRoleRow.user_id)
         )
-        return result.first() is not None
+        changed = result.first() is not None
+        if changed:
+            await self._end_sessions(user_id)
+        return changed
+
+    async def _end_sessions(self, user_id: int) -> None:
+        await self._session.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(credential_version=User.credential_version + 1)
+        )
 
     async def lock_administrators(self) -> None:
         """Take the transaction-scoped lock that serializes last-administrator checks."""

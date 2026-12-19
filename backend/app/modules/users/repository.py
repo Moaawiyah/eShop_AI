@@ -65,7 +65,13 @@ class UserRepository:
         )
 
     async def set_password_hash(
-        self, user_id: int, password_hash: str, *, changed: bool, expected_hash: str | None
+        self,
+        user_id: int,
+        password_hash: str,
+        *,
+        changed: bool,
+        expected_hash: str | None,
+        expected_version: int | None,
     ) -> int | None:
         """The credential version after the update; None when no row matched."""
         values: dict[str, object] = {"password_hash": password_hash, "updated_at": func.now()}
@@ -77,5 +83,7 @@ class UserRepository:
             statement = statement.where(User.is_active)
         if expected_hash is not None:
             statement = statement.where(User.password_hash == expected_hash)
+        if expected_version is not None:
+            statement = statement.where(User.credential_version == expected_version)
         returning = statement.values(**values).returning(User.credential_version)
         return (await self._session.execute(returning)).scalar_one_or_none()

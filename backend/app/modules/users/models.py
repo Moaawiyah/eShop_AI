@@ -48,5 +48,6 @@ class User(Base):
     password_changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    # Incremented with every password change; sessions carry the value they were issued with.
+    # Incremented with every password, role and account state change; sessions carry the value
+    # they were issued with.
     credential_version: Mapped[int] = mapped_column(Integer, server_default=text("0"))

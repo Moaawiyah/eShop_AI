@@ -9,8 +9,8 @@ Redis outages surface as the central 503 problem.
 
 Every authenticated request also compares the session's credential version with the one of the
 ACTIVE user in the database (one indexed read of one column, on the request's own database
-session). A password change and disabling an account commit a new version in their own
-transaction, and a disabled or missing account has none, so older sessions stop working at once,
+session). A password change, a role change and disabling an account commit a new version in their
+own transaction, and a disabled or missing account has none, so older sessions stop working at once,
 even if the Redis revocation and the durable job have not run yet (SECURITY 5.2). If the database
 cannot answer, the request fails: access is never granted from Redis alone.
 """
@@ -41,8 +41,8 @@ async def get_current_session(
     """Load (and refresh) the session once per request; later calls reuse the result.
 
     A session is deleted and treated as absent when the account is disabled or gone, or when its
-    credential version differs from the database (the password changed or the account was
-    disabled after it was issued).
+    credential version differs from the database (the password or a role changed or the account
+    was disabled after it was issued).
     """
     if hasattr(request.state, "auth_session"):
         cached: SessionRecord | None = request.state.auth_session
