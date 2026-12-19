@@ -1,0 +1,62 @@
+{
+ "recorded_at_utc": "2026-12-19T03:07:51+00:00",
+ "commit": "5f85a7548957dcf0b144093dbf625e65d50fdaa2",
+ "git_dirty": false,
+ "hardware": {
+  "model": "Apple M3",
+  "logical_cpus": 8,
+  "memory_bytes": 17179869184,
+  "os": "Darwin 27.2.0"
+ },
+ "docker": {
+  "version": "29.9.3",
+  "vm_cpus": "8",
+  "vm_memory_bytes": "8319705088"
+ },
+ "container_limits": {
+  "backend": {
+   "vcpu": 2.0,
+   "memory_bytes": 2147483648,
+   "image": "eshop-ai-backend:follow",
+   "image_id": "sha256:be2b3f250744"
+  },
+  "worker": {
+   "vcpu": 1.0,
+   "memory_bytes": 1073741824,
+   "image": "eshop-ai-backend:follow",
+   "image_id": "sha256:be2b3f250744"
+  },
+  "postgres": {
+   "vcpu": 2.0,
+   "memory_bytes": 2147483648,
+   "image": "postgres:18.7-trixie",
+   "image_id": "sha256:64c8b0d31e4a"
+  },
+  "redis": {
+   "vcpu": 0.5,
+   "memory_bytes": 536870912,
+   "image": "redis:8.12.1-trixie",
+   "image_id": "sha256:0bcd6f821eb9"
+  },
+  "frontend": {
+   "vcpu": 1.0,
+   "memory_bytes": 1073741824,
+   "image": "eshop-ai-frontend:follow",
+   "image_id": "sha256:2fc7c1da9c6b"
+  }
+ },
+ "dataset": {
+  "version": "perf-v1",
+  "seed": "20261201",
+  "database": "eshop_perf",
+  "products": "10000",
+  "users_incl_admin": "501",
+  "orders": "5000",
+  "order_items": "12493"
+ },
+ "tools": {
+  "k6_image": "grafana/k6@sha256:3d8e5c7f1d53ec59408c2ffbd9943602a0985ffcbd4a2430ec00f3ffca89796e",
+  "node": "v26.0.0",
+  "chrome": "Google Chrome 159.0.8154.108"
+ }
+}

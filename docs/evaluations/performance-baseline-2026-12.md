@@ -101,3 +101,22 @@ with several images; no accessibility defect (the controls are absent, not untap
 - The Lighthouse figures depend on PR #140; on `main` without it, home and product LCP are about 3.1 s.
 - Listing LCP (2.16 s) is under the limit by 0.34 s; the placeholder image is the LCP element.
 - The PE-1 figures are indicative for one developer machine; SHOP-112 repeats the test at scale.
+
+## Repeat for v0.2.1 (2026-12-19)
+
+Commit `5f85a75`, same machine, container limits, dataset, seed, k6 image and gate (load at most 3.0, other containers
+at most 100 % of one core) as above. Raw files: `raw/v0.2.1/`.
+
+| Measure | Run 1 | Run 2 | Run 3 | Median | Baseline | Threshold | Result |
+|---|---|---|---|---|---|---|---|
+| Listing and search p95 | 165.20 ms | 165.16 ms | 165.26 ms | **165.20 ms** | 168.86 ms | <= 300 ms | PASS |
+| Product detail p95 | 15.22 ms | 13.52 ms | 16.91 ms | **15.22 ms** | 15.77 ms | <= 200 ms | PASS |
+| Cart and checkout p95 | 21.93 ms | 21.06 ms | 21.97 ms | **21.93 ms** | 22.52 ms | <= 500 ms | PASS |
+| Server errors and timeouts | 0 % | 0 % | 0 % | **0 %** | 0 % | < 1 % | PASS |
+| Import, end to end (records/min) | 25,040 | 24,308 | 22,442 | **24,308** | 18,696 | >= 1,000 | PASS |
+
+- The 1-minute load before the API runs was 2.94, 2.51 and 2.67 (baseline 2.2 to 2.4). Run 1 waited until the gate
+  opened.
+- The assistant, checkout concurrency, Lighthouse and INP tests were not part of this repeat.
+- **Keep the order: load runs first, imports last.** A load run after the imports, on the same code, gave 69 ms for
+  listing and search. Such a run is not comparable with this table. The reason was not investigated.

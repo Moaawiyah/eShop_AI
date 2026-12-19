@@ -1,0 +1,70 @@
+{
+ "rows": [
+  {
+   "metric": "Listing and search p95",
+   "requirement": "NFR-PERF-001",
+   "limit": 300,
+   "unit": "ms",
+   "runs": [
+    165.19886255,
+    165.1608148,
+    165.26429375
+   ],
+   "median": 165.19886255,
+   "passed": true
+  },
+  {
+   "metric": "Product detail p95",
+   "requirement": "NFR-PERF-002",
+   "limit": 200,
+   "unit": "ms",
+   "runs": [
+    15.2177703,
+    13.524066399999999,
+    16.91175174999998
+   ],
+   "median": 15.2177703,
+   "passed": true
+  },
+  {
+   "metric": "Cart and checkout p95",
+   "requirement": "NFR-PERF-003",
+   "limit": 500,
+   "unit": "ms",
+   "runs": [
+    21.92738575,
+    21.055354199999996,
+    21.973383999999992
+   ],
+   "median": 21.92738575,
+   "passed": true
+  },
+  {
+   "metric": "Server errors and timeouts",
+   "requirement": "NFR-PERF-004",
+   "limit": 1,
+   "unit": "%",
+   "runs": [
+    0,
+    0,
+    0
+   ],
+   "median": 0,
+   "passed": true
+  },
+  {
+   "metric": "Import throughput (end to end)",
+   "requirement": "AC-026 / NFR-PERF-009",
+   "limit": 1000,
+   "unit": "records/min",
+   "runs": [
+    25040.31007374232,
+    24307.593966473854,
+    22441.901808209615
+   ],
+   "median": 24307.593966473854,
+   "passed": true
+  }
+ ],
+ "checkout_concurrency": []
+}

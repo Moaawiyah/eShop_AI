@@ -917,7 +917,10 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 - **Remediation (implemented, not yet merged or accepted):** one writer for
   every price change with its actor (migration `0024`), a search quota per
   visitor, and account disabling that PostgreSQL alone enforces; plus the
-  missing architecture contracts and the document corrections of the audit.
+  missing architecture contracts and the document corrections of the audit
+  (PR #157). A follow-up (PR #158) ends sessions with every role change, even
+  while Redis is down, and counts registration and reset limits per IPv6
+  network.
 - **Deferred (unchanged):** SHOP-009, SHOP-060, SHOP-072, SHOP-074 and
   SHOP-125.
 - **Final acceptance:** **pending the project owner.** M8 does not start before
