@@ -18,6 +18,7 @@ import {
   CATEGORY_TREE_CACHE,
   PUBLIC_CATALOG_CACHE,
   building,
+  fetchCategoryTree,
   fetchListing,
   fetchProduct,
 } from "./server";
@@ -68,7 +69,8 @@ describe("public catalog reads (SHOP-081, LCP)", () => {
     vi.stubEnv("NEXT_PHASE", "phase-production-build");
     expect(building()).toBe(true);
     await fetchListing({ ...EMPTY_STATE, category: "laptops" });
-    expect(get).toHaveBeenCalledOnce();
+    await fetchCategoryTree();
+    expect(get).toHaveBeenCalledTimes(2);
     expect(cacheLife).not.toHaveBeenCalled();
   });
 
@@ -114,6 +116,57 @@ describe("public catalog reads (SHOP-081, LCP)", () => {
       ).rejects.toMatchObject({ status });
     },
   );
+
+  describe("a catalog that was empty when it was cached (SHOP-083)", () => {
+    const empty = { items: [], pagination: { total_items: 0 } };
+    const filled = { items: [{ slug: "a" }], pagination: { total_items: 1 } };
+
+    it("shows the categories with the first request after the data load", async () => {
+      get.mockResolvedValueOnce(empty).mockResolvedValueOnce(filled);
+      expect(await fetchCategoryTree()).toBe(filled);
+      expect(cacheLife).toHaveBeenCalledExactlyOnceWith(PUBLIC_CATALOG_CACHE);
+    });
+
+    it("still answers empty when there are no categories", async () => {
+      get.mockResolvedValue(empty);
+      expect(await fetchCategoryTree()).toBe(empty);
+    });
+
+    it("reads filled categories once and keeps them for the usual time", async () => {
+      get.mockResolvedValue(filled);
+      expect(await fetchCategoryTree()).toBe(filled);
+      expect(get).toHaveBeenCalledOnce();
+      expect(cacheLife).toHaveBeenCalledExactlyOnceWith(CATEGORY_TREE_CACHE);
+    });
+
+    it("does not present a failed confirmation as an empty catalog", async () => {
+      get
+        .mockResolvedValueOnce(empty)
+        .mockRejectedValueOnce(new Error("network"));
+      await expect(fetchCategoryTree()).rejects.toThrow("network");
+    });
+
+    it("shows new products with the first request after the data load", async () => {
+      get.mockResolvedValueOnce(empty).mockResolvedValueOnce(filled);
+      const newest = { ...EMPTY_STATE, sort: "newest" as const };
+      expect(await fetchListing(newest, 8)).toBe(filled);
+    });
+
+    it.each([
+      ["a filter without matches", { ...EMPTY_STATE, brands: ["none"] }],
+      ["an empty category", { ...EMPTY_STATE, category: "empty" }],
+    ])("trusts the cache for %s", async (_, state) => {
+      get.mockResolvedValue(empty);
+      expect(await fetchListing(state)).toBe(empty);
+      expect(get).toHaveBeenCalledOnce();
+    });
+
+    it("trusts the cache for a page past the end of a filled catalog", async () => {
+      get.mockResolvedValue({ items: [], pagination: { total_items: 1 } });
+      await fetchListing({ ...EMPTY_STATE, page: 999 });
+      expect(get).toHaveBeenCalledOnce();
+    });
+  });
 
   it("failures propagate instead of being cached as empty results", async () => {
     get.mockRejectedValue(new Error("network"));

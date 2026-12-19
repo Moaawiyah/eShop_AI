@@ -33,14 +33,37 @@ export const building = () =>
 /** The category tree holds names only (no availability or price), so it may live longer. */
 export const CATEGORY_TREE_CACHE = { stale: 60, revalidate: 60, expire: 300 };
 
+const readCategoryTree = () => serverApi.get("/api/v1/categories");
+
 async function cachedCategoryTree() {
   "use cache";
-  cacheLife(CATEGORY_TREE_CACHE);
-  return serverApi.get("/api/v1/categories");
+  const tree = await readCategoryTree();
+  cacheLife(tree.items.length > 0 ? CATEGORY_TREE_CACHE : PUBLIC_CATALOG_CACHE);
+  return tree;
 }
 
-export const fetchCategoryTree = cache(() =>
-  building() ? serverApi.get("/api/v1/categories") : cachedCategoryTree(),
+/**
+ * An empty catalog is the state before the first data load, and the container health check
+ * already renders the home page in that state (SHOP-083). So an empty answer from the cache is
+ * never trusted: it is confirmed by an uncached read, and the catalog appears with the first
+ * request after the load. Filled answers are cached as usual.
+ */
+async function confirmEmpty<T>(
+  cached: T,
+  isEmpty: (value: T) => boolean,
+  read: () => Promise<T>,
+): Promise<T> {
+  return isEmpty(cached) ? read() : cached;
+}
+
+export const fetchCategoryTree = cache(async () =>
+  building()
+    ? readCategoryTree()
+    : confirmEmpty(
+        await cachedCategoryTree(),
+        (tree) => tree.items.length === 0,
+        readCategoryTree,
+      ),
 );
 
 /** Leaf-to-top-level category map for compare toggles; empty when unavailable. */
@@ -127,7 +150,21 @@ export async function fetchListing(state: ListingState, pageSize?: number) {
     const api = await serverApiForVisitor();
     return api.get("/api/v1/search", { query: { ...query, q } });
   }
-  return building()
-    ? serverApi.get("/api/v1/products", { query })
-    : cachedProducts(query).then(unwrap);
+  const read = () => serverApi.get("/api/v1/products", { query });
+  if (building()) return read();
+  const listing = await cachedProducts(query).then(unwrap);
+  // "No match" for a filter is an ordinary answer and stays cached; only "no products at all" is
+  // confirmed, so filter combinations cannot be used to get past the cache.
+  return confirmEmpty(
+    listing,
+    ({ pagination }) => isUnfiltered(query) && pagination.total_items === 0,
+    read,
+  );
 }
+
+const UNFILTERED_KEYS = new Set(["page", "page_size", "sort"]);
+
+const isUnfiltered = (query: ReturnType<typeof toApiQuery>) =>
+  Object.entries(query).every(
+    ([key, value]) => value === undefined || UNFILTERED_KEYS.has(key),
+  );
