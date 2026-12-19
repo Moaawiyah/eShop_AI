@@ -38,5 +38,7 @@ class PriceHistory(Base):
     old_price_cents: Mapped[int] = mapped_column(Integer)
     new_price_cents: Mapped[int] = mapped_column(Integer)
     source: Mapped[str] = mapped_column(Text)
+    # Who edited the price or approved the change; NULL for automated writers (see price_changes).
+    actor_user_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
     simulated: Mapped[bool] = mapped_column(Boolean, server_default=false())
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

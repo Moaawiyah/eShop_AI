@@ -53,7 +53,9 @@ async def load_lookups(
     ext_query = select(Product).where(
         Product.source == source, Product.external_id.in_(external_ids)
     )
-    for product in await session.scalars(ext_query.with_for_update() if lock else ext_query):
+    if lock:  # populate_existing: the locked values, not a copy read before the lock
+        ext_query = ext_query.with_for_update().execution_options(populate_existing=True)
+    for product in await session.scalars(ext_query):
         found.add(product, source)
     by_other_key = []
     if gtins:

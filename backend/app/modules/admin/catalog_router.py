@@ -134,7 +134,7 @@ async def create_product(actor: Writer, payload: ProductCreate, service: Service
 async def update_product(
     actor: Writer, product_id: Id, payload: ProductUpdate, service: Service
 ) -> AdminProduct:
-    written = await service.products.update(product_id, payload)
+    written = await service.products.update(product_id, payload, actor_user_id=actor.user_id)
     return await service.write_product(actor, AuditAction.PRODUCT_UPDATE, written)
 
 

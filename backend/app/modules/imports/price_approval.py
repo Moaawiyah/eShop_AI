@@ -49,6 +49,7 @@ class PriceApprovalService:
             simulated=approval.simulated,
             now=now,
             expected_old=approval.old_cents,
+            actor_user_id=actor.user_id,
         )
         await self._decide(actor, approval, "approved", now, AuditAction.PRICE_CHANGE_APPROVED)
         return approval

@@ -1,9 +1,10 @@
-// AW-04 (price history part), AC-025: a price change made by an import appears in the price history
-// with old and new price in USD, its source and a timestamp, and the per-product filter narrows it.
+// AW-04 (price history part), AC-025: a price change made by an import or in the product editor
+// appears in the price history with old and new price in USD, its source and a timestamp, and the
+// per-product filter narrows it.
 // Simulated prices (SHOP-059) cannot be produced before the simulator exists; the "Simulated" label
 // is covered by the component tests.
 import { expectNoSeriousViolations } from "../support/a11y";
-import { createCategory, tag } from "../support/admin-data";
+import { createCategory, createProduct, retire, tag } from "../support/admin-data";
 import { csvOf, importCsv } from "../support/admin-jobs";
 import { expect, test } from "../support/admin-fixtures";
 
@@ -77,4 +78,38 @@ test("a price change from an import is listed with old and new price and filtera
     `/admin/price-history?product_id=${productId}&simulated=true`,
   );
   await expect(page.getByText("No price changes found")).toBeVisible();
+});
+
+test("a price edited in the back office is listed exactly once, and an unchanged price never (AC-025)", async ({
+  page,
+  api,
+}) => {
+  const category = await createCategory(api);
+  const product = await createProduct(api, category.id); // 49.99
+  try {
+    await page.goto(`/admin/products/${product.id}`);
+    await page.getByLabel("Price", { exact: true }).fill("59.49");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByText("Changes saved.")).toBeVisible();
+
+    const rows = page
+      .getByRole("table", { name: "Price changes, newest first" })
+      .locator("tbody tr");
+    await page.goto(`/admin/price-history?product_id=${product.id}`);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("$49.99");
+    await expect(rows.first()).toContainText("$59.49");
+    await expect(rows.first()).toContainText("admin");
+
+    // Saving another field keeps the price: no second record.
+    await page.goto(`/admin/products/${product.id}`);
+    await page.getByLabel("Description").fill("Edited without a price change.");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByText("Changes saved.")).toBeVisible();
+    await page.goto(`/admin/price-history?product_id=${product.id}`);
+    await expect(rows).toHaveCount(1);
+    await expectNoSeriousViolations(page);
+  } finally {
+    await retire(api, product, category);
+  }
 });

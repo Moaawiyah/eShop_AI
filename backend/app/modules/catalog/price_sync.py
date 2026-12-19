@@ -17,7 +17,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.modules.catalog.models import PriceHistory, Product
+from app.modules.catalog.models import Product
+from app.modules.catalog.price_changes import record_price_change
 
 
 class PriceChangedError(AppError):
@@ -75,6 +76,7 @@ class CatalogPriceSync:
         simulated: bool,
         now: datetime,
         expected_old: int | None = None,
+        actor_user_id: int | None = None,
     ) -> bool:
         """Set the price; True when it changed (one history row), False when already equal.
 
@@ -91,18 +93,17 @@ class CatalogPriceSync:
             if product.price_cents == new_cents:
                 return False
             raise PriceChangedError
-        if product.price_cents == new_cents:
+        if not record_price_change(
+            self._session,
+            product.id,
+            product.price_cents,
+            new_cents,
+            source=source,
+            actor_user_id=actor_user_id,
+            simulated=simulated,
+            changed_at=now,
+        ):
             return False
-        self._session.add(
-            PriceHistory(
-                product_id=product.id,
-                old_price_cents=product.price_cents,
-                new_price_cents=new_cents,
-                source=source,
-                simulated=simulated,
-                changed_at=now,
-            )
-        )
         product.price_cents = new_cents
         product.updated_at = now
         if product.list_price_cents is not None and product.list_price_cents < new_cents:
