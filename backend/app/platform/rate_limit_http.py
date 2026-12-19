@@ -38,6 +38,11 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else UNKNOWN_CLIENT
 
 
+def visitor_network(request: Request) -> str:
+    """What every address-based limit counts: one IPv4 address or one IPv6 /64 (SECURITY 9)."""
+    return client_network(client_ip(request))
+
+
 def get_limiter(request: Request) -> RateLimiter:
     limiter: RateLimiter = request.app.state.rate_limiter
     return limiter
@@ -74,9 +79,10 @@ async def search_rate_limit(request: Request) -> None:
     if not request.query_params.get("q"):
         return
     rule = get_rules(request).search
-    visitor = client_network(client_ip(request))
     try:
-        await enforce(get_limiter(request), [(rule, visitor)], route=request.url.path)
+        await enforce(
+            get_limiter(request), [(rule, visitor_network(request))], route=request.url.path
+        )
     except (RedisConnectionError, RedisTimeoutError):
         logger.warning("Search rate limit skipped: Redis unavailable")  # fail open
 
@@ -85,9 +91,11 @@ SearchRateLimit = Annotated[None, Depends(search_rate_limit)]
 
 
 async def media_rate_limit(request: Request) -> None:
-    """Dependency for `/media/{key}`: per client IP, generous, fails open like search."""
+    """Dependency for `/media/{key}`: per client network, generous, fails open like search."""
     rule = get_rules(request).media
     try:
-        await enforce(get_limiter(request), [(rule, client_ip(request))], route="/api/v1/media")
+        await enforce(
+            get_limiter(request), [(rule, visitor_network(request))], route="/api/v1/media"
+        )
     except (RedisConnectionError, RedisTimeoutError):
         logger.warning("Media rate limit skipped: Redis unavailable")  # fail open

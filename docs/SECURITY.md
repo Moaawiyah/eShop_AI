@@ -130,10 +130,10 @@ Likelihood and impact are qualitative and reviewed at each milestone exit.
 | Recovery codes | 80 random bits each (`XXXX-XXXX-XXXX-XXXX`). Stored as plain SHA-256 of the normalised code: with 80 random bits a leaked table cannot be inverted, so Argon2 and a pepper add cost without security (a pepper would also tie the hashes to the rotating key). Consumed with one conditional `UPDATE ... WHERE used_at IS NULL`, so concurrent use succeeds once. |
 | Sign-in | A correct password for a staff user with MFA creates no session: it sets a short-lived (5 minute) `eshop_mfa_pending` cookie bound to a Redis record `eshop:mfa-pending:<SHA-256>` (user, the session generation read BEFORE the password check, device label) and answers `{mfa_required: true}`. `POST /auth/mfa/verify` with a TOTP or recovery code consumes it and creates the session (rotating the session ID, same generation and revoke-all race protection as password-only sign-in). A wrong code does not burn the pending record; the rate limit does the throttling. |
 | Replay | `user_mfa.last_used_step` is advanced by one conditional `UPDATE ... WHERE last_used_step < :step`; a code whose step is not newer is rejected, also across concurrent requests. |
-| Rate limits | Verification charges one attempt per client IP and per user (progressive back-off, refunded on success); sign-in limits are unchanged. Failures are `mfa_failed` security events (user ID only, never the code). |
+| Rate limits | Verification charges one attempt per client network (IPv4 address or IPv6 /64) and per user (progressive back-off, refunded on success); sign-in limits are unchanged. Failures are `mfa_failed` security events (user ID only, never the code). |
 | Re-authentication | A session records `reauthenticated_at` (password at sign-in, or `POST /auth/reauthenticate` with a password or TOTP/recovery code). Role grant and revoke, disabling an account, disabling MFA and regenerating recovery codes need it within `REAUTH_WINDOW_MINUTES` (default 10): otherwise `403 reauthentication_required`, enforced in the server (`require_permission(..., recent_reauth=True)`); the frontend only prompts. Password-only re-authentication never reaches the second factor: disabling MFA needs the password AND a current TOTP or recovery code, and regenerating recovery codes needs a current TOTP or recovery code (replay-protected, charged against the verify rate limits, single use). Regeneration invalidates the old codes and signs out every other session, so a hijacked session plus a stolen password cannot mint a persistent factor. Audit entries `mfa.disable` and `mfa.recovery_regenerate` carry no secret value. |
 | `ADMIN_MFA_REQUIRED` | When true, staff without MFA get `403 mfa_enrollment_required` on every admin route and can use only the account and MFA endpoints. |
-| Threats | Replay (step guard), brute force of 6 digits (limits per IP and user, 1 in 33,000 per attempt), theft of the database (encrypted secret, hashed codes, key outside the database), stolen password alone (no session without the code), stolen session (sensitive changes need a fresh check), lost device (recovery codes, operator can delete the `user_mfa` row), enrollment hijack by a session thief (password required, other sessions revoked). Out of scope: phishing-resistant factors (WebAuthn) and SMS. |
+| Threats | Replay (step guard), brute force of 6 digits (limits per client network and user, 1 in 33,000 per attempt), theft of the database (encrypted secret, hashed codes, key outside the database), stolen password alone (no session without the code), stolen session (sensitive changes need a fresh check), lost device (recovery codes, operator can delete the `user_mfa` row), enrollment hijack by a session thief (password required, other sessions revoked). Out of scope: phishing-resistant factors (WebAuthn) and SMS. |
 
 ### 5.2 Password reset and notifications (SHOP-057)
 
@@ -559,17 +559,18 @@ Redis is unavailable; limits come only from configuration, never request input. 
 **Approved initial defaults (SHOP-006).** Every limit is configurable (see
 `.env.example`); sign-in, registration and search limits are implemented
 (SHOP-033); assistant and provider limits are implemented (SHOP-054, SHOP-067).
-Authentication limits apply to both the account identifier and the client IP
-address, so neither rotating accounts nor rotating addresses bypasses them.
+Authentication limits apply to both the account identifier and the client
+network (one IPv4 address or one IPv6 /64), so neither rotating accounts nor
+rotating addresses bypasses them.
 The design choices are recorded in [ADR-0014](adr/0014-redis-rate-limiter.md).
 
 | Endpoint | Limit |
 |---|---|
-| Sign-in | 5 failed attempts per minute and 30 per hour per account identifier (plain windows, never escalate); 5 per minute per client IP address and per (client IP, account) pair, both with progressive back-off. Successful sign-ins do not count |
-| Registration | 10 requests per hour per client network (one IPv4 address or one IPv6 /64) |
-| Search | 60 requests per minute per client network: one IPv4 address or one IPv6 /64 |
-| Public media (`/api/v1/media`) | 600 requests per minute per client IP address (`RATE_LIMIT_MEDIA_PER_MINUTE`, fails open like search); files are streamed in chunks, never loaded whole |
-| Assistant | 30 messages per session per hour (NFR-AI-014), 120 per client IP address per hour (`RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR`) and 600 per minute globally (`RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE`, charged only by requests the narrower rules allowed) |
+| Sign-in | 5 failed attempts per minute and 30 per hour per account identifier (plain windows, never escalate); 5 per minute per client network and per (client network, account) pair, both with progressive back-off. Successful sign-ins do not count |
+| Registration | 10 requests per hour per client network |
+| Search | 60 requests per minute per client network |
+| Public media (`/api/v1/media`) | 600 requests per minute per client network (`RATE_LIMIT_MEDIA_PER_MINUTE`, fails open like search); files are streamed in chunks, never loaded whole |
+| Assistant | 30 messages per session per hour (NFR-AI-014), 120 per client network per hour (`RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR`) and 600 per minute globally (`RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE`, charged only by requests the narrower rules allowed) |
 | Real-provider AI tokens | Daily budget 0 by default: no real-provider token use until the owner explicitly configures a budget (NFR-AI-015, UD-06) |
 
 Authentication limits fail closed (503) if the rate-limit store is unavailable;
@@ -593,8 +594,8 @@ Implementation notes (SHOP-033):
   AC-003); it never escalates. A second plain per-account window of 30 failed
   attempts per hour (`RATE_LIMIT_SIGNIN_ACCOUNT_PER_HOUR`) bounds guessing spread over
   many addresses to about 720 a day, so an attacker can lock the real user out for at
-  most an hour (T-20; security review of SHOP-033). Progressive back-off applies to the client IP and to the
-  (client IP, account) pair only: the first violation locks the key for one window
+  most an hour (T-20; security review of SHOP-033). Progressive back-off applies to the client network and to the
+  (client network, account) pair only: the first violation locks the key for one window
   (60 s) and every repeated violation doubles the lockout up to
   `RATE_LIMIT_BACKOFF_MAX_SECONDS` (default 900 s); locked attempts are not counted.
   Password changes have their own rule per user, with progressive back-off: only the
@@ -609,11 +610,13 @@ Implementation notes (SHOP-033):
   `FORWARDED_ALLOW_IPS` (default loopback; Compose: the frontend container's fixed
   address) and takes the rightmost entry that is not a trusted proxy. `*` is refused.
   Clients behind one NAT share the per-address limits, search included: an address is the finest
-  identity the server can trust for an anonymous visitor. Search and the assistant count an IPv6 /64
-  as one client (`app/platform/client_network.py`), because one host can use every address in it; so do
-  registration, reset requests and reset confirmations (SHOP-083). Sign-in, MFA and media still count
-  single IPv6 addresses: sign-in and MFA also have limits per account, which bound guessing against
-  one account but not one password tried on many accounts.
+  identity the server can trust for an anonymous visitor. Every address-based limit (sign-in, MFA,
+  registration, password reset, search, media and the assistant) counts an IPv6 /64 as one client
+  (`app/platform/client_network.py`, SHOP-083), because one host can use every address in it. People in
+  one /64 therefore share these limits like people behind one IPv4 address: successful sign-ins and
+  MFA codes are refunded, but somebody guessing passwords, MFA codes or reset tokens there can lock the
+  others out of that step for up to `RATE_LIMIT_BACKOFF_MAX_SECONDS` at a time, and can use up the hourly
+  registrations and reset requests. A holder of many /64 networks still gets one quota for each.
 - **X-Forwarded-For spoofing (T-19), resolved (SHOP-040).** Next.js fills `x-forwarded-for`
   from the socket only when the header is absent, and a route handler cannot see the socket.
   The frontend server therefore preloads `frontend/server/trusted-proxy.cjs` (container

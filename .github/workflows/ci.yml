@@ -656,9 +656,11 @@ jobs:
         working-directory: .
         run: docker compose --env-file "$E2E_ENV_FILE" up -d --wait --wait-timeout 300
       - name: Seed the demo catalog
-        working-directory: .
-        # Migrations already ran: the backend depends on the one-shot `migrate` service.
-        run: docker compose --env-file "$E2E_ENV_FILE" run --rm backend python -m app.seed demo
+        # Migrations already ran: the backend depends on the one-shot `migrate` service. SHOP-083: the
+        # script checks the home page before the load and with the first request after it, no retry.
+        run: >-
+          python3 stack/check_fresh_catalog.py
+          docker compose --env-file "$E2E_ENV_FILE" run --rm backend python -m app.seed demo
       - name: Check the production stack hardening
         # SHOP-078: services healthy, non-root, read-only, caps dropped, loopback ports, no extra
         # credentials, worker healthcheck, security headers (tests/e2e/stack/check_stack.py, stdlib only).

@@ -69,6 +69,10 @@ and `MCP_POSTGRES_PASSWORD` and the frontend holds no database, Redis or encrypt
 only, values are never printed); the worker's own healthcheck command fails for a stale or missing heartbeat file
 (prepared in `/tmp`) and passes with the real one; the frontend sends the security headers (CSP stays in `csp.spec.ts`).
 
+**`stack/check_fresh_catalog.py`** (standard library only; CI loads the demo data of every new stack through it):
+it needs the home page to say that the catalog is empty, requests it while the load runs so that the frontend holds a
+recent empty answer, and then allows one request, without a retry, to show categories and products.
+
 **Admin MFA** (`specs/admin-mfa.spec.ts`, desktop): an administrator enrolls TOTP on `/admin/account`, a wrong code
 is refused, then sign-in needs the second step, a replayed code and a reused recovery code are refused. The code is
 computed in the test (`support/totp.ts`) from the secret on the screen at the server's clock (the backend `Date`
