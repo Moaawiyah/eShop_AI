@@ -372,7 +372,7 @@ need 12 to 128 characters and must not be common (bundled list) or equal to
 the email. `SESSION_COOKIE_SECURE` stays `false` for local HTTP development. Sign-in is
 limited to 5 failed attempts per minute per account and per client address
 (back-off for the address up to 15 minutes), registration to 10 per hour and search to 60 per minute per
-address (for registration, password resets and search an IPv6 /64 counts as one address; `RATE_LIMIT_*`); the answer is `429` with `Retry-After`. While you test
+address (an IPv6 /64 counts as one address; `RATE_LIMIT_*`); the answer is `429` with `Retry-After`. While you test
 locally, clear the counters by restarting Redis (`docker compose restart redis`).
 
 Try the cart (**available now**, SHOP-036) with the same cookie jar: `PUT $API/cart/items/<product_id>`
@@ -1239,7 +1239,8 @@ npm run typecheck && npm run report                           # type check; open
   database outage and runs an import job. `python3 tests/e2e/stack/check_stack.py` (standard library only, run by
   CI after `up --wait`) asserts health, non-root, read-only, `cap_drop: ALL`, `no-new-privileges`, loopback-only ports,
   empty extra database credentials, the worker healthcheck with a stale heartbeat and the frontend security
-  headers. `admin-mfa` needs `MFA_ENCRYPTION_KEY` in the env file (generate it like the notification key above).
+  headers. `python3 tests/e2e/stack/check_fresh_catalog.py <seed command>`
+  loads the data of a new stack and checks the home page around it: empty before, filled with the first request after. `admin-mfa` needs `MFA_ENCRYPTION_KEY` in the env file (generate it like the notification key above).
 - The suite reads everything it needs from the stack (categories, brands, search terms) through the API;
   it makes no external network calls and uses synthetic data only. Traces, screenshots and videos are kept
   on failure only (`tests/e2e/test-results`, ignored by Git).

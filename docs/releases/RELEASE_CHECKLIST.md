@@ -121,7 +121,7 @@ In addition:
 
 Before the tag:
 
-- [ ] Pull request #157 and the security follow-up are merged to `main`, in this order, and section 1 was run on the
+- [ ] Pull requests #157, #158 and the pre-release maintenance are merged to `main`, in this order, and section 1 was run on the
   resulting commit. A green run on a pull request does not replace the run on `main`.
 - [ ] The owner accepted M7 and approved this tag in writing. The ROADMAP acceptance record and the status lines in
   `README.md` and `CLAUDE.md` say so.
