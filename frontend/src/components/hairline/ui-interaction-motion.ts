@@ -19,7 +19,7 @@
 import * as React from "react";
 
 export const INTERACTION_FOCUS =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 const query = "(prefers-reduced-motion: reduce)";
 const subscribe = (notify: () => void) => {

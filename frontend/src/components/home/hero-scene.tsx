@@ -60,7 +60,7 @@ export function HeroScene({ className }: { className?: string }) {
         size="icon"
         aria-label={paused ? "Play animation" : "Pause animation"}
         onClick={() => setPaused(!paused)}
-        className="absolute right-1 bottom-1 size-11 motion-reduce:hidden"
+        className="pointer-events-auto absolute right-1 bottom-1 size-11 motion-reduce:hidden"
       >
         {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
       </Button>

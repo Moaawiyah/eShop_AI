@@ -363,12 +363,13 @@ export function LiquidTabs({
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // Leave browser shortcuts (Alt+Left) and vertical scrolling alone.
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const enabled = tabs.filter((t) => !t.disabled);
     const index = enabled.findIndex((t) => t.value === current);
     let next = -1;
-    if (event.key === "ArrowRight" || event.key === "ArrowDown")
-      next = (index + 1) % enabled.length;
-    else if (event.key === "ArrowLeft" || event.key === "ArrowUp")
+    if (event.key === "ArrowRight") next = (index + 1) % enabled.length;
+    else if (event.key === "ArrowLeft")
       next = (index - 1 + enabled.length) % enabled.length;
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = enabled.length - 1;

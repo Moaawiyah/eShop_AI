@@ -63,6 +63,10 @@ test("on a phone the comparison bar never covers the selected products", async (
       expect(overlaps).toBe(false);
     }
   }
+  // The last links of the page stay reachable above the bar.
+  await page.keyboard.press("End");
+  const footer = page.getByRole("navigation", { name: "Footer" });
+  await footer.getByRole("link", { name: "System status" }).click({ trial: true });
 });
 
 test("an invalid comparison link shows a message instead of a table", async ({ page }) => {

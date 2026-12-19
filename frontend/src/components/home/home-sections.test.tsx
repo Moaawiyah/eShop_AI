@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -90,5 +90,28 @@ describe("home sections", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Top rated" }));
     expect(screen.getByText("No products yet.")).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("leaves browser shortcuts and vertical scrolling alone in the tabs", () => {
+    render(
+      <ProductsSection
+        views={[
+          { value: "newest", label: "New", products: [] },
+          { value: "rating", label: "Top rated", products: [] },
+        ]}
+      />,
+    );
+    const tab = screen.getByRole("tab", { name: "New" });
+    // `fireEvent` returns false when the handler prevented the default action.
+    expect(fireEvent.keyDown(tab, { key: "ArrowRight", altKey: true })).toBe(
+      true,
+    );
+    expect(fireEvent.keyDown(tab, { key: "ArrowDown" })).toBe(true);
+    expect(tab).toHaveAttribute("aria-selected", "true");
+    expect(fireEvent.keyDown(tab, { key: "ArrowRight" })).toBe(false);
+    expect(screen.getByRole("tab", { name: "Top rated" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 });

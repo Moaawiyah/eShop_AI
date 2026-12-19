@@ -44,7 +44,8 @@ export function CategoryGrid({
             <CategoryArt
               slug={category.slug}
               // The drawing has a margin of its own; pull the frame into the corner.
-              className="-mr-6 -mb-5 h-28 w-auto max-w-none self-end transition-transform duration-300 ease-out group-hover:-translate-y-1 sm:-mr-7 sm:-mb-6 sm:h-36"
+              // Clicks go through to the link that covers the card.
+              className="pointer-events-none -mr-6 -mb-5 h-28 w-auto max-w-none self-end transition-transform duration-300 ease-out group-hover:-translate-y-1 sm:-mr-7 sm:-mb-6 sm:h-36"
             />
           </Card>
         </li>

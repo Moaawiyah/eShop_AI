@@ -8,6 +8,8 @@
   position: relative;
   aspect-ratio: 600 / 340;
   perspective: 900px;
+  /* On phones it reaches over the hero buttons; only its own button takes taps. */
+  pointer-events: none;
 }
 
 .depth-space,
