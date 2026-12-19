@@ -29,6 +29,7 @@ OTHER = "/elsewhere/.cluster/eshop-unittest/kind-cluster.yaml:/etc/eshop-ai-clus
 PLATFORMS = ("darwin_arm64", "linux_amd64", "linux_arm64")
 STUB = """#!/usr/bin/env bash
 echo "{name} $*" >> "$STUB_LOG"
+[ "{name}" != kubectl ] || echo "kubectl uses $KUBECONFIG $KUBECACHEDIR" >> "$STUB_LOG"
 case "{name} $*" in
   "docker ps"*) printf '%s' "${{STUB_CLUSTER:-}}" ;;
   "docker info --format"*) echo "${{STUB_MEMORY:-8319705088}}" ;;
@@ -188,6 +189,11 @@ class ScriptTests(unittest.TestCase):
                 code, output = self.run_script(*command, STUB_CLUSTER="abc\n", STUB_MARK=mark)
                 self.assertEqual((code, expected in output), (1, True), (command, output))
         self.assertEqual(self.deletions(), [])
+
+    def test_kubectl_never_uses_the_home_folder(self) -> None:
+        self.run_script("status", STUB_CLUSTER="abc\n", STUB_MARK=OWN)
+        used = {line for line in self.log.read_text(encoding="utf-8").splitlines() if line.startswith("kubectl uses")}
+        self.assertEqual(used, {f"kubectl uses {STATE}/kubeconfig {STATE}/kubectl-cache"})
 
     def test_up_refuses_a_half_created_cluster_and_another_definition(self) -> None:
         code, output = self.run_script("up", STUB_CLUSTER="abc\n", STUB_MARK=OWN)

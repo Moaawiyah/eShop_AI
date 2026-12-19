@@ -4,7 +4,7 @@
 #   scripts/cluster.sh COMMAND [OPTIONS]     (commands: see usage below)
 #
 # Safe to repeat: `up` changes nothing when the cluster already matches. Every command works on this one
-# cluster through its own kubeconfig (.cluster/<name>/kubeconfig); ~/.kube/config is never read or written.
+# cluster through its own kubeconfig (.cluster/<name>/kubeconfig); ~/.kube is never read or written.
 # `down` deletes only a cluster that this script created from this folder. Guide: docs/DEVELOPMENT.md 7.4.
 set -euo pipefail
 
@@ -45,6 +45,7 @@ say() { echo "==> $*"; }
 NODE="$NAME-control-plane"
 STATE="$ROOT/.cluster/$NAME"
 export KUBECONFIG="$STATE/kubeconfig"
+export KUBECACHEDIR="$STATE/kubectl-cache"  # kubectl would otherwise write to ~/.kube/cache
 export PATH="$HOME/.local/bin:$PATH"    # where `tools --install` puts kind and Helm
 
 kube() { kubectl --context "kind-$NAME" "$@"; }
