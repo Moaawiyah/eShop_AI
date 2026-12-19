@@ -1,5 +1,5 @@
 # Local kind cluster (SHOP-085, ADR-0027). Created and deleted only by scripts/cluster.sh, which
-# fills in @NODE_IMAGE@ (pinned by digest in versions.env) and @HOST_PORT@.
+# fills in @NODE_IMAGE@ (pinned by digest in versions.env), @HOST_PORT@ and @STATE@ (.cluster/<name>).
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 networking:
@@ -12,6 +12,11 @@ networking:
 nodes:
   - role: control-plane
     image: "@NODE_IMAGE@"
+    extraMounts:
+      # Ownership: the script changes or deletes only a cluster that mounts the definition from its own folder.
+      - hostPath: "@STATE@/kind-cluster.yaml"
+        containerPath: /etc/eshop-ai-cluster.yaml
+        readOnly: true
     extraPortMappings:
       # The only way into the cluster from the browser: the frontend's NodePort, on localhost.
       - containerPort: 30080

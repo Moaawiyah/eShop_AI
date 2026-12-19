@@ -6,29 +6,37 @@ their calls. The behaviour inside a real cluster is proven by `scripts/cluster.s
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from cluster_proofs import scan
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "cluster.sh"
 K8S = REPO / "deployment" / "kubernetes"
 PROOFS = K8S / "proofs"
+STATE = REPO / ".cluster" / "eshop-unittest"  # a name no real cluster uses
+OWN = f"{STATE}/kind-cluster.yaml:/etc/eshop-ai-cluster.yaml:ro"
+OTHER = "/elsewhere/.cluster/eshop-unittest/kind-cluster.yaml:/etc/eshop-ai-cluster.yaml:ro"
 PLATFORMS = ("darwin_arm64", "linux_amd64", "linux_arm64")
 STUB = """#!/usr/bin/env bash
 echo "{name} $*" >> "$STUB_LOG"
 case "{name} $*" in
   "docker ps"*) printf '%s' "${{STUB_CLUSTER:-}}" ;;
   "docker info --format"*) echo "${{STUB_MEMORY:-8319705088}}" ;;
+  "docker inspect --format {{{{range"*) echo "/lib/modules:/lib/modules:ro"; echo "${{STUB_MARK:-}}" ;;
   "docker inspect"*) echo true ;;
   "kind version"*) echo "kind ${{STUB_KIND:-v0.33.0}} go1.26.7 darwin/arm64" ;;
   "helm version"*) printf 'v4.3.3' ;;
   "kubectl version"*) echo '{{"clientVersion": {{"gitVersion": "'"${{STUB_KUBECTL:-v1.36.1}}"'"}}}}' ;;
-  "docker cp"*) [ -z "${{STUB_MARK:-}}" ] || {{ printf '%s' "$STUB_MARK" >"$HOME/mark"; tar -cf - -C "$HOME" mark; }} ;;
 esac
 """
 
@@ -62,6 +70,24 @@ class PinTests(unittest.TestCase):
             tag = versions()[key].split("@")[0]
             self.assertIn(f"image: {tag}\n", compose)
             self.assertIn(f"image: eshop-local/{tag}\n", manifests)
+
+
+class ScanTests(unittest.TestCase):
+    def verdict(self, critical: list[str], high: list[str]) -> tuple[bool, str]:
+        with tempfile.TemporaryDirectory() as folder:
+            for gate, ids in (("critical", critical), ("high", high)):
+                found = [{"VulnerabilityID": item, "PkgName": "p"} for item in ids]
+                (Path(folder) / f"gate-{gate}.json").write_text(json.dumps({"Results": [{"Vulnerabilities": found}]}))
+            return scan.only_known(Path(folder), "CVE-1")
+
+    def test_only_the_known_finding_is_accepted(self) -> None:
+        self.assertTrue(self.verdict([], ["CVE-1"])[0])
+        self.assertEqual(self.verdict(["CVE-2"], ["CVE-1"]), (False, "CVE-2"))
+        self.assertFalse(self.verdict([], [])[0])  # the scanner failed for another reason
+
+    def test_an_unfinished_scan_is_not_a_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(FileNotFoundError):
+            scan.only_known(Path(folder), "CVE-1")
 
 
 class ManifestTests(unittest.TestCase):
@@ -129,7 +155,7 @@ class ScriptTests(unittest.TestCase):
                 "ESHOP_CLUSTER_NAME": "eshop-unittest", "ESHOP_CLUSTER_PORT": "39999"}  # fmt: skip
         run = subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, check=False,
                              stdin=subprocess.DEVNULL, env=base | env)  # fmt: skip
-        self.addCleanup(subprocess.run, ["rm", "-rf", str(REPO / ".cluster" / "eshop-unittest")], check=False)
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(STATE)], check=False)
         return run.returncode, run.stdout + run.stderr
 
     def deletions(self) -> list[str]:
@@ -146,7 +172,8 @@ class ScriptTests(unittest.TestCase):
         for name in ("kind", "production", "eshop;ls", "../eshop"):
             code, output = self.run_script("down", "--yes", ESHOP_CLUSTER_NAME=name)
             self.assertEqual((code, "refused" in output), (1, True), name)
-        self.assertEqual(self.run_script("up", ESHOP_CLUSTER_PORT="80")[0], 1)
+        for port in ("80", "08080", "70000"):
+            self.assertEqual(self.run_script("up", ESHOP_CLUSTER_PORT=port)[0], 1, port)
         self.assertEqual(self.log.read_text(encoding="utf-8"), "")
 
     def test_wrong_tool_versions_stop_before_anything_is_created(self) -> None:
@@ -156,19 +183,29 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(self.deletions(), [])
 
     def test_a_cluster_of_someone_else_or_another_definition_is_left_alone(self) -> None:
-        for mark, expected in (("", "not created by this script"), ("0" * 64, "another definition")):
-            code, output = self.run_script("up", STUB_CLUSTER="abc\n", STUB_MARK=mark)
-            self.assertEqual((code, expected in output), (1, True), output)
+        for mark, expected in (("", "not created by this script"), (OTHER, "another folder (/elsewhere)")):
+            for command in (("up",), ("images",), ("status",), ("proofs",), ("down", "--yes")):
+                code, output = self.run_script(*command, STUB_CLUSTER="abc\n", STUB_MARK=mark)
+                self.assertEqual((code, expected in output), (1, True), (command, output))
+        self.assertEqual(self.deletions(), [])
+
+    def test_up_refuses_a_half_created_cluster_and_another_definition(self) -> None:
+        code, output = self.run_script("up", STUB_CLUSTER="abc\n", STUB_MARK=OWN)
+        self.assertEqual((code, "was interrupted" in output), (1, True), output)
+        STATE.mkdir(parents=True, exist_ok=True)
+        (STATE / "ready").touch()
+        (STATE / "kind-cluster.yaml").write_text("other", encoding="utf-8")
+        code, output = self.run_script("up", STUB_CLUSTER="abc\n", STUB_MARK=OWN)
+        self.assertEqual((code, "another definition" in output), (1, True), output)
         self.assertEqual(self.deletions(), [])
 
     def test_down_asks_first_and_deletes_only_its_own_cluster(self) -> None:
         self.assertEqual(self.run_script("down")[0], 0)  # nothing there
-        code, output = self.run_script("down", STUB_CLUSTER="abc\n", STUB_MARK="0" * 64)
+        code, output = self.run_script("down", STUB_CLUSTER="abc\n", STUB_MARK=OWN)
         self.assertEqual((code, "--yes" in output), (1, True))
-        code, output = self.run_script("down", "--yes", STUB_CLUSTER="abc\n")
-        self.assertEqual((code, "not created by this script" in output), (1, True))
         self.assertEqual(self.deletions(), [])
-        code, output = self.run_script("down", "--yes", STUB_CLUSTER="abc\n", STUB_MARK="0" * 64)
+        # Also one whose creation was interrupted (no `ready` file).
+        code, output = self.run_script("down", "--yes", STUB_CLUSTER="abc\n", STUB_MARK=OWN)
         self.assertEqual(code, 0, output)
         self.assertEqual(len([line for line in self.deletions() if "kind delete cluster --name eshop-unittest " in line]), 1)
 

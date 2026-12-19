@@ -17,7 +17,7 @@ spec:
     seccompProfile: {type: RuntimeDefault}
   containers:
     - name: probe
-      image: eshop-ai-backend:@IMAGE_TAG@
+      image: eshop-local/backend:@IMAGE_TAG@
       imagePullPolicy: Never
       command: [python, -c, "import signal; signal.signal(signal.SIGTERM, lambda *_: exit(0)); signal.pause()"]
       securityContext:
@@ -45,7 +45,7 @@ spec:
     seccompProfile: {type: RuntimeDefault}
   containers:
     - name: probe
-      image: eshop-ai-backend:@IMAGE_TAG@
+      image: eshop-local/backend:@IMAGE_TAG@
       imagePullPolicy: Never
       command: [python, -c, "import signal; signal.signal(signal.SIGTERM, lambda *_: exit(0)); signal.pause()"]
       securityContext:
@@ -73,7 +73,7 @@ spec:
     seccompProfile: {type: RuntimeDefault}
   containers:
     - name: probe
-      image: eshop-ai-backend:@IMAGE_TAG@
+      image: eshop-local/backend:@IMAGE_TAG@
       imagePullPolicy: Never
       command: [python, -c, "import signal; signal.signal(signal.SIGTERM, lambda *_: exit(0)); signal.pause()"]
       securityContext:
@@ -101,7 +101,7 @@ spec:
     seccompProfile: {type: RuntimeDefault}
   containers:
     - name: probe
-      image: eshop-ai-backend:@IMAGE_TAG@
+      image: eshop-local/backend:@IMAGE_TAG@
       imagePullPolicy: Never
       command: [python, -c, "import signal; signal.signal(signal.SIGTERM, lambda *_: exit(0)); signal.pause()"]
       securityContext:
@@ -129,7 +129,7 @@ spec:
     seccompProfile: {type: RuntimeDefault}
   containers:
     - name: probe
-      image: eshop-ai-backend:@IMAGE_TAG@
+      image: eshop-local/backend:@IMAGE_TAG@
       imagePullPolicy: Never
       command: [python, -c, "import signal; signal.signal(signal.SIGTERM, lambda *_: exit(0)); signal.pause()"]
       securityContext:

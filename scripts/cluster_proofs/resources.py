@@ -40,6 +40,7 @@ class Sampler:
     def __init__(self, target: Target) -> None:
         self.target, self.node, self.docker = target, [0.0], [0.0]
         self.stop = threading.Event()
+        self.error: Exception | None = None
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def _sample(self) -> None:
@@ -51,9 +52,12 @@ class Sampler:
         self.docker.append((total - available) / 1024)
 
     def _run(self) -> None:
-        while not self.stop.is_set():
-            self._sample()
-            time.sleep(0.8)
+        try:
+            while not self.stop.is_set():
+                self._sample()
+                time.sleep(0.8)
+        except Exception as error:  # a thread would swallow it; a measurement with a gap must fail
+            self.error = error
 
     def __enter__(self) -> Sampler:
         self.thread.start()
@@ -62,6 +66,8 @@ class Sampler:
     def __exit__(self, *_: object) -> None:
         self.stop.set()
         self.thread.join()
+        if self.error:
+            raise RuntimeError("the memory measurement stopped early") from self.error
 
     def summary(self) -> dict[str, float]:
         node, docker = self.node[1:], self.docker[1:]
@@ -73,6 +79,12 @@ def per_pod(target: Target) -> dict[str, int]:
     raw = target.kubectl("get", "--raw", f"/api/v1/nodes/{target.node}/proxy/stats/summary").stdout
     return {f"{p['podRef']['namespace']}/{p['podRef']['name']}": round(p["memory"]["workingSetBytes"] / MIB)
             for p in json.loads(raw)["pods"] if "memory" in p}  # fmt: skip
+
+
+def memory_kills(target: Target) -> int:
+    """Processes killed for lack of memory in the whole node since it started, also in pods that are gone."""
+    events = dict(line.split() for line in target.node_exec("cat", "/sys/fs/cgroup/memory.events").splitlines())
+    return int(events["oom_kill"])
 
 
 def measure(target: Target, report: Report, phase: str, seconds: float) -> None:
@@ -154,5 +166,6 @@ def prove(target: Target, report: Report, seconds: float) -> None:
                 limits += mebibytes(container["resources"]["limits"]["memory"])
                 requests += mebibytes(container["resources"]["requests"]["memory"])
     measured["application_limits"], measured["application_requests"] = round(limits), round(requests)
-    killed = target.kubectl("-n", NAMESPACE, "get", "pods", "-o", "yaml").stdout.count("OOMKilled")
-    report.add(PROOF, "no container was killed for lack of memory", killed == 0, f"{restarts} restarts in total")
+    killed = memory_kills(target)
+    report.add(PROOF, "nothing in the cluster was killed for lack of memory", killed == 0,
+               f"{killed} kills since the cluster started, {restarts} restarts")  # fmt: skip

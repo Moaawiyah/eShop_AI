@@ -17,7 +17,7 @@ import urllib.request
 from typing import Any
 
 from .core import NAMESPACE, REPO, Report, Target
-from .platform import USERS, shell, workload
+from .platform import USERS, shell
 
 HOLDERS = {
     "postgres": {"postgres-bootstrap"}, "redis": {"redis-auth"}, "worker": {"worker-secrets"},
@@ -168,14 +168,17 @@ def prove_secrets(target: Target, report: Report, values: dict[str, dict[str, st
         token = shell(target, component, "test -e /var/run/secrets/kubernetes.io && echo yes").stdout.strip()
         report.add(proof, f"{component} holds only its own secrets and no Kubernetes token",
                    bool(env) and own and not foreign and token == "")  # fmt: skip
-    logs = "".join(target.kubectl("-n", NAMESPACE, "logs", workload(c)).stdout for c in USERS)
+    pods = [pod["metadata"]["name"] for pod in target.get("pods")["items"]]  # also the migration and the probes
+    logs = "".join([*report.logs, *(target.kubectl("-n", NAMESPACE, "logs", pod).stdout for pod in pods)])
     objects = target.kubectl("-n", NAMESPACE, "get", "all,configmaps,events", "-o", "json").stdout
     leaked = sum(value in logs + objects for value in private)
-    report.add(proof, "no secret value in logs, pod definitions, ConfigMaps or events", leaked == 0, f"{leaked} found")
+    report.add(proof, "no secret value in logs, pod definitions, ConfigMaps or events", leaked == 0 and bool(logs),
+               f"{leaked} found in {len(logs) // 1024} KiB of logs from {len(pods) + len(report.logs)} pods")  # fmt: skip
 
 
 def prove_environment(target: Target, report: Report) -> None:
-    """APP_ENV=development differs from staging in exactly the documented points."""
+    """Staging refuses only the settings that plain HTTP needs; the rest of the table in DEVELOPMENT 7.4
+    follows from these two settings and from APP_ENV, and is covered by the backend's own tests."""
     proof = "APP_ENV=development"
     https = {"ALLOWED_ORIGINS": "https://shop.example.test"}
     cookie = {"SESSION_COOKIE_SECURE": "true"}

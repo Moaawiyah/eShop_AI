@@ -54,6 +54,9 @@ def prove(report: Report) -> None:
     for name in PORTS:
         if script(name, "down", "--yes")[0] != 0:
             raise RuntimeError(f"cannot remove an earlier {name} cluster")
+    pins = dict(line.split("=", 1) for line in (REPO / "deployment/kubernetes/versions.env").read_text().splitlines()
+                if line and not line.startswith("#"))  # fmt: skip
+    docker("pull", "--quiet", pins["NODE_IMAGE"])  # `down` keeps images, so the first run must not count it as a rest
     before = inventory()
     with ThreadPoolExecutor() as pool:
         created = list(pool.map(lambda name: script(name, "up"), PORTS))

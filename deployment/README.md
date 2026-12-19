@@ -7,7 +7,8 @@ Container and orchestration assets. Local-first: nothing here deploys to a cloud
 | `docker/postgres/` | Role and database initialization used by Compose and CI (SHOP-022) | Implemented |
 | `docker/redis/` | Redis start script that writes the ACL file to tmpfs (SHOP-030) | Implemented |
 | `compose/` | Compose overlays: `compose.test.yaml` (disposable PostgreSQL and Redis for integration tests), `compose.perf.yaml` (PE-1 limits, isolated perf database and volume); used through `scripts/up.sh` (SHOP-076) | Implemented |
-| `kubernetes/`, `helm/` | kind manifests and Helm charts | Planned (M8) |
+| `kubernetes/` | `versions.env` (pinned tools and images), `kind-cluster.yaml`, and `proofs/`: the manifests of the Batch A checks. Used through `scripts/cluster.sh` (SHOP-085, `docs/DEVELOPMENT.md` section 7.4) | Implemented |
+| `helm/` | Helm charts | Planned (M8, SHOP-086) |
 
 The Dockerfiles live next to the applications (`backend/Dockerfile`, `frontend/Dockerfile`)
 because the build context is the application directory; `compose.yaml` is at the repository root.

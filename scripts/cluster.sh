@@ -5,16 +5,16 @@
 #
 # Safe to repeat: `up` changes nothing when the cluster already matches. Every command works on this one
 # cluster through its own kubeconfig (.cluster/<name>/kubeconfig); ~/.kube/config is never read or written.
-# `down` deletes only a cluster this script created. Guide: docs/DEVELOPMENT.md section 7.4.
+# `down` deletes only a cluster that this script created from this folder. Guide: docs/DEVELOPMENT.md 7.4.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 K8S="$ROOT/deployment/kubernetes"
 # shellcheck source=../deployment/kubernetes/versions.env
 source "$K8S/versions.env"
 NAME="${ESHOP_CLUSTER_NAME:-eshop}"
 PORT="${ESHOP_CLUSTER_PORT:-30080}"
-MARK=/etc/eshop-ai-cluster              # file in the node: created by this script, from this definition (hash)
+MARK=/etc/eshop-ai-cluster.yaml         # mount in the node that shows which folder created it (kind-cluster.yaml)
 MIN_MEMORY_MIB=7600                     # Docker at 8 GB reports about 7,930 MiB
 # The one known finding in the ARM64 frontend image (no fix in Alpine yet, SECURITY section 15). It may run
 # locally; scripts/publish_images.sh and CI still refuse to publish it.
@@ -41,29 +41,35 @@ die() { echo "cluster.sh: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
 
 [[ "$NAME" =~ ^eshop(-[a-z0-9]+)?$ ]] || die "cluster name '$NAME' refused (expected eshop or eshop-<word>)"
-[[ "$PORT" =~ ^[0-9]{4,5}$ && "$PORT" -ge 1024 && "$PORT" -le 65535 ]] || die "port '$PORT' refused (1024 to 65535)"
+[[ "$PORT" =~ ^[1-9][0-9]{3,4}$ && "$PORT" -ge 1024 && "$PORT" -le 65535 ]] || die "port '$PORT' refused (1024 to 65535)"
 NODE="$NAME-control-plane"
 STATE="$ROOT/.cluster/$NAME"
-NOT_OURS="cluster '$NAME' was not created by this script, or its creation was interrupted. If it is yours: kind delete cluster --name $NAME."
 export KUBECONFIG="$STATE/kubeconfig"
+export PATH="$HOME/.local/bin:$PATH"    # where `tools --install` puts kind and Helm
 
 kube() { kubectl --context "kind-$NAME" "$@"; }
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
-render() { sed -e "s|@NODE_IMAGE@|$NODE_IMAGE|" -e "s|@HOST_PORT@|$PORT|" "$K8S/kind-cluster.yaml"; }
-exists() { docker ps -aq --filter "label=io.x-k8s.kind.cluster=$NAME" | grep -q .; }
-mark() { docker cp "$NODE:$MARK" - 2>/dev/null | tar -xO 2>/dev/null || true; }  # works on a stopped node too
+render() { sed -e "s|@NODE_IMAGE@|$NODE_IMAGE|" -e "s|@HOST_PORT@|$PORT|" -e "s|@STATE@|$STATE|" "$K8S/kind-cluster.yaml"; }
+exists() { [[ -n "$(docker ps -aq --filter "label=io.x-k8s.kind.cluster=$NAME")" ]]; }
+require_own() { # also works while the node is stopped or half created: the mount is part of the container
+  local owner
+  owner="$(docker inspect --format '{{range .HostConfig.Binds}}{{println .}}{{end}}' "$NODE" 2>/dev/null | sed -n "s|:$MARK.*||p")"
+  [[ -n "$owner" ]] || die "cluster '$NAME' was not created by this script. Nothing changed."
+  [[ "$owner" = "$STATE/kind-cluster.yaml" ]] || die "cluster '$NAME' belongs to another folder (${owner%/.cluster/*}). Nothing changed. Use it from there, or set ESHOP_CLUSTER_NAME and ESHOP_CLUSTER_PORT for a second one."
+}
 need_docker() {
   command -v docker >/dev/null || die "Docker is required"
   docker info >/dev/null 2>&1 || die "the Docker daemon is not running"
 }
-need_cluster() { need_docker; exists || die "no cluster '$NAME': run scripts/cluster.sh up"; write_kubeconfig; }
+need_cluster() { need_docker; exists || die "no cluster '$NAME': run scripts/cluster.sh up"; require_own; write_kubeconfig; }
 write_kubeconfig() { mkdir -p "$STATE"; (umask 077; kind get kubeconfig --name "$NAME" >"$KUBECONFIG"); }
 
 # --- tools ---------------------------------------------------------------------------------------------
 platform() { echo "$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')"; }
-pinned() { local key="$1_SHA256_$(platform)"; echo "${!key:?no pinned checksum for $(platform)}"; }
+pinned() { local key="$1_SHA256_$(platform)"; echo "${!key:-}"; }
 
 fetch() { # url, expected sha256, target file
+  [[ -n "$2" ]] || die "no pinned checksum for $(platform): nothing installed"
   curl -fsSL --proto '=https' --proto-redir '=https' -o "$3" "$1" || die "download failed: $1"
   [[ "$(sha256 "$3")" = "$2" ]] || die "checksum mismatch for $1: nothing installed"
 }
@@ -92,21 +98,20 @@ check_tools() {
   [[ "$found" = "$HELM_VERSION" ]] || die "Helm $found found, $HELM_VERSION is pinned"
   found="$(kubectl version --client -o json | grep -oE '"gitVersion": *"v[0-9.]+' | grep -oE 'v[0-9.]+')"
   minor="$(echo "$found" | cut -d. -f2)" want="$(echo "$KUBERNETES_VERSION" | cut -d. -f2)"
-  (( minor >= want - 1 && minor <= want + 1 )) || die "kubectl $found does not support Kubernetes $KUBERNETES_VERSION (one minor version apart at most)"
+  (( minor >= want - 1 && minor <= want + 1 )) || die "kubectl $found does not support Kubernetes $KUBERNETES_VERSION (one minor version apart at most); update Docker Desktop or install a matching kubectl"
   say "kind $KIND_VERSION, Helm $HELM_VERSION, kubectl $found (cluster $KUBERNETES_VERSION)"
 }
 
 # --- up and down ---------------------------------------------------------------------------------------
 up() {
-  local wanted actual memory
+  local memory
   need_docker; check_tools
   memory=$(( $(docker info --format '{{.MemTotal}}') / 1048576 ))
   (( memory >= MIN_MEMORY_MIB )) || die "Docker has $memory MiB; the cluster is planned for 8 GB (Docker Desktop, Settings, Resources)"
-  wanted="$(render | if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1)"
   if exists; then
-    actual="$(mark)"
-    [[ -n "$actual" ]] || die "$NOT_OURS Nothing changed."
-    [[ "$actual" = "$wanted" ]] || die "cluster '$NAME' was created from another definition. Nothing changed; recreate it with: scripts/cluster.sh down, then up"
+    require_own
+    [[ -f "$STATE/ready" ]] || die "the creation of cluster '$NAME' was interrupted. Nothing changed; recreate it with: scripts/cluster.sh down, then up"
+    [[ "$(render)" = "$(cat "$STATE/kind-cluster.yaml")" ]] || die "cluster '$NAME' was created from another definition. Nothing changed; recreate it with: scripts/cluster.sh down, then up"
     if [[ "$(docker inspect --format '{{.State.Running}}' "$NODE")" != true ]]; then
       say "Starting the stopped cluster '$NAME'"; docker start "$NODE" >/dev/null
     fi
@@ -114,12 +119,12 @@ up() {
     say "Cluster '$NAME' already matches the definition (nothing changed)"
   else
     if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then die "port $PORT on 127.0.0.1 is in use; set ESHOP_CLUSTER_PORT"; fi
-    mkdir -p "$STATE"; render >"$STATE/kind-cluster.yaml"
+    mkdir -p "$STATE"; rm -f "$STATE/ready"; render >"$STATE/kind-cluster.yaml"
     say "Creating cluster '$NAME' (one node, Kubernetes $KUBERNETES_VERSION)"
     kind create cluster --name "$NAME" --config "$STATE/kind-cluster.yaml" --kubeconfig "$KUBECONFIG" --wait 180s --quiet
     chmod 600 "$KUBECONFIG"
     wait_ready
-    docker exec "$NODE" sh -c "printf %s '$wanted' >$MARK"
+    touch "$STATE/ready"
   fi
   say "Ready. Storefront port once an application is installed: http://127.0.0.1:$PORT"
   echo "    kubectl: export KUBECONFIG=$KUBECONFIG"
@@ -139,7 +144,7 @@ down() {
   local answer
   need_docker
   if ! exists; then say "No cluster '$NAME': nothing to delete"; return 0; fi
-  [[ -n "$(mark)" ]] || die "$NOT_OURS Nothing deleted."
+  require_own
   if [[ "${1:-}" != --yes ]]; then
     [[ -t 0 ]] || die "down deletes cluster '$NAME' and its data; pass --yes to confirm non-interactively"
     read -r -p "Delete cluster '$NAME' and all data in it? Type the cluster name to confirm: " answer
@@ -155,53 +160,53 @@ down() {
 
 # --- images --------------------------------------------------------------------------------------------
 load() { # image reference on this computer
-  local tar="$STATE/load.tar" arch
+  local tar="$STATE/load.tar" arch found
   arch="$(docker version --format '{{.Server.Arch}}')"
   docker save --platform "linux/$arch" -o "$tar" "$1"
   kind load image-archive "$tar" --name "$NAME"
   rm -f "$tar"
-  docker exec "$NODE" crictl inspecti -o json "$1" | grep -qE "\"architecture\": *\"$arch\"" || die "$1 is not a linux/$arch image in the node"
+  found="$(docker exec "$NODE" crictl inspecti -o json "$1")"
+  [[ "$found" =~ \"architecture\":\ *\"$arch\" ]] || die "$1 is not a linux/$arch image in the node"
 }
 
-unexpected_findings() { # scan directory: gate findings other than the one known local-only finding
-  python3 - "$1" "$LOCAL_ONLY_FINDING" <<'PY'
-import json, pathlib, sys
-found = set()
-for name in ("gate-critical.json", "gate-high.json"):
-    for result in json.loads((pathlib.Path(sys.argv[1]) / name).read_text()).get("Results") or []:
-        found |= {v["VulnerabilityID"] for v in result.get("Vulnerabilities") or []}
-        found |= {"secret:" + s["RuleID"] for s in result.get("Secrets") or []}
-print(" ".join(sorted(found - {sys.argv[2]})))
-PY
+scan() { # image reference, output directory; always with the pinned scanner and both gates on
+  rm -rf "$2"; mkdir -p "$2"
+  docker save --platform "linux/$(docker version --format '{{.Server.Arch}}')" -o "$2/image.tar" "$1"
+  local code=0
+  env -u TRIVY_IMAGE HIGH_GATE=enforce "$ROOT/scripts/trivy_scan.sh" image "$2/image.tar" "$2" >"$2/scan.log" 2>&1 || code=$?
+  rm -f "$2/image.tar"
+  return "$code"
 }
+read_scan() { PYTHONPATH="$ROOT/scripts" python3 -m cluster_proofs.scan "$@"; }
 
 images() {
-  local tag arch component ref scan extra
+  local tag arch component ref out reason
   need_cluster
+  trap 'rm -f "$STATE"/load.tar "$STATE"/scan-*/image.tar' EXIT
   [[ -z "$(git -C "$ROOT" status --porcelain -- backend frontend)" ]] || die "backend/ or frontend/ has uncommitted changes; the image tag is the commit, so commit first"
   tag="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
   arch="$(docker version --format '{{.Server.Arch}}')"
+  # All images get an `eshop-local/` name: no tag of the Compose stacks or of a release is ever replaced.
   for component in backend frontend; do
-    ref="eshop-ai-$component:$tag" scan="$STATE/scan-$component"
+    ref="eshop-local/$component:$tag" out="$STATE/scan-$component"
     say "Building $ref (linux/$arch)"
     docker buildx build --quiet --platform "linux/$arch" --provenance=false --sbom=false --load -t "$ref" "$ROOT/$component" >/dev/null
-    rm -rf "$scan"; mkdir -p "$scan"
-    docker save --platform "linux/$arch" -o "$STATE/scan.tar" "$ref"
-    if "$ROOT/scripts/trivy_scan.sh" image "$STATE/scan.tar" "$scan" >"$scan/scan.log" 2>&1; then
+    if scan "$ref" "$out"; then
       echo "    scan passed"
-    else
-      [[ -s "$scan/gate-critical.json" && -s "$scan/gate-high.json" ]] || die "the scan of $ref did not finish: $scan/scan.log"
-      extra="$(unexpected_findings "$scan")"
-      [[ -z "$extra" ]] || die "the scan of $ref found more than the known $LOCAL_ONLY_FINDING: $extra (not loaded)"
+    elif reason="$(read_scan verdict "$out" "$LOCAL_ONLY_FINDING" 2>&1)"; then
       echo "    scan: only the known $LOCAL_ONLY_FINDING. This image may run here and must not be published."
+    else
+      die "the scan of $ref does not allow loading it: $reason ($out/scan.log)"
     fi
-    rm -f "$STATE/scan.tar"
     load "$ref"
   done
   for ref in "$POSTGRES_IMAGE" "$REDIS_IMAGE"; do
-    # Own tag: the digest may be newer than the tag other local stacks use, which stays untouched.
     docker image inspect "$ref" >/dev/null 2>&1 || docker pull --quiet --platform "linux/$arch" "$ref" >/dev/null
     docker tag "$ref" "eshop-local/${ref%@*}"
+    out="$STATE/scan-${ref%%:*}"
+    # Upstream images, the same versions as in Compose. The project's gate doesn't cover them, so this only reports.
+    scan "eshop-local/${ref%@*}" "$out" || true
+    say "Upstream image ${ref%@*}: $(read_scan count "$out") findings with a fix (reported, not a gate)"
     load "eshop-local/${ref%@*}"
   done
   echo "$tag" >"$STATE/image-tag"

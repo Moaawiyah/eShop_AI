@@ -82,6 +82,7 @@ class Check:
 class Report:
     checks: list[Check] = field(default_factory=list)
     measurements: dict[str, Any] = field(default_factory=dict)
+    logs: list[str] = field(default_factory=list)  # of pods that a proof replaces; never written to the result file
 
     def add(self, proof: str, name: str, passed: bool, detail: str = "") -> bool:
         self.checks.append(Check(proof, name, passed, detail))

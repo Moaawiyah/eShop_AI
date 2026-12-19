@@ -43,7 +43,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: migrate
-          image: eshop-ai-backend:@IMAGE_TAG@
+          image: eshop-local/backend:@IMAGE_TAG@
           imagePullPolicy: Never
           command: [alembic, upgrade, head]
           securityContext:
@@ -90,7 +90,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: backend
-          image: eshop-ai-backend:@IMAGE_TAG@
+          image: eshop-local/backend:@IMAGE_TAG@
           imagePullPolicy: Never
           securityContext:
             allowPrivilegeEscalation: false
@@ -144,7 +144,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: worker
-          image: eshop-ai-backend:@IMAGE_TAG@
+          image: eshop-local/backend:@IMAGE_TAG@
           imagePullPolicy: Never
           command: [python, -m, app.worker]
           securityContext:
@@ -199,7 +199,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: frontend
-          image: eshop-ai-frontend:@IMAGE_TAG@
+          image: eshop-local/frontend:@IMAGE_TAG@
           imagePullPolicy: Never
           securityContext:
             allowPrivilegeEscalation: false

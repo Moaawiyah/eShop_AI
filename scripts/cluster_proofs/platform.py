@@ -60,6 +60,7 @@ def prove_postgres(target: Target, report: Report) -> None:
     report.add(proof, "the application role has no administration rights", role == "False", role)
     before = query(target, "select count(*) from products")
     uid = target.get("pod", "postgres-0")["metadata"]["uid"]
+    report.logs.append(target.kubectl("-n", NAMESPACE, "logs", "postgres-0").stdout)  # of the first start; searched later
     target.kubectl("-n", NAMESPACE, "delete", "pod", "postgres-0", "--wait=true")
     target.kubectl("-n", NAMESPACE, "rollout", "status", "statefulset/postgres", "--timeout=120s")
     renewed = target.get("pod", "postgres-0")["metadata"]["uid"] != uid
@@ -91,10 +92,10 @@ def prove_service_links(target: Target, report: Report) -> None:
     results = {}
     for links in (True, False):
         name = f"links-{'on' if links else 'off'}"
-        target.create(pod(name, image=f"eshop-ai-backend:{target.image_tag}", links=links,
+        target.create(pod(name, image=f"eshop-local/backend:{target.image_tag}", links=links,
                           command=["python", "-c", load]))  # fmt: skip
         phase = "jsonpath={.status.phase}"
-        done = lambda n=name: target.kubectl("-n", NAMESPACE, "get", "pod", n, "-o", phase).stdout in ("Succeeded", "Failed")  # noqa: E731, B023
+        done = lambda n=name: target.kubectl("-n", NAMESPACE, "get", "pod", n, "-o", phase).stdout in ("Succeeded", "Failed")
         wait_until(done, 90)
         state = target.kubectl("-n", NAMESPACE, "get", "pod", name, "-o", phase).stdout
         results[links] = (state, target.kubectl("-n", NAMESPACE, "logs", name).stdout)
