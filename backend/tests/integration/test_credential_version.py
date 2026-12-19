@@ -149,7 +149,11 @@ async def test_sessions_created_after_the_reset_work(
         assert (await client.get("/api/v1/me/notifications")).status_code == 200
         record = await app.state.auth.sessions.load(client.cookies["eshop_session"])
         async with app.state.database.session() as db:
-            assert record.credential_version == await UsersService(db).credential_version(1) == 1
+            assert (
+                record.credential_version
+                == await UsersService(db).active_credential_version(1)
+                == 1
+            )
 
 
 async def test_the_durable_job_still_cleans_redis(

@@ -1,18 +1,21 @@
 """Customer administration use cases (SHOP-044, FR-ADM-009); the transaction boundary is here.
 
 Disabling or enabling locks the user row, writes the change and ONE audit entry in a single
-transaction and, after the commit, revokes every session of the user (disable only), so the
-account stops working at once. Refusals and no-ops (already in that state) record nothing.
-Back-office accounts can be targeted too, but only by an actor holding `roles.manage`, and the
-last active administrator can never be disabled.
+transaction. That commit ends the account's access: every request re-reads the account state and
+the credential version (advanced by every change). Deleting the user's Redis sessions afterwards is
+cleanup and may fail without weakening the change. Refusals and no-ops (already in that state)
+record nothing. Back-office accounts can be targeted too, but only by an actor holding
+`roles.manage`, and the last active administrator can never be disabled.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Sequence
 from math import ceil
 
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.permissions import Permission, Role
@@ -42,6 +45,9 @@ from app.modules.users import (
     normalize_email,
 )
 from app.platform import audit
+
+# Below the frontend proxy timeout (10 s), so a hanging Redis does not turn into a 502.
+SESSION_CLEANUP_SECONDS = 3.0
 
 
 class CustomerAdministration:
@@ -96,7 +102,15 @@ class CustomerAdministration:
             security_event("customer_change_refused", actor_id=actor.user_id, reason="self")
             raise CannotDisableSelfError
         await self._set_active(actor, user_id, active=False)
-        await self._sessions.revoke_user(user_id)
+        # The commit above already ended the account's access: every request re-reads the account
+        # state and credential version. Deleting the Redis records is cleanup, so an outage here
+        # must not report a failure, or keep the administrator waiting, for a change that is in
+        # force (SECURITY 5.2).
+        try:
+            async with asyncio.timeout(SESSION_CLEANUP_SECONDS):  # TimeoutError is an OSError
+                await self._sessions.revoke_user(user_id)
+        except (RedisError, OSError):
+            security_event("sessions_revoke_deferred", actor_id=actor.user_id, user_id=user_id)
         return await self.detail(user_id)
 
     async def enable(self, actor: Actor, user_id: int) -> CustomerDetailResponse:

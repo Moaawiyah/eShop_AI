@@ -75,9 +75,10 @@ class UsersService:
         user = await self._repository.by_id(user_id)
         return _account(user) if user else None
 
-    async def credential_version(self, user_id: int) -> int | None:
-        """The user's current credential version (None when unknown): one indexed read."""
-        return await self._repository.credential_version_of(user_id)
+    async def active_credential_version(self, user_id: int) -> int | None:
+        """The ACTIVE user's credential version: one indexed read. None when the account is
+        unknown or disabled, so no session can match it."""
+        return await self._repository.active_credential_version(user_id)
 
     async def get_many(self, user_ids: Collection[int]) -> dict[int, UserAccount]:
         """Accounts by ID (unknown IDs are absent); used to label audit actors."""
@@ -97,13 +98,21 @@ class UsersService:
         *,
         password_changed: bool = True,
         expected_hash: str | None = None,
-    ) -> None:
+    ) -> int | None:
         """Store a new hash; `password_changed=False` for a mere rehash on sign-in.
 
         With `expected_hash` the update applies only while the stored hash still equals
         it, so a rehash can never overwrite a password changed in the meantime.
+
+        Returns the credential version this update wrote. A password change applies to an
+        active account only: if it was disabled in the meantime, the caller's whole
+        transaction is rolled back and None is returned.
         """
-        await self._repository.set_password_hash(
+        version = await self._repository.set_password_hash(
             user_id, password_hash, changed=password_changed, expected_hash=expected_hash
         )
+        if password_changed and version is None:
+            await self._session.rollback()
+            return None
         await self._session.commit()
+        return version

@@ -92,6 +92,12 @@ class CustomerDirectory:
         )
 
     async def set_active(self, user_id: int, active: bool) -> None:
-        await self._session.execute(
-            update(User).where(User.id == user_id).values(is_active=active, updated_at=func.now())
-        )
+        """Both directions advance `credential_version` in the same statement: disabling, so that
+        every session issued before it stays invalid for good; enabling, so that this also holds
+        for an account disabled by an older release or directly in the database."""
+        values: dict[str, object] = {
+            "is_active": active,
+            "credential_version": User.credential_version + 1,
+            "updated_at": func.now(),
+        }
+        await self._session.execute(update(User).where(User.id == user_id).values(**values))

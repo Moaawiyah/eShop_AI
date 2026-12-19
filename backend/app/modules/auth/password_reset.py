@@ -144,7 +144,10 @@ class PasswordResetService:
             },
             idempotency_key=f"password-reset-revoke:{hash_token(digest)[:32]}",
         )
-        await self._users.update_password_hash(user.id, new_hash)  # commits everything above
+        # Commits everything above, or rolls it back if the account was disabled meanwhile.
+        if await self._users.update_password_hash(user.id, new_hash) is None:
+            security_event("password_reset_failed", reason="invalid_token")
+            raise InvalidResetTokenError
         try:  # best effort now; the job above is the guarantee
             await self._sessions.revoke_user(user.id)
         except (RedisError, OSError):

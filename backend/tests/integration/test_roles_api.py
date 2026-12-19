@@ -132,6 +132,9 @@ async def test_disabling_the_account_applies_immediately(
         assert (await admin.get(f"{ADMIN}/audit")).status_code == 401
         with clean_tables.begin() as conn:
             conn.execute(text("UPDATE users SET is_active = true WHERE id = :u"), {"u": admin_id})
+        # The refused session was deleted: enabling the account needs a new sign-in (SEC-02).
+        assert (await admin.get(f"{ADMIN}/audit")).status_code == 401
+        assert (await sign_in(admin, "root@example.com")).status_code == 200
         assert (await admin.get(f"{ADMIN}/audit")).status_code == 200
 
 
