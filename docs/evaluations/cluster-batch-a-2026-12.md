@@ -1,8 +1,7 @@
 # Local Kubernetes Cluster: Batch A Evaluation (SHOP-085)
 
 Measured on 2026-12-19 on the development computer: Apple M3, 8 CPUs, Docker Desktop (Engine 29.9.3, ARM64) with 8 GB,
-of which 7,934 MiB are usable. The owner's 17 other containers kept running. Application code: commit `65fc624`,
-identical to `main`. Decisions: [ADR-0027](../adr/0027-local-kubernetes-topology.md). Guide: `docs/DEVELOPMENT.md` section 7.4.
+of which 7,934 MiB are usable. The owner's 17 other containers kept running. Application code: `main` at `756f900`. Decisions: [ADR-0027](../adr/0027-local-kubernetes-topology.md). Guide: `docs/DEVELOPMENT.md` section 7.4.
 
 Repeat it with `scripts/cluster.sh up`, `images`, `proofs` and `proofs --lifecycle`. Every check is written to
 `.cluster/<name>/proofs.json` or `proofs-lifecycle.json`.
@@ -71,8 +70,10 @@ estimated at 1.2 to 1.6 GB of limits (ADR-0028), so it must be measured again th
 ## Open points
 
 - **Official database images.** They are the versions Compose already uses, and no gate covers them. Findings with a fix:
-  PostgreSQL 2 critical and 31 high, Redis 4 high. All but one of the PostgreSQL findings are in the helper `gosu`, which never
-  runs in the cluster (the pod starts as user 999). The other critical one is in `libxml2`. How to treat them is the owner's decision.
+  PostgreSQL 2 critical and 30 high vulnerabilities, Redis 4 high. All but one of PostgreSQL's are in the helper `gosu`, which
+  never runs in the cluster (the pod starts as user 999). The other, a critical one, is in `libxml2` (CVE-2026-6653). The scan
+  also reports the example TLS key that Debian generates in the PostgreSQL image; it isn't used here, because TLS is off.
+  How to treat these findings is the owner's decision.
 - The ARM64 frontend image still has CVE-2026-124747 and stays unpublished (ADR-0025).
 - Network policies don't bind the node itself: the kubelet reaches the backend for its checks although no rule allows it.
 - Not shown: HTTPS with `Secure` cookies, several nodes, and behaviour on other computers.
