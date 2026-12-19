@@ -11,9 +11,10 @@ Objectives and scope: `docs/PRD.md`. Delivery plan: `docs/ROADMAP.md`.
   CVE-2026-124747).
   Deferred unless their prerequisites are met: SHOP-009, SHOP-060, SHOP-072 (semantic retrieval,
   ADR-0023), SHOP-074 (real provider, paid API approval) and SHOP-125.
-- Next milestone: **M8 — Local Kubernetes, Helm, Argo CD, Monitoring and Watchdog**, not started. Do not
-  install tools, create clusters or implement M8 tasks before the owner approves the SHOP-084 decisions.
-  No AWS, real-provider calls or paid APIs.
+- Current milestone: **M8 — Local Kubernetes, Helm, Argo CD, Monitoring and Watchdog**. The owner approved the
+  SHOP-084 decisions (ADR-0027, ADR-0028) and **Batch A only** (SHOP-084, SHOP-085) on 2026-12-19. Do not start
+  a later batch, raise Docker's memory above 8 GB or install further tools without the owner's approval
+  (`docs/ROADMAP.md` section 7, M8 batches). No AWS, real-provider calls or paid APIs.
 
 ## 2. Instruction Sources and Precedence
 1. Explicit project owner instructions for the current task.

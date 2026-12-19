@@ -34,9 +34,10 @@
 > authorized the start of M7 (M6 acceptance record, section 7). M7 is
 > **complete**: the project owner gave the **final acceptance of M0 to M7** on
 > 2026-12-19, after `v0.2.1` was published with the fixes of the M0–M7 audit
-> (M7 acceptance record, section 7). Everything from M8 onwards is
-> **planned**. M8 starts with SHOP-084, whose decisions need the owner's
-> approval before anything is installed or built.
+> (M7 acceptance record, section 7). **M8 has started:** the owner approved the
+> SHOP-084 decisions (ADR-0027, ADR-0028) and Batch A on 2026-12-19. Each later
+> batch needs its own approval (M8 batches, section 7). Everything else from M8
+> onwards is **planned**.
 
 ## 1. How to Read This Roadmap
 
@@ -968,6 +969,31 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | SHOP-090 | Watchdog: dependency health aggregation, queue and DLQ depth, stale schedule detection, alerts | ADV | Medium | 3 | SHOP-089 |
 | SHOP-091 | Rollback rehearsal on kind and rollback runbook | ADV | High | 1.5 | SHOP-087 |
 | SHOP-092 | Local Kubernetes secrets handling (no plaintext secrets in Git) | ADV | High | 1 | SHOP-086 |
+
+- **Batches** (owner decision of 2026-12-19; each batch starts only after the
+  owner accepted the one before):
+
+| Batch | Tasks | Content | Status |
+|---|---|---|---|
+| A | SHOP-084, SHOP-085 | ADR-0027, ADR-0028, pinned tools, cluster scripts and proofs | SHOP-084 done; SHOP-085 in progress |
+| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | Planned |
+| C | SHOP-087 | Argo CD | Planned |
+| D | SHOP-088 | Metrics and traces | Planned |
+| E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | Planned |
+| F | SHOP-091 | Rollback rehearsal and runbook | Planned |
+
+- **Kubernetes risk register** (found by the M8 readiness audit):
+
+| Risk | Handling (ADR-0027) | Proof | Status |
+|---|---|---|---|
+| K1: variables that Kubernetes injects for Services stop the application | `enableServiceLinks: false` on every pod | Batch A in the cluster; Batch B chart test | Open |
+| K2: the published images do not run natively on the development computer | Local ARM64 build, loaded by script, never pulled | Batch A | Open |
+| K3: client addresses can be forged, because the pod range is trusted | Default-deny policies; only the frontend reaches the backend | Batch A; Batch B for the charts | Open |
+| K4: `runAsNonRoot` needs numeric users, and PostgreSQL must start without root | Users 1000, 10001 and 999; `restricted` level | Batch A; Batch B for the charts | Open |
+| K5: product images are shared between worker and backend | One volume: the worker writes, the backend only reads | Batch B | Open |
+| K6: migrations may run late or twice | Separate data chart; one Job before each sync; a lock if needed | Batch B | Open |
+| K7: limits kept in process memory multiply with replicas | One replica each | Batch B, before any second replica | Open |
+| K8: database connections grow with processes and updates | 10 per process; at most 80 of 100 | Batch B under load; alert in Batch E | Open |
 
 - **Deliverables:** `deployment/helm/`, kind scripts, Argo CD manifests,
   `monitoring/` dashboards and alerts, Watchdog, runbook.

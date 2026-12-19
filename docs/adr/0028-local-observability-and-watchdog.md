@@ -1,0 +1,86 @@
+# ADR-0028: Local Observability and Watchdog
+
+| Field | Value |
+|---|---|
+| Status | Accepted |
+| Date | 2026-12-19 |
+| Deciders | Project owner, approved 2026-12-19 (decisions 6 to 8 of the SHOP-084 proposal) |
+| Jira | SHOP-084 |
+
+## Context
+
+M8 must show metrics, dashboards, traces and alerts for the application (FR-DEV-015, FR-DEV-016, NFR-OBS-003,
+AC-056), the use of the Gatekeeper (FR-PLAT-005) and a Watchdog that reports but never repairs (FR-PLAT-006). All
+of it has to fit beside the application in Docker's 8 GB (ADR-0027), cost nothing and keep personal data out of
+telemetry. Nothing in this record is built yet; SHOP-088 to SHOP-090 implement it.
+
+## Decision
+
+Run a **small monitoring stack from pinned, plain manifests**, switched on only when needed, and a **separate
+Watchdog process** from the backend image.
+
+### Metrics and alerts
+
+- Prometheus v3.17.0, Grafana v13.4.0, Alertmanager v0.35.1 and kube-state-metrics v2.21.0.
+- Metrics are served on a separate internal port, never through the storefront. No label holds a user, email,
+  address or search text.
+- Dashboards and alert rules are files in `monitoring/`. Data is kept for 24 hours, with a size limit.
+- Alerts: high error rate, high latency, failed imports, AI provider errors and pod restarts (FR-DEV-016), a stopped
+  worker, and 80% of the database connections. Each has a test that makes it fire.
+- Alertmanager sends to Mailpit, so no message leaves the computer.
+
+### Logs
+
+- `kubectl logs`. The logs are already structured (NFR-OBS-001). They are lost when a pod is deleted.
+
+### Traces
+
+- Backend and worker send traces to one OpenTelemetry Collector (v0.167.0), which forwards them to Jaeger v2.23.0.
+  **Off by default.**
+- Traces contain no request bodies, query texts, SQL parameters, cookies or addresses. The Collector removes such
+  fields a second time.
+
+### Watchdog
+
+- Its own process, so that it can report a stopped backend or worker.
+- It reads database and Redis health, the age of the worker's last sign of life, queue and dead-letter size, overdue
+  schedules and Gatekeeper usage.
+- It **only reports**: a read-only database role and no access to the Kubernetes API.
+- One alert always fires on purpose. When it disappears, alerting itself is broken.
+
+## Alternatives Considered
+
+| Alternative | Reason not chosen |
+|---|---|
+| `kube-prometheus-stack` | Installs an operator and many rules this project would not use |
+| Loki with a collector | About 400 to 600 MB for logs that `kubectl logs` already shows |
+| Grafana Tempo | Good, but traces can only be viewed through Grafana |
+| No traces | Does not meet NFR-OBS-003 |
+| Watchdog inside the backend | Goes down together with what it watches |
+| Hosted monitoring | Sends data outside and may cost money |
+
+## Consequences
+
+**Positive**
+
+- Every part has one purpose and can be switched off. The estimate is about 1.2 GB of limits for monitoring with
+  the Watchdog, and 0.4 GB more for Jaeger.
+- Alerts are tested code, not settings in a web page.
+
+**Negative**
+
+- No searchable log history in M8.
+- The manifests are maintained by the project instead of an upstream chart.
+- New Python packages for OpenTelemetry and Prometheus, justified in the pull request of SHOP-088.
+
+## Related Requirements and Tasks
+
+- Requirements: FR-DEV-015, FR-DEV-016, FR-PLAT-005, FR-PLAT-006, NFR-OBS-003, AC-056
+- Tasks: SHOP-084, SHOP-088, SHOP-089, SHOP-090
+- Documents: ADR-0016 (job runner), ADR-0020 (no third-party tracing of AI calls), ADR-0027
+
+## Reconsideration Conditions
+
+- The DevOps AI assistant (SHOP-109) needs a searchable log history: add Loki.
+- Jaeger does not fit in memory, or Grafana should show traces: use Tempo.
+- The cloud platform is chosen (SHOP-093): CloudWatch may replace parts of this stack.

@@ -33,6 +33,8 @@ Architecture Decision Records (ADRs) live in [`docs/adr/`](adr/). Use the
 | [ADR-0024](adr/0024-load-testing-and-web-vitals-tooling.md) | Load-testing and Web Vitals tooling (UD-12): k6 pinned by digest, Lighthouse, Playwright with web-vitals for INP | Accepted (deciders: Project owner, M7 direction: prefer k6; 2026-12-17) | 2026-12-17 |
 | [ADR-0025](adr/0025-container-registry-and-image-publishing.md) | Container registry (GHCR) and image publishing on version tags | Accepted (deciders: Project owner, M7 direction: prefer GHCR if free; 2026-12-18) | 2026-12-17 |
 | [ADR-0026](adr/0026-astryx-storefront-design-components.md) | Astryx components for the storefront design | Accepted (deciders: Project owner, 2026-12-19) | 2026-12-19 |
+| [ADR-0027](adr/0027-local-kubernetes-topology.md) | Local Kubernetes topology: one kind node, local ARM64 images, localhost access, default-deny policies, Helm and Argo CD | Accepted (deciders: Project owner, 2026-12-19) | 2026-12-19 |
+| [ADR-0028](adr/0028-local-observability-and-watchdog.md) | Local observability (Prometheus, Grafana, Alertmanager, OpenTelemetry, Jaeger) and Watchdog | Accepted (deciders: Project owner, 2026-12-19) | 2026-12-19 |
 
 The project owner accepted ADR-0016 to ADR-0019 with the conditional M5
 acceptance on 2026-12-16.
