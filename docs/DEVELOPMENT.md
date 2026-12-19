@@ -949,6 +949,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Frontend tests | `npm test` (`frontend/`; Vitest) | **Available now** |
 | Frontend production build | `npm run build` (`frontend/`; standalone output) | **Available now** |
 | Generate API types | `npm run generate:api` (`frontend/`; needs `uv` and `uv sync --locked` in `backend/`) | **Available now** |
+| Rebuild the storefront theme | `npm run build:theme` (`frontend/`; after a change to `src/themes/eshop/eshop-theme.ts` or an Astryx upgrade; commit the CSS in `built/`) | **Available now** |
 | Check API types for drift | `npm run check:api` (`frontend/`; fails when generated files are stale) | **Available now** |
 | Start containers | `docker compose up --build -d` (root; needs `.env`) | **Available now** |
 | Container state and logs | `docker compose ps`, `docker compose logs backend` (root) | **Available now** |

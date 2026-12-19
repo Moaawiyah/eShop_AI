@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { CompareProvider } from "@/components/compare/compare-provider";
 import { product } from "@/lib/catalog/test-fixtures";
 
+import { discountPercent } from "./price";
 import { safeImageSrc } from "./product-image";
 import { ProductCard } from "./product-card";
 
@@ -128,5 +129,22 @@ describe("ProductCard image priority (LCP, SHOP-081)", () => {
     rerender(<ProductCard product={withProduct} priorityImage />);
     const eager = container.querySelector("img");
     expect(eager?.getAttribute("loading")).not.toBe("lazy");
+  });
+});
+
+describe("discount", () => {
+  it("rounds down and is absent without a real saving", () => {
+    expect(discountPercent(13999, 14999)).toBe(6);
+    expect(discountPercent(149999, 164999)).toBe(9);
+    for (const list of [null, 13999, 10000, 14000]) {
+      expect(discountPercent(13999, list)).toBeNull();
+    }
+  });
+
+  it("labels a discounted card only", () => {
+    const { rerender } = render(<ProductCard product={product()} />);
+    expect(screen.getByText("Save 9%")).toBeInTheDocument();
+    rerender(<ProductCard product={product({ list_price_cents: null })} />);
+    expect(screen.queryByText(/^Save/)).toBeNull();
   });
 });

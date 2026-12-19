@@ -12,9 +12,12 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "generate:api": "(cd ../backend && uv run python scripts/export_openapi.py ../frontend/src/lib/api/openapi.json) && openapi-typescript src/lib/api/openapi.json -o src/lib/api/schema.d.ts",
+    "build:theme": "astryx theme build src/themes/eshop/eshop-theme.ts -o src/themes/eshop/built/eshop.css && node scripts/build-astryx-css.mjs",
     "check:api": "node scripts/check-api.mjs"
   },
   "dependencies": {
+    "@astryxdesign/core": "^0.7.29",
+    "@stylexjs/stylex": "^0.19.2",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.83.0",
@@ -29,6 +32,7 @@
     "tw-animate-css": "^1.4.0"
   },
   "devDependencies": {
+    "@astryxdesign/cli": "^0.7.29",
     "@tailwindcss/turbopack": "4.3.3",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
@@ -42,6 +46,7 @@
     "eslint-config-prettier": "^10.1.9",
     "jsdom": "^31.0.1",
     "openapi-typescript": "^7.13.0",
+    "postcss": "^8.5.35",
     "prettier": "^3.10.1",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "tailwindcss": "4.3.3",

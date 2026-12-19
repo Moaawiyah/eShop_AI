@@ -1,9 +1,10 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { product } from "@/lib/catalog/test-fixtures";
 
-import { CategoriesSection, NewArrivalsSection } from "./home-sections";
+import { CategoriesSection, ProductsSection } from "./home-sections";
 
 const TREE = [
   {
@@ -17,6 +18,23 @@ const TREE = [
 ];
 
 describe("home sections", () => {
+  // jsdom has neither; the tabs measure themselves and honour reduced motion.
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    return () => vi.unstubAllGlobals();
+  });
+
   it("links real categories with their children", () => {
     render(<CategoriesSection categories={TREE} />);
     const link = screen.getByRole("link", { name: /Audio/ });
@@ -35,16 +53,42 @@ describe("home sections", () => {
     expect(screen.getByText("No categories yet.")).toBeInTheDocument();
   });
 
-  it("renders new arrivals as product cards", () => {
-    render(<NewArrivalsSection products={[product()]} />);
-    const strip = screen.getByRole("list", { name: "New arrivals" });
-    expect(within(strip).getByText("$1,499.99")).toBeInTheDocument();
+  it("shows the first view and switches to another without losing it", async () => {
+    render(
+      <ProductsSection
+        views={[
+          { value: "newest", label: "New", products: [product()] },
+          {
+            value: "rating",
+            label: "Top rated",
+            products: [product({ name: "Best Rated Laptop" })],
+          },
+        ]}
+      />,
+    );
+    const first = screen.getByRole("list", { name: "New" });
+    expect(within(first).getByText("$1,499.99")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Top rated" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Top rated" }));
+
+    expect(screen.getByRole("tabpanel", { name: "Top rated" })).toBeVisible();
+    expect(screen.getByText("Best Rated Laptop")).toBeVisible();
+    expect(screen.queryByRole("list", { name: "New" })).toBeNull();
   });
 
-  it("handles failed and empty new arrivals", () => {
-    const { rerender } = render(<NewArrivalsSection products={null} />);
-    expect(screen.getByRole("alert")).toBeInTheDocument();
-    rerender(<NewArrivalsSection products={[]} />);
-    expect(screen.getByText("No products yet.")).toBeInTheDocument();
+  it("reports a failed view and an empty view separately", async () => {
+    render(
+      <ProductsSection
+        views={[
+          { value: "newest", label: "New", products: null },
+          { value: "rating", label: "Top rated", products: [] },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("could not be loaded");
+    await userEvent.click(screen.getByRole("tab", { name: "Top rated" }));
+    expect(screen.getByText("No products yet.")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

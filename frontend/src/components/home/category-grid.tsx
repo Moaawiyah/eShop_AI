@@ -1,28 +1,10 @@
-import {
-  CpuIcon,
-  GamepadIcon,
-  HardDriveIcon,
-  HeadphonesIcon,
-  LaptopIcon,
-  MonitorIcon,
-  PlugIcon,
-  SmartphoneIcon,
-  type LucideIcon,
-} from "lucide-react";
+import { Card } from "@astryxdesign/core/Card";
+import { Text } from "@astryxdesign/core/Text";
 import Link from "next/link";
 
+import { CategoryArt } from "@/components/catalog/category-art";
 import type { CategoryNode } from "@/lib/api/models";
-
-// Icons are presentation only; unknown categories fall back to a generic one.
-const ICONS: Record<string, LucideIcon> = {
-  "laptops-computers": LaptopIcon,
-  "smartphones-tablets": SmartphoneIcon,
-  "tvs-monitors": MonitorIcon,
-  "gaming-consoles-accessories": GamepadIcon,
-  "computer-components": CpuIcon,
-  "storage-networking": HardDriveIcon,
-  audio: HeadphonesIcon,
-};
+import { categoryTint } from "@/lib/catalog/category-tint";
 
 export function CategoryGrid({
   categories,
@@ -30,30 +12,43 @@ export function CategoryGrid({
   categories: readonly CategoryNode[];
 }) {
   return (
-    <ul className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 lg:grid-cols-4">
-      {categories.map((category) => {
-        const Icon = ICONS[category.slug] ?? PlugIcon;
-        return (
-          <li key={category.slug}>
+    <ul className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      {categories.map((category) => (
+        <li key={category.slug}>
+          <Card
+            variant={categoryTint(category.slug)}
+            padding={4}
+            height="100%"
+            className="group relative flex min-h-40 flex-col justify-between overflow-hidden has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring sm:min-h-52"
+          >
             <Link
               href={`/c/${encodeURIComponent(category.slug)}`}
-              className="group flex h-full items-center gap-4 rounded-2xl border bg-card p-5 text-card-foreground transition-shadow hover:shadow-md"
+              className="outline-none after:absolute after:inset-0"
             >
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground">
-                <Icon className="size-5" aria-hidden="true" />
-              </span>
-              <span className="flex min-w-0 flex-col">
-                <span className="font-medium group-hover:underline">
-                  {category.name}
-                </span>
-                <span className="truncate text-sm text-muted-foreground">
-                  {category.children.map((child) => child.name).join(", ")}
-                </span>
-              </span>
+              <Text
+                weight="semibold"
+                display="block"
+                className="group-hover:underline"
+              >
+                {category.name}
+              </Text>
+              <Text
+                type="supporting"
+                color="secondary"
+                display="block"
+                className="mt-0.5 hidden sm:line-clamp-2"
+              >
+                {category.children.map((child) => child.name).join(", ")}
+              </Text>
             </Link>
-          </li>
-        );
-      })}
+            <CategoryArt
+              slug={category.slug}
+              // The drawing has a margin of its own; pull the frame into the corner.
+              className="-mr-6 -mb-5 h-28 w-auto max-w-none self-end transition-transform duration-300 ease-out group-hover:-translate-y-1 sm:-mr-7 sm:-mb-6 sm:h-36"
+            />
+          </Card>
+        </li>
+      ))}
     </ul>
   );
 }

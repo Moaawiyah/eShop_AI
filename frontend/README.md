@@ -19,6 +19,8 @@ Notes:
   `node .next/standalone/server.js` (copy `.next/static` and `public` beside
   it); the container image is added in SHOP-122.
 - Design tokens (light and dark) live in `src/app/globals.css`.
+- The storefront theme (`src/themes/eshop/`) maps Astryx to those tokens. Run
+  `npm run build:theme` after changing it or upgrading Astryx (ADR-0026).
 - shadcn/ui primitives in `src/components/ui/` are generated; add more with
   `npx shadcn@latest add <component>`.
 

@@ -20,6 +20,21 @@ test("home shows the categories and navigates to a category page", async ({
   await expectNoCardFields(page);
 });
 
+test("the home product shelf switches order with pointer and keyboard", async ({ page }) => {
+  await page.goto("/");
+  const tabs = page.getByRole("tablist", { name: "Sort products" });
+  await expect(page.getByRole("list", { name: "New", exact: true })).toBeVisible();
+
+  await tabs.getByRole("tab", { name: "Lowest price" }).click();
+  const cheapest = page.getByRole("list", { name: "Lowest price" });
+  await expect(cheapest.getByRole("article").first()).toBeVisible();
+  await expect(page.getByRole("list", { name: "New", exact: true })).toBeHidden();
+
+  await page.keyboard.press("ArrowLeft");
+  await expect(tabs.getByRole("tab", { name: "Top rated" })).toBeFocused();
+  await expect(page.getByRole("list", { name: "Top rated" })).toBeVisible();
+});
+
 test("a product card opens the product page", async ({ page, catalog }) => {
   await page.goto(`/c/${catalog.category.slug}`);
   await page.getByRole("link", { name: catalog.product.name, exact: true }).click();

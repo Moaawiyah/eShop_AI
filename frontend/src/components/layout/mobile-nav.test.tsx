@@ -65,7 +65,7 @@ describe("MobileNav", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Home", "System status"]);
+    ).toEqual(["Home"]);
     expect(within(nav).queryByText("AI assistant")).not.toBeInTheDocument();
   });
 

@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { HeroSection } from "@/components/home/hero-section";
 import {
   CategoriesSection,
-  NewArrivalsSection,
+  ProductsSection,
 } from "@/components/home/home-sections";
 import { EMPTY_STATE } from "@/lib/catalog/listing-state";
 import { topLevelMap } from "@/lib/catalog/category-tree";
@@ -15,7 +15,14 @@ export const metadata: Metadata = {
   title: { absolute: "eShop_AI · Electronics storefront demo" },
 };
 
-const NEW_ARRIVALS = 8;
+const SHELF_SIZE = 8;
+
+/** The shelf's views, in the API's own sort orders. */
+const VIEWS = [
+  { value: "newest", label: "New" },
+  { value: "rating", label: "Top rated" },
+  { value: "price_asc", label: "Lowest price" },
+] as const;
 
 /** A failed section shows an inline notice instead of breaking the page. */
 async function orNull<T>(read: () => Promise<T>): Promise<T | null> {
@@ -28,17 +35,22 @@ async function orNull<T>(read: () => Promise<T>): Promise<T | null> {
 
 /** The catalog sections: the only part of the home page that waits for the backend. */
 async function HomeCatalog() {
-  const [tree, arrivals] = await Promise.all([
+  const [tree, views] = await Promise.all([
     orNull(fetchCategoryTree),
-    orNull(() =>
-      fetchListing({ ...EMPTY_STATE, sort: "newest" }, NEW_ARRIVALS),
+    Promise.all(
+      VIEWS.map(async ({ value, label }) => {
+        const listing = await orNull(() =>
+          fetchListing({ ...EMPTY_STATE, sort: value }, SHELF_SIZE),
+        );
+        return { value, label, products: listing?.items ?? null };
+      }),
     ),
   ]);
   return (
     <>
       <CategoriesSection categories={tree?.items ?? null} />
-      <NewArrivalsSection
-        products={arrivals?.items ?? null}
+      <ProductsSection
+        views={views}
         topLevel={tree ? topLevelMap(tree.items) : {}}
       />
     </>

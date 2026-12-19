@@ -1,0 +1,67 @@
+/*
+ * Depth effects for the storefront. `PointerTilt` sets --tilt-x and --tilt-y (-1 to 1) on an
+ * ancestor; without them everything rests flat. All movement is inside the no-preference query,
+ * so people who ask for reduced motion get the still picture. A plain stylesheet, not a CSS module:
+ * the `*.css` rule in `next.config.ts` would strip the module names.
+ */
+.depth-scene {
+  position: relative;
+  aspect-ratio: 600 / 340;
+  perspective: 900px;
+}
+
+.depth-space,
+.depth-layer {
+  position: absolute;
+  inset: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* A product image that turns a little towards the pointer. */
+  .depth-surface {
+    transform: perspective(800px) rotateX(calc(var(--tilt-y, 0) * -4deg))
+      rotateY(calc(var(--tilt-x, 0) * 5deg));
+    transition: transform 250ms ease-out;
+  }
+
+  /* The object on that surface sits nearer, so it moves further. */
+  .depth-raised {
+    translate: calc(var(--tilt-x, 0) * 6px) calc(var(--tilt-y, 0) * 6px);
+    transition:
+      translate 250ms ease-out,
+      scale 300ms ease-out;
+  }
+
+  .depth-space {
+    transform-style: preserve-3d;
+    transition: transform 400ms ease-out;
+  }
+
+  .depth-scene[data-paused="false"] .depth-space {
+    transform: rotateX(calc(var(--tilt-y, 0) * -6deg))
+      rotateY(calc(var(--tilt-x, 0) * 10deg));
+  }
+
+  /* --depth is in px. The scale cancels perspective's enlargement, so at rest nothing shifts. */
+  .depth-layer {
+    transform: translateZ(calc(var(--depth) * 1px))
+      scale(calc(1 - var(--depth) / 900));
+  }
+
+  .depth-float {
+    animation: depth-float 3s ease-in-out infinite alternate;
+  }
+
+  .depth-scene[data-paused="true"] .depth-float {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes depth-float {
+  from {
+    translate: 0 0.8%;
+  }
+  to {
+    translate: 0 -2.2%;
+  }
+}

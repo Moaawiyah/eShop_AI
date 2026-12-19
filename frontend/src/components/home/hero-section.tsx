@@ -1,32 +1,68 @@
+import { Card } from "@astryxdesign/core/Card";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Text } from "@astryxdesign/core/Text";
+import Link from "next/link";
+
+import { PointerTilt } from "@/components/motion/pointer-tilt";
 import { Button } from "@/components/ui/button";
+
+import { HeroScene } from "./hero-scene";
 
 export function HeroSection() {
   return (
     <section
       aria-labelledby="hero-heading"
-      className="bg-gradient-to-b from-accent/60 to-background"
+      className="mx-auto max-w-6xl px-4 pt-4 pb-2 sm:px-6 sm:pt-6"
     >
-      <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
-        <p className="mb-4 text-sm font-semibold tracking-wide text-primary uppercase">
-          Portfolio demo
-        </p>
-        <h1
-          id="hero-heading"
-          className="max-w-3xl text-display font-semibold text-balance"
+      <PointerTilt>
+        <Card
+          variant="blue"
+          padding={0}
+          className="grid items-center overflow-hidden md:grid-cols-[1.1fr_1fr]"
         >
-          Electronics, chosen with clarity.
-        </h1>
-        <p className="mt-6 max-w-2xl text-lg text-pretty text-muted-foreground">
-          eShop_AI is an educational, cloud-native electronics storefront with
-          synthetic demo data. Browse, search and compare the catalog, then try
-          the cart and a simulated checkout: no real payment is ever taken.
-        </p>
-        <div className="mt-8">
-          <Button asChild size="lg" className="h-11 px-5 text-base">
-            <a href="#categories">Browse the categories</a>
-          </Button>
-        </div>
-      </div>
+          <div className="px-5 py-8 sm:px-10 sm:py-10">
+            <Heading
+              level={1}
+              type="display-1"
+              id="hero-heading"
+              textWrap="balance"
+              className="tracking-tight"
+            >
+              Laptops, phones, audio and more
+            </Heading>
+            <Text
+              as="p"
+              display="block"
+              type="large"
+              color="secondary"
+              textWrap="pretty"
+              className="mt-4"
+            >
+              Compare specifications side by side, or ask the shopping
+              assistant. This is a demo store: products are synthetic and no
+              payment is taken.
+            </Text>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Button
+                asChild
+                size="lg"
+                className="h-11 px-5 text-base max-sm:w-full"
+              >
+                <Link href="/assistant">Ask the assistant</Link>
+              </Button>
+              <Button
+                asChild
+                size="lg"
+                variant="outline"
+                className="h-11 px-5 text-base max-sm:w-full"
+              >
+                <a href="#products">See products</a>
+              </Button>
+            </div>
+          </div>
+          <HeroScene className="w-full self-end max-md:-mt-12" />
+        </Card>
+      </PointerTilt>
     </section>
   );
 }
