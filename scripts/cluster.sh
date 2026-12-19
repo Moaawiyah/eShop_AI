@@ -54,6 +54,7 @@ exists() { [[ -n "$(docker ps -aq --filter "label=io.x-k8s.kind.cluster=$NAME")"
 require_own() { # also works while the node is stopped or half created: the mount is part of the container
   local owner
   owner="$(docker inspect --format '{{range .HostConfig.Binds}}{{println .}}{{end}}' "$NODE" 2>/dev/null | sed -n "s|:$MARK.*||p")"
+  owner="${owner#/host_mnt}"  # Docker Desktop puts this in front of every path of the Mac
   [[ -n "$owner" ]] || die "cluster '$NAME' was not created by this script. Nothing changed."
   [[ "$owner" = "$STATE/kind-cluster.yaml" ]] || die "cluster '$NAME' belongs to another folder (${owner%/.cluster/*}). Nothing changed. Use it from there, or set ESHOP_CLUSTER_NAME and ESHOP_CLUSTER_PORT for a second one."
 }

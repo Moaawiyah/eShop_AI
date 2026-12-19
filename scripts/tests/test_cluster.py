@@ -204,8 +204,8 @@ class ScriptTests(unittest.TestCase):
         code, output = self.run_script("down", STUB_CLUSTER="abc\n", STUB_MARK=OWN)
         self.assertEqual((code, "--yes" in output), (1, True))
         self.assertEqual(self.deletions(), [])
-        # Also one whose creation was interrupted (no `ready` file).
-        code, output = self.run_script("down", "--yes", STUB_CLUSTER="abc\n", STUB_MARK=OWN)
+        # Also one whose creation was interrupted (no `ready` file), and with the path as Docker Desktop shows it.
+        code, output = self.run_script("down", "--yes", STUB_CLUSTER="abc\n", STUB_MARK=f"/host_mnt{OWN}")
         self.assertEqual(code, 0, output)
         self.assertEqual(len([line for line in self.deletions() if "kind delete cluster --name eshop-unittest " in line]), 1)
 
