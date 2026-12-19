@@ -5,7 +5,7 @@ import { cache } from "react";
 
 import { ApiError } from "@/lib/api/errors";
 import type { CategoryRef } from "@/lib/api/models";
-import { serverApi } from "@/lib/api/server-client";
+import { serverApi, serverApiForVisitor } from "@/lib/api/server-client";
 
 import { toApiQuery } from "./api-query";
 import { topLevelMap } from "./category-tree";
@@ -116,12 +116,16 @@ async function cachedProducts(query: ReturnType<typeof toApiQuery>) {
   return answer(() => serverApi.get("/api/v1/products", { query }));
 }
 
-/** Lists products; a non-empty `q` uses the search endpoint. */
-export function fetchListing(state: ListingState, pageSize?: number) {
+/**
+ * Lists products; a non-empty `q` uses the search endpoint, which is limited per visitor and
+ * therefore called with the visitor's address and never cached.
+ */
+export async function fetchListing(state: ListingState, pageSize?: number) {
   const query = toApiQuery(state, pageSize);
   const { q } = query;
   if (typeof q === "string") {
-    return serverApi.get("/api/v1/search", { query: { ...query, q } });
+    const api = await serverApiForVisitor();
+    return api.get("/api/v1/search", { query: { ...query, q } });
   }
   return building()
     ? serverApi.get("/api/v1/products", { query })

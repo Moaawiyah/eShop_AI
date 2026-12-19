@@ -1,6 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { cookieHeader, createServerApi } from "./server-client";
+const { incoming } = vi.hoisted(() => ({
+  incoming: { headers: new Headers() },
+}));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () => [{ name: "eshop_session", value: "tok" }],
+  }),
+  headers: async () => incoming.headers,
+}));
+
+import {
+  cookieHeader,
+  createServerApi,
+  serverApiForVisitor,
+} from "./server-client";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -57,5 +71,40 @@ describe("server API client", () => {
     expect(headers.has("cookie")).toBe(false);
     expect(headers.has("x-request-id")).toBe(false);
     expect(init?.credentials).toBeUndefined();
+  });
+});
+
+describe("calls limited per visitor", () => {
+  const sent = async (headers: Record<string, string>) => {
+    incoming.headers = new Headers(headers);
+    await (await serverApiForVisitor()).get("/api/v1/categories");
+    return new Headers(fetchMock.mock.calls.at(-1)?.[1]?.headers);
+  };
+
+  it("send each visitor's own resolved address", async () => {
+    const first = await sent({ "x-forwarded-for": "198.51.100.7" });
+    const second = await sent({ "x-forwarded-for": "2001:db8::2" });
+    expect(first.get("x-forwarded-for")).toBe("198.51.100.7");
+    expect(second.get("x-forwarded-for")).toBe("2001:db8::2");
+  });
+
+  it("send no cookie and none of the other address headers", async () => {
+    const headers = await sent({
+      "x-forwarded-for": "198.51.100.7",
+      "x-real-ip": "203.0.113.9",
+      forwarded: "for=203.0.113.9",
+      cookie: "eshop_session=tok",
+    });
+    for (const name of ["x-real-ip", "forwarded", "cookie"]) {
+      expect(headers.has(name)).toBe(false);
+    }
+  });
+
+  it("send no address at all rather than an ambiguous one", async () => {
+    const chain = await sent({
+      "x-forwarded-for": "203.0.113.9, 198.51.100.7",
+    });
+    expect(chain.has("x-forwarded-for")).toBe(false);
+    expect((await sent({})).has("x-forwarded-for")).toBe(false);
   });
 });

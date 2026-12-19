@@ -4,6 +4,7 @@ import { AskAssistantLink } from "@/components/assistant/ask-assistant-link";
 import { Breadcrumbs } from "@/components/catalog/breadcrumbs";
 import { ListingInvalid } from "@/components/catalog/listing/listing-invalid";
 import { ListingMessage } from "@/components/catalog/listing/listing-message";
+import { ListingRateLimited } from "@/components/catalog/listing/listing-rate-limited";
 import { ListingView } from "@/components/catalog/listing/listing-view";
 import {
   clearFilters,
@@ -12,7 +13,7 @@ import {
   type RawParams,
 } from "@/lib/catalog/listing-state";
 import { loadAssistantFlag } from "@/lib/assistant/flag";
-import { load } from "@/lib/catalog/load";
+import { loadListing } from "@/lib/catalog/load";
 import { fetchListing, loadTopLevelMap } from "@/lib/catalog/server";
 
 type PageProps = { searchParams: Promise<RawParams> };
@@ -41,7 +42,15 @@ export default async function SearchPage({ searchParams }: PageProps) {
     );
   }
   // An unknown category in the URL is a bad filter here, not a missing page.
-  const list = await load(() => fetchListing(state));
+  const list = await loadListing(() => fetchListing(state));
+  if (list.kind === "rate_limited") {
+    return (
+      <ListingRateLimited
+        retryAfterSeconds={list.retryAfterSeconds}
+        retryHref={listingHref(route, state)}
+      />
+    );
+  }
   if (list.kind !== "ok") {
     return (
       <ListingInvalid

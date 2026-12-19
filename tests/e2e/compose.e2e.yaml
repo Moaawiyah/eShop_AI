@@ -121,6 +121,43 @@ services:
         condition: service_started
     profiles: [degraded]
 
+  # Per-visitor search quota (SHOP-033, `security-search-limit.spec.ts`, project `ratelimit`). The main
+  # stack raises the search limit so the suite can search freely; this pair keeps a small one, so the
+  # spec can exhaust one visitor's quota with a few server-rendered searches. Same database and Redis.
+  backend-limited:
+    extends:
+      file: compose.yaml
+      service: backend
+    build: !reset null
+    pull_policy: never
+    environment:
+      <<: *backend-e2e
+      RATE_LIMIT_SEARCH_PER_MINUTE: "5"
+      ALLOWED_ORIGINS: &limited-origin ${E2E_LIMITED_ORIGIN:-http://127.0.0.1:3200}
+      APP_PUBLIC_URL: *limited-origin
+      FORWARDED_ALLOW_IPS: ${E2E_LIMITED_PROXY_IP:-172.29.0.12}
+    ports: !reset []
+    profiles: [degraded]
+  frontend-limited:
+    extends:
+      file: compose.yaml
+      service: frontend
+    build: !reset null
+    pull_policy: never
+    environment:
+      BACKEND_INTERNAL_URL: http://backend-limited:8000
+    networks:
+      default:
+        ipv4_address: ${E2E_LIMITED_PROXY_IP:-172.29.0.12}
+    ports: !override
+      - "127.0.0.1:${E2E_LIMITED_FRONTEND_PORT:-3200}:3000"
+    depends_on: !override
+      backend-limited:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    profiles: [degraded]
+
 networks:
   default:
     ipam:

@@ -245,6 +245,42 @@ async def test_search_is_limited_per_address_and_only_with_a_query(
         assert (await client.get("/api/v1/categories")).status_code == 200
 
 
+async def test_visitors_behind_the_storefront_have_separate_search_quotas(
+    database_settings: Settings,
+) -> None:
+    """SEC-01: server-rendered searches arrive from one peer with each visitor's address."""
+    settings = limited(database_settings, rate_limit_search_per_minute=3)
+    app = create_app(settings, password_hasher=CHEAP_HASHER)
+    proxied = ProxyHeadersMiddleware(app, trusted_hosts="172.29.0.10")
+
+    async def codes(peer: str, visitor: str | None, times: int) -> list[int]:
+        transport = httpx.ASGITransport(app=proxied, client=(peer, 5000))
+        headers = {"X-Forwarded-For": visitor} if visitor else {}
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            url, params = "/api/v1/search", {"q": "laptop"}
+            return [
+                (await client.get(url, params=params, headers=headers)).status_code
+                for _ in range(times)
+            ]
+
+    storefront, first, second = "172.29.0.10", random_ip(), random_ip()
+    assert await codes(storefront, first, 4) == [200, 200, 200, 429]
+    assert await codes(storefront, second, 3) == [200, 200, 200]  # an independent visitor
+    assert await codes(storefront, first, 1) == [429]
+    # A client that reaches the backend itself cannot pick an address, whoever it names.
+    direct = random_ip()
+    assert await codes(direct, first, 2) == [200, 200]  # counted as `direct`, not as `first`
+    assert await codes(direct, random_ip(), 2) == [200, 429]
+    assert await codes(direct, None, 1) == [429]
+    # Visitors sharing one public address (NAT) share its quota; an IPv6 /64 is one visitor.
+    household = f"2001:db8:{secrets.randbelow(65536):x}:{secrets.randbelow(65536):x}"
+    assert await codes(storefront, f"{household}::1", 2) == [200, 200]
+    assert await codes(storefront, f"{household}:aaaa::2", 2) == [200, 429]
+    assert await codes(storefront, f"2001:db8:ffff:{secrets.randbelow(65536):x}::1", 1) == [200]
+    await app.state.database.dispose()
+    await app.state.redis.close()
+
+
 async def test_limiter_outage_fails_closed_for_authentication(
     database_settings: Settings, monkeypatch: pytest.MonkeyPatch, redis_down: RedisDown
 ) -> None:
