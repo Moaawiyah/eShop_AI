@@ -121,7 +121,7 @@ exactly one tier):
 | M9 | — | 093, 094, 095, 096, 097, 098, 099 | — |
 | M10 | — | 100, 101, 102, 103, 105, 106, 107 | 104, 108 |
 | M11 | — | 109, 110, 111, 114, 115, 116 | 112, 113 |
-| Backlog | — | 126, 127 | 117, 118, 119, 120, 121 |
+| Backlog | — | 126, 127 | 117, 118, 119, 120, 121, 128 |
 
 Tier 1 tasks depend only on Tier 1 tasks; Tier 2 tasks depend only on
 Tier 1 or Tier 2 tasks (verified by the documentation validation script).
@@ -1148,6 +1148,28 @@ not in the images of `v0.2.1`.
 |---|---|---|---|---|---|---|
 | SHOP-126 | Storefront content defects: generated catalog text, placeholder artwork, status page wording, comparison bar on phones (added after M7) | MVP | High | 1 | SHOP-083 | Done (PR #162, merged 2026-12-19) |
 | SHOP-127 | Storefront redesign: department colours, home page, product cards, hero scene, Astryx theme (added after M7) | ADV | Medium | 3 | SHOP-126 | Done (PR #163, merged 2026-12-19) |
+
+### Real-World Catalog (catalog enhancement, separate from M8)
+
+Owner request of 2026-12-22: a second catalog profile of genuine electronics products (real
+brands, models, identifiers, verified specifications, photographs with documented reuse
+permission, original descriptions), at least 500 active products across the eight departments.
+The synthetic dataset stays unchanged for CI, tests and benchmarks. The work runs in its own
+pull requests, never mixed with M8 infrastructure changes, and changes no release, security
+control or acceptance criterion. The task has no Jira issue yet.
+
+Delivery is gated in two phases:
+
+1. **Pilot (in progress):** source evaluation (`docs/integrations/realworld-sources.md`),
+   ADR-0029 (*Proposed*) and a pilot of verified products kept in local storage
+   (`.local-data/realworld/`, never committed).
+2. **Expansion (blocked on owner approval):** after the owner validates the pilot, accepts
+   ADR-0029 and approves each external source in writing (ADR-0017), implement the profile and
+   expand to the full catalog.
+
+| ID | Task | Track | Priority | Effort | Depends on | Status |
+|---|---|---|---|---|---|---|
+| SHOP-128 | Real-world catalog profile: source evaluation, ADR-0029, verified pilot, then the `realworld` profile (isolated database and media, M5 import reuse, labelled simulated commerce data) and ≥ 500 active real products (added after M7) | ADV | Medium | 5 | SHOP-055, SHOP-062, SHOP-127 | In progress: pilot phase; expansion awaits owner approval |
 
 ### Advanced Commerce Backlog (unscheduled, after M7)
 
