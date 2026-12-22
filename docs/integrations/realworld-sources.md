@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Task | SHOP-128 |
-| Status | Evaluation accepted; four sources approved by the owner on 2026-12-22 (see Approvals); **no adapter is implemented or enabled** |
+| Status | Evaluation accepted; four sources approved by the owner on 2026-12-22 (see Approvals). Adapters implemented in Phase 2, **disabled by default** |
 | ADR | [ADR-0029](../adr/0029-realworld-catalog-profile.md) (*Accepted*), [ADR-0017](../adr/0017-product-data-sources.md), [ADR-0018](../adr/0018-product-image-storage.md) |
 | Reviewed | 2026-12-22, from official terms and documentation pages; no account was registered and no credentialed API call was made |
 
@@ -154,7 +154,7 @@ The pilot covers 21 candidate products across all eight departments.
   RTX 4090 Founders Edition, Ryzen 7 7800X3D and iPhone 15.
 - **Validation:** all 19 records pass the unchanged M5 row validator (`RowValidator`) against
   the committed taxonomy. The 5 with a photograph validate as `active`. The other 14 validate as
-  `draft`, because the profile policy that allows `active` without a photograph is Phase 2 work.
+  `draft`, because the profile policy that allows `active` without a photograph came with Phase 2.
   Five deliberately broken copies were rejected: bad GTIN check digit, host not allow-listed,
   wrong attribute type, unknown attribute, image without licence. No database import has run yet.
 
@@ -180,3 +180,53 @@ processors side by side and would need cropping, which the ingestion job does no
 
 **Lesson for the expansion:** a file title is not evidence. The mislabelled i9-14900K photograph
 passed a first review at thumbnail size and was caught only at full resolution.
+
+## Phase 2 results (2026-12-22)
+
+Counted in the running `realworld` database after import, not in the manifest. **602 distinct models from 47 brands**
+are active; **103 (17%) have a verified photograph**, the other 499 show the labelled placeholder.
+
+| Batch (source of the record) | Products | With photograph |
+|---|---|---|
+| Manufacturer documentation (includes the 19 pilot products) | 199 | 41 |
+| Wikidata | 168 | 62 |
+| ENERGY STAR | 235 | 0 |
+
+| Department | Products | With photograph |
+|---|---|---|
+| Laptops & Computers | 122 | 0 |
+| Smartphones & Tablets | 132 | 63 |
+| TVs & Monitors | 128 | 0 |
+| Gaming Consoles & Accessories | 35 | 17 |
+| Computer Components | 85 | 19 |
+| Storage & Networking | 39 | 1 |
+| Audio | 34 | 2 |
+| Electronics Accessories | 27 | 1 |
+
+- **Facts:** 2,085 specification values, all with a source URL; 124 GTINs from the sources. The audit command reports
+  no problem and a second import changes nothing.
+- **Photograph licences:** CC BY-SA 71, CC BY 22, CC0 6, public domain 4.
+
+### Known limits
+
+- **Thin records.** 357 of 602 products have only two or three specifications, because the approved sources publish no
+  more. 151 descriptions repeat another product's wording: they are built from the recorded facts, and similar monitors
+  or computers have the same facts. Nothing was added from general knowledge to hide this.
+- **Uneven photographs.** Commons has few exact-model photographs of laptops, televisions and monitors, so those
+  departments have none.
+- **Photograph review.** An AI reviewer checked 98 of the 103 photographs, not a person. Some models look like
+  their siblings, and there the match rests on the uploader's label and category. The owner can check the contact
+  sheets in `.local-data/realworld/photo-review/`, where these are marked.
+- **ENERGY STAR quality.** Manufacturers report the data. One monitor's panel type contradicted its other values and
+  was left out. Sizes of one monitor or television series are separate records because each has its own model number.
+- **Assistant.** The name rules were measured on all 602 names in nine phrasings: 98.0% put the named product first, 1.0%
+  list it among its siblings, 1.0% find no name (for example "the 13" for the OnePlus 13, or "iPad" alone) and
+  none answered with a wrong product. Of 156 real or invented models
+  that are not in the catalog, a few still get a close relative ("Pixel Fold" gets the Pixel 9 Pro Fold).
+- **Assistant requests.** Text rules read prices, brands and the known requirements. Wishes such as "lightest" or
+  "biggest screen" are not ranked: the reply lists what was applied and says that the rest was not checked. A value no
+  source states cannot match, so "a MacBook with 16 GB RAM" finds nothing although such MacBooks exist. The assistant
+  runs on the mock provider, which picks the product type by keyword: a sentence that names two types ("I don't have
+  an Apple phone, recommend a laptop") can get the wrong one.
+- **Prices** are simulated from the category and a tier. They do not follow market prices, and close models can be
+  priced in an unexpected order.

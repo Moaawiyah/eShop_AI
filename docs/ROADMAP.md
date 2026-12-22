@@ -1160,19 +1160,20 @@ yet.
 
 | ID | Task | Track | Priority | Effort | Depends on | Status |
 |---|---|---|---|---|---|---|
-| SHOP-128 | Real-world catalog: source evaluation, ADR-0029 and verified pilot (Phase 1), then the isolated `realworld` profile and ≥ 500 distinct verified products (Phase 2) (added after M7) | ADV | Medium | 5 | SHOP-055, SHOP-062, SHOP-127 | In progress: Phase 1 approved by the owner on 2026-12-22, pull request open; Phase 2 not started |
+| SHOP-128 | Real-world catalog: source evaluation, ADR-0029 and verified pilot (Phase 1), then the isolated `realworld` profile and ≥ 500 distinct verified products (Phase 2) (added after M7) | ADV | Medium | 5 | SHOP-055, SHOP-062, SHOP-127 | In progress: Phase 1 done (PR #168, merged 2026-12-22); Phase 2 implemented, pull request open for the owner's review |
 
 - **Phase 1, documentation and pilot:** source evaluation
   (`docs/integrations/realworld-sources.md`), ADR-0029 (*Accepted*), the profile requirements
   (FR-IMP-025 to 030) and 19 verified pilot records in local storage
   (`.local-data/realworld/`, never committed).
-- **Phase 2, implementation**, only after the owner reviews the Phase 1 pull request:
+- **Phase 2, implementation** (started with the owner's approval of 2026-12-22):
   1. implement the isolated `realworld` profile;
   2. import and validate the 19-product pilot through the existing import pipeline;
   3. verify duplicate detection, idempotency, image licensing, search, filters, comparison, cart,
      checkout and AI grounding, and that products work without ratings or photographs;
   4. expand toward 500 distinct products in batches, reporting actual product and photograph
-     counts for each batch;
+     counts for each batch: **602 products, 103 with a verified photograph** (manufacturer documentation 199/41,
+     Wikidata 168/62, ENERGY STAR 235/0; details and limits in `docs/integrations/realworld-sources.md`);
   5. independent QA and security reviews, regression tests, accessibility and performance checks.
 
 ### Advanced Commerce Backlog (unscheduled, after M7)
@@ -1268,7 +1269,7 @@ and no stage that costs money starts without explicit approval.
 | FR-IMP-022 | Image ingestion | M5 (ADV) | SHOP-062 | — |
 | FR-IMP-023 | Demo dataset ≥ 500 | M5 (ADV) | SHOP-063 | AC-027 |
 | FR-IMP-024 | Performance dataset | M2 | SHOP-028 | AC-028 |
-| FR-IMP-025 to 030 | Catalog profiles | Backlog | SHOP-128 | AC-057 to 059 |
+| FR-IMP-025 to 030 | Catalog profiles | In review | SHOP-128 | AC-057 to 059 |
 | FR-AI-001 to 010 | Shopping assistant | M6 | SHOP-067, 068 | AC-040 to 042, 044 |
 | FR-AI-011, 012, 022 | Streaming, semantic, external MCP | M6 (ADV) | SHOP-071, 072, 073 | — |
 | FR-AI-020, 021 | MCP authorization | M6 | SHOP-066 | AC-043 |

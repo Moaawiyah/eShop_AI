@@ -1402,6 +1402,47 @@ are code-level too.
 
 Migration `0015`: `user_mfa(user_id PK FK users ON DELETE CASCADE, secret_encrypted text, confirmed_at timestamptz NULL, last_used_step bigint NULL, created_at)` (pending until `confirmed_at`) and `mfa_recovery_codes(id identity, user_id FK CASCADE, code_hash text, used_at timestamptz NULL, created_at, UNIQUE(user_id, code_hash))`. Redis: `eshop:mfa-pending:<SHA-256 of cookie token>` (5 minutes). Session records gain `public_id`, `device` and `reauthenticated_at` (SHOP-047, SHOP-048).
 
+### 7.1.6 Catalog Profiles and Verified Sources (SHOP-128, ADR-0029)
+
+`CATALOG_PROFILE` selects one of two isolated catalogs. `app.core.settings_catalog` refuses to start when the
+profile and its stores do not match (database name `*_realworld`, `REDIS_DB=1`, media root), so every entry
+point (API, worker, seeds, CLI, migrations) is covered. `app.modules.catalog.profile.CatalogProfile` holds the
+rules that differ; modules ask the profile, never the environment:
+
+| Rule | `synthetic` | `realworld` |
+|---|---|---|
+| Active product without a photograph | Refused | Allowed, labelled placeholder |
+| Ratings (facet, sort, filter, assistant) | Available | Refused (`422 invalid_filter`) or absent |
+| Source per product and specification | Not used | Required |
+| Facts in the back office | Editable | Read-only (`409 verified_facts_read_only`) |
+
+Migration `0025` is additive: `products.source_name`, `source_url`, `verified_on` and `photograph_ref`,
+`product_specs.source_url`, `product_images.source_page_url` (https checks). Flow: local manifest -> evidence and
+licence checks -> `import_products` job -> `ingest_image` job (one photograph per product; `photograph_ref` names
+the one the latest import wants, so an older job stores nothing; a `sweep` payload deletes files that no image record
+uses) -> audit (`python -m app.realworld audit`).
+
+**Finding genuine names.** Makers often leave the type out of a name ("WH-1000XM6"), so two parts behave differently in
+`realworld`; `synthetic` search, ranking and benchmarks are unchanged:
+
+- *Search:* the import adds type words from the category and common names of sourced values ("4K", "noise cancelling")
+  to `products.search_text` (`catalog/type_words.py`), and `catalog/shopper_words.py` writes a search the same way
+  ("55 inch" becomes the nominal size, "WiFi7", "mice"). Products with every search word are the whole answer, names
+  with the words in a row first. When there are none, a mistyped product type is corrected ("labtop"); the
+  similarity rule of ADR-0011 comes last.
+- *Assistant:* after `parse_intent`, `route` compares the question with the names of all active products
+  (`ai/named.py`, `name_match.py`, `name_parts.py`, `nodes_named.py`; text rules, no model call, a few milliseconds
+  for 600 names), so the answer does not depend on search ranking. A longer or different model name ("S24 Ultra",
+  "Switch 3") is not answered with its sibling, and a product that is only context ("a charger for a MacBook") is not
+  the answer. A line without a model ("the cheapest iPhone") is searched as such (`product_lines.py`). The facts
+  still come from the catalog tools.
+- *Limits:* price ranges and ruled-out brands are read by code (`ai/limits.py`). The reply lists the limits that were
+  applied instead of claiming that products "match your request", because a wish no rule reads ("lightest", "quiet")
+  was not checked. For this reason `realworld` recommendations use templates, not model prose.
+- *Honest answers:* the reply lists the named product's sourced values, or says that the exact model is not in the
+  catalog. Questions about reviews or about delivery, returns and warranty get a fixed answer. A comparison counts
+  only values that at least two products state as differences.
+
 ### 7.1.3 Implemented Catalog Administration Schema (SHOP-042)
 
 Migration `0011` is additive: `categories.updated_at timestamptz default now()` (optimistic

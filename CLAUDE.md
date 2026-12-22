@@ -15,8 +15,9 @@ Objectives and scope: `docs/PRD.md`. Delivery plan: `docs/ROADMAP.md`.
   SHOP-084 decisions (ADR-0027, ADR-0028) and **Batch A only** (SHOP-084, SHOP-085) on 2026-12-19. Do not start
   a later batch, raise Docker's memory above 8 GB or install further tools without the owner's approval
   (`docs/ROADMAP.md` section 7, M8 batches). No AWS, real-provider calls or paid APIs.
-- Separate from M8: **SHOP-128 real-world catalog**. The owner accepted ADR-0029 and Phase 1 on 2026-12-22. Phase 2
-  (implementation) starts only after the owner reviews the Phase 1 pull request. Approved sources only (ADR-0029).
+- Separate from M8: **SHOP-128 real-world catalog**. The owner accepted ADR-0029, Phase 1 and the start of Phase 2 on
+  2026-12-22. Phase 2 (the `realworld` profile) is implemented in its own pull request, which only the owner merges.
+  Approved sources only (ADR-0029).
 
 ## 2. Instruction Sources and Precedence
 1. Explicit project owner instructions for the current task.
