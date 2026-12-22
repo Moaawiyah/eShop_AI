@@ -974,10 +974,29 @@ remains except the one excepted below. Local reproduction and the exact policy: 
   (inline ignores, `.trivyignore`, `--ignore-vuln` in a workflow) may carry an exception.
 - Job "Security exceptions" (`scripts/security_gate.py check`) and every scanner step fail when an entry
   is expired or incomplete. Renewal is a reviewed pull request that restates the justification.
-- Active exceptions: two. Trivy rule `gcp-service-account` under `site-packages/anthropic/**`, a false
+- Active exceptions: three. Trivy rule `gcp-service-account` under `site-packages/anthropic/**`, a false
   positive on SDK docstring text (expires 2027-02-12). Trivy `CVE-2026-38754` (Alpine busybox in the frontend
   image): the advisory names a fixed package (r33) that the Alpine 3.24 repository has not published, so it
-  cannot be installed yet (expires 2027-01-15; the next image build picks it up).
+  cannot be installed yet (expires 2027-01-15; the next image build picks it up). pip-audit `CVE-2026-137940`
+  (Pillow), described below (expires 2027-01-21).
+
+**Pillow, CVE-2026-137940** ([GHSA-rr9w-vmjp-9cg9](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9)),
+approved by the owner on 2026-12-22 for 30 days:
+
+- **Vulnerability:** `ImageMath` integer divide and modulo do not guard `INT32_MIN` by `-1`, so a mode `I`
+  image, for example from a crafted TIFF, can crash the process (availability only). Every release up to 13.0.0
+  is affected and no fixed release exists; the fix is merged upstream.
+- **Reachability:** not reachable (independent review, 2026-12-22). No code uses `ImageMath`, and Pillow never calls
+  it for the functions the project uses. Untrusted bytes reach Pillow only in the worker's `ingest_image` job,
+  which is off by default.
+- **Mitigations:** the format comes from the file's magic bytes, never from the extension, URL or `Content-Type`
+  header; only JPEG, PNG and WebP are accepted; `Image.open` is limited to the detected format. Regression tests cover
+  a TIFF disguised as each supported format, other unsupported formats, any use of `ImageMath` and any use of
+  Pillow outside the re-encode module.
+- **Upgrade plan:** when a fixed Pillow is released, raise the `pillow` floor in `backend/pyproject.toml`, update
+  `uv.lock` and delete this exception in the same pull request. Dependabot proposes the release weekly.
+- **Expiry:** 2027-01-21. It is not renewed automatically: from the next day the "Security exceptions" and
+  pip-audit jobs fail until the upgrade lands or the owner approves a new review.
 
 ### 15.3 Hygiene
 

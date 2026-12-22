@@ -32,3 +32,10 @@ scanner       = "trivy"
 justification = "Scope: the frontend image only (Alpine; the backend image is Debian and does not carry it). Alpine busybox (also reported for busybox-binsh and ssl_client): the advisory names 1.37.0-r33, but the Alpine 3.24 repository publishes only r32, which the image build already installs (`apk upgrade`), so no fixed package can be installed yet. The container runs non-root, read-only, with all capabilities dropped and no-new-privileges, and busybox is not exposed by any network service. Remove when Alpine publishes r33; the next image build then picks it up (SHOP-075)."
 owner         = "Moaawiyah"
 expires       = 2027-01-15
+
+[[exceptions]]
+id            = "CVE-2026-137940"
+scanner       = "pip-audit"
+justification = "Pillow 13.0.0 (GHSA-rr9w-vmjp-9cg9): an integer divide or modulo by -1 in ImageMath crashes the process on a mode I image. No fixed release exists (checked 2026-12-22; the fix is merged upstream, pull request 10641). Not reachable, confirmed by an independent security review: no code uses ImageMath, and image bytes reach Pillow only through the re-encode step of the worker, which is off by default, takes the format from the magic bytes, accepts only JPEG, PNG and WebP, and pins the decoder to that format, so a TIFF is never decoded. Regression tests in backend/tests/unit/test_image_reencode.py enforce this. Remove together with the upgrade as soon as a fixed Pillow is released. Do not renew automatically: renewal needs a new review and the owner's approval."
+owner         = "Moaawiyah"
+expires       = 2027-01-21
