@@ -3,23 +3,37 @@
 | Field | Value |
 |---|---|
 | Task | SHOP-128 |
-| Status | Evaluation for owner review; **no source is approved or enabled** |
-| ADR | [ADR-0029](../adr/0029-realworld-catalog-profile.md) (*Proposed*), [ADR-0017](../adr/0017-product-data-sources.md), [ADR-0018](../adr/0018-product-image-storage.md) |
+| Status | Evaluation accepted; four sources approved by the owner on 2026-12-22 (see Approvals); **no adapter is implemented or enabled** |
+| ADR | [ADR-0029](../adr/0029-realworld-catalog-profile.md) (*Accepted*), [ADR-0017](../adr/0017-product-data-sources.md), [ADR-0018](../adr/0018-product-image-storage.md) |
 | Reviewed | 2026-12-22, from official terms and documentation pages; no account was registered and no credentialed API call was made |
 
 This page compares the free candidate sources for a catalog of genuine electronics products. It
 is the evaluation that comes before the per-source pages ADR-0017 rule 1 requires. Each approved
 source still needs its own `docs/integrations/<source>.md` page before its adapter is enabled.
-Quotations are short excerpts. Terms change, so re-read them before approval.
+Quotations are short excerpts. Terms change, so re-read them before enabling an adapter.
+
+## Approvals
+
+Project owner, 2026-12-22 (written approval required by ADR-0017):
+
+| Source | Approved scope |
+|---|---|
+| Manufacturer documentation | Manually verified factual specifications |
+| Wikidata | Structured data through official interfaces |
+| ENERGY STAR | Official product datasets, subject to their reuse terms |
+| Wikimedia Commons | Official API; User-Agent `eShop_AI/0.1 (https://github.com/Moaawiyah/eShop_AI)` |
+
+Open Icecat stays disabled. No other source is approved: no unauthorized scraping, no paid API and
+no bypassing of access restrictions.
 
 ## Summary
 
 | Source | Use | Terms (short) | Storage and redistribution | Quota | Assistant | Recommendation |
 |---|---|---|---|---|---|---|
-| Official manufacturer pages | Identity, specifications (manual) | Site terms forbid copying text and photos and automated harvesting (Apple, Intel, Samsung) | Facts only, with a source URL; never text, photos or logos | Manual reading only | Facts usable | **Use**: manual verification and evidence |
-| Wikidata | Identity, CPU/GPU specifications, Commons image links | CC0 | Free, no attribution required | Query service: 60 s processing per 60 s, 5 parallel queries; identifying User-Agent | Usable | **Use** (approval needed) |
-| ENERGY STAR (US EPA) | Monitors, TVs, computers; genuine UPCs | US EPA data: public domain by default | Free | SODA: shared pool without an app token (no stated number) | Usable | **Use** for displays and computers (approval needed) |
-| Wikimedia Commons | Product photographs | Per file: CC0, PD, CC BY, CC BY-SA | Store, re-encode and redistribute under each file's licence, with author, licence and link | API: 200/min with an identifying User-Agent (10/min without contact details); downloads: concurrency ≤ 2, standard thumbnail sizes | Not applicable | **Use**: the only free image source (approval needed) |
+| Official manufacturer pages | Identity, specifications (manual) | Site terms forbid copying text and photos and automated harvesting (Apple, Intel, Samsung) | Facts only, with a source URL; never text, photos or logos | Manual reading only | Facts usable | **Use**: manual verification and evidence (approved) |
+| Wikidata | Identity, CPU/GPU specifications, Commons image links | CC0 | Free, no attribution required | Query service: 60 s processing per 60 s, 5 parallel queries; identifying User-Agent | Usable | **Use** (approved) |
+| ENERGY STAR (US EPA) | Monitors, TVs, computers; genuine UPCs | US EPA data: public domain by default | Free | SODA: shared pool without an app token (no stated number) | Usable | **Use** for displays and computers (approved) |
+| Wikimedia Commons | Product photographs | Per file: CC0, PD, CC BY, CC BY-SA | Store, re-encode and redistribute under each file's licence, with author, licence and link | API: 200/min with an identifying User-Agent (10/min without contact details); downloads: concurrency ≤ 2, standard thumbnail sizes | Not applicable | **Use**: the only free image source (approved) |
 | Open Icecat | Identity, specifications, GTINs, images | Open Content License v1.4: free account; §10 forbids "automated synthetic content creation" | Exact copies only, share-alike; images **not** cleared by Icecat | 100 requests/s per IP; fair use 1 million data sheets/month | **Not permitted** without a commercial licence (Fair Use Policy) | **Do not use** unless Icecat confirms in writing |
 | EPREL (EU) | Displays, TVs, smartphones | Custom API terms; data must be kept current when stored locally | Local only | API key through a signed declaration | Not stated | Later, local only, if a key is granted |
 | Open Products Facts | GTIN cross-check | ODbL data, CC BY-SA images | Share-alike | 15 reads/min | Usable | Not useful: about 675 electronics products, no specifications |
@@ -77,13 +91,15 @@ Quotations are short excerpts. Terms change, so re-read them before approval.
   `prop=imageinfo&iiprop=extmetadata`. `Artist` is HTML and is stripped to text before storage.
 - Wikimedia requires an identifying User-Agent with contact details
   (`foundation.wikimedia.org/wiki/Policy:User-Agent_policy`). The project's generic
-  `INTEGRATION_USER_AGENT` gets the 10 requests/minute tier: the owner must choose a contact
-  (for example the public repository URL) before the adapter runs.
+  `INTEGRATION_USER_AGENT` gets the 10 requests/minute tier, so requests to Wikimedia send the
+  approved User-Agent above.
 - Image downloads: at most 2 concurrent requests, standard thumbnail widths only (for example
   960 or 1280 px). Thumbnails are served from `thumb.wikimedia.org` and originals from
   `upload.wikimedia.org`: both go on `IMAGE_INGEST_ALLOWED_HOSTS`.
 - Image-to-model matching cannot be automated reliably: file titles are free text and sibling
-  models look alike. Every image is reviewed by a person before the product is activated.
+  models look alike. Every image is reviewed at full resolution before it is used.
+- Files copied from another site, such as stills from YouTube videos, carry a licence claim that
+  Commons volunteers check. Only files whose Commons licence review is complete are accepted.
 
 ### Open Icecat
 
@@ -120,7 +136,7 @@ Quotations are short excerpts. Terms change, so re-read them before approval.
 | Open Icecat data and images | No | Not used |
 | Original descriptions written for the project | Yes | Yes |
 
-CI and the public container images contain synthetic fixtures only.
+CI and the public container images contain synthetic data only.
 
 ## Pilot results (2026-12-22)
 
@@ -134,16 +150,33 @@ The pilot covers 21 candidate products across all eight departments.
   empty.
 - **Unpublished values left out:** iPhone RAM and battery capacity, the WH-1000XM5 and QC Ultra
   fit, PS5 maximum resolution, DualSense battery life, U2723QE and E24 G5 adaptive sync.
-- **6 of 19 have an exact-model photo** with a permitted licence, reviewed visually: MX Master
-  3S, DualSense, RTX 4090 Founders Edition, Ryzen 7 7800X3D, Core i9-14900K and iPhone 15.
-- **Images rejected:**
-  - Galaxy S24: lock screen showing Samsung artwork.
-  - Sibling models were not accepted: WH-1000XM3, Flip 5, original MX Keys, 990 PRO 4 TB.
+- **5 of 19 have an exact-model photograph** with a permitted licence: MX Master 3S, DualSense,
+  RTX 4090 Founders Edition, Ryzen 7 7800X3D and iPhone 15.
 - **Validation:** all 19 records pass the unchanged M5 row validator (`RowValidator`) against
-  the committed taxonomy. 6 are `active`, 13 `draft`. Five deliberately broken copies were
-  rejected: bad GTIN check digit, host not allow-listed, wrong attribute type, unknown attribute,
-  image without licence.
+  the committed taxonomy. The 5 with a photograph validate as `active`. The other 14 validate as
+  `draft`, because the profile policy that allows `active` without a photograph is Phase 2 work.
+  Five deliberately broken copies were rejected: bad GTIN check digit, host not allow-listed,
+  wrong attribute type, unknown attribute, image without licence. No database import has run yet.
 
-**Implication:** exact-model images are the limiting factor. At the pilot's rate (about one
-product in three), 500 active products would need about 1,500 verified records with strict
-image rules. That target needs an owner decision (see ADR-0029, open decisions).
+### Image recheck
+
+The owner asked for the uncertain images to be rechecked. The accepted files were reviewed
+against their Commons pages, and the doubtful ones at full resolution.
+
+| Product | Result | Evidence |
+|---|---|---|
+| iPhone 15 | Accepted | The photographer's About screen photo of the pink handset, taken 6 seconds earlier at the same place, shows "iPhone 15" and 128 GB. CC BY-SA 4.0, own work |
+| RTX 4090 Founders Edition | Replaced | The first choice (a ZMASLO video still) has an open licence review. The new file, `Leistungsanalyse NVIDIA GeForce RTX 4090 (Geekerwan) 02 cropped.jpg`, shows the whole card; CC BY 3.0, licence review completed 2026-06-07 |
+| Core i9-14900K | **Rejected** | The file is mislabelled: the chip reads "i5-14600K, SRN43". Its licence review is also open. The product uses the placeholder |
+| Ryzen 7 7800X3D | Accepted | The chip shows the model name and OPN 100-000000910. CC0, licence review passed |
+| MX Master 3S | Accepted | Logi Bolt receiver visible; the photographer identifies and categorizes the exact model. CC BY 4.0, own work |
+| DualSense | Accepted | Original white controller. CC BY-SA 4.0, own work |
+| Galaxy S24 | Rejected | The lock screen shows Samsung artwork, and the S24 and S24+ look alike from the front |
+
+Photographs of sibling models (WH-1000XM3, Flip 5, original MX Keys, 990 PRO 4 TB) were not
+accepted. A possible i9-14900K source is `Intel Core 14 Generation First Review – i7 Slightly
+Upgraded (极客湾Geekerwan) 02.png` (CC BY 3.0, licence review completed). It shows several
+processors side by side and would need cropping, which the ingestion job does not do.
+
+**Lesson for the expansion:** a file title is not evidence. The mislabelled i9-14900K photograph
+passed a first review at thumbnail size and was caught only at full resolution.

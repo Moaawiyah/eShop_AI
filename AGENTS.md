@@ -47,3 +47,6 @@ M0 to M7 are complete: the owner gave the final acceptance on 2026-12-19, after 
 (amd64 images; arm64 deferred, CVE-2026-124747). Deferred: SHOP-009, SHOP-060, SHOP-072, SHOP-074, SHOP-125.
 M8 (local Kubernetes, Helm, Argo CD, monitoring and Watchdog) has started: the owner approved ADR-0027, ADR-0028 and
 Batch A (SHOP-084, SHOP-085) on 2026-12-19. Do not start a later batch or install further tools without approval.
+SHOP-128 (real-world catalog) runs separately from M8: ADR-0029 and Phase 1 are approved, and Phase 2 starts only after
+the owner reviews the Phase 1 pull request. The catalog profiles `synthetic` and `realworld` are never mixed
+(`CLAUDE.md` section 3); the `realworld` profile is not implemented yet.
