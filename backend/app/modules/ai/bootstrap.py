@@ -12,6 +12,7 @@ from app.integrations.mcp import ToolAuditLog, ToolRegistry
 from app.modules.ai.tools import CATALOG_TOOL_NAMES, register_catalog_tools
 from app.modules.catalog import CatalogService
 from app.modules.catalog.listing import ProductListing
+from app.modules.catalog.profile import SYNTHETIC_PROFILE, CatalogProfile
 from app.modules.inventory import InventoryService
 
 SHOPPING_ASSISTANT = "shopping_assistant"
@@ -22,13 +23,18 @@ def build_tool_registry(
     session: AsyncSession,
     audit: ToolAuditLog | None = None,
     assistant: str = SHOPPING_ASSISTANT,
+    *,
+    profile: CatalogProfile = SYNTHETIC_PROFILE,
 ) -> ToolRegistry:
     """A registry with the five public catalog tools, allow-listed for `assistant` (the shopping
     assistant, or `EXTERNAL_MCP_ASSISTANT` for the stdio server: the same five, nothing else).
     `audit` is the application-wide log (`app.state.tool_audit`) so tests see every call."""
     registry = ToolRegistry(audit)
     register_catalog_tools(
-        registry, CatalogService(session), InventoryService(session), ProductListing(session)
+        registry,
+        CatalogService(session),
+        InventoryService(session),
+        ProductListing(session, profile=profile),
     )
     registry.allow(assistant, CATALOG_TOOL_NAMES)
     return registry

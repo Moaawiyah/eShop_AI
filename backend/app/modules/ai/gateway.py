@@ -20,6 +20,7 @@ from app.integrations.mcp import (
 )
 from app.modules.ai.bootstrap import SHOPPING_ASSISTANT
 from app.modules.ai.errors import AssistantDegraded
+from app.modules.ai.name_parts import CatalogName
 from app.modules.ai.requirements import AttributeInfo
 from app.modules.ai.tools.schemas import (
     AttributeFilterInput,
@@ -31,11 +32,14 @@ from app.modules.ai.tools.schemas import (
 
 
 class CatalogReference(Protocol):
-    """Read-only catalog reference data (no products): which attribute keys a category has."""
+    """Read-only catalog reference data: a category's attributes and, for genuine products, the
+    names that a question is compared with. Facts about a product come from the tools only."""
 
     async def attribute_keys(self, category_slug: str) -> frozenset[str]: ...
 
     async def attributes(self, category_slug: str) -> Sequence[AttributeInfo]: ...
+
+    async def product_names(self) -> Sequence[CatalogName]: ...
 
 
 class ToolGateway:
@@ -73,6 +77,7 @@ class ToolGateway:
         query: str | None = None,
         category: str | None = None,
         brands: list[str] | None = None,
+        price_min_cents: int | None = None,
         price_max_cents: int | None = None,
         availability: list[str] | None = None,
         attributes: list[AttributeFilterInput] | None = None,
@@ -84,6 +89,7 @@ class ToolGateway:
             "query": query,
             "category": category,
             "brands": brands or None,
+            "price_min_cents": price_min_cents,
             "price_max_cents": price_max_cents,
             "availability": availability or None,
             "attributes": [a.model_dump(exclude_none=True) for a in attributes or []] or None,
@@ -111,6 +117,10 @@ class ToolGateway:
                 if cell is not None:
                     table[product.slug][row.key] = cell.value
         return table
+
+    async def product(self, slug: str) -> ProductDetailOutput:
+        out: ProductDetailOutput = await self._call("get_product", {"slug": slug})
+        return out
 
     async def compare(self, slugs: list[str]) -> CompareProductsOutput | None:
         """None when a slug is unknown or inactive (a safe, expected tool failure)."""

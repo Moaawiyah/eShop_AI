@@ -11,6 +11,7 @@ from app.database.session import SessionDep
 from app.integrations.llm.port import LlmPort
 from app.modules.ai.bootstrap import build_tool_registry
 from app.modules.ai.components import AssistantComponents, AssistantLimits
+from app.modules.ai.name_parts import CatalogName
 from app.modules.ai.requester import Requester
 from app.modules.ai.requirements import AttributeInfo
 from app.modules.ai.service import AssistantService, TurnObserver
@@ -19,11 +20,13 @@ from app.modules.ai.stream_slots import StreamCaps, StreamSlots
 from app.modules.auth.dependencies import CurrentSession
 from app.modules.auth.errors import NotAuthenticatedError
 from app.modules.catalog import CatalogService
+from app.modules.catalog.profile import catalog_profile
 from app.platform.flags import Flag
 from app.platform.rate_limit import RateLimiter, RateRules
 from app.platform.rate_limit_http import client_ip
 
 SLOT_MARGIN_SECONDS = 10
+MAX_NAMES = 5_000  # names compared with one question (`realworld` holds about 600)
 
 
 class CatalogAttributes:
@@ -48,6 +51,10 @@ class CatalogAttributes:
             for a in detail.attributes
         ]
 
+    async def product_names(self) -> list[CatalogName]:
+        rows = await self._catalog.product_names(MAX_NAMES)
+        return [CatalogName.of(slug, name, brand) for slug, name, brand in rows]
+
     async def attribute_keys(self, category_slug: str) -> frozenset[str]:
         return frozenset(a.key for a in await self.attributes(category_slug))
 
@@ -61,6 +68,7 @@ def get_assistant_service(request: Request, db: SessionDep) -> AssistantService:
     rules: RateRules = state.rate_rules
     observer: TurnObserver | None = getattr(state, "assistant_observer", None)
     limits = AssistantLimits.from_settings(settings)
+    profile = catalog_profile(settings.catalog_profile)
     caps = StreamCaps(
         limits.stream_max_per_session,
         limits.stream_max_per_ip,
@@ -74,9 +82,11 @@ def get_assistant_service(request: Request, db: SessionDep) -> AssistantService:
         limiter=limiter,
         rules=rules,
         llm=llm,
-        registry=build_tool_registry(db, state.tool_audit),
+        registry=build_tool_registry(db, state.tool_audit, profile=profile),
         reference=CatalogAttributes(CatalogService(db)),
         observer=observer,
+        ratings=profile.ratings_enabled,
+        verified=profile.sources_required,
         streaming=state.flags.is_enabled(Flag.AI_ASSISTANT_STREAMING),
         stream_slots=StreamSlots(state.redis.client, caps),
     )
