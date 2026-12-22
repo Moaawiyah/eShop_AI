@@ -81,6 +81,23 @@ async def test_wrong_magic_bytes_are_rejected_even_when_labelled_as_an_image(bod
     assert storage.objects == {}
 
 
+@pytest.mark.parametrize("extension", ["jpg", "png", "webp", "tiff"])
+@pytest.mark.parametrize("content_type", ["image/jpeg", "image/png", "image/tiff"])
+async def test_tiff_is_rejected_whatever_the_url_and_content_type_claim(
+    extension: str, content_type: str
+) -> None:
+    """The decision uses the bytes only (CVE-2026-137940 needs a TIFF to be decoded)."""
+    buffer = io.BytesIO()
+    Image.new("I", (4, 4), -(2**31)).save(buffer, "TIFF")
+    ingestor, _, storage = make_ingestor(
+        lambda request: image_response(buffer.getvalue(), content_type)
+    )
+    url = f"{IMAGE_URL.rsplit('/', 1)[0]}/photo.{extension}"
+    with pytest.raises(InvalidResponse, match="unsupported image type"):
+        await ingestor.ingest(url, "1")
+    assert storage.objects == {}
+
+
 async def test_decompression_bomb_is_rejected_and_nothing_is_stored() -> None:
     ingestor, _, storage = make_ingestor(
         lambda request: image_response(png(declared=(20_000, 20_000)))

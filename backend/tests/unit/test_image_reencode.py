@@ -3,16 +3,40 @@
 from __future__ import annotations
 
 import io
+import re
+from pathlib import Path
 
 import pytest
 from fixture_server import image_data
 from fixture_server.images import PNG_SIGNATURE, png
 from PIL import Image
 
+import app
 from app.integrations.errors import InvalidResponse
 from app.integrations.storage.images import reencode, sniff_format
 
 CAPS = {"max_pixels": 25_000_000, "max_dimension": 2000}
+SIGNATURES = {
+    "JPEG": b"\xff\xd8\xff\xe0",
+    "PNG": PNG_SIGNATURE,
+    "WEBP": b"RIFF\x00\x00\x00\x00WEBP",
+}
+
+
+def _encoded(image_format: str, mode: str = "RGB") -> bytes:
+    """A real image in a format the ingestion does not support."""
+    buffer = io.BytesIO()
+    Image.new(mode, (4, 4)).save(buffer, image_format)
+    return buffer.getvalue()
+
+
+def _signed_tiff() -> bytes:
+    """The CVE-2026-137940 carrier: a mode-`I` (signed 32-bit) TIFF holding INT32_MIN."""
+    image = Image.new("I", (4, 4))
+    image.putpixel((0, 0), -(2**31))
+    buffer = io.BytesIO()
+    image.save(buffer, "TIFF")
+    return buffer.getvalue()
 
 
 def test_sniff_recognises_png_jpeg_and_webp_by_magic_bytes() -> None:
@@ -118,3 +142,85 @@ def test_truncated_and_corrupt_images_are_rejected() -> None:
 
 def test_pillow_decompression_bomb_guard_stays_enabled() -> None:
     assert Image.MAX_IMAGE_PIXELS == 25_000_000
+
+
+@pytest.mark.parametrize("image_format", ["TIFF", "GIF", "BMP", "ICO", "PPM", "TGA", "JPEG2000"])
+def test_real_images_in_unsupported_formats_are_rejected(image_format: str) -> None:
+    with pytest.raises(InvalidResponse, match="unsupported image type"):
+        reencode(_encoded(image_format), **CAPS)
+
+
+def test_signed_tiff_is_a_real_mode_i_image_and_is_rejected() -> None:
+    data = _signed_tiff()
+    with Image.open(io.BytesIO(data)) as decoded:  # Pillow itself would open it
+        assert (decoded.format, decoded.mode) == ("TIFF", "I")
+    with pytest.raises(InvalidResponse, match="unsupported image type"):
+        reencode(data, **CAPS)
+
+
+@pytest.mark.parametrize("disguise", sorted(SIGNATURES))
+@pytest.mark.parametrize("forgery", ["prepended", "overwritten"])
+def test_tiff_disguised_by_a_supported_signature_is_rejected(
+    disguise: str, forgery: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A forged signature passes the sniffer, but only the decoder it names may run."""
+    signature, tiff = SIGNATURES[disguise], _signed_tiff()
+    forged = signature + (tiff if forgery == "prepended" else tiff[len(signature) :])
+    assert sniff_format(forged) == disguise
+    offered: list[list[str]] = []
+    original = Image.open
+
+    def spy(source: io.BytesIO, *, formats: list[str]) -> Image.Image:
+        offered.append(formats)
+        return original(source, formats=formats)
+
+    monkeypatch.setattr(Image, "open", spy)
+    with pytest.raises(InvalidResponse, match="could not be decoded"):
+        reencode(forged, **CAPS)
+    assert offered == [[disguise]]  # never TIFF
+
+
+def test_sixteen_bit_png_is_only_converted_to_rgb() -> None:
+    """A supported file can still decode to an integer mode; it leaves as plain RGB."""
+    buffer = io.BytesIO()
+    Image.new("I;16", (4, 4), 65_535).save(buffer, "PNG")
+    with Image.open(io.BytesIO(buffer.getvalue())) as decoded:
+        assert decoded.mode.startswith("I")
+    with Image.open(io.BytesIO(reencode(buffer.getvalue(), **CAPS).data)) as clean:
+        assert (clean.format, clean.mode) == ("PNG", "RGB")
+
+
+def test_multi_picture_jpeg_is_reduced_to_one_plain_jpeg() -> None:
+    """Pillow opens an MPO through its JPEG decoder; only the first frame is kept."""
+    buffer = io.BytesIO()
+    frame = Image.new("RGB", (4, 4), (200, 10, 10))
+    frame.save(buffer, "MPO", save_all=True, append_images=[Image.new("RGB", (4, 4))])
+    with Image.open(io.BytesIO(buffer.getvalue())) as decoded:
+        assert (decoded.format, getattr(decoded, "n_frames", 1)) == ("MPO", 2)
+    with Image.open(io.BytesIO(reencode(buffer.getvalue(), **CAPS).data)) as clean:
+        assert (clean.format, getattr(clean, "n_frames", 1)) == ("JPEG", 1)
+
+
+BACKEND = Path(app.__file__).parents[1]
+
+
+def _python_files_matching(pattern: str, *folders: str) -> list[str]:
+    return sorted(
+        str(path.relative_to(BACKEND))
+        for folder in folders
+        for path in (BACKEND / folder).rglob("*.py")
+        if re.search(pattern, path.read_text("utf-8"))
+    )
+
+
+def test_no_code_uses_pillow_image_math() -> None:
+    """CVE-2026-137940 needs ImageMath: the exception in `security/exceptions.toml` is only
+    justified while nothing uses it."""
+    folders = ("app", "scripts", "perf", "migrations")
+    assert _python_files_matching(r"ImageMath|_imagingmath", *folders) == []
+
+
+def test_pillow_is_used_only_by_the_reencode_module() -> None:
+    """Every image goes through `reencode`, which pins the decoder to the sniffed format."""
+    users = _python_files_matching(r"(?m)^\s*(from|import) PIL\b", "app", "scripts", "perf")
+    assert users == ["app/integrations/storage/images.py"]
