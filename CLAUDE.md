@@ -15,6 +15,8 @@ Objectives and scope: `docs/PRD.md`. Delivery plan: `docs/ROADMAP.md`.
   SHOP-084 decisions (ADR-0027, ADR-0028) and **Batch A only** (SHOP-084, SHOP-085) on 2026-12-19. Do not start
   a later batch, raise Docker's memory above 8 GB or install further tools without the owner's approval
   (`docs/ROADMAP.md` section 7, M8 batches). No AWS, real-provider calls or paid APIs.
+- Separate from M8: **SHOP-128 real-world catalog**. The owner accepted ADR-0029 and Phase 1 on 2026-12-22. Phase 2
+  (implementation) starts only after the owner reviews the Phase 1 pull request. Approved sources only (ADR-0029).
 
 ## 2. Instruction Sources and Precedence
 1. Explicit project owner instructions for the current task.
@@ -41,7 +43,11 @@ Objectives and scope: `docs/PRD.md`. Delivery plan: `docs/ROADMAP.md`.
 ## 3. Product Invariants
 - All payments are simulated; never collect, store or transmit real payment card data.
 - USD only. Money is stored and processed as integer cents, never floats.
-- English-only UI; no tax calculation; synthetic demo data only.
+- English-only UI; no tax calculation. Customers, orders and payments are always synthetic or simulated.
+- Two isolated catalog profiles (ADR-0029), never mixed: `synthetic` (default; the only one used by CI, tests
+  and benchmarks) and `realworld` (genuine products). In `realworld`: every specification is verified against an
+  approved source, never invented or taken from model knowledge; no reviews or ratings; simulated prices, stock,
+  payment and fulfilment are labelled. Third-party data and images stay in `.local-data/`, never committed.
 - Customer-facing inventory shows availability categories only, never exact counts.
 
 ## 4. Technology Stack

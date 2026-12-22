@@ -121,7 +121,7 @@ exactly one tier):
 | M9 | — | 093, 094, 095, 096, 097, 098, 099 | — |
 | M10 | — | 100, 101, 102, 103, 105, 106, 107 | 104, 108 |
 | M11 | — | 109, 110, 111, 114, 115, 116 | 112, 113 |
-| Backlog | — | 126, 127 | 117, 118, 119, 120, 121 |
+| Backlog | — | 126, 127 | 117, 118, 119, 120, 121, 128 |
 
 Tier 1 tasks depend only on Tier 1 tasks; Tier 2 tasks depend only on
 Tier 1 or Tier 2 tasks (verified by the documentation validation script).
@@ -1149,6 +1149,32 @@ not in the images of `v0.2.1`.
 | SHOP-126 | Storefront content defects: generated catalog text, placeholder artwork, status page wording, comparison bar on phones (added after M7) | MVP | High | 1 | SHOP-083 | Done (PR #162, merged 2026-12-19) |
 | SHOP-127 | Storefront redesign: department colours, home page, product cards, hero scene, Astryx theme (added after M7) | ADV | Medium | 3 | SHOP-126 | Done (PR #163, merged 2026-12-19) |
 
+### Real-World Catalog (catalog enhancement, separate from M8)
+
+Owner request of 2026-12-22: a second, isolated catalog profile of genuine electronics products
+(`realworld`), at least 500 distinct products across the eight departments. The existing
+`synthetic` data stays unchanged for CI, tests, benchmarks and development. The work runs in its
+own pull requests, never mixed with M8 infrastructure changes. It adds AC-057 to AC-059 and
+changes no existing acceptance criterion, release or security control. The task has no Jira issue
+yet.
+
+| ID | Task | Track | Priority | Effort | Depends on | Status |
+|---|---|---|---|---|---|---|
+| SHOP-128 | Real-world catalog: source evaluation, ADR-0029 and verified pilot (Phase 1), then the isolated `realworld` profile and ≥ 500 distinct verified products (Phase 2) (added after M7) | ADV | Medium | 5 | SHOP-055, SHOP-062, SHOP-127 | In progress: Phase 1 approved by the owner on 2026-12-22, pull request open; Phase 2 not started |
+
+- **Phase 1, documentation and pilot:** source evaluation
+  (`docs/integrations/realworld-sources.md`), ADR-0029 (*Accepted*), the profile requirements
+  (FR-IMP-025 to 030) and 19 verified pilot records in local storage
+  (`.local-data/realworld/`, never committed).
+- **Phase 2, implementation**, only after the owner reviews the Phase 1 pull request:
+  1. implement the isolated `realworld` profile;
+  2. import and validate the 19-product pilot through the existing import pipeline;
+  3. verify duplicate detection, idempotency, image licensing, search, filters, comparison, cart,
+     checkout and AI grounding, and that products work without ratings or photographs;
+  4. expand toward 500 distinct products in batches, reporting actual product and photograph
+     counts for each batch;
+  5. independent QA and security reviews, regression tests, accessibility and performance checks.
+
 ### Advanced Commerce Backlog (unscheduled, after M7)
 
 | ID | Task | Track | Priority | Effort | Depends on | PRD |
@@ -1242,6 +1268,7 @@ and no stage that costs money starts without explicit approval.
 | FR-IMP-022 | Image ingestion | M5 (ADV) | SHOP-062 | — |
 | FR-IMP-023 | Demo dataset ≥ 500 | M5 (ADV) | SHOP-063 | AC-027 |
 | FR-IMP-024 | Performance dataset | M2 | SHOP-028 | AC-028 |
+| FR-IMP-025 to 030 | Catalog profiles | Backlog | SHOP-128 | AC-057 to 059 |
 | FR-AI-001 to 010 | Shopping assistant | M6 | SHOP-067, 068 | AC-040 to 042, 044 |
 | FR-AI-011, 012, 022 | Streaming, semantic, external MCP | M6 (ADV) | SHOP-071, 072, 073 | — |
 | FR-AI-020, 021 | MCP authorization | M6 | SHOP-066 | AC-043 |
