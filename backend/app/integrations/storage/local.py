@@ -15,7 +15,12 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 from app.integrations.errors import InvalidRequest, Unavailable
-from app.integrations.storage.keys import content_type_matches, validate_key
+from app.integrations.storage.keys import (
+    content_type_matches,
+    is_key,
+    validate_folder,
+    validate_key,
+)
 from app.integrations.storage.port import CHUNK_BYTES, ObjectStream, StoredObject
 
 
@@ -30,7 +35,9 @@ class LocalFileStorage:
         self._prefix = url_prefix.rstrip("/")
 
     def _path(self, key: str) -> Path:
-        validate_key(key)
+        return self._inside(validate_key(key))
+
+    def _inside(self, key: str) -> Path:
         root = self._root.resolve()
         candidate = root / key
         path = candidate.resolve()
@@ -87,6 +94,18 @@ class LocalFileStorage:
 
     async def exists(self, key: str) -> bool:
         return await asyncio.to_thread(self._path(key).is_file)
+
+    async def list_keys(self, folder: str) -> list[str]:
+        path = self._inside(validate_folder(folder))
+        try:
+            names = await asyncio.to_thread(os.listdir, path)
+        except FileNotFoundError:
+            return []
+        except OSError:
+            raise Unavailable(
+                "storage list failed", provider=self.name, operation="list_keys"
+            ) from None
+        return sorted(key for name in names if is_key(key := f"{folder}/{name}"))
 
     async def read_object(self, key: str) -> bytes | None:
         path = self._path(key)

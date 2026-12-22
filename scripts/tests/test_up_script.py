@@ -164,6 +164,30 @@ class ComposeOverlayTests(unittest.TestCase):
             self.assertEqual(services[name]["environment"]["POSTGRES_DB"], "eshop_perf", name)
         self.assertNotIn("mailpit", services)
 
+    def test_realworld_overlay_shares_no_store_with_the_synthetic_stack(self) -> None:
+        services = self.render("compose.yaml", "deployment/compose/compose.realworld.yaml")
+        for name in ("migrate", "backend", "worker"):
+            environment = services[name]["environment"]
+            self.assertEqual(environment["CATALOG_PROFILE"], "realworld", name)
+            self.assertEqual(environment["POSTGRES_DB"], "eshop_realworld", name)
+            self.assertEqual(environment["REDIS_DB"], "1", name)
+            self.assertEqual(environment["STORAGE_LOCAL_ROOT"], "/var/media/realworld", name)
+        self.assertEqual(services["frontend"]["environment"]["CATALOG_PROFILE"], "realworld")
+        self.assertEqual(services["postgres"]["environment"]["POSTGRES_APP_DB"], "eshop_realworld")
+        # Only the worker may fetch, and only the reviewed Wikimedia photographs.
+        self.assertNotIn("FEATURE_IMAGE_INGEST", services["backend"]["environment"])
+        worker = services["worker"]["environment"]
+        self.assertEqual(worker["INTEGRATION_ENABLED_PROVIDERS"], "image_ingest")
+        self.assertEqual(worker["IMAGE_INGEST_ALLOWED_HOSTS"], "upload.wikimedia.org,thumb.wikimedia.org")
+        self.assertEqual(list(json.loads(worker["GATEKEEPER_PROVIDERS"])), ["image_ingest"])
+        mounts = [m.get("source", "") for s in services.values() for m in s.get("volumes", [])]
+        self.assertFalse([m for m in mounts if ".local-data" in m])
+
+    def test_every_other_stack_stays_synthetic(self) -> None:
+        for overlay in ("deployment/compose/compose.perf.yaml", "tests/e2e/compose.e2e.yaml"):
+            for name, service in self.render("compose.yaml", overlay).items():
+                self.assertNotIn("CATALOG_PROFILE", service.get("environment") or {}, name)
+
     def test_test_overlay_runs_only_disposable_data_services(self) -> None:
         services = self.render("compose.yaml", "deployment/compose/compose.test.yaml")
         self.assertEqual(set(services), {"postgres", "redis"})

@@ -224,3 +224,33 @@ def test_pillow_is_used_only_by_the_reencode_module() -> None:
     """Every image goes through `reencode`, which pins the decoder to the sniffed format."""
     users = _python_files_matching(r"(?m)^\s*(from|import) PIL\b", "app", "scripts", "perf")
     assert users == ["app/integrations/storage/images.py"]
+
+
+@pytest.mark.parametrize("data", [png(), image_data.JPEG, image_data.WEBP])
+def test_webp_output_is_a_clean_webp_whatever_the_input(data: bytes) -> None:
+    result = reencode(data, **CAPS, output_format="webp")
+    assert result.content_type == "image/webp"
+    assert sniff_format(result.data) == "WEBP"
+    assert (result.width, result.height) == (16, 12)
+
+
+def test_webp_output_keeps_transparency_strips_metadata_and_one_frame() -> None:
+    buffer = io.BytesIO()
+    Image.new("RGBA", (4, 4), (1, 2, 3, 0)).save(buffer, "PNG")
+    clear = reencode(buffer.getvalue(), **CAPS, output_format="webp").data
+    with Image.open(io.BytesIO(clear)) as decoded:
+        assert decoded.mode == "RGBA"
+    result = reencode(image_data.EXIF_JPEG, **CAPS, output_format="webp")
+    assert not any(marker in result.data for marker in image_data.METADATA_MARKERS)
+    frames = io.BytesIO()
+    other = Image.new("RGB", (4, 4), (200, 0, 0))
+    Image.new("RGB", (4, 4)).save(frames, "WEBP", save_all=True, append_images=[other])
+    single = reencode(frames.getvalue(), **CAPS, output_format="webp").data
+    with Image.open(io.BytesIO(single)) as decoded:
+        assert getattr(decoded, "n_frames", 1) == 1
+
+
+@pytest.mark.parametrize("disguise", sorted(SIGNATURES))
+def test_webp_output_does_not_widen_what_is_decoded(disguise: str) -> None:
+    with pytest.raises(InvalidResponse):
+        reencode(SIGNATURES[disguise] + _signed_tiff(), **CAPS, output_format="webp")

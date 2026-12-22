@@ -15,6 +15,7 @@ from sqlalchemy import Engine, text
 from app.core.settings import Settings
 from app.database.engine import Database
 from app.database.redis import RedisStore
+from app.integrations.storage.memory import MemoryStorage
 from app.modules.auth.revocation import JOB_REVOKE_USER_SESSIONS, revoke_user_sessions_handler
 from app.modules.auth.sessions import SessionStore
 from app.modules.cart.maintenance import (
@@ -67,7 +68,11 @@ async def product(database: Database) -> int:
 
 def image_handler(database: Database, ingestor: Any) -> Any:
     return ingest_image_handler(
-        database.sessions, ingestor, permitted_licenses=LICENSES, clock=lambda: NOW
+        database.sessions,
+        ingestor,
+        MemoryStorage(),
+        permitted_licenses=LICENSES,
+        clock=lambda: NOW,
     )
 
 

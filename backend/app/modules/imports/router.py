@@ -18,6 +18,8 @@ from app.core.settings import Settings
 from app.database.session import SessionDep
 from app.modules.admin.audit_actions import ADMIN_PREFIX
 from app.modules.auth.authorization import Actor, require_permission
+from app.modules.catalog.admin_errors import VerifiedFactsError
+from app.modules.catalog.dependencies import ProfileDep
 from app.modules.imports.presenters import dry_run_response, import_response
 from app.modules.imports.reading import ImportReader
 from app.modules.imports.schemas import (
@@ -37,7 +39,7 @@ PROBLEMS: dict[int | str, dict[str, Any]] = {
     401: {"description": "Not signed in (problem details)."},
     403: {"description": "Missing permission, or CSRF validation failed (problem details)."},
     404: {"description": "Unknown import or upload (problem details)."},
-    409: {"description": "The import cannot be retried in its state (problem details)."},
+    409: {"description": "Not possible in this state or catalog profile (problem details)."},
     413: {"description": "The file exceeds the upload limit (problem details)."},
     415: {"description": "Not a CSV or JSON file (problem details)."},
     422: {"description": "Invalid request or unreadable file (problem details)."},
@@ -93,15 +95,18 @@ Reading = Annotated[ImportReader, Depends(get_reader)]
     status_code=status.HTTP_201_CREATED,
     summary="Upload a CSV or JSON file; dry run, catalog not written (`imports.write`)",
     openapi_extra={"requestBody": RAW_FILE},
-    responses={code: PROBLEMS[code] for code in (401, 403, 413, 415, 422)},
+    responses={code: PROBLEMS[code] for code in (401, 403, 409, 413, 415, 422)},
 )
 async def dry_run_upload(
     actor: Writer,
     service: Service,
     request: Request,
+    profile: ProfileDep,
     filename: Annotated[str, Query(min_length=1, max_length=255)],
     source: Annotated[str, Query(min_length=2, max_length=40)] = "file-import",
 ) -> DryRunResponse:
+    if profile.sources_required:  # an upload could claim any source; the operator command checks it
+        raise VerifiedFactsError("This catalog is filled by the verified import command only.")
     settings = _settings(request)
     length = request.headers.get("content-length", "")
     body = await read_limited(

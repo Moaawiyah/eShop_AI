@@ -31,7 +31,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from app.modules.catalog.categories import AttributeRow
 from app.modules.catalog.domain import AttributeType, CatalogValidationError, validate_spec_value
 from app.modules.catalog.errors import InvalidFilterError
-from app.modules.catalog.models import Brand, Product, ProductSpec
+from app.modules.catalog.models import Brand, Product, ProductImage, ProductSpec
 from app.modules.catalog.params import AttributeFilter, ProductListParams
 from app.modules.catalog.query_text import KeywordQuery
 from app.modules.inventory import availability_rows
@@ -68,6 +68,12 @@ def keyword_match(query: KeywordQuery) -> ColumnElement[bool]:
     return or_(exact, Product.search_vector.bool_op("@@")(tsquery))
 
 
+def all_words_match(query: KeywordQuery) -> ColumnElement[bool]:
+    """Every term, as itself or as a glossary synonym; no similarity (index-backed)."""
+    words = query.expanded_tsquery if query.expanded else query.tsquery
+    return Product.search_vector.bool_op("@@")(func.to_tsquery("english", words))
+
+
 def keyword_rank(query: KeywordQuery) -> ColumnElement[Any]:
     """Full-text rank plus trigram word similarity (ADR-0011)."""
     words = query.expanded_any_tsquery if query.expanded else query.any_tsquery
@@ -87,6 +93,17 @@ def keyword_order(query: KeywordQuery) -> list[ColumnElement[Any]]:
     exact = exact_keyword_match(plain)
     score = case((exact, keyword_rank(plain)), else_=keyword_rank(query))
     return [case((exact, 1), else_=0).desc(), score.desc()]
+
+
+def names_first(phrase: str) -> list[ColumnElement[Any]]:
+    """Products whose name has the shopper's words in a row, the closest name first ("xbox
+    series x" before its controllers). Single letters count here, unlike in the keywords."""
+    name = func.regexp_replace(func.lower(Product.name), "[^a-z0-9]+", " ", "g")
+    has_phrase = func.strpos(func.concat(" ", name, " "), f" {phrase} ") > 0
+    return [
+        case((has_phrase, 1), else_=0).desc(),
+        case((has_phrase, func.similarity(name, phrase)), else_=0.0).desc(),
+    ]
 
 
 def ids_array(ids: Sequence[int]) -> ColumnElement[Any]:
@@ -133,6 +150,9 @@ def build_filters(
         if "out_of_stock" in params.availability:  # products without a stock row
             condition = or_(condition, ~Product.id.in_(select(rows.c.product_id).scalar_subquery()))
         filters.add("availability", condition)
+    if params.has_photo is not None:
+        photo = exists().where(ProductImage.product_id == Product.id)
+        filters.add("photo", photo if params.has_photo else ~photo)
     if params.rating_min is not None:
         filters.add("rating", Product.rating_average >= params.rating_min)
     by_key = {a.key: a for a in attributes if a.filterable}

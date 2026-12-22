@@ -27,8 +27,9 @@ AVAILABILITY_LABELS = {
 
 
 class FacetQueries:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, ratings: bool = True) -> None:
         self._session = session
+        self._ratings = ratings
 
     async def _rows(self, query: Executable) -> list[Any]:
         return list(await self._session.execute(query))
@@ -44,7 +45,7 @@ class FacetQueries:
             categories=await self._categories(filters, tree, parent_id),
             brands=await self._brands(filters),
             availability=await self._availability(filters),
-            rating=await self._rating(filters),
+            rating=await self._rating(filters) if self._ratings else [],
             price=await self._price(filters),
             attributes=[await self._attribute(filters, a) for a in attributes if a.filterable],
         )

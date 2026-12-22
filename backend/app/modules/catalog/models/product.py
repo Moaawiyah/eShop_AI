@@ -6,13 +6,14 @@ catalog writers; `search_vector` is generated from it by PostgreSQL (ADR-0011).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     Computed,
+    Date,
     DateTime,
     ForeignKey,
     Identity,
@@ -30,6 +31,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
 
+HTTPS_OR_NULL = "source_url IS NULL OR source_url LIKE 'https://%'"
+
 
 class Product(Base):
     __tablename__ = "products"
@@ -44,6 +47,7 @@ class Product(Base):
         CheckConstraint("(rating_count = 0) = (rating_average IS NULL)", name="rating_consistent"),
         CheckConstraint("slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'", name="slug_format"),
         CheckConstraint("gtin ~ '^[0-9]{8,14}$'", name="gtin_format"),
+        CheckConstraint(HTTPS_OR_NULL, name="source_url_https"),
         UniqueConstraint("source", "external_id"),
         # Category listings filtered by status (ARCHITECTURE 7.4).
         Index("ix_products_category_id_status", "category_id", "status"),
@@ -85,6 +89,12 @@ class Product(Base):
     source: Mapped[str] = mapped_column(Text)
     external_id: Mapped[str] = mapped_column(Text)
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Where a real product's identity was verified (SHOP-128); NULL in the synthetic catalog.
+    source_name: Mapped[str | None] = mapped_column(Text)
+    source_url: Mapped[str | None] = mapped_column(Text)
+    verified_on: Mapped[date | None] = mapped_column(Date)
+    # The photograph the latest verified import wants; an older queued job stores nothing.
+    photograph_ref: Mapped[str | None] = mapped_column(Text)
     rating_average: Mapped[Decimal | None] = mapped_column(Numeric(3, 2))
     rating_count: Mapped[int] = mapped_column(Integer, server_default="0")
     search_text: Mapped[str] = mapped_column(Text, server_default="")
@@ -106,6 +116,7 @@ class ProductSpec(Base):
         CheckConstraint(
             "num_nonnulls(value_numeric, value_text, value_bool) = 1", name="one_value"
         ),
+        CheckConstraint(HTTPS_OR_NULL, name="source_url_https"),
         # Facet counts and attribute filters (ARCHITECTURE 7.4).
         Index("ix_product_specs_attribute_id_value_numeric", "attribute_id", "value_numeric"),
         Index("ix_product_specs_attribute_id_value_text", "attribute_id", "value_text"),
@@ -120,6 +131,7 @@ class ProductSpec(Base):
     value_numeric: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     value_text: Mapped[str | None] = mapped_column(Text)
     value_bool: Mapped[bool | None]
+    source_url: Mapped[str | None] = mapped_column(Text)  # the page the value was verified against
 
 
 class ProductImage(Base):
@@ -132,6 +144,10 @@ class ProductImage(Base):
             "(sha256 IS NULL OR sha256 ~ '^[0-9a-f]{64}$')"
             " AND (source_url_hash IS NULL OR source_url_hash ~ '^[0-9a-f]{64}$')",
             name="hashes_are_sha256",
+        ),
+        CheckConstraint(
+            "source_page_url IS NULL OR source_page_url LIKE 'https://%'",
+            name="source_page_url_https",
         ),
         UniqueConstraint("product_id", "position"),
         Index(
@@ -155,3 +171,5 @@ class ProductImage(Base):
     fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sha256: Mapped[str | None] = mapped_column(Text)
     source_url_hash: Mapped[str | None] = mapped_column(Text)
+    # The page that states the author and the licence (SHOP-128).
+    source_page_url: Mapped[str | None] = mapped_column(Text)

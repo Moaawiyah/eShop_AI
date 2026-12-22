@@ -72,6 +72,9 @@ class ProductListParams(PageParams):
     price_min_cents: int | None = Field(default=None, ge=0, le=MAX_PRICE_CENTS)
     price_max_cents: int | None = Field(default=None, ge=0, le=MAX_PRICE_CENTS)
     availability: list[AvailabilityFilter] = Field(default_factory=list, max_length=3)
+    has_photo: bool | None = Field(
+        default=None, description="Only products with (true) or without (false) an image."
+    )
     rating_min: int | None = Field(default=None, ge=1, le=5)
     sort: ListingSort | None = Field(
         default=None, description="Defaults to `relevance` with `q`, otherwise `newest`."

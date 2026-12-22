@@ -137,6 +137,24 @@ class ImportRepository:
             )
         )
 
+    async def lock_source(self, source: str) -> None:
+        """One verified import of a source starts or writes at a time (transaction lock)."""
+        key = func.hashtextextended(f"verified-import:{source}", 0)
+        await self._session.execute(select(func.pg_advisory_xact_lock(key)))
+
+    async def newer_run_exists(self, job: ImportJob) -> bool:
+        """Has a later file of the same source started? Retries share the file of their run."""
+        found = await self._session.scalar(
+            select(ImportJob.id)
+            .where(
+                ImportJob.source == job.source,
+                ImportJob.file_id > job.file_id,
+                ImportJob.started_at.is_not(None),
+            )
+            .limit(1)
+        )
+        return found is not None
+
     async def add_counts(
         self, import_id: int, *, created: int, updated: int, skipped: int, failed: int
     ) -> None:

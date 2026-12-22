@@ -95,6 +95,22 @@ async def current_specs(
     return result
 
 
+async def current_spec_sources(
+    session: AsyncSession, product_ids: Sequence[int]
+) -> dict[int, dict[str, str]]:
+    """The recorded source page per specification; keys without one are absent."""
+    rows = await session.execute(
+        select(ProductSpec.product_id, CategoryAttribute.key, ProductSpec.source_url)
+        .join(CategoryAttribute, CategoryAttribute.id == ProductSpec.attribute_id)
+        .where(ProductSpec.product_id.in_(product_ids), ProductSpec.source_url.is_not(None))
+    )
+    result: dict[int, dict[str, str]] = {i: {} for i in product_ids}
+    for product_id, key, url in rows:
+        if url is not None:
+            result[product_id][key] = url
+    return result
+
+
 async def first_images(session: AsyncSession, product_ids: Sequence[int]) -> dict[int, ImageKey]:
     rows = await session.execute(
         select(ProductImage).where(

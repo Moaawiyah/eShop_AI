@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import delete, func, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,9 +21,16 @@ from app.modules.catalog.domain import SpecValue
 from app.modules.catalog.import_directory import ImportCategory
 from app.modules.catalog.import_keys import brand_slug, comparable, derive_slug
 from app.modules.catalog.import_models import ImportAction, ProductUpsert, RowOutcome
-from app.modules.catalog.import_state import ImageKey, Lookups, current_specs, first_images
+from app.modules.catalog.import_state import (
+    ImageKey,
+    Lookups,
+    current_spec_sources,
+    current_specs,
+    first_images,
+)
 from app.modules.catalog.models import Product, ProductSpec
 from app.modules.catalog.price_changes import record_price_change
+from app.modules.catalog.type_words import type_words
 from app.modules.inventory import InventoryService
 
 
@@ -36,6 +43,22 @@ def _image_key(row: ProductUpsert) -> ImageKey | None:
     return None if i is None else (i.url.lstrip("/"), i.license, i.attribution, i.alt_text)
 
 
+def _sources_changed(row: ProductUpsert, product: Product, have: dict[str, str]) -> bool:
+    """A verified file states its sources; a file without them never clears recorded ones."""
+    source = row.provenance
+    recorded = (product.source_name, product.source_url, product.verified_on)
+    if source is not None and (source.name, source.url, source.verified_on) != recorded:
+        return True
+    return any(have.get(key) != url for key, url in row.specification_sources.items())
+
+
+def _record_source(product: Product, row: ProductUpsert) -> None:
+    if row.provenance is not None:
+        product.source_name = row.provenance.name
+        product.source_url = row.provenance.url
+        product.verified_on = row.provenance.verified_on
+
+
 class RowWriter:
     def __init__(
         self,
@@ -44,13 +67,17 @@ class RowWriter:
         source: str,
         lookups: Lookups,
         now: datetime | None,
+        *,
+        authoritative: bool = False,
     ) -> None:
         self._session = session
         self._repository = repository
         self._source = source
         self._lookups = lookups
         self._now = now
+        self._authoritative = authoritative
         self._specs: dict[int, dict[str, SpecValue]] = {}
+        self._spec_sources: dict[int, dict[str, str]] = {}
         self._images: dict[int, ImageKey] = {}
         self._unchanged: list[int] = []
 
@@ -58,6 +85,7 @@ class RowWriter:
         ids = [p.id for r in rows if (p := self._lookups.by_external.get(r.external_id))]
         if ids:
             self._specs = await current_specs(self._session, ids)
+            self._spec_sources = await current_spec_sources(self._session, ids)
             self._images = await first_images(self._session, ids)
 
     def changed(self, row: ProductUpsert, category: ImportCategory, product: Product) -> set[str]:
@@ -67,17 +95,24 @@ class RowWriter:
             "name": row.name != product.name,
             "description": bool(row.description) and row.description != product.description,
             "price_cents": row.price_cents != product.price_cents,
-            "gtin": row.gtin is not None and row.gtin != product.gtin,
-            "mpn": row.mpn is not None and row.mpn != product.mpn,
+            "gtin": (row.gtin is not None or self._authoritative) and row.gtin != product.gtin,
+            "mpn": (row.mpn is not None or self._authoritative) and row.mpn != product.mpn,
             "brand": brand_id != product.brand_id,
             "category": category.id != product.category_id,
             "specifications": any(
                 key not in have or comparable(v) != comparable(have[key])
                 for key, v in row.specifications.items()
-            ),
-            "image": _image_key(row) not in (None, self._images.get(product.id)),
+            )
+            or bool(self._withdrawn(row, have)),
+            "sources": _sources_changed(row, product, self._spec_sources.get(product.id, {})),
+            "image": not self._authoritative
+            and _image_key(row) not in (None, self._images.get(product.id)),
         }
         return {name for name, differs in checks.items() if differs}
+
+    def _withdrawn(self, row: ProductUpsert, have: dict[str, SpecValue]) -> set[str]:
+        """Recorded specifications an authoritative file no longer states."""
+        return set(have) - set(row.specifications) if self._authoritative else set()
 
     def preview(
         self, row: ProductUpsert, category: ImportCategory, existing: Product | None
@@ -117,7 +152,7 @@ class RowWriter:
             )
 
     def _spec_rows(
-        self, product_id: int, category: ImportCategory, values: dict[str, SpecValue]
+        self, product_id: int, category: ImportCategory, row: ProductUpsert
     ) -> list[dict[str, Any]]:
         ids = {a.key: a.id for a in category.schema}
         return [
@@ -127,13 +162,14 @@ class RowWriter:
                 "value_numeric": None if isinstance(v, bool | str) else v,
                 "value_text": v if isinstance(v, str) else None,
                 "value_bool": v if isinstance(v, bool) else None,
+                "source_url": row.specification_sources.get(key),
             }
-            for key, v in values.items()
+            for key, v in row.specifications.items()
         ]
 
     def _image_rows(self, product_id: int, row: ProductUpsert) -> list[dict[str, Any]]:
         key, image = _image_key(row), row.image
-        if key is None or image is None:
+        if key is None or image is None or self._authoritative:
             return []
         return [
             {
@@ -144,8 +180,23 @@ class RowWriter:
                 "license": image.license,
                 "attribution": image.attribution,
                 "alt_text": image.alt_text,
+                "source_page_url": image.source_page_url,
             }
         ]
+
+    def _search_text(
+        self,
+        name: str,
+        brand: str,
+        sku: str,
+        mpn: str | None,
+        category: ImportCategory,
+        specs: dict[str, SpecValue],
+    ) -> str:
+        """Verified products are also found by their type, which genuine names often omit."""
+        schema = list(category.schema)
+        extra = type_words(name, category.path, schema, specs) if self._authoritative else ()
+        return search_text(name, brand, sku, mpn, schema, specs, extra)
 
     async def _create(self, row: ProductUpsert, category: ImportCategory, sku: str) -> RowOutcome:
         brand = await self._repository.brand(brand_key(row), row.brand)
@@ -163,14 +214,15 @@ class RowWriter:
             source=self._source,
             external_id=row.external_id,
             last_synced_at=self._now,
-            search_text=search_text(
-                row.name, brand.name, sku, row.mpn, list(category.schema), dict(row.specifications)
+            search_text=self._search_text(
+                row.name, brand.name, sku, row.mpn, category, dict(row.specifications)
             ),
         )
+        _record_source(product, row)
         self._session.add(product)
         await self._session.flush()
         await InventoryService(self._session).ensure_stock_row(product.id)
-        specs = self._spec_rows(product.id, category, dict(row.specifications))
+        specs = self._spec_rows(product.id, category, row)
         if specs:
             await self._session.execute(pg_insert(ProductSpec), specs)
         images = self._image_rows(product.id, row)
@@ -185,19 +237,30 @@ class RowWriter:
     ) -> None:
         old_price = product.price_cents
         brand = await self._repository.brand(brand_key(row), row.brand)
-        merged = {**self._specs.get(product.id, {}), **dict(row.specifications)}
+        have = self._specs.get(product.id, {})
+        withdrawn = self._withdrawn(row, have)
+        merged = {k: v for k, v in have.items() if k not in withdrawn} | dict(row.specifications)
         product.name = row.name
         product.description = row.description or product.description
         product.price_cents = row.price_cents
-        product.gtin = row.gtin if row.gtin is not None else product.gtin
-        product.mpn = row.mpn if row.mpn is not None else product.mpn
+        keep = not self._authoritative
+        product.gtin = row.gtin if row.gtin is not None or not keep else product.gtin
+        product.mpn = row.mpn if row.mpn is not None or not keep else product.mpn
         product.brand_id, product.category_id = brand.id, category.id
         product.last_synced_at, product.updated_at = self._now, NOW
-        product.search_text = search_text(
-            product.name, brand.name, product.sku, product.mpn, list(category.schema), merged
+        _record_source(product, row)
+        product.search_text = self._search_text(
+            product.name, brand.name, product.sku, product.mpn, category, merged
         )
-        if "specifications" in changed:
-            await self._upsert_specs(product.id, category, dict(row.specifications))
+        if withdrawn:
+            ids = [a.id for a in category.schema if a.key in withdrawn]
+            await self._session.execute(
+                delete(ProductSpec).where(
+                    ProductSpec.product_id == product.id, ProductSpec.attribute_id.in_(ids)
+                )
+            )
+        if changed & {"specifications", "sources"} and row.specifications:
+            await self._upsert_specs(product.id, category, row)
         if "image" in changed:
             await self._repository.replace_images(product.id, self._image_rows(product.id, row))
         record_price_change(
@@ -212,9 +275,9 @@ class RowWriter:
         self._lookups.add(product, self._source)
 
     async def _upsert_specs(
-        self, product_id: int, category: ImportCategory, values: dict[str, SpecValue]
+        self, product_id: int, category: ImportCategory, row: ProductUpsert
     ) -> None:
-        rows = self._spec_rows(product_id, category, values)
+        rows = self._spec_rows(product_id, category, row)
         statement = pg_insert(ProductSpec)
         await self._session.execute(
             statement.on_conflict_do_update(
@@ -223,6 +286,9 @@ class RowWriter:
                     "value_numeric": statement.excluded.value_numeric,
                     "value_text": statement.excluded.value_text,
                     "value_bool": statement.excluded.value_bool,
+                    "source_url": func.coalesce(
+                        statement.excluded.source_url, ProductSpec.source_url
+                    ),
                 },
             ),
             rows,

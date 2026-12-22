@@ -47,6 +47,15 @@ class ActivationBlockedError(ConflictError):
     title = "Product cannot be activated"
 
 
+class VerifiedFactsError(ConflictError):
+    """The `realworld` catalog: facts carry a recorded source, so only the operator's verified
+    import (`app.realworld import`) may write them, and the categories and units that give them
+    their meaning are fixed (FR-IMP-026). Simulated prices, stock, slug and status stay editable."""
+
+    code = "verified_facts_read_only"
+    title = "Product facts change only through a verified import"
+
+
 class CategoryCycleError(ConflictError):
     code = "category_cycle"
     title = "Invalid category move"

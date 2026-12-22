@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import NoDecode, SettingsConfigDict
 
+from app.core.settings_catalog import REALWORLD, CatalogSettings, profile_store_problems
 from app.core.settings_gatekeeper import GatekeeperSettings
 from app.core.settings_images import ImageSettings
 from app.core.settings_imports import ImportSettings
@@ -62,6 +63,7 @@ class Settings(
     LlmSettings,
     McpSettings,
     LogSettings,
+    CatalogSettings,
 ):
     """Backend configuration; invalid values stop start-up with a validation error."""
 
@@ -153,6 +155,23 @@ class Settings(
         hosts = [*self.integration_allowed_hosts, *self.image_ingest_allowed_hosts]
         if any(host not in LOOPBACK_HOSTS for host in hosts):
             raise ValueError("INTEGRATION_ALLOW_LOOPBACK_HTTP allows only loopback allowed hosts")
+        return self
+
+    @model_validator(mode="after")
+    def _catalog_profile_matches_its_stores(self) -> Settings:
+        """FR-IMP-025: the synthetic and the realworld catalog never share a store. The realworld
+        catalog holds third-party material without a redistribution review, so it is local only."""
+        if self.catalog_profile == REALWORLD and self.app_env in SHARED_ENVIRONMENTS:
+            raise ValueError("CATALOG_PROFILE=realworld is local only (ADR-0029)")
+        problems = profile_store_problems(
+            profile=self.catalog_profile,
+            postgres_db=self.postgres_db,
+            redis_db=self.redis_db,
+            storage_adapter=self.storage_adapter,
+            storage_root=self.storage_local_root,
+        )
+        if problems:
+            raise ValueError(f"CATALOG_PROFILE={self.catalog_profile}: " + "; ".join(problems))
         return self
 
     @model_validator(mode="after")

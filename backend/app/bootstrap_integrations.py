@@ -62,6 +62,7 @@ def build_http_client(
     policy: OutboundPolicy,
     guard: SsrfGuard | None = None,
     max_response_bytes: int | None = None,
+    user_agent: str | None = None,
 ) -> HttpClient:
     guard = guard or SsrfGuard(
         settings.integration_allowed_hosts,
@@ -92,7 +93,7 @@ def build_http_client(
             max_total_seconds=settings.http_retry_max_total_seconds,
             max_retry_after_seconds=settings.http_retry_max_retry_after_seconds,
         ),
-        user_agent=settings.integration_user_agent,
+        user_agent=user_agent or settings.integration_user_agent,
     )
 
 

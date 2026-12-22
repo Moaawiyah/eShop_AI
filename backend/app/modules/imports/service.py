@@ -18,6 +18,7 @@ from app.integrations.errors import InvalidResponse
 from app.integrations.product_data.port import ProductDataSource
 from app.modules.admin.audit_actions import AuditAction
 from app.modules.auth.authorization import Actor
+from app.modules.catalog.profile import catalog_profile
 from app.modules.imports.dry_run import DryRunResult, dry_run
 from app.modules.imports.errors import (
     ImportFileExpiredError,
@@ -68,7 +69,12 @@ class ImportService:
         except InvalidResponse as error:
             raise InvalidImportFileError(str(error)) from None
         result = await dry_run(
-            self._session, source, parsed, self._hosts, self._settings.import_fuzzy_threshold
+            self._session,
+            source,
+            parsed,
+            self._hosts,
+            self._settings.import_fuzzy_threshold,
+            catalog_profile(self._settings.catalog_profile),
         )
         cutoff = datetime.now(UTC) - timedelta(hours=self._settings.import_staged_retention_hours)
         keep = self._settings.import_staged_max_per_user

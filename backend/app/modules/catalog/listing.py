@@ -18,10 +18,12 @@ from app.modules.catalog.facets import FacetQueries
 from app.modules.catalog.filters import build_filters
 from app.modules.catalog.models import Product
 from app.modules.catalog.params import ProductListParams
+from app.modules.catalog.profile import SYNTHETIC_PROFILE, CatalogProfile
 from app.modules.catalog.query_text import KeywordQuery, parse_keywords
 from app.modules.catalog.repository import CatalogRepository, ProductRow
 from app.modules.catalog.schemas import Pagination, ProductListResponse
 from app.modules.catalog.search_queries import keyword_matches
+from app.modules.catalog.shopper_words import shopper_words
 
 SORTS: dict[str, list[ColumnElement[Any]]] = {
     "newest": [Product.created_at.desc(), Product.id.desc()],
@@ -36,15 +38,28 @@ SORTS: dict[str, list[ColumnElement[Any]]] = {
 
 
 class ProductListing:
-    def __init__(self, session: AsyncSession, *, expand_synonyms: bool = True) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        expand_synonyms: bool = True,
+        profile: CatalogProfile = SYNTHETIC_PROFILE,
+    ) -> None:
         """`expand_synonyms`: widen the keyword match with the search glossary (SHOP-077). It
         never touches filters, and facets are computed on the same matched set as the list."""
         self._session = session
         self._expand = expand_synonyms
+        self._profile = profile
         self._repository = CatalogRepository(session)
 
     async def run(self, params: ProductListParams) -> ProductListResponse:
-        query = self._keywords(params.q)
+        if not self._profile.ratings_enabled and (
+            params.rating_min is not None or params.sort == "rating"
+        ):
+            raise InvalidFilterError("This catalog has no ratings to filter or sort by.")
+        genuine = self._profile.sources_required
+        words = shopper_words(params.q) if genuine and params.q is not None else params.q
+        query = self._keywords(words)
         tree = CategoryTree(await self._repository.categories())
         category_ids, parent_id, attributes = None, None, []
         if params.category is not None:
@@ -56,7 +71,11 @@ class ProductListing:
             attributes = effective_attributes(tree, row.id, schema)
         if params.attributes and params.category is None:
             raise InvalidFilterError("Attribute filters require a category.")
-        matches = None if query is None else await keyword_matches(self._session, query)
+        matches = (
+            None
+            if query is None
+            else await keyword_matches(self._session, query, words=words if genuine else None)
+        )
         keyword_ids = None if matches is None else matches.ids
         filters = build_filters(params, keyword_ids, category_ids, attributes)
         if keyword_ids is not None and params.effective_sort == "relevance":
@@ -68,7 +87,9 @@ class ProductListing:
                 conditions, SORTS[params.effective_sort], params.page_size, params.offset
             )
         images = await self._repository.primary_images([r.product.id for r in rows])
-        facets = await FacetQueries(self._session).facets(filters, tree, parent_id, attributes)
+        facets = await FacetQueries(self._session, ratings=self._profile.ratings_enabled).facets(
+            filters, tree, parent_id, attributes
+        )
         return ProductListResponse(
             items=[presenters.summary(r, images.get(r.product.id)) for r in rows],
             pagination=Pagination(

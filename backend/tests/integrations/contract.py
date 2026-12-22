@@ -116,6 +116,17 @@ class StorageContract:
         assert stream.size == len(PNG)
         assert b"".join([chunk async for chunk in stream.chunks]) == PNG
 
+    async def test_list_keys_names_the_objects_of_one_folder(self, adapter: ObjectStorage) -> None:
+        key = make_object_key("products", OWNER, PNG, "image/png")
+        other = make_object_key("products", f"{OWNER}0", PNG, "image/png")
+        for name in (key, other):
+            await adapter.put_object(name, PNG, "image/png")
+        assert await adapter.list_keys(key.rpartition("/")[0]) == [key]
+        assert await adapter.list_keys("products/none") == []
+        for bad in ("", "../x", "products/..", "/products", "products//1", "products/1/"):
+            with pytest.raises(InvalidRequest):
+                await adapter.list_keys(bad)
+
     async def test_put_is_idempotent(self, adapter: ObjectStorage) -> None:
         key = make_object_key("products", OWNER, PNG, "image/png")
         assert await adapter.put_object(key, PNG, "image/png") == await adapter.put_object(

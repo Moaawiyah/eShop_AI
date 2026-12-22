@@ -14,13 +14,22 @@ from app.integrations.product_data.models import RawRow
 from app.modules.catalog import CatalogValidationError, ImportCategory, ImportDirectory
 from app.modules.catalog.domain import SpecValue, validate_price_cents, validate_sku
 from app.modules.catalog.import_models import ImportImage, ProductUpsert
+from app.modules.catalog.profile import SYNTHETIC_PROFILE, CatalogProfile
 from app.modules.imports.fields import Cell, CellError, clean_text, identifier, price_cents
 from app.modules.imports.gtin import is_valid_gtin
 from app.modules.imports.issues import IssueKind, RowIssue
+from app.modules.imports.provenance import (
+    SOURCE_COLUMNS,
+    SPEC_SOURCE_PREFIX,
+    https_url,
+    product_source,
+    specification_sources,
+)
 
 KNOWN_COLUMNS = frozenset(
     {"external_id", "name", "brand", "category", "price_cents", "description", "sku", "gtin"}
     | {"mpn", "status", "image_url", "image_license", "image_attribution", "image_alt"}
+    | SOURCE_COLUMNS
 )
 SPEC_PREFIX = "spec."
 STATUSES = ("draft", "active")
@@ -33,7 +42,8 @@ def valid_source(source: str) -> bool:
 
 
 def unknown_columns(columns: Collection[str]) -> list[str]:
-    return sorted(c for c in columns if c not in KNOWN_COLUMNS and not c.startswith(SPEC_PREFIX))
+    prefixes = (SPEC_PREFIX, SPEC_SOURCE_PREFIX)
+    return sorted(c for c in columns if c not in KNOWN_COLUMNS and not c.startswith(prefixes))
 
 
 class _Problems:
@@ -59,11 +69,16 @@ class _Problems:
 
 class RowValidator:
     def __init__(
-        self, source: str, directory: ImportDirectory, image_hosts: Collection[str]
+        self,
+        source: str,
+        directory: ImportDirectory,
+        image_hosts: Collection[str],
+        profile: CatalogProfile = SYNTHETIC_PROFILE,
     ) -> None:
         self._source = source
         self._directory = directory
         self._hosts = image_hosts
+        self._profile = profile
 
     def validate(self, row: RawRow) -> ProductUpsert | list[RowIssue]:
         v: dict[str, Cell] = dict(row.values)
@@ -88,7 +103,13 @@ class RowValidator:
         category = self._directory.category(reference) if reference else None
         if reference is not None and category is None:
             p.add("category", "category does not exist or is archived")
-        specs = self._specs(v, category, p, active=status == "active", has_image=image is not None)
+        active = status == "active"
+        if active and image is None and self._profile.active_needs_image:
+            p.add("image_url", "an active product needs an image")
+        specs = self._specs(v, category, p, active=active)
+        required = self._profile.sources_required
+        provenance = p.read("source_url", lambda: product_source(v, required=required))
+        sources = p.read("spec_source", lambda: specification_sources(v, specs, required=required))
         if p.issues or external_id is None or name is None or brand is None:
             return p.issues
         if category is None or cents is None:
@@ -108,6 +129,8 @@ class RowValidator:
             status=status or "draft",
             specifications=specs,
             image=image,
+            provenance=provenance,
+            specification_sources=sources or {},
         )
 
     def _image(self, v: dict[str, Cell], name: str) -> ImportImage | None:
@@ -118,9 +141,12 @@ class RowValidator:
         attribution = clean_text(v, "image_attribution", limit=300)
         if licence is None or attribution is None:
             raise CellError("image_url needs image_license and image_attribution")
+        page = https_url(v, "image_source_url")
+        if page is None and self._profile.sources_required:
+            raise CellError("image_url needs image_source_url")
         self._directory.check_image(url, self._hosts)
         alt = clean_text(v, "image_alt", limit=200) or name[:200] or "Product image"
-        return ImportImage(url, licence, attribution, alt)
+        return ImportImage(url, licence, attribution, alt, page)
 
     @staticmethod
     def _specs(
@@ -129,10 +155,7 @@ class RowValidator:
         p: _Problems,
         *,
         active: bool,
-        has_image: bool,
     ) -> dict[str, SpecValue]:
-        if active and not has_image:
-            p.add("image_url", "an active product needs an image")
         if category is None:
             return {}
         given = {

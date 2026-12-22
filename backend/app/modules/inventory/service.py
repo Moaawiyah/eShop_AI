@@ -127,6 +127,22 @@ class InventoryService:
             .on_conflict_do_nothing(index_elements=[InventoryItem.product_id])
         )
 
+    async def never_stocked(self, product_ids: Iterable[int]) -> set[int]:
+        """The products with no units on hand and no recorded movement: a sold-out or manually
+        emptied product is not one of them."""
+        ids = set(product_ids)
+        if not ids:
+            return set()
+        stocked = await self._session.scalars(
+            select(InventoryItem.product_id).where(
+                InventoryItem.product_id.in_(ids), InventoryItem.on_hand > 0
+            )
+        )
+        moved = await self._session.scalars(
+            select(InventoryMovement.product_id).where(InventoryMovement.product_id.in_(ids))
+        )
+        return ids - set(stocked) - set(moved)
+
     async def set_stock(self, product_id: int, on_hand: int, low_stock_threshold: int) -> None:
         """Create or replace a stock level (demo and performance data loading)."""
         availability_of(on_hand, low_stock_threshold)  # validates non-negative values

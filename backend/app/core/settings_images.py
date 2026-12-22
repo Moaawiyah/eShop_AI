@@ -9,7 +9,7 @@ Everything is off by default: the flag is false, the host allow-list is empty an
 from __future__ import annotations
 
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode
@@ -28,6 +28,11 @@ class ImageSettings(IntegrationSettings, BaseSettings):
     image_max_bytes: int = Field(default=5_242_880, ge=1024, le=20_971_520)
     image_max_pixels: int = Field(default=25_000_000, ge=1, le=100_000_000)
     image_max_dimension: int = Field(default=2000, ge=16, le=8000)
+    # `webp` writes every ingested photograph as WebP (smaller pages); `source` keeps the format.
+    image_output_format: Literal["source", "webp"] = "source"
+    # User-Agent of image downloads; empty uses INTEGRATION_USER_AGENT. Some hosts (Wikimedia)
+    # require a contact in it.
+    image_ingest_user_agent: str = Field(default="", max_length=100)
     # Licence identifiers (lowercase SPDX-like) an image may carry; anything else is rejected.
     image_permitted_licenses: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["cc0-1.0", "cc-by-4.0", "cc-by-sa-4.0"]
