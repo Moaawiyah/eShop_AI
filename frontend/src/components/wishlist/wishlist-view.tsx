@@ -8,6 +8,7 @@ import { CartStatus } from "@/components/cart/cart-status";
 import { EmptyState } from "@/components/cart/empty-state";
 import { AvailabilityBadge } from "@/components/catalog/availability-badge";
 import { ProductImage } from "@/components/catalog/product-image";
+import { SimulatedNote } from "@/components/catalog/simulated-note";
 import { Button } from "@/components/ui/button";
 import type { WishlistEntry } from "@/lib/api/models";
 import { wishlistApi } from "@/lib/commerce/api";
@@ -89,6 +90,7 @@ export function WishlistView({
                 <p className="font-semibold tabular-nums">
                   {formatUsd(product.unit_price_cents)}
                 </p>
+                <SimulatedNote />
                 <AvailabilityBadge availability={product.availability} />
                 <div className="mt-auto flex flex-wrap gap-2 pt-2">
                   <Button

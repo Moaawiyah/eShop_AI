@@ -3,7 +3,10 @@ import { headers } from "next/headers";
 import { Geist } from "next/font/google";
 import type { ReactNode } from "react";
 
+import { CatalogProfileProvider } from "@/components/catalog/profile-context";
 import { ThemeProvider } from "@/components/layout/theme-provider";
+import { siteDescription } from "@/lib/catalog/profile-text";
+import { getCatalogProfile } from "@/lib/config/server";
 
 import "./globals.css";
 
@@ -14,11 +17,13 @@ const geistSans = Geist({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
-  title: { default: "eShop_AI", template: "%s · eShop_AI" },
-  description:
-    "eShop_AI is a portfolio demo of a cloud-native, AI-assisted electronics storefront. All payments are simulated.",
-};
+/** The description follows the catalog profile; the profile is read from the environment per request. */
+export function generateMetadata(): Metadata {
+  return {
+    title: { default: "eShop_AI", template: "%s · eShop_AI" },
+    description: siteDescription(getCatalogProfile()),
+  };
+}
 
 // The root layout reads the per-request CSP nonce, so every route renders per
 // request (SHOP-082); allow that instead of failing the Cache Components prerender check.
@@ -36,11 +41,15 @@ export default async function RootLayout({
   // The per-request CSP nonce (src/proxy.ts). Reading request headers makes every
   // page render per request, which is what lets Next stamp the nonce on its scripts.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  // Plain environment read: no backend call, so it adds nothing to the first HTML chunk.
+  const profile = getCatalogProfile();
   return (
     // suppressHydrationWarning: next-themes sets the theme class before hydration.
     <html lang="en" className={geistSans.variable} suppressHydrationWarning>
       <body className="min-h-dvh">
-        <ThemeProvider nonce={nonce}>{children}</ThemeProvider>
+        <CatalogProfileProvider profile={profile}>
+          <ThemeProvider nonce={nonce}>{children}</ThemeProvider>
+        </CatalogProfileProvider>
       </body>
     </html>
   );

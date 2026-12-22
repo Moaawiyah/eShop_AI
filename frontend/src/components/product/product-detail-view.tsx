@@ -4,7 +4,9 @@ import { AddToCart } from "@/components/cart/add-to-cart";
 import { AvailabilityBadge } from "@/components/catalog/availability-badge";
 import { Breadcrumbs } from "@/components/catalog/breadcrumbs";
 import { discountPercent, Price } from "@/components/catalog/price";
+import { SyntheticOnly } from "@/components/catalog/profile-context";
 import { RatingSummary } from "@/components/catalog/rating-summary";
+import { SimulatedNote } from "@/components/catalog/simulated-note";
 import { CompareToggle } from "@/components/compare/compare-toggle";
 import { Badge } from "@/components/ui/badge";
 import type { ProductDetail } from "@/lib/api/models";
@@ -56,6 +58,7 @@ export function ProductDetailView({
             {discount ? <Badge>Save {discount}%</Badge> : null}
           </div>
           <AvailabilityBadge availability={product.availability} />
+          <SimulatedNote />
           <p className="max-w-prose text-pretty">{product.description}</p>
           <AddToCart
             productId={product.product_id}
@@ -72,19 +75,32 @@ export function ProductDetailView({
         <h2 id="specs-heading" className="mb-4 text-xl font-semibold">
           Specifications
         </h2>
-        <SpecTable specifications={product.specifications} />
+        <SpecTable
+          specifications={product.specifications}
+          identifiers={
+            product.data_source
+              ? { mpn: product.mpn, gtin: product.gtin }
+              : undefined
+          }
+        />
       </section>
-      <section aria-labelledby="reviews-heading" className="mt-12">
-        <h2 id="reviews-heading" className="mb-1 text-xl font-semibold">
-          Customer reviews
-        </h2>
-        <p className="mb-4 text-sm text-muted-foreground">
-          These reviews are synthetic demo content, not from real customers.
-        </p>
-        <ReviewsSection reviews={product.reviews} />
-      </section>
+      <SyntheticOnly>
+        <section aria-labelledby="reviews-heading" className="mt-12">
+          <h2 id="reviews-heading" className="mb-1 text-xl font-semibold">
+            Customer reviews
+          </h2>
+          <p className="mb-4 text-sm text-muted-foreground">
+            These reviews are synthetic demo content, not from real customers.
+          </p>
+          <ReviewsSection reviews={product.reviews} />
+        </section>
+      </SyntheticOnly>
       <div className="mt-12 border-t pt-6">
-        <Attribution images={product.images} />
+        <Attribution
+          images={product.images}
+          dataSource={product.data_source}
+          brandName={product.brand.name}
+        />
       </div>
     </div>
   );

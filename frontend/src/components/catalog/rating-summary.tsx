@@ -1,8 +1,12 @@
+"use client";
+
 import { pluralize } from "@/lib/format/plural";
 import { StarIcon } from "lucide-react";
 
 import type { ProductSummary } from "@/lib/api/models";
 import { cn } from "@/lib/utils";
+
+import { useIsRealworld } from "./profile-context";
 
 type RatingSummaryProps = {
   rating: ProductSummary["rating"];
@@ -29,6 +33,8 @@ export function Stars({ value }: { value: number }) {
 
 /** Stars plus text, so the rating never relies on colour or shape alone. */
 export function RatingSummary({ rating, className }: RatingSummaryProps) {
+  // The realworld profile has no ratings: no stars and no "No reviews yet".
+  if (useIsRealworld()) return null;
   if (rating.average === null || rating.count === 0) {
     return (
       <p className={cn("text-sm text-muted-foreground", className)}>

@@ -3,7 +3,16 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import type { ReactNode } from "react";
 
+import {
+  RealworldOnly,
+  SyntheticOnly,
+} from "@/components/catalog/profile-context";
 import { PointerTilt } from "@/components/motion/pointer-tilt";
+
+import {
+  NO_AFFILIATION_NOTICE,
+  REALWORLD_NOTICE,
+} from "@/lib/catalog/profile-text";
 
 import { HeroScene } from "./hero-scene";
 
@@ -29,17 +38,40 @@ export function HeroSection({ actions }: { actions?: ReactNode }) {
             >
               Laptops, phones, audio and more
             </Heading>
-            <Text
-              as="p"
-              display="block"
-              type="large"
-              color="secondary"
-              textWrap="pretty"
-              className="mt-4"
-            >
-              Compare specifications side by side. This is a demo store:
-              products are synthetic and no payment is taken.
-            </Text>
+            <SyntheticOnly>
+              <Text
+                as="p"
+                display="block"
+                type="large"
+                color="secondary"
+                textWrap="pretty"
+                className="mt-4"
+              >
+                Compare specifications side by side. This is a demo store:
+                products are synthetic and no payment is taken.
+              </Text>
+            </SyntheticOnly>
+            <RealworldOnly>
+              <Text
+                as="p"
+                display="block"
+                type="large"
+                color="secondary"
+                textWrap="pretty"
+                className="mt-4"
+              >
+                Compare real products side by side. {REALWORLD_NOTICE}
+              </Text>
+              <Text
+                as="p"
+                display="block"
+                type="supporting"
+                color="secondary"
+                className="mt-2"
+              >
+                {NO_AFFILIATION_NOTICE}
+              </Text>
+            </RealworldOnly>
             {actions}
           </div>
           <HeroScene className="w-full self-end max-md:-mt-12" />

@@ -12,6 +12,7 @@ import { AvailabilityBadge } from "./availability-badge";
 import { discountPercent, Price } from "./price";
 import { ProductImage } from "./product-image";
 import { RatingSummary } from "./rating-summary";
+import { SimulatedNote } from "./simulated-note";
 
 const IMAGE_SIZES = "(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw";
 
@@ -71,6 +72,7 @@ export function ProductCard({
             priceCents={product.price_cents}
             listPriceCents={product.list_price_cents}
           />
+          <SimulatedNote />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <AvailabilityBadge availability={product.availability} />
             {topCategory ? (

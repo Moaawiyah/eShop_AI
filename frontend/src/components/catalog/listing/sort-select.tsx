@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 
+import { useIsRealworld } from "@/components/catalog/profile-context";
 import {
   effectiveSort,
   withFilters,
@@ -25,9 +26,11 @@ type SortSelectProps = { route: ListingRoute; state: ListingState };
 export function SortSelect({ route, state }: SortSelectProps) {
   const id = useId();
   const { go } = useListingNavigation(route);
+  const realworld = useIsRealworld();
   const hasQuery = state.q !== "";
   const options = (Object.keys(LABELS) as SortKey[]).filter(
-    (key) => key !== "relevance" || hasQuery,
+    (key) =>
+      (key !== "relevance" || hasQuery) && !(realworld && key === "rating"),
   );
   const fallback: SortKey = hasQuery ? "relevance" : "newest";
   return (

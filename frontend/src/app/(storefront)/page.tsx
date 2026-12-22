@@ -8,23 +8,15 @@ import {
   ProductsSection,
 } from "@/components/home/home-sections";
 import { loadAssistantFlag } from "@/lib/assistant/flag";
-import { EMPTY_STATE } from "@/lib/catalog/listing-state";
 import { topLevelMap } from "@/lib/catalog/category-tree";
-import { fetchCategoryTree, fetchListing } from "@/lib/catalog/server";
+import { readHomeViews } from "@/lib/catalog/home-views";
+import { fetchCategoryTree } from "@/lib/catalog/server";
+import { getCatalogProfile } from "@/lib/config/server";
 
 // An absolute title avoids the "%s · eShop_AI" template on the home page.
 export const metadata: Metadata = {
   title: { absolute: "eShop_AI · Electronics storefront demo" },
 };
-
-const SHELF_SIZE = 8;
-
-/** The shelf's views, in the API's own sort orders. */
-const VIEWS = [
-  { value: "newest", label: "New" },
-  { value: "rating", label: "Top rated" },
-  { value: "price_asc", label: "Lowest price" },
-] as const;
 
 /** A failed section shows an inline notice instead of breaking the page. */
 async function orNull<T>(read: () => Promise<T>): Promise<T | null> {
@@ -43,14 +35,7 @@ async function LiveHeroActions() {
 async function HomeCatalog() {
   const [tree, views] = await Promise.all([
     orNull(fetchCategoryTree),
-    Promise.all(
-      VIEWS.map(async ({ value, label }) => {
-        const listing = await orNull(() =>
-          fetchListing({ ...EMPTY_STATE, sort: value }, SHELF_SIZE),
-        );
-        return { value, label, products: listing?.items ?? null };
-      }),
-    ),
+    readHomeViews(getCatalogProfile()),
   ]);
   return (
     <>

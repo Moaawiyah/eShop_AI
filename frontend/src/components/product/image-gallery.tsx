@@ -84,7 +84,7 @@ export function ImageGallery({
                 position === index && "border-primary ring-2 ring-primary",
               )}
             >
-              <ProductImage image={image} sizes="64px" />
+              <ProductImage image={image} sizes="64px" compact />
             </button>
           ))}
         </div>

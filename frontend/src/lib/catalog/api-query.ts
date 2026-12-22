@@ -8,6 +8,7 @@ export type ProductsQuery = QueryParams<"/api/v1/products"> & AttributeQuery;
 export function toApiQuery(
   state: ListingState,
   pageSize: number = PAGE_SIZE,
+  options: { hasPhoto?: boolean } = {},
 ): ProductsQuery {
   const query: ProductsQuery = {
     page: state.page,
@@ -21,6 +22,7 @@ export function toApiQuery(
     price_max_cents: state.priceMaxCents ?? undefined,
     rating_min: state.ratingMin ?? undefined,
     sort: state.sort ?? undefined,
+    has_photo: options.hasPhoto ? true : undefined,
   };
   if (state.category) {
     for (const [key, filter] of Object.entries(state.attrs)) {

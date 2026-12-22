@@ -12,6 +12,8 @@ import {
   parseListingState,
   type RawParams,
 } from "@/lib/catalog/listing-state";
+import { getCatalogProfile } from "@/lib/config/server";
+import { forProfile } from "@/lib/catalog/profile";
 import { load, loadListing } from "@/lib/catalog/load";
 import { isValidSlug } from "@/lib/catalog/slug";
 import {
@@ -42,7 +44,10 @@ export default async function CategoryPage({
 }: PageProps) {
   const { slug } = await params;
   if (!isValidSlug(slug)) notFound();
-  const state = { ...parseListingState(await searchParams), category: slug };
+  const state = {
+    ...forProfile(parseListingState(await searchParams), getCatalogProfile()),
+    category: slug,
+  };
   const [category, list] = await Promise.all([
     load(() => fetchCategory(slug)),
     loadListing(() => fetchListing(state)),

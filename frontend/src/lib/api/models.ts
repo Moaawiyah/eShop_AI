@@ -10,6 +10,7 @@ export type CategoryNode = Schemas["CategoryNode"];
 export type CategoryRef = Schemas["CategoryRef"];
 export type FacetValue = Schemas["FacetValue"];
 export type Facets = Schemas["Facets"];
+export type DataSource = Schemas["DataSource"];
 export type Image = Schemas["Image"];
 export type Pagination = Schemas["Pagination"];
 export type ProductDetail = Schemas["ProductDetailResponse"];
