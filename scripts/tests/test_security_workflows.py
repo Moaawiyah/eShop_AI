@@ -88,6 +88,27 @@ class SecurityResultFailClosedTests(unittest.TestCase):
             self.assertFalse(passes("pull_request", {job: "skipped"}), f"{job}=skipped")
 
 
+class LockfileCoverageTests(unittest.TestCase):
+    """Every committed npm lockfile is audited in CI and watched by Dependabot."""
+
+    LOCKED = {p.split("/package-lock.json")[0] for p in subprocess.run(
+        ["git", "ls-files", "*package-lock.json"], cwd=REPO, capture_output=True, text=True, check=True).stdout.split()}
+
+    def test_npm_audit_covers_every_lockfile(self) -> None:
+        text = (REPO / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
+        job = text.split("\n  npm-audit:\n", 1)[1].split("\n  trivy-config:\n", 1)[0]
+        audited = re.search(r"^        directory: \[(.+)\]$", job, re.MULTILINE)
+        assert audited
+        self.assertEqual({d.strip() for d in audited[1].split(",")}, self.LOCKED)
+        self.assertIn("working-directory: ${{ matrix.directory }}", job)
+        self.assertNotIn("continue-on-error", job)
+
+    def test_dependabot_covers_every_lockfile(self) -> None:
+        text = (REPO / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+        watched = set(re.findall(r"package-ecosystem: npm\n    directory: /(\S+)", text))
+        self.assertEqual(watched, self.LOCKED)
+
+
 class MinimatchAdvisoryTests(unittest.TestCase):
     """GHSA-3924-r96c-gp9w affects minimatch 11.0.6 to 11.0.9 (nested under shadcn and typescript-estree)."""
 

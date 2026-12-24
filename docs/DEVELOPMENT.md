@@ -1033,7 +1033,9 @@ docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
   && uvx pip-audit==2.10.1 -r "$REQ" --no-deps --disable-pip; rm -f "$REQ")
 
 # npm audit (blocking: high and critical; needs python3)
-(cd frontend && npm audit --json | python3 ../scripts/security_gate.py npm-audit)
+for dir in frontend tests/e2e tests/performance; do
+  npm --prefix "$dir" audit --json | python3 scripts/security_gate.py npm-audit
+done
 
 # Exceptions are valid and unexpired
 python3 scripts/security_gate.py check
