@@ -47,6 +47,7 @@ jobs:
               - 'backend/**'
               - 'tests/ai/**'
               - 'deployment/docker/postgres/**'
+              - 'deployment/docker/redis/**'
               - 'scripts/log_leak_scan.py'
               - 'scripts/ci_log_leak_scan.sh'
               - 'scripts/coverage_gate.py'

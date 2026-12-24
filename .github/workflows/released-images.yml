@@ -1,0 +1,44 @@
+# Weekly rescan of the published release images (rel-05, AC-054). The other workflows scan what they
+# build; a published image is never rebuilt, so new CVEs in it show up only here. Read-only: it pulls
+# the public images of every GitHub release that is not a draft or pre-release (mark a withdrawn
+# release as a pre-release) and fails on CRITICAL (scripts/scan_released.sh). It is not a required check
+# and does not block publishing a fix.
+name: Released images
+
+on:
+  schedule:
+    - cron: "0 7 * * 1" # Mondays 07:00 UTC, after the weekly Security run
+  workflow_dispatch:
+
+concurrency:
+  group: released-images
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Scan released images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan every released version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          versions="$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName | ltrimstr("v")')"
+          # Unquoted on purpose: one argument per version (semantic versions have no spaces).
+          scripts/scan_released.sh "$RUNNER_TEMP/released" $versions
+      - name: Summary
+        if: always()
+        run: cat "$RUNNER_TEMP/released/summary.md" >> "$GITHUB_STEP_SUMMARY" || true

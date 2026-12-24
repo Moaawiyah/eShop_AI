@@ -32,10 +32,10 @@ flowchart LR
   end
 
   subgraph img["images.yml (publish only on tags and manual runs)"]
-    plan["Plan: tag is semver<br/>and on main?"] --> build["Build + Trivy scan + SBOM<br/>backend, frontend x amd64<br/>(arm64: information only,<br/>PUBLISH_PLATFORMS)<br/>(image-security.yml)"]
+    plan["Plan: tag is semver, on main,<br/>CI and Security green<br/>for this commit?"] --> build["Build + Trivy scan + SBOM<br/>backend, frontend x amd64<br/>(arm64: information only,<br/>PUBLISH_PLATFORMS)<br/>(image-security.yml)"]
     build -->|"scanned image archive"| pubarch["Publish per architecture<br/>packages: write<br/>environment: release"]
     pubarch --> manifest["Multi-arch tags<br/>sha-commit, version<br/>(never overwritten)"]
-    manifest --> sbom["SBOMs to the release<br/>contents: write"]
+    manifest --> sbom["SBOM names the published image?<br/>then attach to the release<br/>contents: write"]
   end
 
   cires & secres & gl --> merge(["Merge allowed<br/>(ruleset: CI result, Gitleaks, Security result)"])
@@ -47,3 +47,5 @@ Reading guide
 - Pull requests only build, test and scan; no job on a pull request holds a write token or a secret.
 - `CI result` and `Security result` fail on any failure, cancellation or unexpected skip.
 - The image that is published is the archive that was scanned (image ID checked), per architecture.
+- Publishing needs a successful `CI result`, `Security result` and `Gitleaks` of the exact commit on `main`.
+- `released-images.yml` rescans the published release images every week.
