@@ -25,20 +25,24 @@ class CartRepository:
         self._session = session
 
     async def cart_id(self, owner: CartOwner, *, lock: bool = False) -> int | None:
+        """`lock=True` holds the cart row until the transaction ends. Every change of a cart,
+        and checkout, takes it before reading or writing lines; a statement issued after the
+        lock is granted sees what the previous holder committed (READ COMMITTED)."""
         query = select(Cart.id).where(_owned_by(owner))
         if lock:
             query = query.with_for_update()
         return (await self._session.execute(query)).scalar_one_or_none()
 
     async def ensure_cart(self, owner: CartOwner) -> int:
-        """The owner's cart, created if missing; safe under concurrent creation."""
-        await self._session.execute(
-            insert(Cart)
-            .values(user_id=owner.user_id, guest_token_hash=owner.guest_hash)
-            .on_conflict_do_nothing()
-        )
-        cart_id = await self.cart_id(owner)
-        assert cart_id is not None  # created above or by a concurrent request  # noqa: S101
+        """The owner's cart, created if missing and locked; safe under concurrent creation."""
+        cart_id: int | None = None
+        while cart_id is None:  # again only if a merge or the cleanup job deleted it meanwhile
+            await self._session.execute(
+                insert(Cart)
+                .values(user_id=owner.user_id, guest_token_hash=owner.guest_hash)
+                .on_conflict_do_nothing()
+            )
+            cart_id = await self.cart_id(owner, lock=True)
         return cart_id
 
     async def items(self, cart_id: int) -> list[CartItem]:

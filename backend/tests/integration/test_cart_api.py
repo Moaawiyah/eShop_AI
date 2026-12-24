@@ -141,6 +141,19 @@ async def test_remove_is_idempotent(database_settings: Settings, seed: Seed) -> 
         assert again.json() == body
 
 
+async def test_removing_a_line_leaves_other_customers_carts_alone(
+    database_settings: Settings, seed: Seed
+) -> None:
+    async with (
+        running_app(database_settings) as (_, first),
+        running_app(database_settings) as (_, second),
+    ):
+        await put(first, seed.cheap, 2)
+        await put(second, seed.cheap, 3)
+        assert (await first.delete(f"{CART}/items/{seed.cheap}")).json()["lines"] == []
+        assert [line["quantity"] for line in (await second.get(CART)).json()["lines"]] == [3]
+
+
 async def test_removing_from_a_cart_that_does_not_exist(
     database_settings: Settings, seed: Seed
 ) -> None:

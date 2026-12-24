@@ -3,8 +3,9 @@
 Everything happens in ONE database transaction that this service commits:
 
 1. serialize on the idempotency key, return the original order for a repeated key;
-2. load the cart and the CURRENT catalog prices; refuse when the total differs from the
-   total the customer confirmed (`cart_changed`, nothing written);
+2. lock the cart, so one cart is paid once, then load its lines and the CURRENT catalog
+   prices; refuse an empty cart (`cart_empty`) and a total that differs from the one the
+   customer confirmed (`cart_changed`, nothing written);
 3. lock the stock rows in ascending product order and verify them (`out_of_stock`);
 4. run the payment simulator; approved: decrement stock, record movements, mark the order
    paid, clear the cart; otherwise: `payment_failed`, stock and cart unchanged.
