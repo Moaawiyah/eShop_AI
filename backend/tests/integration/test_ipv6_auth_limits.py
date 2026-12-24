@@ -190,7 +190,13 @@ async def test_sign_in_counts_the_network_alone_and_together_with_the_account(
         charged[rule.scope] = identifier
         return RateDecision(True)
 
+    async def record_together(
+        self: RateLimiter, checks: list[tuple[RateRule, str]]
+    ) -> list[RateDecision]:
+        return [await record(self, rule, identifier) for rule, identifier in checks]
+
     monkeypatch.setattr(RateLimiter, "hit", record)
+    monkeypatch.setattr(RateLimiter, "hit_all", record_together)
     name = email()
     assert await signs_in(two_allowed, address, name, "a wrong passphrase") == 401
     assert charged["signin-ip"] == counted

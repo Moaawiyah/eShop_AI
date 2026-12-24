@@ -58,6 +58,7 @@ class MfaFlows:
             generation=challenge.generation,
             credential_version=challenge.credential_version,
             device=challenge.device,
+            replaces=previous.id_hash if previous else None,
         )
         if previous is not None:
             await self._sessions.delete_hash(previous.id_hash)

@@ -14,6 +14,7 @@ from app.modules.auth.sessions import SessionRecord
 from app.modules.cart.domain import CartOwner
 from app.modules.cart.service import CartService
 from app.modules.cart.wishlist import WishlistService
+from app.platform.rate_limit_http import enforce, get_limiter, get_rules, visitor_network
 
 
 def no_store(response: Response) -> None:
@@ -54,6 +55,16 @@ def get_wishlist_service(request: Request, session: SessionDep) -> WishlistServi
         rates=_rates(request),
         max_items=settings.wishlist_max_items,
     )
+
+
+async def limit_guest_cart_write(request: Request, current: CurrentSession) -> None:
+    """Cart writes without a signed-in user are limited per client network (secapp-10)."""
+    if current is None or current.user_id is None:
+        await enforce(
+            get_limiter(request),
+            [(get_rules(request).guest_cart_write, visitor_network(request))],
+            route="/cart",
+        )
 
 
 def optional_owner(record: CurrentSession) -> CartOwner | None:

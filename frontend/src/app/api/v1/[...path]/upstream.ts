@@ -90,6 +90,15 @@ export function badRequest(): Response {
   return problem(400, "Bad Request", "bad_request", "The request is invalid.");
 }
 
+export function tooLarge(): Response {
+  return problem(
+    413,
+    "Content Too Large",
+    "request_too_large",
+    "The request body is too large.",
+  );
+}
+
 export function badGateway(): Response {
   return problem(
     502,

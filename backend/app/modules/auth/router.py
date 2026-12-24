@@ -27,6 +27,7 @@ from app.modules.auth.rate_limits import (
     PasswordChangeLimit,
     RegistrationLimit,
     enforce_sign_in_limits,
+    limit_guest_session,
     refund_sign_in,
 )
 from app.modules.auth.schemas import (
@@ -78,13 +79,14 @@ def _device(request: Request) -> str:
     operation_id="auth_get_csrf_token",
     summary="CSRF token of the current session (creates a guest session when needed)",
     response_model=CsrfResponse,
-    responses={503: PROBLEMS[503]},
+    responses={429: PROBLEMS[429], 503: PROBLEMS[503]},
 )
 async def get_csrf_token(
     request: Request, response: Response, current: CurrentSession, components: Components
 ) -> CsrfResponse:
     if current is not None:
         return CsrfResponse(csrf_token=current.csrf_token)
+    await limit_guest_session(request)
     issued = await components.sessions.create()
     set_session_cookie(response, _settings(request), issued.token)
     return CsrfResponse(csrf_token=issued.record.csrf_token)

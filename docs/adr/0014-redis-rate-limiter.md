@@ -33,7 +33,7 @@ library.
   data. One atomic script per attempt (INCR, EXPIRE, limit check, lockout), so
   there is no race and one round trip.
 - **Plain window** (account, registration, search): the attempt that exceeds the
-  limit is refused until the window ends; the wait never grows.
+  limit is refused until the window ends and is not counted; the wait never grows.
 - **Progressive back-off** (client address; address and account pair): the first
   violation locks the key for one window; each repeated violation doubles the lockout
   (60 s, 120 s, 240 s, ...) up to `RATE_LIMIT_BACKOFF_MAX_SECONDS` (900 s). Locked
@@ -48,6 +48,15 @@ library.
   is capped at about 720 attempts a day per account.
   Escalation is keyed on the (address, account) pair and on the address alone,
   so an attacker's own address is slowed down, not the victim's account.
+- **Refused attempts are not charged to the account** (amendment 2026-12-24, audit finding
+  secapp-02): the address and pair rules are checked first; the account windows are then checked
+  and charged together in one script, all or none. A plain window never counts a refused hit, so
+  nothing has to be given back later (a later refund could fall into the next window). Before
+  this, about 31 quick attempts from one address used up the hourly account cap. Password reset
+  requests and MFA verification use the same helper (`charge_client_then_account`). The per-user
+  MFA rule has back-off, so a refusal by its own limit still sets its lockout and strike.
+  Successful sign-ins are refunded, so sessions are bounded instead by a cap per account
+  (`SESSION_MAX_PER_USER`, the oldest end first).
 - **Failure behaviour (ARCHITECTURE 12.5):** a Redis error propagates; sign-in,
   registration and password change fail closed with the central 503. Search catches
   it, logs a warning and lets the request through (fail open).
@@ -72,11 +81,18 @@ library.
 **Positive**
 
 - Every instance shares the limits; no new dependency or connection.
-- Sign-in cannot be used to lock out a victim for longer than one hour, and
-  per-address back-off still slows password guessing and account enumeration.
+- One sign-in lockout lasts at most one hour, and per-address back-off still slows password
+  guessing and account enumeration. It can be repeated: one address staying within 5 attempts a
+  minute uses up the hourly cap in 5.1 minutes, then about 54 minutes are refused (T-20). The
+  same residual holds for password reset (5 allowed requests naming the victim block the owner's
+  own request for an hour) and MFA (somebody with the password can keep the owner's second
+  factor refused, with a lockout escalating to 900 s).
+- New anonymous sessions and guest cart writes are limited per client network with the same
+  limiter (`RATE_LIMIT_GUEST_SESSION_PER_MINUTE`, `RATE_LIMIT_GUEST_CART_WRITE_PER_MINUTE`;
+  amendment 2026-12-24, secapp-01 and secapp-10).
 - Password changes have their own escalating rule per user (only the session
   holder can trigger it).
-- Small, fully tested component (two Lua scripts, 100% coverage).
+- Small, fully tested component (three Lua scripts).
 
 **Negative**
 

@@ -47,13 +47,17 @@ def database_settings() -> Settings:
     if not name.endswith("_test"):
         pytest.exit(f"Refusing to run integration tests against {name!r}: needs a *_test database")
     # Shared Redis counters persist across tests and runs: ordinary tests get generous
-    # limits; rate-limit tests set their own and use unique identifiers.
+    # limits; rate-limit and session-cap tests set their own.
     relaxed = {
         "rate_limit_signin_per_minute": 10_000,
         "rate_limit_signin_account_per_hour": 100_000,
         "rate_limit_registration_per_hour": 100_000,
         "rate_limit_search_per_minute": 100_000,
         "rate_limit_session_write_per_minute": 100_000,
+        "rate_limit_guest_session_per_minute": 100_000,
+        "rate_limit_guest_cart_write_per_minute": 100_000,
+        # User IDs restart with the tables while their sessions stay in Redis.
+        "session_max_per_user": 10_000,
     }
     return base.model_copy(update={"app_env": "test", "postgres_db": name, **relaxed})
 

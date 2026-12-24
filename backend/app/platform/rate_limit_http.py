@@ -56,12 +56,21 @@ def get_rules(request: Request) -> RateRules:
 async def enforce(limiter: RateLimiter, checks: list[tuple[RateRule, str]], *, route: str) -> None:
     """Count one attempt against every check; raise 429 if any denies (longest wait wins).
 
-    All counters are updated even when one denies, so each accurately counts attempts.
+    Each rule counts on its own: one that has room counts the attempt even when another denies.
     """
-    decisions: list[tuple[RateRule, RateDecision]] = [
-        (rule, await limiter.hit(rule, identifier)) for rule, identifier in checks
-    ]
-    denied = [(rule, d) for rule, d in decisions if not d.allowed]
+    decisions = [await limiter.hit(rule, identifier) for rule, identifier in checks]
+    _refuse(checks, decisions, route)
+
+
+async def enforce_together(
+    limiter: RateLimiter, checks: list[tuple[RateRule, str]], *, route: str
+) -> None:
+    """Like `enforce`, but a refused attempt is counted by none of the checks."""
+    _refuse(checks, await limiter.hit_all(checks), route)
+
+
+def _refuse(checks: list[tuple[RateRule, str]], decisions: list[RateDecision], route: str) -> None:
+    denied = [(rule, d) for (rule, _), d in zip(checks, decisions, strict=True) if not d.allowed]
     if denied:
         retry_after = max(d.retry_after_seconds for _, d in denied)
         security_event(

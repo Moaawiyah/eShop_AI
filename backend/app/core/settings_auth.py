@@ -23,6 +23,8 @@ class AuthSettings(DataStoreSettings, BaseSettings):
     session_cookie_samesite: Literal["lax", "strict"] = "lax"
     session_idle_timeout_minutes: int = Field(default=30, ge=1, le=1440)
     session_absolute_timeout_hours: int = Field(default=168, ge=1, le=720)
+    # Active sessions of one account (staff too); a sign-in beyond it ends the oldest.
+    session_max_per_user: int = Field(default=20, ge=1, le=10_000)
     # Staff sessions (users holding a back-office role): never longer than the customer limits.
     admin_session_idle_timeout_minutes: int = Field(default=15, ge=1, le=240)
     admin_session_absolute_timeout_hours: int = Field(default=8, ge=1, le=72)
