@@ -113,6 +113,8 @@ class AssistantService:
         registry: ToolRegistry,
         reference: CatalogReference,
         observer: TurnObserver | None = None,
+        ratings: bool = True,
+        verified: bool = False,
         streaming: bool = False,
         stream_slots: StreamSlots | None = None,
     ) -> None:
@@ -122,6 +124,8 @@ class AssistantService:
         self._limiter, self._rules = limiter, rules
         self._llm, self._registry, self._reference = llm, registry, reference
         self._observer = observer
+        self._ratings = ratings
+        self._verified = verified
         self._store = components.conversations
 
     async def reset(
@@ -320,7 +324,7 @@ class AssistantService:
         deps = TurnDeps(
             tools=tools, llm=runner, reference=self._reference,
             canary=self._components.canary, max_message_chars=self._limits.max_message_chars,
-            progress=progress,
+            ratings=self._ratings, verified=self._verified, progress=progress,
         )  # fmt: skip
         deadline = self._limits.request_timeout_seconds * TURN_DEADLINE_FACTOR
         try:
@@ -387,6 +391,7 @@ class AssistantService:
                 budget_cents=state.get("budget_cents"),
                 brands=state.get("brands", []),
                 attributes=state.get("attributes", []),
+                exclude_brands=state.get("exclude_brands", []),
             )
         delta = TurnDelta(
             Exchange(user=user, assistant=reply.message[:MAX_STORED_TEXT]),

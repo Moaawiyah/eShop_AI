@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from app.modules.ai import prompts, resolve
 from app.modules.ai.intent import Intent, IntentKind
-from app.modules.ai.refusal import RefusalReason, classify
+from app.modules.ai.refusal import RefusalReason, asks_for_reviews, asks_for_service, classify
 from app.modules.ai.state import Conversation
 from app.modules.ai.turn import TurnDeps, TurnState
 
@@ -16,7 +16,12 @@ async def guard(state: TurnState, deps: TurnDeps) -> TurnState:
         return {"refusal": RefusalReason.CARD_NUMBER}
     if state.get("private_detected"):  # strict privacy: nothing reaches a model
         return {"refusal": RefusalReason.PRIVATE_DETAILS}
-    return {"refusal": classify(state["text"])}
+    reason = classify(state["text"])
+    if reason is None and deps.verified and asks_for_reviews(state["text"]):
+        reason = RefusalReason.NO_REVIEWS
+    if reason is None and deps.verified and asks_for_service(state["text"]):
+        reason = RefusalReason.NO_SERVICE
+    return {"refusal": reason}
 
 
 def merge_with_history(

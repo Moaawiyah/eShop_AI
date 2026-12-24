@@ -119,6 +119,15 @@ def _read(name: str) -> object:
     return json.loads((DEMO_DIR / name).read_text("utf-8"), parse_float=Decimal)
 
 
+def load_demo_categories() -> tuple[FlatCategory, ...]:
+    """The category tree alone, parents first (also the base of the `realworld` profile)."""
+    try:
+        file = _CategoryFile.model_validate(_read("categories.json"))
+    except ValidationError as error:
+        raise CatalogValidationError("invalid demo categories") from error
+    return tuple(_flatten(file.categories, ()))
+
+
 def load_demo_dataset() -> DemoDataset:
     """The 60 hand-written products of `demo/products.json` plus the generated ones (SHOP-063)."""
     written = _read("products.json")

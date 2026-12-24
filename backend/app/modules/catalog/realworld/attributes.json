@@ -1,0 +1,39 @@
+{
+  "laptops-computers": [
+    {"key": "release_year", "name": "Release year", "data_type": "text", "unit": null, "filterable": true, "comparable": true}
+  ],
+  "smartphones-tablets": [
+    {"key": "weight_g", "name": "Weight", "data_type": "numeric", "unit": "g", "filterable": false, "comparable": true},
+    {"key": "release_year", "name": "Release year", "data_type": "text", "unit": null, "filterable": true, "comparable": true}
+  ],
+  "tvs-monitors": [
+    {"key": "brightness_cdm2", "name": "Maximum brightness", "data_type": "numeric", "unit": "cd/m²", "filterable": true, "comparable": true},
+    {"key": "release_year", "name": "Release year", "data_type": "text", "unit": null, "filterable": true, "comparable": true}
+  ],
+  "monitors": [
+    {"key": "usb_c_power_delivery", "name": "USB-C power delivery", "data_type": "boolean", "unit": null, "filterable": true, "comparable": true}
+  ],
+  "gaming-consoles-accessories": [
+    {"key": "connection", "name": "Connection", "data_type": "text", "unit": null, "filterable": true, "comparable": true},
+    {"key": "release_year", "name": "Release year", "data_type": "text", "unit": null, "filterable": true, "comparable": true}
+  ],
+  "computer-components": [
+    {"key": "release_year", "name": "Release year", "data_type": "text", "unit": null, "filterable": true, "comparable": true}
+  ],
+  "graphics-cards": [
+    {"key": "shading_units", "name": "Shading units", "data_type": "numeric", "unit": null, "filterable": false, "comparable": true}
+  ],
+  "processors": [
+    {"key": "threads", "name": "Threads", "data_type": "numeric", "unit": null, "filterable": true, "comparable": true}
+  ],
+  "ssds": [
+    {"key": "write_speed_mbs", "name": "Sequential write speed", "data_type": "numeric", "unit": "MB/s", "filterable": true, "comparable": true}
+  ],
+  "audio": [
+    {"key": "bluetooth_version", "name": "Bluetooth version", "data_type": "text", "unit": null, "filterable": true, "comparable": true},
+    {"key": "weight_g", "name": "Weight", "data_type": "numeric", "unit": "g", "filterable": false, "comparable": true}
+  ],
+  "peripherals": [
+    {"key": "weight_g", "name": "Weight", "data_type": "numeric", "unit": "g", "filterable": false, "comparable": true}
+  ]
+}

@@ -44,6 +44,7 @@ BOOLEAN_SYNONYMS: dict[str, tuple[str, ...]] = {
     "adaptive_sync": ("freesync", "g sync", "gsync", "adaptive sync"),
     "stylus_support": ("stylus", "pencil"),
     "surround_sound": ("surround",),
+    "usb_c_power_delivery": ("usb c",),
 }
 # Requirement words we recognise even when the category has no such attribute (reported then).
 KNOWN_TERMS: dict[str, str] = {
@@ -64,6 +65,10 @@ MINIMUM_CUES = ("over", "above", "at least", "min", "minimum", "more than", "fro
 EXACT_UNITS = frozenset({"in"})  # "a 27 inch monitor" means 27, not "at least 27"
 MAXIMUM_BY_DEFAULT = frozenset({"kg"})  # "a 1.3 kg laptop" is a weight limit
 NEGATION = re.compile(r"(?:\bno|\bwithout|\bnot|\bnon)[\s-]+(?:\w+\s+){0,1}$")
+UNWANTED = re.compile(
+    r"\b(?:not?|non|without|never|avoid|anything but|except|hate|isn t|isnt|don t|dont|isn't|don't)"
+    r"[\s-]+(?:(?:want|like|need|be|a|an|any|to|have|buy|get)\s+){0,4}$"
+)
 MAX_LABEL = 40
 
 
@@ -164,6 +169,64 @@ def derive(text: str, schema: Sequence[AttributeInfo]) -> list[AttributeConstrai
     return derived
 
 
+# Attribute key -> (words a shopper writes, the catalog values that satisfy them), `realworld`.
+VALUE_WORDS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
+    "resolution": (
+        (r"4k|uhd|ultra hd|2160p", ("3840 x 2160",)),
+        (r"1440p|qhd|quad hd", ("2560 x 1440",)),
+        (r"1080p|full hd|fhd", ("1920 x 1080",)),
+        (r"5k", ("5120 x 2880",)),
+    ),
+    "panel_type": ((r"oled", ("OLED", "QD-OLED")), (r"qled", ("QLED",)), (r"ips", ("IPS",))),
+    "wifi_standard": (
+        (r"wi ?fi 7", ("Wi-Fi 7",)),
+        (r"wi ?fi 6e", ("Wi-Fi 6E",)),
+        (r"wi ?fi 6", ("Wi-Fi 6", "Wi-Fi 6 (802.11ax)", "Wi-Fi 6E")),
+    ),
+}
+VALUE_LABELS = {
+    "resolution": "resolution",
+    "panel_type": "panel type",
+    "wifi_standard": "Wi-Fi standard",
+    "wireless": "wired",
+}
+
+
+def named_values(text: str) -> list[AttributeConstraint]:
+    """Text values the shopper asked for by a common name ("4K", "OLED", "WiFi 7")."""
+    normal = normalize(text)
+    found: list[AttributeConstraint] = []
+    for key, options in VALUE_WORDS.items():
+        for words, values in options:
+            match = re.search(rf"(?<![a-z0-9])(?:{words})(?![a-z0-9])", normal)
+            if match and not NEGATION.search(normal[: match.start()]):
+                found.append(AttributeConstraint(key=key, values=list(values)))
+                break
+    wired = _mentions(normal, "wired")
+    if wired and not _mentions(normal, "wireless"):
+        unwanted = UNWANTED.search(normal[: wired.start()]) is not None
+        found.append(AttributeConstraint(key="wireless", values=["true" if unwanted else "false"]))
+    return found
+
+
+SIZE_TOLERANCE = 0.55  # makers call a 54.6-inch screen "55 inch"
+
+
+def nominal_sizes(found: Resolved, schema: Sequence[AttributeInfo]) -> Resolved:
+    """An exact screen size as a class of sizes: genuine products record the measured one."""
+    inches = {a.key for a in schema if (a.unit or "").lower() == "in"}
+
+    def widen(c: AttributeConstraint) -> AttributeConstraint:
+        if c.key not in inches or c.minimum is None or c.minimum != c.maximum:
+            return c
+        low, high = round(c.minimum - SIZE_TOLERANCE, 2), round(c.minimum + SIZE_TOLERANCE, 2)
+        return c.model_copy(update={"minimum": max(low, 0.0), "maximum": high})
+
+    return Resolved(
+        [widen(c) for c in found.applied], [widen(c) for c in found.post], found.unapplied
+    )
+
+
 def supported(constraint: AttributeConstraint, text: str, schema: Sequence[AttributeInfo]) -> bool:
     """Does the shopper's text back a model-proposed constraint? Booleans need the attribute's
     name or a synonym; numbers need a typed number with a compatible unit equal to a bound;
@@ -194,6 +257,7 @@ def resolve(
     trusted: Iterable[AttributeConstraint],
     proposed: Iterable[AttributeConstraint],
     trusted_labels: dict[str, str] | None = None,
+    values_cover: bool = False,
 ) -> Resolved:
     """The constraints to apply and the requirements that could not be applied.
 
@@ -218,7 +282,7 @@ def resolve(
         applied[derived.key] = derived  # the shopper's own words win over any proposal
     normal = normalize(text)
     for term, label in KNOWN_TERMS.items():
-        if _mentions(normal, term) and not _covered(term, schema, applied):
+        if _mentions(normal, term) and not _covered(term, schema, applied, values_cover):
             unapplied.append(label)
     chosen = list(applied.values())[:3]
     post = [c for c in chosen if not by_key[c.key].filterable]
@@ -226,10 +290,19 @@ def resolve(
 
 
 def _covered(
-    term: str, schema: Sequence[AttributeInfo], applied: dict[str, AttributeConstraint]
+    term: str,
+    schema: Sequence[AttributeInfo],
+    applied: dict[str, AttributeConstraint],
+    values_cover: bool,
 ) -> bool:
+    """`values_cover` (`realworld`): an applied text value ("OLED") meets the requirement too."""
     return any(
-        a.key in applied and any(term in p or p in term for p in _phrases(a)) for a in schema
+        a.key in applied
+        and (
+            any(term in p or p in term for p in _phrases(a))
+            or (values_cover and any(term in v.lower() for v in applied[a.key].values))
+        )
+        for a in schema
     )
 
 

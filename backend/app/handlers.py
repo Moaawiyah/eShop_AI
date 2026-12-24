@@ -18,12 +18,13 @@ from app.core.settings import Settings
 from app.database.engine import Database
 from app.database.redis import RedisStore
 from app.integrations.product_data.simulator import SimulatedPriceSource
-from app.integrations.registry import build_email_sender, build_product_data
+from app.integrations.registry import build_email_sender, build_product_data, build_storage
 from app.integrations.storage.ingest import ImageIngestor
 from app.modules.auth.maintenance import JOB_SESSION_CLEANUP, session_cleanup_handler
 from app.modules.auth.revocation import JOB_REVOKE_USER_SESSIONS, revoke_user_sessions_handler
 from app.modules.auth.sessions import SessionStore
 from app.modules.cart.maintenance import JOB_GUEST_CART_CLEANUP, guest_cart_cleanup_handler
+from app.modules.catalog.profile import catalog_profile
 from app.modules.imports.handler import JOB_IMPORT_PRODUCTS, import_products_handler
 from app.modules.imports.images import JOB_INGEST_IMAGE, ingest_image_handler
 from app.modules.imports.maintenance import JOB_IMPORT_FILE_CLEANUP, import_file_cleanup_handler
@@ -35,7 +36,7 @@ from app.modules.imports.price_sync import (
 from app.modules.imports.price_sync import (
     SCHEDULE_NAME as PRICE_SYNC_SCHEDULE,
 )
-from app.platform.jobs import JobRegistry, ScheduleSpec
+from app.platform.jobs import JobQueue, JobRegistry, RetryPolicy, ScheduleSpec
 from app.platform.notifications import (
     JOB_SEND_NOTIFICATION,
     FernetSealer,
@@ -74,6 +75,15 @@ def build_registry(
             batch_size=settings.import_batch_size,
             image_hosts=settings.catalog_image_hosts,
             fuzzy_threshold=settings.import_fuzzy_threshold,
+            profile=catalog_profile(settings.catalog_profile),
+            photograph_queue=JobQueue(
+                RetryPolicy(
+                    max_attempts=settings.job_max_attempts,
+                    base_seconds=settings.job_backoff_base_seconds,
+                    cap_seconds=settings.job_backoff_cap_seconds,
+                    max_total_seconds=settings.job_max_total_duration_seconds,
+                )
+            ),
         ),
     )
     runner = PriceSyncRunner(
@@ -89,6 +99,7 @@ def build_registry(
         ingest_image_handler(
             database.sessions,
             image_ingestor,  # None unless FEATURE_IMAGE_INGEST: then the job fails, no fetch
+            build_storage(settings),
             permitted_licenses=settings.image_permitted_licenses,
         ),
     )

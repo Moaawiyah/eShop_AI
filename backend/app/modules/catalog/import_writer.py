@@ -41,11 +41,19 @@ from app.modules.catalog.models import Product
 
 class CatalogImportWriter:
     def __init__(
-        self, session: AsyncSession, source: str, similarity: SimilarityPolicy | None = None
+        self,
+        session: AsyncSession,
+        source: str,
+        similarity: SimilarityPolicy | None = None,
+        *,
+        authoritative: bool = False,
     ) -> None:
+        """`authoritative` (the `realworld` profile): the file is the whole truth about a
+        product, so facts it no longer states are removed; photographs are handled by the caller."""
         self._session = session
         self._source = source
         self._similarity = similarity
+        self._authoritative = authoritative
         self._repository = AdminCatalogRepository(session)
 
     async def directory(self) -> ImportDirectory:
@@ -65,7 +73,14 @@ class CatalogImportWriter:
             return []
         directory = await self.directory()
         lookups = await self._lookups(rows, lock=apply)
-        writer = RowWriter(self._session, self._repository, self._source, lookups, now)
+        writer = RowWriter(
+            self._session,
+            self._repository,
+            self._source,
+            lookups,
+            now,
+            authoritative=self._authoritative,
+        )
         await writer.preload(rows)
         outcomes: list[RowOutcome] = []
         for row in rows:

@@ -1,7 +1,9 @@
 import Link from "next/link";
 
+import { SimulatedNote } from "@/components/catalog/simulated-note";
 import { SimulatedPaymentNotice } from "@/components/payment/simulated-payment-notice";
 import { Button } from "@/components/ui/button";
+import { SIMULATED_ORDER } from "@/lib/catalog/profile-text";
 import type { OrderDetail } from "@/lib/api/models";
 
 import { OrderItems, OrderTotals, ShippingAddress } from "./order-parts";
@@ -24,6 +26,7 @@ export function OrderConfirmation({ order }: { order: OrderDetail }) {
         </p>
       ) : null}
       <SimulatedPaymentNotice className="mt-5" />
+      <SimulatedNote text={SIMULATED_ORDER} className="mt-2" />
       <div className="mt-8 space-y-6">
         <OrderItems items={order.items} />
         <div className="grid gap-6 sm:grid-cols-2">

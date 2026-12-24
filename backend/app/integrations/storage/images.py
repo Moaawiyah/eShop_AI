@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import warnings
 from dataclasses import dataclass
+from typing import Literal
 
 from PIL import Image, ImageFile, UnidentifiedImageError
 
@@ -20,6 +21,7 @@ PROVIDER = "image_ingest"
 DEFAULT_MAX_PIXELS = 25_000_000
 Image.MAX_IMAGE_PIXELS = DEFAULT_MAX_PIXELS  # Pillow warns above this and raises at twice it
 ImageFile.LOAD_TRUNCATED_IMAGES = False  # a truncated file is rejected, not half-decoded
+OutputFormat = Literal["source", "webp"]
 FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}
 
 
@@ -42,8 +44,11 @@ def sniff_format(data: bytes) -> str | None:
     return None
 
 
-def reencode(data: bytes, *, max_pixels: int, max_dimension: int) -> ReencodedImage:
-    """Decode under the pixel cap and return clean re-encoded bytes. Raises `InvalidResponse`."""
+def reencode(
+    data: bytes, *, max_pixels: int, max_dimension: int, output_format: OutputFormat = "source"
+) -> ReencodedImage:
+    """Decode under the pixel cap and return clean re-encoded bytes, in the detected format or as
+    WebP. Raises `InvalidResponse`."""
     detected = sniff_format(data)
     if detected is None:
         raise _reject("unsupported image type")
@@ -61,7 +66,7 @@ def reencode(data: bytes, *, max_pixels: int, max_dimension: int) -> ReencodedIm
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
         raise _reject("image could not be decoded") from None
     clean.thumbnail((max_dimension, max_dimension))
-    return _encode(clean, detected)
+    return _encode(clean, "WEBP" if output_format == "webp" else detected)
 
 
 def _clean_copy(source: Image.Image) -> Image.Image:

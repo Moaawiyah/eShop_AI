@@ -6,7 +6,7 @@ import hashlib
 from collections.abc import AsyncIterator
 
 from app.integrations.errors import InvalidRequest
-from app.integrations.storage.keys import content_type_matches, validate_key
+from app.integrations.storage.keys import content_type_matches, validate_folder, validate_key
 from app.integrations.storage.port import CHUNK_BYTES, ObjectStream, StoredObject
 
 
@@ -41,6 +41,10 @@ class MemoryStorage:
 
     async def exists(self, key: str) -> bool:
         return validate_key(key) in self.objects
+
+    async def list_keys(self, folder: str) -> list[str]:
+        prefix = f"{validate_folder(folder)}/"
+        return sorted(k for k in self.objects if k.rpartition("/")[0] + "/" == prefix)
 
     async def read_object(self, key: str) -> bytes | None:
         stored = self.objects.get(validate_key(key))

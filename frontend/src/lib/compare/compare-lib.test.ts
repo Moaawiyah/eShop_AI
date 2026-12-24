@@ -173,6 +173,11 @@ describe("specification alignment", () => {
     expect(rows.map((row) => row.differs)).toEqual([true, false, true]);
   });
 
+  it("does not call a value that only one product states a difference", () => {
+    const rows = buildCompareRows([a, b], { recordedOnly: true });
+    expect(rows.map((row) => row.differs)).toEqual([true, false, false]);
+  });
+
   it("does not flag a single product", () => {
     expect(buildCompareRows([a]).every((row) => !row.differs)).toBe(true);
   });

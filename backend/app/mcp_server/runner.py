@@ -28,6 +28,7 @@ from app.integrations.mcp.server import McpServer, build_mcp_server
 from app.integrations.mcp.stdio import serve_stdio
 from app.mcp_server.launch import LaunchRefusedError, check_connected_role, check_launch
 from app.modules.ai.bootstrap import EXTERNAL_MCP_ASSISTANT, build_tool_registry
+from app.modules.catalog.profile import catalog_profile
 
 logger = logging.getLogger(__name__)
 REFUSED_EXIT_CODE = 2
@@ -41,15 +42,17 @@ async def external_server(
 ) -> AsyncIterator[McpServer]:
     """The MCP server for one external client; also used in-memory by the tests."""
 
+    profile = catalog_profile(settings.catalog_profile)
+
     @asynccontextmanager
     async def call_scope() -> AsyncIterator[ToolRegistry]:
         async with database.session() as session:
-            yield build_tool_registry(session, audit, EXTERNAL_MCP_ASSISTANT)
+            yield build_tool_registry(session, audit, EXTERNAL_MCP_ASSISTANT, profile=profile)
 
     listing_session = database.session()  # never queried: only describes the tools
     try:
         yield build_mcp_server(
-            build_tool_registry(listing_session, audit, EXTERNAL_MCP_ASSISTANT),
+            build_tool_registry(listing_session, audit, EXTERNAL_MCP_ASSISTANT, profile=profile),
             assistant=EXTERNAL_MCP_ASSISTANT,
             caller=Caller.external_mcp(),
             call_budget=CallRateLimiter(settings.mcp_external_calls_per_minute),

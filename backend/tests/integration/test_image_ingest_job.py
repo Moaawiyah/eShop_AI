@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.settings import Settings
 from app.database.engine import Database
 from app.integrations.storage.ingest import ImageIngestor
+from app.integrations.storage.memory import MemoryStorage
 from app.modules.catalog.presenters import image_url
 from app.modules.imports.images import ingest_image_handler
 from app.platform.jobs import JobContext, PermanentJobError, TransientJobError
@@ -60,7 +61,11 @@ def context(product_id: int, **payload: Any) -> JobContext:
 
 def handler(database: Database, ingestor: ImageIngestor | None) -> Any:
     return ingest_image_handler(
-        database.sessions, ingestor, permitted_licenses=LICENSES, clock=lambda: NOW
+        database.sessions,
+        ingestor,
+        MemoryStorage(),
+        permitted_licenses=LICENSES,
+        clock=lambda: NOW,
     )
 
 

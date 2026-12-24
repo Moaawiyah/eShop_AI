@@ -11,6 +11,7 @@ CONTENT_TYPE_EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "image/webp"
 _SEGMENT = r"[a-z0-9][a-z0-9_-]{0,63}"
 _FILENAME = r"[a-z0-9][a-z0-9_-]{0,127}\.(?:jpg|png|webp)"
 _KEY = re.compile(rf"(?:{_SEGMENT}/){{1,3}}{_FILENAME}")
+_FOLDER = re.compile(rf"{_SEGMENT}(?:/{_SEGMENT}){{0,2}}")
 MAX_KEY_LENGTH = 255
 
 
@@ -28,6 +29,19 @@ def validate_key(key: str) -> str:
     if len(key) > MAX_KEY_LENGTH or _KEY.fullmatch(key) is None:
         raise InvalidRequest("invalid storage key", provider="storage", operation="validate_key")
     return key
+
+
+def validate_folder(folder: str) -> str:
+    """Accept only `a` or `a/b` folders made of key segments (`products/<product_id>`)."""
+    if _FOLDER.fullmatch(folder) is None:
+        raise InvalidRequest(
+            "invalid storage folder", provider="storage", operation="validate_folder"
+        )
+    return folder
+
+
+def is_key(text: str) -> bool:
+    return len(text) <= MAX_KEY_LENGTH and _KEY.fullmatch(text) is not None
 
 
 def content_type_matches(key: str, content_type: str) -> bool:

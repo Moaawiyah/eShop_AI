@@ -12,7 +12,7 @@ from app.modules.ai.progress import TurnProgress
 from app.modules.ai.refusal import RefusalReason
 from app.modules.ai.schemas import AssistantIntent, AssistantMode
 from app.modules.ai.state import Conversation
-from app.modules.ai.tools.schemas import CompareProductsOutput, ProductCard
+from app.modules.ai.tools.schemas import CompareProductsOutput, ProductCard, ProductDetailOutput
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +25,8 @@ class TurnDeps:
     reference: CatalogReference
     canary: str
     max_message_chars: int
+    ratings: bool = True  # False in the `realworld` catalog profile: never sort by rating
+    verified: bool = False  # `realworld`: genuine products, so names are looked up exactly
     progress: TurnProgress | None = None  # set when the turn is streamed (stage labels only)
 
 
@@ -51,6 +53,18 @@ class TurnState(TypedDict, total=False):
     # catalog results (live tool output only)
     categories: list[tuple[str, str]]
     candidates: dict[str, ProductCard]
+    named: list[ProductCard]  # products the shopper named (`realworld` only)
+    named_detail: ProductDetailOutput | None  # set when exactly one product is meant
+    price_min_cents: int | None
+    exclude_brands: list[str]
+    brand_names: dict[str, str]  # slug -> name, for the reply
+    ruled_out: bool
+    line: tuple[str, list[str]] | None  # a product line ("iPhone") and its slugs
+    applied: list[str] | None  # what the search applied, named to the shopper (`realworld`)
+    highest_price: bool  # "the most expensive ..."
+    model_missing: bool  # an exact model was named and the catalog does not have it
+    restated: bool  # code changed the intent, so the model's own summary would not fit
+    by_relevance: bool  # candidates are in search order, which the ranking keeps
     shown: list[ProductCard]
     comparison: CompareProductsOutput | None
     # text

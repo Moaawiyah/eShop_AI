@@ -12,10 +12,12 @@ export type CompareRow = {
 /**
  * Aligns specifications by attribute key. Rows are the union of the products'
  * attributes, in the order the API lists them (category order): an attribute
- * keeps the position of its first appearance.
+ * keeps the position of its first appearance. With `recordedOnly` (real products,
+ * whose sources omit values) a missing value is unknown, not a difference.
  */
 export function buildCompareRows(
   products: readonly ProductDetail[],
+  { recordedOnly = false }: { recordedOnly?: boolean } = {},
 ): CompareRow[] {
   const order: string[] = [];
   const names = new Map<string, string>();
@@ -31,7 +33,8 @@ export function buildCompareRows(
     const cells = products.map(
       (product) => product.specifications.find((s) => s.key === key) ?? null,
     );
-    const shown = new Set(cells.map((cell) => cell?.display ?? null));
+    const compared = recordedOnly ? cells.filter(Boolean) : cells;
+    const shown = new Set(compared.map((cell) => cell?.display ?? null));
     return { key, name: names.get(key) ?? key, cells, differs: shown.size > 1 };
   });
 }

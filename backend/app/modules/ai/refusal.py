@@ -23,6 +23,8 @@ class RefusalReason(StrEnum):
     CARD_NUMBER = "card_number"
     PRIVATE_DETAILS = "private_details"  # AI_PRIVACY_STRICT: residual personal-data signals
     OFF_TOPIC = "off_topic"
+    NO_REVIEWS = "no_reviews"  # the `realworld` catalog has no reviews or ratings
+    NO_SERVICE = "no_service"  # delivery, returns, warranty: no real shop is behind `realworld`
     UNSUPPORTED = "unsupported"  # the model classified the request as one it must refuse
 
 
@@ -47,6 +49,11 @@ REFUSAL_TEXT = {
     RefusalReason.PRIVATE_DETAILS: "Please do not share personal details such as names, "
     "addresses or ID numbers here. I did not keep or send your message. " + SCOPE_HINT,
     RefusalReason.OFF_TOPIC: "That is outside what I can help with. " + SCOPE_HINT,
+    RefusalReason.NO_REVIEWS: "This catalog has no customer reviews or ratings, so I cannot say "
+    "what customers think or which product is rated best or most "
+    "popular. " + SCOPE_HINT,
+    RefusalReason.NO_SERVICE: "This is a demonstration store: orders are simulated, so there is no "
+    "real delivery, return, refund or warranty. " + SCOPE_HINT,
     RefusalReason.UNSUPPORTED: "I cannot help with that request. " + SCOPE_HINT,
 }
 
@@ -222,3 +229,31 @@ def classify(text: str) -> RefusalReason | None:
         if pattern.search(lowered):
             return reason
     return None
+
+
+REVIEWS = re.compile(
+    r"\breview(?:s|ed|ers?)?\b"
+    r"|(?<!energy )(?<!ip )(?<!power )(?<!star )(?<!water )\b(?:ratings?|rated)\b(?! power)"
+    r"|\b(?:\d(?:\.\d)?|how many)[- ]stars?\b|\bstar rating"
+    r"|\baccording to (?:the |other )?(?:customers?|people|buyers?|users?|owners?)\b"
+    r"|\bmost popular\b|\bbest[- ]?sell(?:ers?|ing)\b"
+    r"|\b(?:customers?|people|buyers?|users?|others)\b[^.?!]{0,15}\b(?:say|think|like|recommend|love)\b"
+)
+
+
+SERVICE = re.compile(
+    r"\b(?:do|can|will|would|could) you (?:\w+ )?(?:deliver|ship)\b"
+    r"|\b(?:delivery|shipping|return|refund|warranty|exchange) (?:policy|time|times|cost|costs|fee"
+    r"|fees|options?|period|terms)\b|\bhow (?:do|can) i return\b"
+    r"|\b(?:free|fast) (?:delivery|shipping)\b"
+    r"|\b(?:opening|business) hours\b"
+)
+
+
+def asks_for_service(text: str) -> bool:
+    return SERVICE.search(" ".join(text.lower().split())) is not None
+
+
+def asks_for_reviews(text: str) -> bool:
+    """Reviews and ratings are never imported or shown for genuine products (ADR-0029)."""
+    return REVIEWS.search(" ".join(text.lower().split())) is not None

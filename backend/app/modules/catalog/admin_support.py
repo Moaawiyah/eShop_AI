@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -81,9 +81,10 @@ def search_text(
     mpn: str | None,
     schema: list[AttributeRow],
     specs: dict[str, SpecValue],
+    extra: Iterable[str] = (),
 ) -> str:
     values = [format_spec_value(specs[a.key], a.unit) for a in schema if a.key in specs]
-    return build_search_text(name, brand, sku, mpn, values)
+    return build_search_text(name, brand, sku, mpn, [*values, *extra])
 
 
 def short(text: str) -> str:

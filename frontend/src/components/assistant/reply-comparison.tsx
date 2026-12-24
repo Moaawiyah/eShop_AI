@@ -1,3 +1,4 @@
+import { useIsRealworld } from "@/components/catalog/profile-context";
 import type {
   AssistantComparison,
   AssistantProduct,
@@ -13,6 +14,7 @@ export function ReplyComparison({
   comparison,
   products,
 }: ReplyComparisonProps) {
+  const realworld = useIsRealworld();
   if (comparison.rows.length === 0) return null;
   const names = comparison.slugs.map(
     (slug) => products.find((p) => p.slug === slug)?.name ?? slug,
@@ -71,7 +73,9 @@ export function ReplyComparison({
                   {row.cells[index] ?? (
                     <span className="text-muted-foreground">
                       <span aria-hidden="true">–</span>
-                      <span className="sr-only">Not specified</span>
+                      <span className="sr-only">
+                        {realworld ? "Not stated" : "Not specified"}
+                      </span>
                     </span>
                   )}
                 </td>

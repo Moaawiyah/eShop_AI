@@ -60,11 +60,14 @@ async def _regenerate(state: TurnState, deps: TurnDeps) -> Explanation | None:
 def _template(state: TurnState, shown_count: int) -> str:
     if state.get("kind") is IntentKind.EXPLAIN_SPEC:
         return templates.SPEC_UNKNOWN
+    if (applied := state.get("applied")) is not None:
+        return templates.applied_text(shown_count, applied)
     return templates.recommendation_text(
         shown_count,
         budget=state.get("budget_cents") is not None,
         attributes=bool(state.get("attributes")),
         partial=bool(state.get("unapplied")),
+        rated=any(card.rating_count for card in state.get("shown", [])),
     )
 
 
@@ -86,7 +89,7 @@ async def validate_grounding(state: TurnState, deps: TurnDeps) -> TurnState:
         }
     text = state.get("explanation") or ""
     reasons = dict(state.get("reasons", {}))
-    if state.get("unapplied") and not comparing and not spec:
+    if state.get("unapplied") and state.get("applied") is None and not comparing and not spec:
         text, reasons = _template(state, len(shown)), {}  # model prose would claim a full match
     elif state.get("model_text"):
         allowed = _shown_names(shown)

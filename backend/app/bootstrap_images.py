@@ -30,6 +30,7 @@ def build_image_ingestor(settings: Settings, redis: RedisStore) -> ImageIngestor
         Gatekeeper(redis, GatekeeperConfig.from_settings(settings)),
         guard,
         max_response_bytes=settings.image_max_bytes,
+        user_agent=settings.image_ingest_user_agent,
     )
     return ImageIngestor(
         http,
@@ -37,4 +38,5 @@ def build_image_ingestor(settings: Settings, redis: RedisStore) -> ImageIngestor
         max_bytes=settings.image_max_bytes,
         max_pixels=settings.image_max_pixels,
         max_dimension=settings.image_max_dimension,
+        output_format=settings.image_output_format,
     )

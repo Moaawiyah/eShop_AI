@@ -1,0 +1,45 @@
+# Real-world catalog overlay (SHOP-128, ADR-0029). Local only: the backend refuses this profile in
+# staging and production.
+# Usage: scripts/up.sh realworld --seed   (project `eshop-realworld`, env file .env.realworld)
+#
+# Isolation: a separate Compose project (its own PostgreSQL and media volumes, network and
+# containers), the `eshop_realworld` database, Redis database 1 and its own media folder. The
+# backend, the worker and every command refuse to start when the profile and the stores differ.
+# The manifest is third-party material: it is mounted read-only from the git-ignored
+# `.local-data/realworld/` into the one-shot import command only (docs/DEVELOPMENT.md section 7.4)
+# and never enters an image.
+#
+# Only the worker may fetch, only reviewed photographs, only from the two Wikimedia hosts, within the
+# Gatekeeper quota and with the User-Agent the owner approved. The open-data sources stay off here.
+x-realworld: &realworld
+  CATALOG_PROFILE: realworld
+  POSTGRES_DB: eshop_realworld
+  REDIS_DB: "1"
+  STORAGE_LOCAL_ROOT: /var/media/realworld
+  CATALOG_IMAGE_HOSTS: upload.wikimedia.org,thumb.wikimedia.org
+  # Real products have no market price here: the scheduled price changes stay off.
+  SCHEDULE_PRICE_SYNC_ENABLED: "false"
+
+services:
+  postgres:
+    environment:
+      POSTGRES_APP_DB: eshop_realworld
+  migrate:
+    environment: *realworld
+  backend:
+    environment: *realworld
+  worker:
+    environment:
+      <<: *realworld
+      FEATURE_EXTERNAL_PRODUCT_SOURCES: "true"
+      FEATURE_IMAGE_INGEST: "true"
+      INTEGRATION_ENABLED_PROVIDERS: image_ingest
+      IMAGE_INGEST_ALLOWED_HOSTS: upload.wikimedia.org,thumb.wikimedia.org
+      IMAGE_INGEST_USER_AGENT: eShop_AI/0.1 (https://github.com/Moaawiyah/eShop_AI)
+      IMAGE_PERMITTED_LICENSES: cc0-1.0,public-domain,cc-by-2.0,cc-by-2.5,cc-by-3.0,cc-by-4.0,cc-by-sa-2.0,cc-by-sa-2.5,cc-by-sa-3.0,cc-by-sa-4.0
+      IMAGE_OUTPUT_FORMAT: webp
+      IMAGE_MAX_DIMENSION: "800"
+      GATEKEEPER_PROVIDERS: '{"image_ingest":{"enabled":true,"requests_per_minute":60,"requests_per_hour":1000,"max_concurrency":1}}'
+  frontend:
+    environment:
+      CATALOG_PROFILE: realworld

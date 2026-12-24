@@ -5,12 +5,13 @@ from __future__ import annotations
 
 from app.modules.catalog.categories import CategoryRow
 from app.modules.catalog.domain import format_spec_value
-from app.modules.catalog.models import CategoryAttribute, ProductImage, ProductReview
+from app.modules.catalog.models import CategoryAttribute, Product, ProductImage, ProductReview
 from app.modules.catalog.models import ProductSpec as SpecModel
 from app.modules.catalog.repository import ProductRow
 from app.modules.catalog.schemas import (
     BrandRef,
     CategoryRef,
+    DataSource,
     Image,
     ProductSummary,
     RatingSummary,
@@ -39,6 +40,7 @@ def image(model: ProductImage) -> Image:
         alt_text=model.alt_text,
         license=model.license,
         attribution=model.attribution,
+        source_page_url=model.source_page_url,
     )
 
 
@@ -72,7 +74,20 @@ def specification(spec: SpecModel, attribute: CategoryAttribute) -> Specificatio
         value = spec.value_text or ""
         display = format_spec_value(value, None)
     return Specification(
-        key=attribute.key, name=attribute.name, value=value, unit=attribute.unit, display=display
+        key=attribute.key,
+        name=attribute.name,
+        value=value,
+        unit=attribute.unit,
+        display=display,
+        source_url=spec.source_url,
+    )
+
+
+def data_source(product: Product) -> DataSource | None:
+    if product.source_name is None or product.source_url is None or product.verified_on is None:
+        return None
+    return DataSource(
+        name=product.source_name, url=product.source_url, verified_on=product.verified_on
     )
 
 

@@ -7,9 +7,12 @@ import { ApiError } from "@/lib/api/errors";
 import type { CategoryRef } from "@/lib/api/models";
 import { serverApi, serverApiForVisitor } from "@/lib/api/server-client";
 
+import { getCatalogProfile } from "@/lib/config/server";
+
 import { toApiQuery } from "./api-query";
 import { topLevelMap } from "./category-tree";
 import type { ListingState } from "./listing-state";
+import { forProfile } from "./profile";
 
 /** Server-side catalog reads through the single typed API client. */
 
@@ -143,8 +146,17 @@ async function cachedProducts(query: ReturnType<typeof toApiQuery>) {
  * Lists products; a non-empty `q` uses the search endpoint, which is limited per visitor and
  * therefore called with the visitor's address and never cached.
  */
-export async function fetchListing(state: ListingState, pageSize?: number) {
-  const query = toApiQuery(state, pageSize);
+export async function fetchListing(
+  state: ListingState,
+  pageSize?: number,
+  options?: { hasPhoto?: boolean },
+) {
+  // The realworld profile has no ratings; the API would answer 422, so they are dropped here too.
+  const query = toApiQuery(
+    forProfile(state, getCatalogProfile()),
+    pageSize,
+    options,
+  );
   const { q } = query;
   if (typeof q === "string") {
     const api = await serverApiForVisitor();

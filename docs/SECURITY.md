@@ -660,6 +660,17 @@ Implementation notes (SHOP-033):
   quota; quota or flag denials send nothing; `Retry-After` is honoured within the retry budget and
   surfaced clamped. The fixture server binds `127.0.0.1` only. No real provider is registered
   (ADR-0017 needs owner approval first). Page: [fixture-source](integrations/fixture-source.md).
+- **Verified real-product catalog (SHOP-128, ADR-0029):** the `energy_star`, `wikidata` and
+  `wikimedia_commons` adapters are operator commands, off by default and never reachable from a web request.
+  The web process of the `realworld` stack makes no outbound call; only its worker downloads photographs, from
+  two Wikimedia hosts. Start-up refuses a profile whose database, Redis database or media folder belongs to the
+  other one, and refuses `realworld` in staging and production. Imported text is stored as plain text, source
+  links are https only and rendered through one checked helper. A photograph withdrawn for licence reasons
+  or replaced leaves the product in the import transaction, and a `sweep` job deletes its file, also when downloads are
+  switched off. A job queued before the withdrawal stores nothing, and an older verified import that is retried is refused
+  once a newer one has started. Requests to Wikimedia carry the
+  User-Agent with the repository address that the owner approved; all other requests keep the generic one.
+  Third-party data stays in the git-ignored `.local-data/`.
 - Provider credentials have the narrowest scope offered, are read from
   configuration or managed secrets, and are never logged.
 - External data sources must be authorized (NFR-COST-007, UD-03); terms,

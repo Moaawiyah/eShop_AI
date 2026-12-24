@@ -24,8 +24,16 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    model_serializer,
+)
 from redis.exceptions import WatchError
 
 from app.database.redis import RedisStore, redis_key
@@ -63,6 +71,15 @@ class StoredIntent(StateModel):
     budget_cents: int | None = None
     brands: list[Slug] = Field(default_factory=list, max_length=3)
     attributes: list[AttributeConstraint] = Field(default_factory=list, max_length=3)
+    exclude_brands: list[Slug] = Field(default_factory=list, max_length=10)
+
+    @model_serializer(mode="wrap")
+    def _compact(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Written only when used, so the previous release can still read other conversations."""
+        data: dict[str, Any] = handler(self)
+        if not self.exclude_brands:
+            data.pop("exclude_brands", None)
+        return data
 
 
 class Exchange(StateModel):

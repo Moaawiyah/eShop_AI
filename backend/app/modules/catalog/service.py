@@ -61,6 +61,10 @@ class CatalogService:
             ],
         )
 
+    async def product_names(self, limit: int) -> list[tuple[str, str, str]]:
+        """`(slug, name, brand)` of the active products, in ID order (at most `limit`)."""
+        return await self._repository.names(limit)
+
     async def product(self, slug: str) -> ProductDetailResponse:
         row = await self._repository.active_by_slug(slug)
         if row is None:
@@ -78,6 +82,9 @@ class CatalogService:
             specifications=specs,
             images=[presenters.image(i) for i in images],
             reviews=[presenters.review(r) for r in await self._repository.reviews(product.id)],
+            data_source=presenters.data_source(product),
+            mpn=product.mpn,
+            gtin=product.gtin,
         )
 
     async def compare(self, slugs: Sequence[str]) -> ProductComparison:

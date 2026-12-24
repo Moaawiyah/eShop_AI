@@ -1,7 +1,7 @@
 """The assistant graph (LangGraph core `StateGraph` only: no chat models, no checkpointer).
 
     guard -> (refuse | parse_intent -> route -> {search -> rank -> explain | compare |
-              explain_spec | refuse}) -> no_match? -> validate_grounding -> compose
+              explain_spec | describe | refuse}) -> no_match? -> validate_grounding -> compose
 
 Bounded: the step count is capped by `recursion_limit`, the tool calls by the registry's
 `TurnCounter`, every provider call by its timeout and token budget. The model never chooses a
@@ -17,7 +17,14 @@ from typing import Any, cast
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from app.modules.ai import nodes_compare, nodes_ground, nodes_intent, nodes_search, nodes_text
+from app.modules.ai import (
+    nodes_compare,
+    nodes_ground,
+    nodes_intent,
+    nodes_named,
+    nodes_search,
+    nodes_text,
+)
 from app.modules.ai.intent import IntentKind
 from app.modules.ai.progress import NODE_STAGES
 from app.modules.ai.turn import TurnDeps, TurnState
@@ -27,6 +34,8 @@ Node = Callable[[TurnState, TurnDeps], Awaitable[TurnState]]
 NODES: dict[str, Node] = {
     "guard": nodes_intent.guard,
     "parse_intent": nodes_intent.parse_intent,
+    "route": nodes_named.identify,
+    "describe": nodes_named.describe,
     "search": nodes_search.search,
     "rank": nodes_search.rank_candidates,
     "explain": nodes_text.explain,
@@ -58,16 +67,14 @@ def bind(node: Node, deps: TurnDeps, name: str = "") -> Callable[[TurnState], Aw
     return run
 
 
-async def route_node(_: TurnState) -> TurnState:
-    return {}
-
-
 def after_guard(state: TurnState) -> str:
     return "refuse" if state.get("refusal") else "parse_intent"
 
 
 def after_parse(state: TurnState) -> str:
-    return "refuse" if state.get("refusal") else ROUTES[state["kind"]]  # type: ignore[index]
+    if state.get("refusal"):
+        return "refuse"
+    return "describe" if state.get("named") else ROUTES[state["kind"]]  # type: ignore[index]
 
 
 def after_rank(state: TurnState) -> str:
@@ -75,6 +82,8 @@ def after_rank(state: TurnState) -> str:
 
 
 def after_compare(state: TurnState) -> str:
+    if state.get("named"):  # one of the compared products exists
+        return "describe"
     return "validate_grounding" if state.get("comparison") is not None else "no_match"
 
 
@@ -82,15 +91,17 @@ def build_graph(deps: TurnDeps) -> CompiledStateGraph[TurnState, Any, TurnState,
     graph = StateGraph(TurnState)
     for name, node in NODES.items():
         graph.add_node(name, bind(node, deps, name))  # type: ignore[call-overload]
-    graph.add_node("route", route_node)  # type: ignore[call-overload]
     graph.add_edge(START, "guard")
     graph.add_conditional_edges("guard", after_guard, ["refuse", "parse_intent"])
     graph.add_edge("parse_intent", "route")
-    graph.add_conditional_edges("route", after_parse, list(ROUTES.values()))
+    graph.add_conditional_edges("route", after_parse, ["describe", *ROUTES.values()])
     graph.add_edge("search", "rank")
     graph.add_conditional_edges("rank", after_rank, ["explain", "no_match"])
     graph.add_edge("explain", "validate_grounding")
-    graph.add_conditional_edges("compare", after_compare, ["validate_grounding", "no_match"])
+    graph.add_edge("describe", "validate_grounding")
+    graph.add_conditional_edges(
+        "compare", after_compare, ["validate_grounding", "no_match", "describe"]
+    )
     graph.add_edge("explain_spec", "validate_grounding")
     graph.add_edge("refuse", "validate_grounding")
     graph.add_edge("no_match", "validate_grounding")

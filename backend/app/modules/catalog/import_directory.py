@@ -49,6 +49,7 @@ class ImportCategory:
     id: int
     slug: str
     schema: tuple[AttributeRow, ...]
+    path: tuple[str, ...] = ()  # category slugs, department first
 
     def check_specifications(
         self, values: Mapping[str, object], *, require_required: bool
@@ -75,7 +76,12 @@ class ImportDirectory:
         )
         own = [attribute_row(a) for a in await repository.attributes([c.id for c in everything])]
         found = {
-            c.slug: ImportCategory(c.id, c.slug, tuple(effective_attributes(tree, c.id, own)))
+            c.slug: ImportCategory(
+                c.id,
+                c.slug,
+                tuple(effective_attributes(tree, c.id, own)),
+                tuple(step.slug for step in tree.path(c.id)),
+            )
             for c in rows
         }
         names: dict[str, str] = {}

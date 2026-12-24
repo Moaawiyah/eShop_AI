@@ -2,7 +2,7 @@
 # One-command local launch of the eShop_AI stack (SHOP-076). Local only: it needs Docker and
 # no cloud credentials, and it never deploys anything.
 #
-#   scripts/up.sh [MODE] [OPTIONS]      MODE: local (default) | dev | test | e2e | perf | down
+#   scripts/up.sh [MODE] [OPTIONS]      MODE: local (default) | dev | test | e2e | perf | realworld | down
 #
 # What `local` does: creates the git-ignored env file with throwaway random secrets if (and only
 # if) it does not exist, builds the images, starts the stack (the one-shot `migrate` service
@@ -26,14 +26,15 @@ Modes
   test    disposable PostgreSQL and Redis (data in tmpfs) for integration tests; no applications
   e2e     full stack with the end-to-end override used by CI (tests/e2e/compose.e2e.yaml)
   perf    full stack with the PE-1 container limits, an isolated project, volume and database
-  down    stop a stack (keeps data): `down` = local, or `down test|e2e|perf|dev`; --purge deletes its volumes
+  realworld  full stack with the real-product catalog profile, an isolated project, volumes and database
+  down    stop a stack (keeps data): `down` = local, or `down test|e2e|perf|dev|realworld`; --purge deletes its volumes
 
 Options
   --seed          load the demo catalog after the stack is healthy (idempotent)
   --no-mail       do not start Mailpit (local, dev, perf: notifications stay off)
   --no-build      reuse existing images instead of building
-  --env-file F    env file to use or create (default: .env, .env.<mode> for test, e2e, perf)
-  --project NAME  Compose project name (default: eshop, eshop-test, eshop-e2e, eshop-perf)
+  --env-file F    env file to use or create (default: .env, .env.<mode> for test, e2e, perf, realworld)
+  --project NAME  Compose project name (default: eshop, eshop-test, eshop-e2e, eshop-perf, eshop-realworld)
   --force-project allow --purge on a project name that is not eshop or eshop-<word>
   --init-env-only create the env file if it is missing, then stop
   --purge         with `down`: also delete the named volumes (asks for confirmation)
@@ -84,6 +85,8 @@ case "$SELECTED" in
        COMPOSE_FILES+=(-f tests/e2e/compose.e2e.yaml) ;;
   perf) DEFAULT_ENV=.env.perf DEFAULT_PROJECT=eshop-perf
         COMPOSE_FILES+=(-f deployment/compose/compose.perf.yaml) ;;
+  realworld) DEFAULT_ENV=.env.realworld DEFAULT_PROJECT=eshop-realworld
+             COMPOSE_FILES+=(-f deployment/compose/compose.realworld.yaml) ;;
   *) usage >&2; die "unknown mode: $SELECTED" ;;
 esac
 [[ "$MODE" = test || "$MODE" = perf ]] && MAIL=0  # no mail catcher in these modes
@@ -230,9 +233,11 @@ say "Starting the $MODE stack as Compose project '$PROJECT' and waiting for heal
 dc up -d --wait --wait-timeout 300 ${SERVICES[@]+"${SERVICES[@]}"}
 
 if [[ "$SEED" = 1 ]]; then
-  [[ ${#SERVICES[@]} -eq 0 ]] || die "--seed needs an application stack (modes local, e2e, perf)"
-  say "Seeding the demo catalog (idempotent)"
-  dc run --rm --no-deps backend python -m app.seed demo >/dev/null
+  [[ ${#SERVICES[@]} -eq 0 ]] || die "--seed needs an application stack (modes local, e2e, perf, realworld)"
+  DATASET=demo
+  [[ "$MODE" = realworld ]] && DATASET=realworld  # taxonomy only: products come from the verified import
+  say "Seeding the $DATASET catalog (idempotent)"
+  dc run --rm --no-deps backend python -m app.seed "$DATASET" >/dev/null
 fi
 
 say "Status"
@@ -247,5 +252,6 @@ case "$MODE" in
     echo "Storefront:  http://127.0.0.1:${FRONT}   (status page: /status)"
     echo "Backend API: http://127.0.0.1:$(env_value BACKEND_PORT 8000)/api/v1/docs"
     [[ "$MAIL" = 1 && "$MODE" != perf ]] && echo "Mailpit:     http://127.0.0.1:$(env_value MAIL_UI_PORT 8025)"
+    [[ "$MODE" = realworld ]] && echo "Products:    import the verified manifest (docs/DEVELOPMENT.md section 7.4)"
     echo "Stop:        scripts/up.sh down $MODE_HINT" ;;
 esac

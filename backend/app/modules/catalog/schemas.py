@@ -3,7 +3,7 @@ a category, never a stock count (FR-CAT-010, AC-029)."""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
@@ -59,10 +59,15 @@ class Image(Model):
     alt_text: str
     license: str
     attribution: str
+    source_page_url: str | None = Field(
+        default=None, description="Page that states the author and licence, for a photograph."
+    )
 
 
 class RatingSummary(Model):
-    average: float | None = Field(description="Mean of the demo reviews, 1 to 5.")
+    average: float | None = Field(
+        description="Mean of the demo reviews, 1 to 5; null in the `realworld` profile."
+    )
     count: int
 
 
@@ -116,7 +121,9 @@ class Facets(Model):
     categories: list[FacetValue] = Field(description="Subcategories of the current category.")
     brands: list[FacetValue]
     availability: list[FacetValue]
-    rating: list[FacetValue] = Field(description="`rating_min` thresholds.")
+    rating: list[FacetValue] = Field(
+        description="`rating_min` thresholds; empty in the `realworld` profile (no ratings)."
+    )
     price: PriceRange
     attributes: list[AttributeFacet] = Field(description="Only when a category is selected.")
 
@@ -133,6 +140,9 @@ class Specification(Model):
     value: StrictBool | float | str
     unit: str | None
     display: str = Field(description="Formatted value with unit, e.g. `16 GB`.")
+    source_url: str | None = Field(
+        default=None, description="Page the value was verified against (`realworld` profile)."
+    )
 
 
 class Review(Model):
@@ -144,6 +154,14 @@ class Review(Model):
     is_demo: bool = Field(description="Synthetic demo review (FR-REV-002).")
 
 
+class DataSource(Model):
+    """Where a real product was verified (FR-PDP-003, FR-IMP-026)."""
+
+    name: str
+    url: str
+    verified_on: date
+
+
 class ProductDetailResponse(ProductSummary):
     sku: str
     description: str
@@ -151,3 +169,8 @@ class ProductDetailResponse(ProductSummary):
     specifications: list[Specification]
     images: list[Image]
     reviews: list[Review] = Field(description="Most recent reviews first, at most 20.")
+    data_source: DataSource | None = Field(
+        default=None, description="Set for verified real products; null for synthetic ones."
+    )
+    mpn: str | None = Field(default=None, description="Manufacturer part or model number.")
+    gtin: str | None = Field(default=None, description="GTIN, EAN or UPC, when verified.")

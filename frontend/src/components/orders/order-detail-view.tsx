@@ -1,6 +1,8 @@
 import Link from "next/link";
 
+import { SimulatedNote } from "@/components/catalog/simulated-note";
 import { SimulatedPaymentNotice } from "@/components/payment/simulated-payment-notice";
+import { SIMULATED_ORDER } from "@/lib/catalog/profile-text";
 import type { OrderDetail } from "@/lib/api/models";
 import { formatDateTime } from "@/lib/commerce/order-status";
 
@@ -32,6 +34,7 @@ export function OrderDetailView({ order }: { order: OrderDetail }) {
         Placed {formatDateTime(order.created_at)}
       </p>
       <SimulatedPaymentNotice className="mt-5" />
+      <SimulatedNote text={SIMULATED_ORDER} className="mt-2" />
       <div className="mt-5">
         <CancelOrder
           orderNumber={order.order_number}

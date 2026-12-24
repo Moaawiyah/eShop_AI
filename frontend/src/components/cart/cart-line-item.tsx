@@ -2,6 +2,7 @@ import { Trash2Icon } from "lucide-react";
 import Link from "next/link";
 
 import { AvailabilityBadge } from "@/components/catalog/availability-badge";
+import { SimulatedNote } from "@/components/catalog/simulated-note";
 import { ProductImage } from "@/components/catalog/product-image";
 import { Button } from "@/components/ui/button";
 import type { CartLine } from "@/lib/api/models";
@@ -27,7 +28,7 @@ export function CartLineItem({
   return (
     <li className="flex gap-4 py-5">
       <div className="relative size-20 shrink-0 overflow-hidden rounded-xl bg-muted sm:size-24">
-        <ProductImage image={product.image} sizes="96px" />
+        <ProductImage image={product.image} sizes="96px" compact />
       </div>
       <div className="min-w-0 flex-1">
         <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
@@ -42,6 +43,7 @@ export function CartLineItem({
         <p className="mt-1 text-sm text-muted-foreground tabular-nums">
           {formatUsd(product.unit_price_cents)} each
         </p>
+        <SimulatedNote />
         <div className="mt-1">
           <AvailabilityBadge availability={product.availability} />
         </div>

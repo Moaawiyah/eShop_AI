@@ -616,6 +616,55 @@ Notes:
 - Manual equivalent of `local`: copy `.env.example` to `.env`, set the four passwords, then
   `COMPOSE_PROFILES=mail docker compose up --build -d --wait` and `docker compose run --rm backend python -m app.seed demo`.
 
+### 7.4 Real-world catalog profile (SHOP-128, ADR-0029)
+
+`scripts/up.sh realworld --seed` starts a second, isolated stack for the real-product catalog: its own Compose
+project (`eshop-realworld`), volumes, database (`eshop_realworld`), Redis database (1) and media folder. The
+profile and the stores must match or nothing starts. To run it next to another stack, set the `*_PORT`,
+`FRONTEND_PROXY_SUBNET` and `FRONTEND_PROXY_IP` variables when `.env.realworld` is first created.
+
+The products are third-party material and are **not in the repository**: a fresh clone starts with the
+departments only. They live in the git-ignored `.local-data/realworld/manifest/` and go through the ordinary
+import pipeline:
+
+```bash
+C="docker compose -p eshop-realworld -f compose.yaml -f deployment/compose/compose.realworld.yaml --env-file .env.realworld"
+export ESHOP_ENV_FILE=.env.realworld IMAGE_TAG=local
+# 1. an administrator for the audit trail (asks for a password)
+$C run --rm --no-deps backend python -m app.manage create-admin --email you@example.test --display-name Operator
+# 2. dry run and import; the worker imports the products and downloads the reviewed photographs
+$C run --rm --no-deps -v "$PWD/.local-data/realworld/manifest:/manifest:ro" backend \
+  python -m app.realworld import --manifest /manifest --email you@example.test
+# 3. simulated stock for new products, then the audit (exit code 1 when a rule is broken)
+$C run --rm --no-deps backend python -m app.realworld stock
+$C run --rm --no-deps backend python -m app.realworld audit
+```
+
+The commands can be repeated: an unchanged manifest changes nothing, a corrected one updates or withdraws facts
+and photographs. Photograph downloads are paced; when some fail or are deferred too long (the audit then counts fewer
+photographs), run the import again: it downloads only the missing ones. `python -m app.realworld check --manifest DIR` validates a manifest without a database. A
+withdrawn or replaced photograph is deleted from the media folder too. An older import cannot be retried after a newer
+one has started: import the current manifest again. The import never archives a product that
+left the manifest: archive it in the back office.
+
+**Order and prices.** The home page and listings show the last imported product first, so put the products to
+feature at the end of the manifest. The simulated price depends on the category and on `price_tier` (1 to 5); without
+one, the tier follows a verified fact such as the release year or the screen size.
+
+**Two stacks at once.** Browsers share cookies between ports of one host. To stay signed in to both, open one stack as
+`localhost` and the other as `127.0.0.1`.
+
+**Maintaining the manifest.** `python -m app.realworld collect --source energy_star|wikidata --out DIR` reads an approved
+open-data source, and `python -m app.realworld photographs --manifest DIR --decisions FILE` attaches reviewed
+Commons photographs. Both need `CATALOG_PROFILE=realworld`, `FEATURE_EXTERNAL_PRODUCT_SOURCES=true`, the source in
+`INTEGRATION_ENABLED_PROVIDERS`, its hosts in `INTEGRATION_ALLOWED_HOSTS` and a `GATEKEEPER_PROVIDERS` policy; see
+[energy-star](integrations/energy-star.md), [wikidata](integrations/wikidata.md),
+[wikimedia-commons](integrations/wikimedia-commons.md) and
+[manufacturer-documentation](integrations/manufacturer-documentation.md). CI never calls them.
+
+In this profile the back office cannot change facts (name, brand, category, description, specifications, images):
+they come only from a verified import. Simulated prices, stock and status stay editable.
+
 ### 7.1 Planned Local Ports (Approved in SHOP-006)
 
 | Service | Port | Milestone |
@@ -800,6 +849,9 @@ row 0 is the file itself. Samples: `backend/tests/fixtures/product_data/products
 | `mpn` | no | manufacturer part number, up to 100 characters |
 | `status` | no | `draft` (default) or `active`; applies to new products. `active` needs an image and all required specifications |
 | `image_url`, `image_license`, `image_attribution`, `image_alt` | no | an `/demo/...` asset path or an https URL whose host is in `CATALOG_IMAGE_HOSTS`; licence and attribution are required with a URL; never fetched |
+| `source_name`, `source_url`, `verified_on` | `realworld` profile | where the product was verified: name, https page, date (`YYYY-MM-DD`); given together; recorded and shown, never fetched |
+| `spec_source.<key>` | `realworld` profile | https page behind `spec.<key>` |
+| `image_source_url` | `realworld` profile, with `image_url` | https page that states the photograph's author and licence |
 | `spec.<key>` | per category | one column per specification attribute of the category, e.g. `spec.ram_gb`; types come from the attribute schema (numbers, `true/false/yes/no/1/0`, text) |
 
 Unknown columns are ignored (listed in the dry run). Optional columns that are absent or empty never

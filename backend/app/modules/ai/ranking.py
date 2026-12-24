@@ -21,8 +21,10 @@ MAX_RECOMMENDED = 4
 class RankPrefs:
     budget_cents: int | None = None
     brands: frozenset[str] = frozenset()
+    exclude_brands: frozenset[str] = frozenset()
     exclude_slugs: frozenset[str] = field(default_factory=frozenset)
     prefer_low_price: bool = False
+    keep_order: bool = False  # the cards are in search order: keep it (after availability)
 
 
 def eligible(cards: Iterable[ProductCard], prefs: RankPrefs) -> list[ProductCard]:
@@ -36,6 +38,8 @@ def eligible(cards: Iterable[ProductCard], prefs: RankPrefs) -> list[ProductCard
         if card.availability == "out_of_stock":
             continue
         if prefs.budget_cents is not None and card.price_cents > prefs.budget_cents:
+            continue
+        if _brand_slug(card) in prefs.exclude_brands:
             continue
         if prefs.brands and _brand_slug(card) not in prefs.brands:
             continue
@@ -66,4 +70,7 @@ def rank(
     cards: Sequence[ProductCard], prefs: RankPrefs, limit: int = MAX_RECOMMENDED
 ) -> list[ProductCard]:
     """The best `limit` eligible products in a stable order."""
+    if prefs.keep_order:
+        kept = eligible(cards, prefs)
+        return sorted(kept, key=lambda c: AVAILABILITY_RANK[c.availability])[:limit]
     return sorted(eligible(cards, prefs), key=_key(prefs))[:limit]

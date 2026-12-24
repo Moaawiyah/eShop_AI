@@ -7,6 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Path, Query
 
 from app.database.session import SessionDep
+from app.modules.catalog.dependencies import ProfileDep
 from app.modules.catalog.listing import ProductListing
 from app.modules.catalog.params import ProductListParams, SearchParams
 from app.modules.catalog.schemas import (
@@ -65,9 +66,12 @@ async def get_category(slug: SlugPath, session: SessionDep) -> CategoryDetailRes
     responses=NOT_FOUND,
 )
 async def list_products(
-    params: Annotated[ProductListParams, Query()], session: SessionDep, _: SearchRateLimit
+    params: Annotated[ProductListParams, Query()],
+    session: SessionDep,
+    profile: ProfileDep,
+    _: SearchRateLimit,
 ) -> ProductListResponse:
-    return await ProductListing(session).run(params)
+    return await ProductListing(session, profile=profile).run(params)
 
 
 @router.get(
@@ -79,9 +83,12 @@ async def list_products(
     responses=NOT_FOUND,
 )
 async def search_products(
-    params: Annotated[SearchParams, Query()], session: SessionDep, _: SearchRateLimit
+    params: Annotated[SearchParams, Query()],
+    session: SessionDep,
+    profile: ProfileDep,
+    _: SearchRateLimit,
 ) -> ProductListResponse:
-    return await ProductListing(session).run(params)
+    return await ProductListing(session, profile=profile).run(params)
 
 
 @router.get(

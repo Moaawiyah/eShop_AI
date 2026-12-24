@@ -15,6 +15,7 @@ from app.modules.catalog.import_models import (
     ProductUpsert,
     SimilarityPolicy,
 )
+from app.modules.catalog.profile import SYNTHETIC_PROFILE, CatalogProfile
 from app.modules.imports.analysis import analyze, issue_of
 from app.modules.imports.issues import IssueKind, RowIssue
 from app.modules.imports.validation import RowValidator
@@ -53,9 +54,12 @@ async def dry_run(
     parsed: ParsedFile,
     image_hosts: Collection[str],
     fuzzy_threshold: float,
+    profile: CatalogProfile = SYNTHETIC_PROFILE,
 ) -> DryRunResult:
-    writer = CatalogImportWriter(session, source, SimilarityPolicy(fuzzy_threshold))
-    analysis = analyze(parsed, RowValidator(source, await writer.directory(), image_hosts))
+    writer = CatalogImportWriter(
+        session, source, SimilarityPolicy(fuzzy_threshold), authoritative=profile.sources_required
+    )
+    analysis = analyze(parsed, RowValidator(source, await writer.directory(), image_hosts, profile))
     issues = list(analysis.issues)
     actions: list[ImportAction] = []
     names = {u.row_number: u.name for u in analysis.upserts}

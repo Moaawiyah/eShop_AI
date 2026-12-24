@@ -1,5 +1,14 @@
 import Link from "next/link";
 
+import {
+  RealworldOnly,
+  SyntheticOnly,
+} from "@/components/catalog/profile-context";
+import {
+  NO_AFFILIATION_NOTICE,
+  REALWORLD_NOTICE,
+} from "@/lib/catalog/profile-text";
+
 const LINKS = [
   { label: "Compare products", href: "/compare" },
   { label: "System status", href: "/status" },
@@ -15,7 +24,14 @@ export function SiteFooter() {
             Portfolio demo — all payments are simulated; no real orders are
             placed.
           </p>
-          <p>Educational, non-commercial project. All data is synthetic.</p>
+          <SyntheticOnly>
+            <p>Educational, non-commercial project. All data is synthetic.</p>
+          </SyntheticOnly>
+          <RealworldOnly>
+            <p>{REALWORLD_NOTICE}</p>
+            <p>{NO_AFFILIATION_NOTICE}</p>
+            <p>Educational, non-commercial project.</p>
+          </RealworldOnly>
         </div>
         <nav aria-label="Footer">
           <ul>

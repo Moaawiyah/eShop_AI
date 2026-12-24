@@ -13,6 +13,8 @@ import {
   type RawParams,
 } from "@/lib/catalog/listing-state";
 import { loadAssistantFlag } from "@/lib/assistant/flag";
+import { getCatalogProfile } from "@/lib/config/server";
+import { forProfile } from "@/lib/catalog/profile";
 import { loadListing } from "@/lib/catalog/load";
 import { fetchListing, loadTopLevelMap } from "@/lib/catalog/server";
 
@@ -21,12 +23,18 @@ type PageProps = { searchParams: Promise<RawParams> };
 export async function generateMetadata({
   searchParams,
 }: PageProps): Promise<Metadata> {
-  const { q } = parseListingState(await searchParams);
+  const { q } = forProfile(
+    parseListingState(await searchParams),
+    getCatalogProfile(),
+  );
   return { title: q === "" ? "Search" : `Search: ${q}` };
 }
 
 export default async function SearchPage({ searchParams }: PageProps) {
-  const state = parseListingState(await searchParams);
+  const state = forProfile(
+    parseListingState(await searchParams),
+    getCatalogProfile(),
+  );
   const route = { type: "search" } as const;
   if (state.q === "") {
     return (

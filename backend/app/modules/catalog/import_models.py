@@ -7,7 +7,8 @@ The imports module builds `ProductUpsert` values from validated file rows and re
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 from enum import StrEnum
 
 from app.modules.catalog.domain import SpecValue
@@ -33,6 +34,16 @@ class ImportImage:
     license: str
     attribution: str
     alt_text: str
+    source_page_url: str | None = None  # the page stating author and licence (SHOP-128)
+
+
+@dataclass(frozen=True, slots=True)
+class ProductSource:
+    """Where a real product was verified (FR-IMP-026); absent for synthetic files."""
+
+    name: str
+    url: str
+    verified_on: date
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +62,8 @@ class ProductUpsert:
     status: str  # "draft" or "active"; applies to new products only
     specifications: Mapping[str, SpecValue]
     image: ImportImage | None
+    provenance: ProductSource | None = None
+    specification_sources: Mapping[str, str] = field(default_factory=dict)  # key -> page URL
 
 
 @dataclass(frozen=True, slots=True)

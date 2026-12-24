@@ -5,7 +5,7 @@ non-commercial portfolio project to demonstrate software engineering, DevOps, in
 observability, AWS and agentic AI. It runs **locally** in Docker with one command.
 
 > **Disclaimer.** Educational project, not a shop. **Payments are simulated** (no card data is ever collected),
-> **all data is synthetic**, the **AI assistant runs on a deterministic mock provider** (the real-provider
+> **customers, orders and prices are synthetic or simulated** (see the two catalog profiles below), the **AI assistant runs on a deterministic mock provider** (the real-provider
 > adapter is disabled and gated; no paid API is used), and the project is **local only**: it is not deployed
 > to AWS or any cloud and is not production-ready for real commerce.
 
@@ -18,10 +18,26 @@ observability, AWS and agentic AI. It runs **locally** in Docker with one comman
 > SHOP-072, SHOP-074 (needs paid API approval) and SHOP-125. **Planned, not built:** Kubernetes, Helm, Argo CD,
 > the observability stack, AWS staging and the DevOps AI assistant (M8 and later).
 
+## Two catalog profiles
+
+| | `synthetic` (default) | `realworld` (SHOP-128) |
+|---|---|---|
+| Products | Fictional brands and models, deterministic | Real products; every value links its source |
+| Used by | CI, tests, benchmarks, development, this repository's images | Portfolio showcase on the owner's machine |
+| Prices, stock, orders, payment, delivery | Simulated | **Simulated and labelled as such; nothing is sold** |
+| Reviews and ratings | Synthetic, labelled | None: no opinion about a real product is invented |
+| Photographs | Generated placeholders | Wikimedia Commons with author and licence, else a "No verified photo" placeholder |
+
+The profiles never share a database, Redis database, media folder or container. The real catalog itself is third-party
+material and is **not in this repository or its images**: a fresh clone gets the code, not the products
+([ADR-0029](docs/adr/0029-realworld-catalog-profile.md), [sources](docs/integrations/realworld-sources.md)).
+Brand and product names belong to their owners and only identify the products; the project is not affiliated with
+or endorsed by any of them.
+
 ## Screenshots
 
 Taken from a local stack started with `scripts/up.sh --seed` (synthetic accounts, mock assistant). The storefront
-pictures show the design on `main` (SHOP-127), which is newer than `v0.2.1`. Full set in
+pictures show the design on `main` (SHOP-127), which is newer than `v0.2.1`, with the `synthetic` catalog. Full set in
 [docs/screenshots/](docs/screenshots/).
 
 | Storefront | Listing with facets | Product |

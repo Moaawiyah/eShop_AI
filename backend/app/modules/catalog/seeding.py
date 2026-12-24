@@ -7,6 +7,7 @@ through the public inventory service.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,7 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.catalog.demo_data import brand_slug, load_demo_dataset
-from app.modules.catalog.demo_models import AttributeDef, DemoDataset, ProductDef
+from app.modules.catalog.demo_models import AttributeDef, DemoDataset, FlatCategory, ProductDef
 from app.modules.catalog.domain import ProductStatus, build_search_text, format_spec_value
 from app.modules.catalog.models import (
     Brand,
@@ -49,42 +50,31 @@ class SeedSummary:
     reviews: int
 
 
-class CatalogSeeder:
-    def __init__(self, session: AsyncSession, dataset: DemoDataset | None = None) -> None:
+async def upsert(session: AsyncSession, model: Any, values: dict[str, Any], keys: list[Any]) -> int:
+    statement = insert(model).values(**values)
+    update_set = {k: v for k, v in values.items() if k not in {c.key for c in keys}}
+    statement = statement.on_conflict_do_update(index_elements=keys, set_=update_set)
+    return int((await session.execute(statement.returning(model.id))).scalar_one())
+
+
+class TaxonomySeeder:
+    """Upserts categories and attribute schemas by natural key; shared by both profiles."""
+
+    def __init__(self, session: AsyncSession, categories: Sequence[FlatCategory]) -> None:
         self._session = session
-        self._dataset = dataset or load_demo_dataset()
-        self._categories_by_slug = {c.slug: c for c in self._dataset.categories}
+        self._flat = categories
 
-    async def seed(self) -> SeedSummary:
-        """Seed everything atomically; the session must not have a transaction open."""
-        async with self._session.begin():
-            category_ids = await self._categories()
-            attribute_ids = await self._attributes(category_ids)
-            brand_ids = await self._brands()
-            for product in self._dataset.products:
-                await self._product(product, category_ids, brand_ids, attribute_ids)
-            await self._archive_removed()
-        products = self._dataset.products
-        return SeedSummary(
-            categories=len(self._dataset.categories),
-            attributes=sum(len(c.attributes) for c in self._dataset.categories),
-            brands=len(brand_ids),
-            products=len(products),
-            active_products=sum(p.status is ProductStatus.ACTIVE for p in products),
-            reviews=sum(len(p.reviews) for p in products),
-        )
-
-    async def _upsert(self, model: Any, values: dict[str, Any], keys: list[Any]) -> int:
-        statement = insert(model).values(**values)
-        update_set = {k: v for k, v in values.items() if k not in {c.key for c in keys}}
-        statement = statement.on_conflict_do_update(index_elements=keys, set_=update_set)
-        return int((await self._session.execute(statement.returning(model.id))).scalar_one())
+    async def seed(self) -> tuple[dict[str, int], dict[tuple[str, str], int]]:
+        """Category and attribute IDs. The caller owns the transaction."""
+        category_ids = await self._categories()
+        return category_ids, await self._attributes(category_ids)
 
     async def _categories(self) -> dict[str, int]:
         ids: dict[str, int] = {}
-        for category in self._dataset.categories:
+        for category in self._flat:
             parent = category.parent_slug
-            ids[category.slug] = await self._upsert(
+            ids[category.slug] = await upsert(
+                self._session,
                 Category,
                 {
                     "slug": category.slug,
@@ -100,9 +90,10 @@ class CatalogSeeder:
 
     async def _attributes(self, category_ids: dict[str, int]) -> dict[tuple[str, str], int]:
         ids: dict[tuple[str, str], int] = {}
-        for category in self._dataset.categories:
+        for category in self._flat:
             for order, attribute in enumerate(category.attributes):
-                ids[(category.slug, attribute.key)] = await self._upsert(
+                ids[(category.slug, attribute.key)] = await upsert(
+                    self._session,
                     CategoryAttribute,
                     {
                         "category_id": category_ids[category.slug],
@@ -118,13 +109,39 @@ class CatalogSeeder:
                 )
         return ids
 
+
+class CatalogSeeder:
+    def __init__(self, session: AsyncSession, dataset: DemoDataset | None = None) -> None:
+        self._session = session
+        self._dataset = dataset or load_demo_dataset()
+        self._categories_by_slug = {c.slug: c for c in self._dataset.categories}
+
+    async def seed(self) -> SeedSummary:
+        """Seed everything atomically; the session must not have a transaction open."""
+        async with self._session.begin():
+            taxonomy = TaxonomySeeder(self._session, self._dataset.categories)
+            category_ids, attribute_ids = await taxonomy.seed()
+            brand_ids = await self._brands()
+            for product in self._dataset.products:
+                await self._product(product, category_ids, brand_ids, attribute_ids)
+            await self._archive_removed()
+        products = self._dataset.products
+        return SeedSummary(
+            categories=len(self._dataset.categories),
+            attributes=sum(len(c.attributes) for c in self._dataset.categories),
+            brands=len(brand_ids),
+            products=len(products),
+            active_products=sum(p.status is ProductStatus.ACTIVE for p in products),
+            reviews=sum(len(p.reviews) for p in products),
+        )
+
     async def _brands(self) -> dict[str, int]:
         ids: dict[str, int] = {}
         for product in self._dataset.products:
             slug = brand_slug(product.brand)
             if slug not in ids:
                 values = {"slug": slug, "name": product.brand}
-                ids[slug] = await self._upsert(Brand, values, [Brand.slug])
+                ids[slug] = await upsert(self._session, Brand, values, [Brand.slug])
         return ids
 
     def _search_text(self, product: ProductDef, schema: tuple[AttributeDef, ...]) -> str:
@@ -147,7 +164,9 @@ class CatalogSeeder:
             .where(Product.source == DEMO_SOURCE, Product.external_id == product.external_id)
             .with_for_update()
         )
-        product_id = await self._upsert(Product, values, [Product.source, Product.external_id])
+        product_id = await upsert(
+            self._session, Product, values, [Product.source, Product.external_id]
+        )
         if old_price is not None:
             record_price_change(
                 session, product_id, old_price, product.price_cents, source=DEMO_SOURCE
@@ -178,7 +197,8 @@ class CatalogSeeder:
                 },
             )
         )
-        await self._upsert(
+        await upsert(
+            self._session,
             ProductImage,
             image_values(product_id, product),
             [ProductImage.product_id, ProductImage.position],

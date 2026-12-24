@@ -949,6 +949,24 @@
             }
           },
           {
+            "name": "has_photo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only products with (true) or without (false) an image.",
+              "title": "Has Photo"
+            },
+            "description": "Only products with (true) or without (false) an image."
+          },
+          {
             "name": "rating_min",
             "in": "query",
             "required": false,
@@ -1145,6 +1163,24 @@
               "maxItems": 3,
               "title": "Availability"
             }
+          },
+          {
+            "name": "has_photo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only products with (true) or without (false) an image.",
+              "title": "Has Photo"
+            },
+            "description": "Only products with (true) or without (false) an image."
           },
           {
             "name": "rating_min",
@@ -4465,6 +4501,9 @@
           "403": {
             "description": "Missing permission, or CSRF validation failed (problem details)."
           },
+          "409": {
+            "description": "Not possible in this state or catalog profile (problem details)."
+          },
           "413": {
             "description": "The file exceeds the upload limit (problem details)."
           },
@@ -4532,7 +4571,7 @@
             "description": "Unknown import or upload (problem details)."
           },
           "409": {
-            "description": "The import cannot be retried in its state (problem details)."
+            "description": "Not possible in this state or catalog profile (problem details)."
           },
           "422": {
             "description": "Invalid request or unreadable file (problem details)."
@@ -4839,7 +4878,7 @@
             "description": "Unknown import or upload (problem details)."
           },
           "409": {
-            "description": "The import cannot be retried in its state (problem details)."
+            "description": "Not possible in this state or catalog profile (problem details)."
           },
           "422": {
             "description": "Invalid request or unreadable file (problem details)."
@@ -8746,6 +8785,32 @@
         ],
         "title": "DashboardResponse"
       },
+      "DataSource": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "verified_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Verified On"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "url",
+          "verified_on"
+        ],
+        "title": "DataSource",
+        "description": "Where a real product was verified (FR-PDP-003, FR-IMP-026)."
+      },
       "DayRevenue": {
         "properties": {
           "date": {
@@ -9210,7 +9275,7 @@
             },
             "type": "array",
             "title": "Rating",
-            "description": "`rating_min` thresholds."
+            "description": "`rating_min` thresholds; empty in the `realworld` profile (no ratings)."
           },
           "price": {
             "$ref": "#/components/schemas/PriceRange"
@@ -9267,6 +9332,18 @@
           "attribution": {
             "type": "string",
             "title": "Attribution"
+          },
+          "source_page_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Page Url",
+            "description": "Page that states the author and licence, for a photograph."
           }
         },
         "additionalProperties": false,
@@ -11929,6 +12006,41 @@
             "type": "array",
             "title": "Reviews",
             "description": "Most recent reviews first, at most 20."
+          },
+          "data_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for verified real products; null for synthetic ones."
+          },
+          "mpn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mpn",
+            "description": "Manufacturer part or model number."
+          },
+          "gtin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gtin",
+            "description": "GTIN, EAN or UPC, when verified."
           }
         },
         "additionalProperties": false,
@@ -12393,7 +12505,7 @@
               }
             ],
             "title": "Average",
-            "description": "Mean of the demo reviews, 1 to 5."
+            "description": "Mean of the demo reviews, 1 to 5; null in the `realworld` profile."
           },
           "count": {
             "type": "integer",
@@ -12844,6 +12956,18 @@
             "type": "string",
             "title": "Display",
             "description": "Formatted value with unit, e.g. `16 GB`."
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url",
+            "description": "Page the value was verified against (`realworld` profile)."
           }
         },
         "additionalProperties": false,

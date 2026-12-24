@@ -13,6 +13,8 @@ from app.modules.ai.turn import TurnDeps, TurnState
 async def explain(state: TurnState, deps: TurnDeps) -> TurnState:
     """Ask the model for a summary and per-product reasons (data only: the shown products).
     If the provider is unavailable, the cards are still shown with a template (grounded)."""
+    if state.get("restated") or deps.verified:  # genuine products: say what was applied
+        return {"explanation": None, "model_text": False}
     shown = state["shown"]
     system = prompts.EXPLAIN_SYSTEM.format(canary=deps.canary)
     message = LlmMessage(role="user", content=prompts.product_data(state["text"], shown))

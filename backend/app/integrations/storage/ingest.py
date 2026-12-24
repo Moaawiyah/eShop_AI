@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from app.integrations.errors import InvalidResponse
 from app.integrations.http.client import HttpClient
-from app.integrations.storage.images import PROVIDER, reencode, sniff_format
+from app.integrations.storage.images import PROVIDER, OutputFormat, reencode, sniff_format
 from app.integrations.storage.keys import make_object_key
 from app.integrations.storage.port import ObjectStorage, StoredObject
 
@@ -39,6 +39,7 @@ class ImageIngestor:
         max_pixels: int,
         max_dimension: int,
         namespace: str = "products",
+        output_format: OutputFormat = "source",
     ) -> None:
         self._http = http
         self._storage = storage
@@ -46,6 +47,7 @@ class ImageIngestor:
         self._max_pixels = max_pixels
         self._max_dimension = max_dimension
         self._namespace = namespace
+        self._output_format: OutputFormat = output_format
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -61,7 +63,11 @@ class ImageIngestor:
         if sniff_format(body) is None:
             raise InvalidResponse("unsupported image type", provider=PROVIDER, operation="sniff")
         image = await asyncio.to_thread(
-            reencode, body, max_pixels=self._max_pixels, max_dimension=self._max_dimension
+            reencode,
+            body,
+            max_pixels=self._max_pixels,
+            max_dimension=self._max_dimension,
+            output_format=self._output_format,
         )
         key = make_object_key(self._namespace, owner_id, image.data, image.content_type)
         stored = await self._storage.put_object(key, image.data, image.content_type)

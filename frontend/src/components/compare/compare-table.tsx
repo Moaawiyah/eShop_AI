@@ -6,7 +6,9 @@ import { useId, useState } from "react";
 import { AvailabilityBadge } from "@/components/catalog/availability-badge";
 import { Price } from "@/components/catalog/price";
 import { ProductImage } from "@/components/catalog/product-image";
+import { useIsRealworld } from "@/components/catalog/profile-context";
 import { RatingSummary } from "@/components/catalog/rating-summary";
+import { SimulatedNote } from "@/components/catalog/simulated-note";
 import type { ProductDetail } from "@/lib/api/models";
 import { compareHref } from "@/lib/compare/url";
 import { buildCompareRows } from "@/lib/compare/rows";
@@ -24,7 +26,8 @@ export function CompareTable({
 }) {
   const id = useId();
   const [highlight, setHighlight] = useState(false);
-  const rows = buildCompareRows(products);
+  const realworld = useIsRealworld();
+  const rows = buildCompareRows(products, { recordedOnly: realworld });
   const slugs = products.map((product) => product.slug);
 
   return (
@@ -78,6 +81,7 @@ export function CompareTable({
                     listPriceCents={product.list_price_cents}
                     className="mt-2 font-normal"
                   />
+                  <SimulatedNote className="mt-1" />
                   <div className="mt-1">
                     <AvailabilityBadge availability={product.availability} />
                   </div>
@@ -113,6 +117,8 @@ export function CompareTable({
                     <td key={products[index]?.slug} className={CELL}>
                       {cell ? (
                         cell.display
+                      ) : realworld ? (
+                        "Not stated"
                       ) : (
                         <>
                           <span aria-hidden="true">—</span>

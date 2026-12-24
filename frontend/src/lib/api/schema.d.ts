@@ -2597,6 +2597,21 @@ export interface components {
             inventory: components["schemas"]["InventoryAttention"];
             imports: components["schemas"]["ImportsStatus"];
         };
+        /**
+         * DataSource
+         * @description Where a real product was verified (FR-PDP-003, FR-IMP-026).
+         */
+        DataSource: {
+            /** Name */
+            name: string;
+            /** Url */
+            url: string;
+            /**
+             * Verified On
+             * Format: date
+             */
+            verified_on: string;
+        };
         /** DayRevenue */
         DayRevenue: {
             /**
@@ -2817,7 +2832,7 @@ export interface components {
             availability: components["schemas"]["FacetValue"][];
             /**
              * Rating
-             * @description `rating_min` thresholds.
+             * @description `rating_min` thresholds; empty in the `realworld` profile (no ratings).
              */
             rating: components["schemas"]["FacetValue"][];
             price: components["schemas"]["PriceRange"];
@@ -2845,6 +2860,11 @@ export interface components {
             license: string;
             /** Attribution */
             attribution: string;
+            /**
+             * Source Page Url
+             * @description Page that states the author and licence, for a photograph.
+             */
+            source_page_url?: string | null;
         };
         /** ImageInput */
         ImageInput: {
@@ -3867,6 +3887,18 @@ export interface components {
              * @description Most recent reviews first, at most 20.
              */
             reviews: components["schemas"]["Review"][];
+            /** @description Set for verified real products; null for synthetic ones. */
+            data_source?: components["schemas"]["DataSource"] | null;
+            /**
+             * Mpn
+             * @description Manufacturer part or model number.
+             */
+            mpn?: string | null;
+            /**
+             * Gtin
+             * @description GTIN, EAN or UPC, when verified.
+             */
+            gtin?: string | null;
         };
         /** ProductImage */
         ProductImage: {
@@ -4014,7 +4046,7 @@ export interface components {
         RatingSummary: {
             /**
              * Average
-             * @description Mean of the demo reviews, 1 to 5.
+             * @description Mean of the demo reviews, 1 to 5; null in the `realworld` profile.
              */
             average: number | null;
             /** Count */
@@ -4211,6 +4243,11 @@ export interface components {
              * @description Formatted value with unit, e.g. `16 GB`.
              */
             display: string;
+            /**
+             * Source Url
+             * @description Page the value was verified against (`realworld` profile).
+             */
+            source_url?: string | null;
         };
         /** StatusData */
         StatusData: {
@@ -5378,6 +5415,8 @@ export interface operations {
                 price_min_cents?: number | null;
                 price_max_cents?: number | null;
                 availability?: ("in_stock" | "low_stock" | "out_of_stock")[];
+                /** @description Only products with (true) or without (false) an image. */
+                has_photo?: boolean | null;
                 rating_min?: number | null;
                 /** @description Defaults to `relevance` with `q`, otherwise `newest`. */
                 sort?: ("relevance" | "newest" | "price_asc" | "price_desc" | "rating") | null;
@@ -5427,6 +5466,8 @@ export interface operations {
                 price_min_cents?: number | null;
                 price_max_cents?: number | null;
                 availability?: ("in_stock" | "low_stock" | "out_of_stock")[];
+                /** @description Only products with (true) or without (false) an image. */
+                has_photo?: boolean | null;
                 rating_min?: number | null;
                 /** @description Defaults to `relevance` with `q`, otherwise `newest`. */
                 sort?: ("relevance" | "newest" | "price_asc" | "price_desc" | "rating") | null;
@@ -8163,6 +8204,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not possible in this state or catalog profile (problem details). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description The file exceeds the upload limit (problem details). */
             413: {
                 headers: {
@@ -8275,7 +8323,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The import cannot be retried in its state (problem details). */
+            /** @description Not possible in this state or catalog profile (problem details). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8485,7 +8533,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The import cannot be retried in its state (problem details). */
+            /** @description Not possible in this state or catalog profile (problem details). */
             409: {
                 headers: {
                     [name: string]: unknown;

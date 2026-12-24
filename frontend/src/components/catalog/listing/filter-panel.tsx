@@ -19,6 +19,7 @@ import {
   parseDollarsToCents,
 } from "@/lib/format/money";
 
+import { useIsRealworld } from "@/components/catalog/profile-context";
 import { FacetCheckboxGroup } from "./facet-checkbox-group";
 import { RangeFilter } from "./range-filter";
 import { RatingFilter } from "./rating-filter";
@@ -114,6 +115,7 @@ function AttributeFilter({
 export function FilterPanel(props: FilterPanelProps) {
   const { route, state, facets } = props;
   const { go, pending } = useListingNavigation(route);
+  const realworld = useIsRealworld();
   const { min_cents: low, max_cents: high } = facets.price;
   const priceMin =
     state.priceMinCents === null ? "" : centsToDollarInput(state.priceMinCents);
@@ -171,11 +173,13 @@ export function FilterPanel(props: FilterPanelProps) {
           </p>
         ) : null}
       </div>
-      <RatingFilter
-        options={facets.rating}
-        selected={state.ratingMin}
-        onChange={(ratingMin) => go(withFilters(state, { ratingMin }))}
-      />
+      {realworld ? null : (
+        <RatingFilter
+          options={facets.rating}
+          selected={state.ratingMin}
+          onChange={(ratingMin) => go(withFilters(state, { ratingMin }))}
+        />
+      )}
       {facets.attributes.map((facet) => (
         <AttributeFilter
           key={facet.key}

@@ -30,6 +30,7 @@ from app.modules.catalog.admin_errors import (
     InvalidStatusTransitionError,
     SkuTakenError,
     SlugTakenError,
+    VerifiedFactsError,
 )
 from app.modules.catalog.admin_repository import NOW, AdminCatalogRepository
 from app.modules.catalog.admin_schemas import (
@@ -60,6 +61,8 @@ from app.modules.catalog.domain import (
 from app.modules.catalog.errors import CategoryNotFoundError, ProductNotFoundError
 from app.modules.catalog.models import Category, Product
 from app.modules.catalog.price_changes import record_price_change
+from app.modules.catalog.profile import SYNTHETIC_PROFILE, CatalogProfile
+from app.modules.catalog.schemas import Image
 from app.modules.inventory import InventoryService
 
 ADMIN_SOURCE = "admin"
@@ -86,6 +89,14 @@ def _image_rows(
     return rows
 
 
+def _same_images(sent: list[ImageInput], current: list[Image]) -> bool:
+    """An editor that sends the images back unchanged (ingested files included) edits nothing."""
+    keys = ("url", "alt_text", "license", "attribution")
+    return [[getattr(i, k) for k in keys] for i in sent] == [
+        [getattr(i, k) for k in keys] for i in current
+    ]
+
+
 def _image_json(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
     return [
         {
@@ -98,8 +109,18 @@ def _image_json(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
     ]
 
 
+# What a source backs in the `realworld` catalog; prices, slug and status are ours.
+FACTS = frozenset({"name", "description", "brand", "category_id", "specifications", "images"})
+
+
 class ProductAdministration:
-    def __init__(self, session: AsyncSession, image_hosts: Collection[str] = ()) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        image_hosts: Collection[str] = (),
+        profile: CatalogProfile = SYNTHETIC_PROFILE,
+    ) -> None:
+        self._profile = profile
         self._session = session
         self._repository = AdminCatalogRepository(session)
         self._hosts = frozenset(image_hosts)
@@ -142,6 +163,8 @@ class ProductAdministration:
         return checked, rows, schema
 
     async def create(self, payload: ProductCreate) -> Written[AdminProduct]:
+        if self._profile.sources_required:
+            raise VerifiedFactsError("Products of this catalog come from a verified import.")
         with invalid_data():
             slug, sku = validate_slug(payload.slug), validate_sku(payload.sku)
             validate_prices(payload.price_cents, payload.list_price_cents)
@@ -250,9 +273,9 @@ class ProductAdministration:
             if after != current.specifications or category_id != product.category_id:
                 changes["specifications"] = change(current.specifications, after)
                 await self._repository.replace_specs(product.id, spec_rows)
-        if payload.images is not None:
+        if payload.images is not None and not _same_images(payload.images, current.images):
             rows = _image_rows(product.id, payload.images, self._hosts)
-            if active and not rows:
+            if active and not rows and self._profile.active_needs_image:
                 raise InvalidCatalogDataError("An active product needs at least one image.")
             before = [
                 {
@@ -289,16 +312,20 @@ class ProductAdministration:
         if category_id != product.category_id:
             changes["category_id"] = change(product.category_id, category_id)
             product.category_id = category_id
+        if self._profile.sources_required and (locked := FACTS & changes.keys()):
+            await self._session.rollback()
+            raise VerifiedFactsError(f"Read-only in this catalog: {', '.join(sorted(locked))}.")
         if not changes:
             await self._session.rollback()  # no-op: nothing to write or audit
             return Written(current, {})
-        if schema is None:
-            tree = await load_tree(self._repository)
-            schema = await effective_schema(self._repository, tree, product.category_id)
-            checked = await _current_values(self._repository, product.id)
-        product.search_text = search_text(
-            product.name, brand_name, product.sku, product.mpn, schema, checked
-        )
+        if not self._profile.sources_required:  # verified facts, and so the text, are unchanged
+            if schema is None:
+                tree = await load_tree(self._repository)
+                schema = await effective_schema(self._repository, tree, product.category_id)
+                checked = await _current_values(self._repository, product.id)
+            product.search_text = search_text(
+                product.name, brand_name, product.sku, product.mpn, schema, checked
+            )
         product.updated_at = NOW
         await self._session.flush()
         await self._session.refresh(product)
@@ -331,7 +358,7 @@ class ProductAdministration:
             raise ActivationBlockedError("The category is archived.") from None
         if product.price_cents <= 0:
             raise ActivationBlockedError("The price must be positive.")
-        if not await self._repository.images(product.id):
+        if self._profile.active_needs_image and not await self._repository.images(product.id):
             raise ActivationBlockedError("At least one image is required.")
         values = await _current_values(self._repository, product.id)
         tree = await load_tree(self._repository)

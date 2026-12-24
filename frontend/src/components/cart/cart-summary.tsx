@@ -1,10 +1,12 @@
 import Link from "next/link";
 
+import { SimulatedNote } from "@/components/catalog/simulated-note";
 import { Button } from "@/components/ui/button";
 import type { Cart } from "@/lib/api/models";
 import { formatUsd } from "@/lib/format/money";
 
 import { SHIPPING_LABEL } from "@/lib/commerce/shipping";
+import { SIMULATED_CART } from "@/lib/catalog/profile-text";
 
 /** Server-computed totals; nothing is calculated in the browser. */
 export function CartSummary({
@@ -49,6 +51,7 @@ export function CartSummary({
       <p className="mt-3 text-xs text-muted-foreground">
         Shipping is chosen at checkout. No tax is calculated.
       </p>
+      <SimulatedNote text={SIMULATED_CART} className="mt-2" />
       <Button asChild size="lg" className="mt-5 h-10 w-full">
         <Link href={signedIn ? "/checkout" : "/sign-in?next=/checkout"}>
           {signedIn ? "Proceed to checkout" : "Sign in to check out"}

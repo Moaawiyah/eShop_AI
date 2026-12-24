@@ -2,7 +2,9 @@ import Link from "next/link";
 
 import { CartNotices } from "@/components/cart/cart-notices";
 import { ProductImage } from "@/components/catalog/product-image";
+import { SimulatedNote } from "@/components/catalog/simulated-note";
 import type { Cart, ShippingMethod } from "@/lib/api/models";
+import { SIMULATED_CART } from "@/lib/catalog/profile-text";
 import { formatUsd } from "@/lib/format/money";
 
 /** Server totals only: the total is the server's for the chosen method. */
@@ -26,7 +28,7 @@ export function OrderSummary({
         {cart.lines.map((line) => (
           <li key={line.product.product_id} className="flex gap-3 py-3 text-sm">
             <div className="relative size-14 shrink-0 overflow-hidden rounded-lg bg-muted">
-              <ProductImage image={line.product.image} sizes="56px" />
+              <ProductImage image={line.product.image} sizes="56px" compact />
             </div>
             <div className="min-w-0 flex-1">
               <p className="font-medium break-words">{line.product.name}</p>
@@ -61,6 +63,7 @@ export function OrderSummary({
           </dd>
         </div>
       </dl>
+      <SimulatedNote text={SIMULATED_CART} className="mt-3" />
       <Link
         href="/cart"
         className="mt-4 inline-block text-sm font-medium text-primary underline underline-offset-4"

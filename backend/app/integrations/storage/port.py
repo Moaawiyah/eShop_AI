@@ -48,6 +48,10 @@ class ObjectStorage(Protocol):
 
     async def exists(self, key: str) -> bool: ...
 
+    async def list_keys(self, folder: str) -> list[str]:
+        """Keys of the objects directly in `folder` (sorted; empty when there are none)."""
+        ...
+
     async def read_object(self, key: str) -> bytes | None:
         """The stored bytes, or None when the key does not exist (read-only serving)."""
         ...

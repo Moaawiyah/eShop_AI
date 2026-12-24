@@ -33,6 +33,7 @@ from app.modules.catalog.admin_views import (
     AdminProduct,
     AdminProductList,
 )
+from app.modules.catalog.dependencies import ProfileDep
 
 PROBLEMS: dict[int | str, dict[str, Any]] = {
     401: {"description": "Not signed in (problem details)."},
@@ -49,8 +50,10 @@ category_router = APIRouter(prefix="/categories", tags=["admin-catalog"])
 brand_router = APIRouter(prefix="/brands", tags=["admin-catalog"])
 
 
-def get_catalog_admin(request: Request, session: SessionDep) -> CatalogAdministration:
-    return CatalogAdministration(session, request.app.state.settings.catalog_image_hosts)
+def get_catalog_admin(
+    request: Request, session: SessionDep, profile: ProfileDep
+) -> CatalogAdministration:
+    return CatalogAdministration(session, request.app.state.settings.catalog_image_hosts, profile)
 
 
 Service = Annotated[CatalogAdministration, Depends(get_catalog_admin)]
