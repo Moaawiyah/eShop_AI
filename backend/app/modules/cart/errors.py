@@ -13,6 +13,17 @@ class ProductUnavailableError(AppError):
     title = "Product not found"
 
 
+class CartNotSavedError(AppError):
+    """The cart was taken over while a change waited (guest sign-in): nothing was written."""
+
+    status_code = 409
+    code = "cart_changed"
+    title = "Cart changed"
+
+    def __init__(self) -> None:
+        super().__init__("Your cart changed, so nothing was saved. Reload your cart and try again.")
+
+
 class InsufficientStockError(AppError):
     status_code = 409
     code = "insufficient_stock"

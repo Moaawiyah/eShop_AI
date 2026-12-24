@@ -192,3 +192,21 @@ describe("CartView", () => {
     expect(screen.getByText("Vexel Strider 15")).toBeInTheDocument();
   });
 });
+
+describe("a change the server did not save (cart_changed)", () => {
+  it("says so and shows the current cart", async () => {
+    const user = userEvent.setup();
+    api.remove.mockRejectedValue(problem(409, "cart_changed"));
+    api.get.mockResolvedValue(
+      cart({ lines: [], item_count: 0, shipping_options: [] }),
+    );
+    render(<CartView initial={cart()} signedIn={false} />);
+    await user.click(screen.getByRole("button", { name: /Remove/ }));
+    expect(await screen.findByText("Your cart is empty")).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "that change was not saved",
+    );
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(router.refresh).toHaveBeenCalled();
+  });
+});
