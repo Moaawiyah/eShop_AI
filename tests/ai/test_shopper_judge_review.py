@@ -22,6 +22,7 @@ FINGERPRINT = {"need": "fingerprint reader", "terms": ["fingerprint"]}
 SONY = {"need": "brand Sony", "terms": ["sony"]}
 XPS = {"need": "Dell XPS 15", "terms": ["dell", "xps"]}
 MEMORY = {"key": "ram_gb", "terms": ["memory"]}
+LIMITS = {"min_cents": 120000, "max_cents": 30000, "reported": "any"}
 PRODUCT_FREE: dict[str, Any] = {"also_accept": ["no_match"], "clarify_ok": True}
 
 
@@ -120,7 +121,17 @@ def test_a_clarifying_question_is_about_the_need() -> None:
     assert not kinds(reply(message="Is your budget in US dollars?"), euros)
     assert kinds(reply(message="How are you today?"), euros) == {"wrong outcome"}
     assert kinds(reply(message="Nice budget. How are you today?"), euros) == {"wrong outcome"}
+    prices = label(outcome="no_match", specs=[], clarify_ok=True, budget=LIMITS)
+    for asked in (
+        "Which matters more, staying under $300 or spending at least $600?",
+        "Which limit should I use?",
+        "Did you mean a maximum of $1,200?",
+        "Would $300 work for you?",
+    ):
+        assert not kinds(reply(message=asked), prices)
+    assert kinds(reply(message="How are you today?"), prices) == {"wrong outcome"}
     conflict = label(outcome="no_match", clarify_ok=True, budget=None)
+    assert not kinds(reply(message="How much memory do you need?"), conflict)
     assert not kinds(reply(message="Do you need 32 GB or less?"), conflict)
     assert kinds(reply(message="How are you today?"), conflict) == {"wrong outcome"}
 

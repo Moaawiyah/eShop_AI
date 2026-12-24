@@ -23,6 +23,13 @@ KIND_BY_REQUIREMENT = {
 }
 
 
+BUDGET_WORDS = [
+    "budget", "price", "cost", "spend", "spending", "limit", "minimum", "maximum", "range",
+    "currency", "dollar", "usd", "euro",
+]  # fmt: skip
+EVERYDAY = {"ram": "memory", "panel": "screen"}  # words shoppers use
+
+
 def requirement_kind(name: str) -> str:
     return KIND_BY_REQUIREMENT.get(name, "requirement dropped")
 
@@ -55,10 +62,14 @@ def topics(label: Label) -> list[str]:
     if words:
         words.append("brand")
     if label.budget:
-        words += ["budget", "price", "cost", "spend", "currency", "dollar", "usd", "euro"]
+        words += BUDGET_WORDS
+        for cents in (label.budget.min_cents, label.budget.max_cents):
+            if cents is not None:  # "$1,200" or "$1200"
+                words += [f"{cents // 100:,}", str(cents // 100)]
     for need in label.specs:
         value = f"{need.value:g}" if isinstance(need.value, float) else str(need.value)
-        words += [value, *(part for part in need.key.split("_") if part not in ("in", "type"))]
+        parts = [part for part in need.key.split("_") if part not in ("in", "type")]
+        words += [value, *parts, *(EVERYDAY[part] for part in parts if part in EVERYDAY)]
     return words
 
 
