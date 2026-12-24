@@ -83,3 +83,66 @@ describe("trusted-proxy preload", () => {
     await expect(start("*")).rejects.toThrow(/exited early/);
   });
 });
+
+/** The status, and whether the application behind the preload saw the request. */
+function send(
+  port: number,
+  path: string,
+  headers: Record<string, string>,
+): Promise<{ status: number; reachedApp: boolean }> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      { host: "127.0.0.1", port, path, method: "POST", headers },
+      (res) => {
+        let body = "";
+        res.on("data", (c: Buffer) => (body += c));
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            reachedApp: body.includes('"xff"'),
+          }),
+        );
+      },
+    );
+    req.on("error", reject);
+    // The body is never finished: the answer must not wait for it.
+    if (headers["content-length"] === "0") req.end();
+    else req.write("a");
+  });
+}
+
+/**
+ * Next copies the body of a page request before any of the application's code runs, and
+ * one-byte chunks make that copy cost hundreds of bytes per byte. No page takes a body.
+ */
+describe("request bodies outside the API", () => {
+  const chunked = { "transfer-encoding": "chunked" };
+
+  it.each([
+    "/",
+    "/c/audio",
+    "//api/v1/x",
+    "//page/api/v1/x", // not a host name followed by an API path
+    "/\\page/api/v1/x",
+    "http://page/api/v1/x",
+    "/api/v1/../../c",
+    "/api/v1/%2e%2e/%2e%2e/c",
+    "/api/other",
+  ])("are refused before the application sees them: %s", async (path) => {
+    const port = await start(undefined);
+    for (const headers of [chunked, { "content-length": "900000" }]) {
+      expect(await send(port, path, headers)).toEqual({
+        status: 413,
+        reachedApp: false,
+      });
+    }
+  });
+
+  it("leaves bodiless requests to pages alone", async () => {
+    const port = await start(undefined);
+    expect(await send(port, "/", { "content-length": "0" })).toEqual({
+      status: 200,
+      reachedApp: true,
+    });
+  });
+});

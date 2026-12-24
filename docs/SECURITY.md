@@ -651,13 +651,30 @@ Implementation notes (SHOP-033):
 - One account holds at most `SESSION_MAX_PER_USER` sessions (default 20, staff too); a sign-in
   beyond that ends the oldest, so repeated successful sign-ins cannot fill Redis. Someone who
   knows the password can push the owner's sessions out this way, which a password change stops.
-- **Stalled request bodies:** the frontend proxy streams bodies (it counts, it does not
-  collect) and gives an ordinary upstream call 10 s. The backend reads a body before routing and
-  authentication, so it can hold up to 1 MiB per connection (measured: 0.7 to 1.3 MiB each for 60
-  stalled sign-in bodies). Through the proxy it is released when the 10 s call is abandoned; a
-  client that reaches the backend directly holds it until it disconnects. Neither the number of
-  connections nor the read time is limited by the backend (a shared environment needs an edge
-  proxy for that). The import upload is not buffered: an unauthenticated one is refused without
+- **Bodies sent in tiny chunks:** memory goes by the number of chunks as well as by their bytes,
+  so the byte limit alone did not bound it. The proxy now merges chunks up to 64 KiB (a part
+  waits at most 50 ms) before writing them to the backend, and the frontend refuses any body
+  outside `/api/v1/` (413, unread, in `server/trusted-proxy.cjs`), because Next copies a page
+  request's body before application code runs. Measured with sign-in bodies of just under 1 MiB
+  in one-byte chunks, never finished (production build on the host, Node 26.0.0, not the image's
+  26.13.1, heap capped at 512 MB; frontend RSS in MiB, about 110 before):
+
+  | Stalled requests | 1 | 5 | 20 |
+  |---|---|---|---|
+  | API path, `main` | 503 | 800 | 879 (12 of 20 bodies read in 90 s) |
+  | API path, merged | 136 | 258 | 262 |
+  | Page path, `main` | 562 | not measured | not measured |
+  | Page path, refused | 140 | not measured | 141 |
+
+  The backend alone held 161, 165 and 189 MiB (158 before).
+- **Stalled request bodies:** the frontend proxy streams bodies (it counts and merges small
+  chunks, it does not collect) and gives an ordinary upstream call 10 s. The backend reads a
+  body before routing and authentication, so it can hold up to 1 MiB per connection (measured:
+  0.7 to 1.3 MiB each for 60 stalled sign-in bodies). Through the proxy it is released when the
+  10 s call is abandoned; a client that reaches the backend directly holds it until it
+  disconnects. Neither service limits the number of connections, and the backend does not limit
+  the read time (a shared environment needs an edge proxy for that). The frontend container has
+  no memory limit. The import upload is not buffered: an unauthenticated one is refused without
   its body being read, and 60 stalled 10 MiB uploads left the memory of both services flat.
 - Redis memory: sessions, counters and assistant state share one Redis of 64 MB with
   `volatile-ttl` eviction. The anonymous session limit slows filling it (one address holds about

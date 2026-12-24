@@ -153,6 +153,50 @@ describe("proxy streaming", () => {
     expect((await over).complete).toBe(false);
   });
 
+  /**
+   * Every chunk handed to `fetch` is a framed socket write of its own; a million one-byte
+   * chunks cost hundreds of MiB, so they must reach the backend merged.
+   */
+  it("merges very many tiny chunks before writing them upstream", async () => {
+    let writes = 0;
+    let bytes = 0;
+    backend = (request, response) => {
+      request.on("data", (chunk: Buffer) => {
+        writes += 1;
+        bytes += chunk.length;
+      });
+      request.on("end", () => response.writeHead(201).end());
+    };
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent === 200_000) return controller.close();
+        controller.enqueue(new Uint8Array([sent++ % 251]));
+      },
+    });
+    expect((await send(["cart"], body)).status).toBe(201);
+    expect(bytes).toBe(200_000);
+    expect(writes).toBeLessThan(200);
+  });
+
+  it("keeps the order and content across merged and large chunks", async () => {
+    const received: Buffer[] = [];
+    backend = (request, response) => {
+      request.on("data", (chunk: Buffer) => received.push(chunk));
+      request.on("end", () => response.writeHead(201).end());
+    };
+    const sizes = [1, 3, 70_000, 5, 65_536, 65_535, 2, 1];
+    const parts = sizes.map((size, n) => new Uint8Array(size).fill(n + 1));
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        parts.forEach((part) => controller.enqueue(part));
+        controller.close();
+      },
+    });
+    expect((await send(["cart"], body)).status).toBe(201);
+    expect(Buffer.concat(received).equals(Buffer.concat(parts))).toBe(true);
+  });
+
   it("forwards very many tiny chunks whole", async () => {
     const { over } = reading();
     let left = 20_000;

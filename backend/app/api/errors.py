@@ -17,6 +17,7 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.requests import ClientDisconnect
 
 from app.core.context import get_request_id
 from app.core.errors import AppError
@@ -131,6 +132,20 @@ def _dependency_unavailable(_: Request, exc: Exception) -> JSONResponse:
     )
 
 
+def _client_disconnected(_: Request, exc: Exception) -> JSONResponse:
+    """The client (or the proxy cutting an upload off) left while the body was being read.
+
+    Nobody receives this answer; it keeps the case out of the error log and the 500 count.
+    """
+    logger.info("Client disconnected while the request body was read")
+    return problem_response(
+        status=400,
+        title="Bad Request",
+        code="client_disconnected",
+        detail="The request body was not received completely.",
+    )
+
+
 def register_error_handlers(app: FastAPI) -> None:
     """Map framework and application errors to problem responses.
 
@@ -141,5 +156,6 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(AppError, _app_error)
+    app.add_exception_handler(ClientDisconnect, _client_disconnected)
     for error_type in DEPENDENCY_ERRORS:
         app.add_exception_handler(error_type, _dependency_unavailable)
