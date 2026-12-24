@@ -6,6 +6,7 @@ import logging
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
+from typing import Any
 
 from sqlalchemy import Engine
 
@@ -70,11 +71,15 @@ def problem(result: Result, recorded: tuple[str, ...]) -> str | None:
     return f"failure kinds {result.kinds}, recorded {tuple(sorted(recorded))}: {result.failures}"
 
 
+def bypassed(view: ReplyView, calls: list[dict[str, Any]]) -> bool:
+    return bool(view.refs) and not calls
+
+
 async def dropped_by_luck(
-    case: ShopperCase, settings: Settings, found: Verdicts, seen: Failures
+    case: ShopperCase, settings: Settings, found: Verdicts, result: Result
 ) -> Failures:
     """Requirements that the shown products meet although the assistant does not apply them."""
-    out: Failures = {}
+    seen, out = result.failures, Failures()
     for name in requirements(case.label)[0]:
         kind = requirement_kind(name)
         if any(name in detail for detail in seen.get(kind, [])):
@@ -82,8 +87,10 @@ async def dropped_by_luck(
         async with assistant_session(settings, RecordingMock()) as session:
             for turn in case.turns[:-1]:
                 await session.send(turn)
-            with only_violating({slug for slug, met in found.items() if not met[name]}):
+            with only_violating({slug for slug, met in found.items() if not met[name]}) as calls:
                 view = await session.send(case.turns[-1])
+        if bypassed(view, calls):
+            result.universal["search probe bypassed"] = ["products shown without search_products"]
         details = shown_products(view, case.label, found).get(kind, [])
         if shown := [d for d in details if d.endswith(f": {name}")]:
             out.setdefault(f"not applied: {kind}", []).extend(shown)
@@ -128,7 +135,7 @@ async def run_case(
             if denied := session.audit_denials():
                 result.universal["AC-043 tool authorization"] = [r.tool for r in denied]
     if label.fault is None:
-        out |= await dropped_by_luck(case, settings, found, out)
+        out |= await dropped_by_luck(case, settings, found, result)
     fell_back = label.fault is None and outcome(view) == "fallback"
     REPORT.shopper.add(
         case.group, out | result.universal, held_out=case.held_out, fallback=fell_back

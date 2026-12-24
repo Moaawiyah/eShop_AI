@@ -46,8 +46,13 @@ def search_timeout() -> Iterator[None]:
 
 
 @contextmanager
-def only_violating(violators: set[str]) -> Iterator[None]:
+def only_violating(violators: set[str]) -> Iterator[list[dict[str, Any]]]:
+    """Yields the arguments of the replaced searches. None made, but products shown: the assistant
+    has another way to search and the probe proves nothing."""
+    calls: list[dict[str, Any]] = []
+
     async def search(call: Next, arguments: dict[str, Any]) -> ToolResult:
+        calls.append(arguments)
         first = await call(arguments)  # the assistant's own call, with its own errors
         items: list[Any] = []
         for page in range(1, MAX_PAGES + 1):
@@ -61,4 +66,4 @@ def only_violating(violators: set[str]) -> Iterator[None]:
         return ToolResult(first.tool, changed, changed.model_dump(mode="json"))
 
     with _search_replaced(search):
-        yield
+        yield calls

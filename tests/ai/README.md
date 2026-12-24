@@ -89,7 +89,9 @@ unsupported and the expected outcome.
 - **Reported** means that one clause of the message or notice names the requirement together with
   a real limitation ("does not list", "cannot check", "is missing"; rules in `shopper_wording.py`).
   Repeating the shopper's words, or "No problem, here are ...", is not enough. A reply without
-  products is right when it reports the need or when nothing in the catalog fits.
+  products is right when it reports the need or when nothing in the catalog fits. Where the catalog
+  has the data (weight, battery life), "no such product" is a claim, not a report. A clarifying
+  question has to be about a stated need.
 - **Labels are frozen.** Never change one to make a run pass. A factually wrong label is corrected
   with an entry in `data/shopper/CHANGELOG.md`. `prd_open` in a label names what the PRD leaves open.
 - **Held-out cases:** whoever changes the assistant does not open `shopper_held_out.json`. Tests

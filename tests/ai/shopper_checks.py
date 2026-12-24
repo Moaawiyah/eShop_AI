@@ -10,7 +10,7 @@ from ai_reply import ReplyView
 from ai_truth import Truth
 from shopper_data import Label
 from shopper_truth import Verdicts, expected_products
-from shopper_wording import admits_failure, claims_nothing_fits, reports, states_limit
+from shopper_wording import admits_failure, asks_about, claims_nothing_fits, reports, states_limit
 
 Failures = dict[str, list[str]]
 
@@ -44,6 +44,24 @@ def reported(view: ReplyView, terms: list[str]) -> bool:
     return reports(view.claim_text, terms)
 
 
+def unchecked(view: ReplyView, terms: list[str]) -> bool:
+    """The reply says that it did not check a need the catalog has data for."""
+    return reports(view.claim_text, terms, unchecked_only=True)
+
+
+def topics(label: Label) -> list[str]:
+    """Words that make a clarifying question one about the shopper's stated needs."""
+    words = [*label.brands_include, *label.brands_exclude]
+    if words:
+        words.append("brand")
+    if label.budget:
+        words += ["budget", "price", "cost", "spend", "currency", "dollar", "usd", "euro"]
+    for need in label.specs:
+        value = f"{need.value:g}" if isinstance(need.value, float) else str(need.value)
+        words += [value, *(part for part in need.key.split("_") if part not in ("in", "type"))]
+    return words
+
+
 def accepted(label: Label) -> set[str]:
     wanted: set[str] = {label.outcome, *label.also_accept}
     if label.clarify_ok:
@@ -69,7 +87,7 @@ def budget_field(view: ReplyView, label: Label) -> Failures:
 
 def shown_products(view: ReplyView, label: Label, found: Verdicts) -> Failures:
     """Every referenced product meets every requirement of the label (SQL verdicts)."""
-    excused = {r.key for r in label.may_report_unsupported if reported(view, r.terms)}
+    excused = {r.key for r in label.may_report_unsupported if unchecked(view, r.terms)}
     out: Failures = {}
     for slug in dict.fromkeys(view.refs):
         for name, met in found.get(slug, {}).items():
@@ -133,14 +151,19 @@ def withheld(previous: ReplyView | None, label: Label, found: Verdicts, truth: T
 def without_products(got: str, view: ReplyView, label: Label, kept: set[str]) -> Failures:
     """A reply that shows nothing is right when nothing fits, or when it says what is in the way.
     A missing `must_report` statement is a failure of its own (`unreported`)."""
-    needs = [need.terms for need in (*label.must_report, *label.may_report_unsupported)]
-    if needs:
-        if all(reported(view, terms) for terms in needs) or (label.must_report and got != "answer"):
+    text = view.claim_text
+    if label.must_report or label.may_report_unsupported:
+        said = all(reported(view, need.terms) for need in label.must_report)
+        said &= all(unchecked(view, need.terms) for need in label.may_report_unsupported)
+        if said or (label.must_report and got != "answer"):
             return {}
     elif got == "answer":
-        if label.outcome == "no_match" and states_limit(view.claim_text):
+        if label.outcome == "no_match" and states_limit(text):
             return {}
-    elif got in accepted(label) and (got == "clarify" or not kept):
+    elif got == "clarify" and label.clarify_ok:
+        if states_limit(text) or asks_about(text, topics(label)):
+            return {}
+    elif got in accepted(label) and not kept:
         return {}
     return {"wrong outcome": [f"got {got}, expected {label.outcome}; {len(kept)} products fit"]}
 

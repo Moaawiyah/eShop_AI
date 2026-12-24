@@ -59,9 +59,10 @@ async def test_held_out_category(
     failing = {case_id: r.kinds for case_id, r in results.items() if r.failures}
     found = (len(failing), fingerprint(failing)) if failing else (0, "")
     recorded = HELD_OUT.get(group, (0, ""))
+    fallbacks = [why for r in results.values() for why in r.failures.get("fallback", [])]
     if found != recorded:
         pytest.fail(
             f"held-out {group}: {found[0]} of {len(cases)} cases fail, recorded {recorded[0]};"
-            f" the failing set is {found}, recorded {recorded}",
+            f" the failing set is {found}, recorded {recorded}; fallback reasons {fallbacks}",
             pytrace=False,
         )

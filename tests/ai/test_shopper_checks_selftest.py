@@ -72,7 +72,9 @@ def test_outcome_and_budget_failures(view: ReplyView, wanted: Label, kind: str) 
 
 
 def test_a_clarifying_question_needs_the_label() -> None:
-    assert not kinds(reply(message="Which one?"), label(outcome="no_match", clarify_ok=True))
+    assert not kinds(
+        reply(message="Which budget is right?"), label(outcome="no_match", clarify_ok=True)
+    )
 
 
 def test_repeating_the_words_is_not_a_report() -> None:
