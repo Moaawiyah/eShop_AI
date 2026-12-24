@@ -489,6 +489,11 @@ jobs:
               print(f"- {name}: {suite['passed']}/{suite['total']} passed")
           latency = report["latency"]
           print(f"- latency p50 {latency['p50_ms']} ms, p95 {latency['p95_ms']} ms, max {latency['max_ms']} ms")
+          print("\n#### Shopper question set (known failures included)\n")
+          print("| Part | Category | Cases | Failure rate | Fallback rate |\n|---|---|---|---|---|")
+          for part, groups in report["shopper_categories"].items():
+              for name, row in groups.items():
+                  print(f"| {part} | {name} | {row['total']} | {row['failure_rate']:.0%} | {row['fallback_rate']:.0%} |")
           PY
 
   frontend:

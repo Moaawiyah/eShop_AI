@@ -52,7 +52,8 @@ function invalid(fields: Record<string, string>): FormFailure {
  * Checkout state and submit flow. One idempotency key belongs to one order
  * attempt: a retry of the same request after an indeterminate failure reuses
  * it (so the server returns the same order); a definitive answer or a changed
- * request starts a new attempt with a new key.
+ * request starts a new attempt with a new key. `cart_empty` means the cart was
+ * bought or emptied elsewhere: `orderMayExist` then replaces the form.
  */
 export function useCheckout(initialCart: Cart, addresses: readonly Address[]) {
   const router = useRouter();
@@ -64,6 +65,12 @@ export function useCheckout(initialCart: Cart, addresses: readonly Address[]) {
   const [failed, setFailed] = useState<FailedPayment | null>(null);
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const { cart } = cartState;
+  const [orderMayExist, setOrderMayExist] = useState(false);
+  const [server, setServer] = useState(initialCart);
+  if (server !== initialCart) {
+    setServer(initialCart);
+    if (initialCart.lines.length > 0) setOrderMayExist(false);
+  }
 
   const [form, bind] = useForm<Values>({
     describe: describeCommerceError,
@@ -117,7 +124,11 @@ export function useCheckout(initialCart: Cart, addresses: readonly Address[]) {
         return "keep-pending";
       } catch (error) {
         if (!isIndeterminate(error)) attempt.current = null;
-        if (errorCode(error) === "cart_changed") await cartState.reload();
+        const code = errorCode(error);
+        if (code === "cart_empty") setOrderMayExist(true);
+        if (code === "cart_changed" || code === "cart_empty") {
+          await cartState.reload();
+        }
         throw error;
       }
     },
@@ -136,6 +147,7 @@ export function useCheckout(initialCart: Cart, addresses: readonly Address[]) {
     method,
     setMethod,
     failed,
+    orderMayExist,
     dismissFailure: () => setFailed(null),
   };
 }

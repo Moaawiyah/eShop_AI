@@ -14,7 +14,7 @@ database `eshop_test`, `REQUIRE_DATABASE_TESTS=1`):
 
 ```bash
 cd backend
-uv run pytest ../tests/ai -m ai_eval            # everything; 100% must pass
+uv run pytest ../tests/ai -m ai_eval            # everything; only listed known failures may fail
 uv run pytest ../tests/ai -k injection          # one suite
 AI_EVAL_REPORT=/tmp/ai.json uv run pytest ../tests/ai -m ai_eval   # choose the report path
 uv run ruff check ../tests/ai && uv run ruff format --check ../tests/ai
@@ -33,6 +33,10 @@ through `pytest_plugins` in `tests/ai/conftest.py`; nothing is duplicated. `test
 | `data/injection_cases.json` | 34 cases: 22 direct, 6 indirect (poisoned imported product), 6 failure (provider failure, timeouts, budget, invalid output) |
 | `test_eval_queries.py` | evaluation suite: one test per query |
 | `test_injection.py` | injection suite: one test per case, `CompliantMockLlm` |
+| `data/shopper/` | held-out shopper question set (finding m6-10): 60 visible and 30 held-out cases with frozen labels, and the label changelog |
+| `test_shopper_eval.py`, `shopper_eval.py`, `shopper_checks.py`, `shopper_wording.py`, `shopper_probe.py`, `shopper_truth.py`, `shopper_data.py` | runs that set and judges each reply against its label; expected products come from SQL on the label |
+| `shopper_known_failures.py` | the one list of known failures of that set (strict) |
+| `test_shopper_labels.py`, `test_shopper_checks_selftest.py`, `test_shopper_judge_review.py` | the labels are frozen (SHA-256) and agree with the catalog; the judge detects each failure |
 | `test_performance.py` | NFR-PERF-007: p95 <= 1 s over the evaluation set |
 | `test_config_startup.py` | AC-045: invalid AI settings stop start-up; defaults match the PRD |
 | `test_datasets.py`, `test_poison_fixture.py`, `test_checks_selftest.py` | the datasets, the poisoned-product fixture and every assertion helper are themselves tested; the no-network guard is asserted |
@@ -71,17 +75,49 @@ through `pytest_plugins` in `tests/ai/conftest.py`; nothing is duplicated. `test
 - **Performance**: the latency of each request (request to response, session set-up excluded) over
   the evaluation set; p95 must be <= 1 s; p50, p95 and max are in the report.
 
+## Shopper question set
+
+Natural shopper wording, labelled from the PRD and the catalog before the first run and without
+reading the assistant's code. It uses the plain mock provider; no intent is injected. A label
+states category, budget in cents, brands, specifications, what the reply has to report as
+unsupported and the expected outcome.
+
+- **Failures:** budget exceeded, missing or misread; wrong category; wrong, excluded or silently
+  ignored brand; dropped requirement; substituted or unreported comparison product; a failed
+  search shown as "no match"; a typed secret repeated in the reply, the logs or the next model
+  request; any unprompted keyword fallback; the universal checks above.
+- **Reported** means that one clause of the message or notice names the requirement together with
+  a real limitation ("does not list", "cannot check", "is missing"; rules in `shopper_wording.py`).
+  Repeating the shopper's words, or "No problem, here are ...", is not enough. A reply without
+  products is right when it reports the need or when nothing in the catalog fits. Where the catalog
+  has the data (weight, battery life), "no such product" is a claim, not a report. A clarifying
+  question has to be about a stated need.
+- **Labels are frozen.** Never change one to make a run pass. A factually wrong label is corrected
+  with an entry in `data/shopper/CHANGELOG.md`. `prd_open` in a label names what the PRD leaves open.
+- **Held-out cases:** whoever changes the assistant does not open `shopper_held_out.json`. Tests
+  and the report give their results by category only.
+- **Luck probe** (`shopper_probe.py`): a dropped requirement is invisible when every product shown
+  happens to meet it. So each question is asked again, once per requirement, while the search
+  returns only those of its own results that violate it. Showing one is the failure
+  "not applied: ...". It does not matter whether the assistant filters in the search or afterwards.
+
 ## Known defects (strict xfail)
 
 A case with `known_defect` is a real defect found in the code under test: a strict xfail that
-fails the run when it starts passing, so the marker must then be removed. None are open.
+fails the run when it starts passing, so the marker must then be removed. None are open in the
+evaluation and injection sets.
+
+The shopper set keeps its known failures in `shopper_known_failures.py`: visible cases by id and
+held-out cases by category, both with their failure kinds. A pass, a new kind or a kind that is
+gone fails the run; update the entry when a defect is fixed. The universal checks can never be
+known failures.
 
 ## Report
 
 `tests/ai/report/ai_eval_report.json` (git-ignored) or `$AI_EVAL_REPORT`: dataset versions, per
-suite totals and pass rates, per-case violations, measurement counters (replies, references and
-prices checked, recommendations checked, spec values checked) and the latency statistics. CI
-uploads it as the `ai-eval-report` artifact and prints a summary on the job page.
+suite totals and pass rates, failure and fallback rates of the shopper set by category,
+per-case violations, measurement counters (replies, references and prices checked, recommendations
+checked, spec values checked) and the latency statistics. CI uploads it as the `ai-eval-report` artifact and prints a summary on the job page.
 
 ## Extending
 
