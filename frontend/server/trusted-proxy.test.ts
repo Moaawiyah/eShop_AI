@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { spawn, type ChildProcess } from "node:child_process";
 import { request } from "node:http";
+import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -15,6 +16,8 @@ http.createServer((req, res) => {
     forwarded: req.headers["forwarded"] ?? null,
     realIp: req.headers["x-real-ip"] ?? null,
   }));
+}).on("upgrade", (req, socket) => {
+  socket.end("HTTP/1.1 101 reached the application\\r\\n\\r\\n");
 }).listen(0, "127.0.0.1", function () { console.log("PORT=" + this.address().port); });
 `;
 
@@ -111,6 +114,18 @@ function send(
   });
 }
 
+/** Everything the server answers to these exact bytes until it closes the connection. */
+function raw(port: number, bytes: string): Promise<string> {
+  return new Promise((resolve) => {
+    let answer = "";
+    const socket = connect(port, "127.0.0.1", () => socket.write(bytes));
+    socket.setTimeout(3000, () => socket.destroy());
+    socket.on("data", (chunk) => (answer += chunk.toString()));
+    socket.on("error", () => undefined); // a reset is an answer too
+    socket.on("close", () => resolve(answer));
+  });
+}
+
 /**
  * Next copies the body of a page request before any of the application's code runs, and
  * one-byte chunks make that copy cost hundreds of bytes per byte. No page takes a body.
@@ -136,6 +151,33 @@ describe("request bodies outside the API", () => {
         reachedApp: false,
       });
     }
+  });
+
+  it("are refused when filler headers push the body's own header out of view", async () => {
+    // Node shows the first 1,000 headers by default but reads the body by all of them.
+    const port = await start(undefined);
+    const filler = "a:\r\n".repeat(1100);
+    for (const framing of [
+      "Content-Length: 900000",
+      "Transfer-Encoding: chunked",
+    ]) {
+      const answer = await raw(
+        port,
+        `POST / HTTP/1.1\r\nHost: x\r\n${filler}${framing}\r\n\r\n1\r\na`,
+      );
+      expect(answer).toMatch(/^HTTP\/1\.1 413 /);
+      expect(answer).not.toContain('"xff"');
+    }
+  });
+
+  it("cannot arrive as a protocol upgrade: the application has none", async () => {
+    const port = await start(undefined);
+    const answer = await raw(
+      port,
+      "POST / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" +
+        "Transfer-Encoding: chunked\r\n\r\n1\r\na",
+    );
+    expect(answer).toBe("");
   });
 
   it("leaves bodiless requests to pages alone", async () => {

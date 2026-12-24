@@ -655,7 +655,8 @@ Implementation notes (SHOP-033):
   so the byte limit alone did not bound it. The proxy now merges chunks up to 64 KiB (a part
   waits at most 50 ms) before writing them to the backend, and the frontend refuses any body
   outside `/api/v1/` (413, unread, in `server/trusted-proxy.cjs`), because Next copies a page
-  request's body before application code runs. Measured with sign-in bodies of just under 1 MiB
+  request's body before application code runs. Protocol upgrades are cut off for the same reason,
+  and Node's limit of 1,000 visible headers is lifted so that no header can hide a body. Measured with sign-in bodies of just under 1 MiB
   in one-byte chunks, never finished (production build on the host, Node 26.0.0, not the image's
   26.13.1, heap capped at 512 MB; frontend RSS in MiB, about 110 before):
 

@@ -61,6 +61,14 @@ function install() {
   const originalEmit = http.Server.prototype.emit;
 
   http.Server.prototype.emit = function emit(event, ...args) {
+    // By default Node hides every header after the first 1,000 but still reads the body they
+    // announce. No count limit: the size of all headers stays limited (16 KiB).
+    if (event === "connection") this.maxHeadersCount = 0;
+    // The application has no upgraded protocol, and Next copies the body of such a request too.
+    if (event === "upgrade") {
+      args[1].destroy();
+      return true;
+    }
     if (event === "request") {
       const request = args[0];
       if (unwantedBody(request)) {
