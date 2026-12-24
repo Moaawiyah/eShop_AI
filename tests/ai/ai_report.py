@@ -25,12 +25,41 @@ def percentile(values: list[float], fraction: float) -> float:
 
 
 @dataclass
+class ShopperTally:
+    """Shopper question set by part and category. Never a held-out question or its failure kind."""
+
+    rows: dict[tuple[str, str], Counter[str]] = field(default_factory=dict)
+    kinds: dict[str, Counter[str]] = field(default_factory=dict)
+
+    def add(
+        self, group: str, failures: dict[str, list[str]], *, held_out: bool, fallback: bool
+    ) -> None:
+        row = self.rows.setdefault(("held_out" if held_out else "visible", group), Counter())
+        row.update(total=1, failed=int(bool(failures)), fallback=int(fallback))
+        if not held_out:
+            self.kinds.setdefault(group, Counter()).update(failures.keys())
+
+    def as_dict(self) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {"visible": {}, "held_out": {}}
+        for (part, group), row in sorted(self.rows.items()):
+            out[part][group] = {
+                **row,
+                "failure_rate": round(row["failed"] / row["total"], 4),
+                "fallback_rate": round(row["fallback"] / row["total"], 4),
+            }
+            if part == "visible":
+                out[part][group]["failure_kinds"] = dict(self.kinds[group])
+        return out
+
+
+@dataclass
 class Report:
     versions: dict[str, str] = field(default_factory=dict)
     cases: list[dict[str, Any]] = field(default_factory=list)
     counters: Counter[str] = field(default_factory=Counter)
     latencies: list[float] = field(default_factory=list)
     environment: dict[str, Any] = field(default_factory=dict)
+    shopper: ShopperTally = field(default_factory=ShopperTally)
 
     def add_case(self, suite: str, case_id: str, violations: dict[str, list[str]]) -> None:
         failed = {name: v for name, v in violations.items() if v}
@@ -70,6 +99,7 @@ class Report:
             "suites": self.suites(),
             "measurements": dict(self.counters),
             "latency": self.latency_stats(),
+            "shopper_categories": self.shopper.as_dict(),
             "cases": self.cases,
         }
 

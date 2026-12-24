@@ -32,6 +32,7 @@ from app.core.settings import Settings  # noqa: E402
 from app.database.engine import Database  # noqa: E402
 from app.model_registry import metadata  # noqa: E402
 from app.modules.catalog.seeding import CatalogSeeder  # noqa: E402
+from shopper_data import labels_sha256  # noqa: E402
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -52,7 +53,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 def pytest_sessionfinish(session: pytest.Session) -> None:
     if REPORT.cases or REPORT.latencies:
-        REPORT.versions = dataset_versions()
+        REPORT.versions = {**dataset_versions(), "shopper_labels": labels_sha256()[:12]}
         REPORT.write()
 
 
