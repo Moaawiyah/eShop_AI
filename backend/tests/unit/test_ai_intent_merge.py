@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.modules.ai.budget import Budget
 from app.modules.ai.intent import AttributeConstraint, Intent, IntentKind
 from app.modules.ai.nodes_intent import merge_with_history
 from app.modules.ai.state import Conversation, StoredIntent
@@ -30,5 +31,7 @@ def test_model_attribute_filters_need_a_basis_in_the_text_or_the_stored_intent()
 
 def test_the_budget_hint_from_the_unredacted_text_wins() -> None:
     intent = Intent(kind=IntentKind.RECOMMEND)
-    merged = merge_with_history(intent, "laptop under [phone]", conversation(), budget_hint=90_000)
+    merged = merge_with_history(
+        intent, "laptop under [phone]", conversation(), budget_hint=Budget(max_cents=90_000)
+    )
     assert merged["budget_cents"] == 90_000

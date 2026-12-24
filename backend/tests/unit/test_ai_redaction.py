@@ -120,10 +120,10 @@ def test_every_random_separator_mix_of_seven_to_nineteen_digits_is_masked() -> N
 
 
 def test_prices_survive_because_the_budget_is_read_before_redaction() -> None:
-    from app.modules.ai.resolve import money_cents
+    from app.modules.ai.budget import read_budget
 
     text = "laptop under $1,500, call 555 1234 or 07911 123456"
-    assert money_cents(text) == 150_000  # the raw text is parsed first
+    assert read_budget(text).max_cents == 150_000  # the raw text is parsed first
     redacted = redact_text(text)
     assert redacted.phone
     assert redacted.text == "laptop under $1,500, call [phone] or [phone]"

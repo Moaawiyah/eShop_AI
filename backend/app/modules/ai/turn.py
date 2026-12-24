@@ -5,13 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TypedDict
 
+from app.modules.ai.budget import Budget
 from app.modules.ai.gateway import CatalogReference, ToolGateway
 from app.modules.ai.intent import AttributeConstraint, Intent, IntentKind
 from app.modules.ai.llm_runner import LlmRunner
 from app.modules.ai.progress import TurnProgress
 from app.modules.ai.refusal import RefusalReason
 from app.modules.ai.schemas import AssistantIntent, AssistantMode
-from app.modules.ai.state import Conversation
+from app.modules.ai.state import Conversation, StoredIntent
 from app.modules.ai.tools.schemas import CompareProductsOutput, ProductCard
 
 
@@ -33,7 +34,7 @@ class TurnState(TypedDict, total=False):
     text: str  # redacted, sanitized
     card_detected: bool
     private_detected: bool  # strict privacy mode and residual personal-data signals
-    budget_hint: int | None  # read from the unredacted text, before redaction
+    budget_hint: Budget | None  # read from the unredacted text, before redaction
     conversation: Conversation
     # understanding
     refusal: RefusalReason | None
@@ -41,15 +42,26 @@ class TurnState(TypedDict, total=False):
     kind: IntentKind | None
     category: str | None
     budget_cents: int | None
+    min_budget_cents: int | None
     brands: list[str]
+    brand_names: dict[str, str]  # catalog slug -> name
+    exclude_brands: list[str]
+    unknown_brands: list[str]
+    unsure_brands: list[str]  # near a negative word that could not be read: asked about
+    unanswered_brands: list[str]  # asked about last turn; this message did not answer
+    dropped_minimum: int | None  # a minimum price asked for with another kind of product
+    dropped_brands: list[str]  # asked for with another kind of product, so not carried over
+    question: str | None  # ask instead of recommending (unreadable or contradictory request)
     attributes: list[AttributeConstraint]  # trusted: the shopper's sizes and the stored ones
     proposed_attributes: list[AttributeConstraint]  # the model's, applied only with support
     post_filters: list[AttributeConstraint]  # the catalog cannot filter these: checked on specs
     unapplied: list[str]  # requirements that could not be applied (fixed labels)
     prefer_low_price: bool
+    cheapest: bool
     exclude: list[str]
     # catalog results (live tool output only)
     categories: list[tuple[str, str]]
+    parents: dict[str, str | None]
     candidates: dict[str, ProductCard]
     shown: list[ProductCard]
     comparison: CompareProductsOutput | None
@@ -63,3 +75,17 @@ class TurnState(TypedDict, total=False):
     intent_label: AssistantIntent
     message: str
     suggestions: list[str]
+
+
+def stored_intent(kind: IntentKind, state: TurnState) -> StoredIntent:
+    """What the next turn's follow-up builds on."""
+    return StoredIntent(
+        kind=kind,
+        category=state.get("category"),
+        budget_cents=state.get("budget_cents"),
+        min_budget_cents=state.get("min_budget_cents"),
+        brands=state.get("brands", []),
+        exclude_brands=state.get("exclude_brands", []),
+        asked_brands=state.get("unsure_brands", [])[:5],
+        attributes=state.get("attributes", []),
+    )

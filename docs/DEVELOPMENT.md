@@ -975,6 +975,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Trivy image and config scans, SBOM | `scripts/trivy_scan.sh image <tar> <out>` / `config <out>` (root; needs Docker; section 10.2) | **Available now** |
 | Start only PostgreSQL | `docker compose up -d postgres` (root; for native backend work and integration tests) | **Available now** |
 | Apply migrations | `uv run alembic upgrade head` (`backend/`; current revision: `uv run alembic current`) | **Available now** |
+| Back up or restore a local stack's database | `scripts/db_backup.sh <project>` / `scripts/db_restore.sh <project> <file>` (RELEASE_CHECKLIST section 4.1) | **Available now** |
 | Roll back one migration | `uv run alembic downgrade -1` (`backend/`; local database only) | **Available now** |
 | AI evaluation and prompt-injection suites | `uv run pytest ../tests/ai -m ai_eval` (`backend/`; needs PostgreSQL and Redis; JSON report in `tests/ai/report/` or `$AI_EVAL_REPORT`; see `tests/ai/README.md`) | **Available now** |
 | Search glossary benchmark (SHOP-077) | `PYTHONPATH=. uv run python ../tests/ai/retrieval/bench.py synonyms --out FILE` (`backend/`; throwaway database with the seeded demo catalog; not run in CI; see `tests/ai/retrieval/README.md` and `docs/evaluations/search-synonyms-2026-12.md`) | **Available now** |
@@ -1075,6 +1076,7 @@ Actions (`.github/dependabot.yml`); review them like any other change.
 | `security.yml` | `Gitleaks` | Yes (required) | Pull requests, pushes to `main`, weekly (Monday 06:00 UTC) and manual |
 | `security.yml` | `pip-audit`, `npm audit`, `Trivy config scan`, `Security exceptions`, image scans, `Gitleaks (all refs)` | Through the aggregate `Security result` (required) | Same as Gitleaks |
 | `images.yml` | `Build and scan`, `Publish`, `SBOMs for the release` | No (publishing); the scans block through `security.yml` | Version tags `v*`, manual runs, and pull requests that change the publish pipeline (dry run, no push) |
+| `released-images.yml` | `Scan released images` | No | Weekly (Monday 07:00 UTC) and manual |
 
 - Branch protection on `main` requires `CI result`, `Gitleaks` and `Security result` (section 10.3.3).
 - Results: the pull request's *Checks* tab, or the repository's *Actions*
@@ -1093,7 +1095,8 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   integration test file is picked up automatically (by file-name range); a new top-level test directory must
   be added to a shard, otherwise the completeness check fails. `Repository` also validates `compose.yaml`.
 - On pull requests a job runs only when its paths changed: the three backend jobs for
-  `backend/**` and `deployment/docker/postgres/**`, `Frontend` for `frontend/**`, `API types drift` for either,
+  `backend/**`, `tests/ai/**`, `deployment/docker/postgres/**`, `deployment/docker/redis/**` and the gate scripts they
+  run, `Frontend` for `frontend/**`, `API types drift` for either,
   and all three when `ci.yml` itself changes; `Repository` always runs.
   `CI result` always reports and **fails closed** (SHOP-080): only `success` passes, and `skipped` passes
   only on a pull request whose `Detect changes` job succeeded and reported exactly `false` for that job's
@@ -1177,7 +1180,11 @@ the Trivy policy of `scripts/trivy_scan.sh` and produces the CycloneDX SBOM (`im
 job exports the scanned archive and reports its SHA-256 and image ID as job outputs; the publish job checks
 the downloaded archive and the loaded image against those outputs, then pushes that image (nothing is
 rebuilt). Only a version tag (`vMAJOR.MINOR.PATCH[-pre]`) whose commit is an ancestor of `main`, or a manual
-run on `main` or on such a tag, publishes; the `plan` job fails otherwise. Images go to
+run on `main` or on such a tag, publishes; the `plan` job fails otherwise. It also fails unless the commit is proven
+green (`scripts/release_gate.py`, `actions: read`): the latest `ci.yml` and `security.yml` runs on `main` for exactly
+that commit (push, weekly or manual; never pull request or tag runs) succeeded, with `CI result`, `Security result`
+and `Gitleaks`. It does not wait: a tag pushed while those runs are still going is refused, and *Re-run failed jobs*
+publishes once they are green. Images go to
 `ghcr.io/<owner>/eshop-ai-backend` and `eshop-ai-frontend` as `sha-<commit>-<arch>`, then the multi-arch
 `sha-<commit>` and, for a tag, `<version>` (logic and tests: `scripts/publish_images.sh`,
 `scripts/tests/test_publish_images.py`). No tag is ever overwritten and there is no `latest`: an existing
@@ -1189,7 +1196,10 @@ versions and re-running. Pull requests and `main` pushes build and scan in `secu
 `packages: write` exists only in the two publish jobs and `contents: write` only in `SBOMs for the release`,
 which attaches `eshop-ai-<image>-<arch>.sbom.cdx.json` to the release of the tag when that release exists (it
 only adds assets, never replaces them, and never creates a release) and always keeps them as the
-`release-sbom` artifact (90 days). Manual run: *Actions, Images, Run workflow* on `main`. The cost is $0
+`release-sbom` artifact (90 days). Before that, every SBOM must name the image ID of the published image
+(`scripts/verify_sbom.sh`); a mismatch fails the job and attaches nothing, which happens when a second version tag is
+put on a published commit (RELEASE_CHECKLIST section 3). `released-images.yml` rescans the images of every release
+that is not a draft or pre-release each week (`scripts/scan_released.sh`, fails on CRITICAL). Manual run: *Actions, Images, Run workflow* on `main`. The cost is $0
 (public packages).
 
 **Published architectures (SHOP-083).** `PUBLISH_PLATFORMS` at the top of `images.yml` is the single switch;

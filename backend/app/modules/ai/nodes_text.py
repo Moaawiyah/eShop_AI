@@ -1,4 +1,4 @@
-"""Graph nodes that produce text: explain, explain_spec, refuse and no_match."""
+"""Graph nodes that produce text: explain, explain_spec, refuse, clarify and no_match."""
 
 from __future__ import annotations
 
@@ -53,12 +53,23 @@ async def refuse(state: TurnState, deps: TurnDeps) -> TurnState:
     }
 
 
+async def clarify(state: TurnState, deps: TurnDeps) -> TurnState:
+    """A fixed question instead of a recommendation (unreadable or contradictory request)."""
+    return {
+        "explanation": state.get("question"),
+        "model_text": False,
+        "shown": [],
+        "comparison": None,
+    }
+
+
 async def no_match(state: TurnState, deps: TurnDeps) -> TurnState:
     """Nothing suitable (FR-AI-008): say so plainly. A comparison without two products says
     what is needed instead."""
     return {
         "mode": "no_match",
-        "message": state.get("explanation") or templates.NO_MATCH_TEXT,
+        "message": state.get("explanation")
+        or templates.no_match_text(state.get("min_budget_cents")),
         "shown": [],
         "comparison": None,
         "suggestions": templates.NO_MATCH_SUGGESTIONS,

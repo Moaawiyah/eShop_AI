@@ -18,6 +18,93 @@ NO_MATCH_SUGGESTIONS = ["Raise the budget", "Remove a requirement", "Show laptop
 RECOMMEND_SUGGESTIONS = ["Show cheaper options", "Compare the first two", "What is RAM?"]
 COMPARE_SUGGESTIONS = ["Show cheaper options", "What is a refresh rate?"]
 SPEC_SUGGESTIONS = ["Recommend a laptop under $1,000", "What is an SSD?"]
+ASK_BUDGET = (
+    "I could not read your budget, so I have not recommended anything yet. What is the most you "
+    "want to spend, in US dollars?"
+)
+ASK_CURRENCY = (
+    "This store prices everything in US dollars, so I have not applied your budget. What is your "
+    "budget in US dollars?"
+)
+ASK_PRICE_RANGE = (
+    "Your minimum price is higher than your maximum price, so nothing can fit both. What price "
+    "range do you want?"
+)
+
+
+def ask_conflict(names: Sequence[str]) -> str:
+    """`names` are catalog attribute names or "brand"."""
+    listed = ", ".join(n.lower() for n in names)
+    return (
+        f"Your request asks for two things that exclude each other ({listed}), so no product can "
+        f"meet both. Which {listed} do you want?"
+    )
+
+
+def unknown_brand_notice(brands: Sequence[str]) -> str:
+    """`brands` come from the fixed list of maker names in `brands.py`."""
+    listed = ", ".join(brands[:5])
+    return f"I do not have the brand {listed} in this catalog, so I could not filter on it."
+
+
+def _named(brands: Sequence[str]) -> str:
+    """ "A", "A and B", "A, B and C"."""
+    first, last = ", ".join(brands[:4]), brands[4:5] or ()
+    if last:
+        return f"{first} and {last[0]}"
+    head, _, tail = first.rpartition(", ")
+    return f"{head} and {tail}" if head else tail
+
+
+def ask_brand(brands: Sequence[str]) -> str:
+    """`brands` are catalog brand names. "Yes" leaves them out; "no" does not filter."""
+    return f"Should I leave out {_named(brands)}? I have not recommended anything yet."
+
+
+def unanswered_brand_notice(brands: Sequence[str]) -> str:
+    listed = _named(brands)
+    return (
+        f'I have not left out {listed}. Say "leave out {listed}" if you do not want '
+        f"{'it' if len(brands) == 1 else 'them'}."
+    )
+
+
+def _dollars(cents: int) -> str:
+    dollars, rest = divmod(cents, 100)
+    return f"${dollars:,}" + (f".{rest:02d}" if rest else "")
+
+
+def dropped_minimum_notice(cents: int) -> str:
+    return (
+        f"Your minimum price of {_dollars(cents)} was for a different kind of product, so I have "
+        "not applied it here."
+    )
+
+
+def no_match_text(min_cents: int | None) -> str:
+    """A minimum price is named: the shopper may not see it anywhere else."""
+    if min_cents is None:
+        return NO_MATCH_TEXT
+    return (
+        "I could not find an active product in this catalog that costs at least "
+        f"{_dollars(min_cents)} and meets all of your requirements."
+    )
+
+
+def unsearched_sizes_notice(sizes: Sequence[str]) -> str:
+    listed = _named([f"{size} inch" for size in sizes])
+    return f"I could not search every size in one request. Not searched: {listed}."
+
+
+def dropped_brand_notice(brands: Sequence[str]) -> str:
+    """`brands` are catalog brand names."""
+    listed = ", ".join(brands[:5])
+    return (
+        f"You asked for {listed} with a different kind of product, so I have not limited these "
+        f"results to it. Ask for {listed} if you want only that brand."
+    )
+
+
 SPEC_UNKNOWN = (
     "I do not have a reliable explanation for that term. Try asking about a specification such "
     "as RAM, SSD, refresh rate or resolution."
