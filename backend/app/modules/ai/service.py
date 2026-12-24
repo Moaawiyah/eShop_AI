@@ -22,7 +22,7 @@ from app.core.redaction import RedactedText, redact_text
 from app.integrations.llm.models import LlmScope, LlmUsage
 from app.integrations.llm.port import LlmPort
 from app.integrations.mcp import Caller, ToolRegistry, TurnCounter, sanitize_text
-from app.modules.ai import resolve
+from app.modules.ai.budget import Budget, read_budget
 from app.modules.ai.components import AssistantComponents, AssistantLimits
 from app.modules.ai.errors import (
     AssistantDegraded,
@@ -91,7 +91,7 @@ class Admitted:
     conversation_id: str
     conversation: Conversation | None
     text: RedactedText
-    budget_hint: int | None
+    budget_hint: Budget | None
     started: float
     reason: FallbackReason | None = None
     error_class: str | None = None
@@ -173,7 +173,7 @@ class AssistantService:
             raise MessageTooLongError(self._limits.max_message_chars)
         started = time.monotonic()
         cleaned = sanitize_text(body.message, self._limits.max_message_chars)
-        budget_hint = resolve.money_cents(cleaned)  # before redaction can alter any digits
+        budget_hint = read_budget(cleaned)  # before redaction can alter any digits
         text = redact_text(cleaned)
         unstored = body.conversation_id or self._store.new_id()
         try:
@@ -355,7 +355,7 @@ class AssistantService:
             comparison=comparison_view(comparison) if comparison is not None else None,
             notice=" ".join(state.get("notices", [])) or None,
             fallback_reason=None,
-            budget_cents=state.get("budget_cents"),
+            budget_cents=None if state.get("question") else state.get("budget_cents"),
             suggestions=state.get("suggestions", [])[:4],
         )
 
@@ -380,12 +380,14 @@ class AssistantService:
         ]
         kind = state.get("kind")
         intent = None
-        if reply.mode == "assistant" and kind is IntentKind.RECOMMEND:
+        if reply.mode in ("assistant", "no_match") and kind is IntentKind.RECOMMEND:
             intent = StoredIntent(
                 kind=kind,
                 category=state.get("category"),
                 budget_cents=state.get("budget_cents"),
+                min_budget_cents=state.get("min_budget_cents"),
                 brands=state.get("brands", []),
+                exclude_brands=state.get("exclude_brands", []),
                 attributes=state.get("attributes", []),
             )
         delta = TurnDelta(

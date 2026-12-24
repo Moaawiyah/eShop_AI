@@ -19,6 +19,7 @@ from app.modules.catalog.search_glossary_data import (
 )
 
 __all__ = [
+    "CATEGORY_ALIASES",
     "GLOSSARY_VERSION",
     "MAX_EXTRA_TERMS",
     "MAX_SYNONYMS_PER_TERM",

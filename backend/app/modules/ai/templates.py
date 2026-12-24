@@ -18,6 +18,35 @@ NO_MATCH_SUGGESTIONS = ["Raise the budget", "Remove a requirement", "Show laptop
 RECOMMEND_SUGGESTIONS = ["Show cheaper options", "Compare the first two", "What is RAM?"]
 COMPARE_SUGGESTIONS = ["Show cheaper options", "What is a refresh rate?"]
 SPEC_SUGGESTIONS = ["Recommend a laptop under $1,000", "What is an SSD?"]
+ASK_BUDGET = (
+    "I could not read your budget, so I have not recommended anything yet. What is the most you "
+    "want to spend, in US dollars?"
+)
+ASK_CURRENCY = (
+    "This store prices everything in US dollars, so I have not applied your budget. What is your "
+    "budget in US dollars?"
+)
+ASK_PRICE_RANGE = (
+    "Your minimum price is higher than your maximum price, so nothing can fit both. What price "
+    "range do you want?"
+)
+
+
+def ask_conflict(names: Sequence[str]) -> str:
+    """`names` are catalog attribute names or "brand"."""
+    listed = ", ".join(n.lower() for n in names)
+    return (
+        f"Your request asks for two things that exclude each other ({listed}), so no product can "
+        f"meet both. Which {listed} do you want?"
+    )
+
+
+def unknown_brand_notice(brands: Sequence[str]) -> str:
+    """`brands` come from the fixed list of maker names in `brands.py`."""
+    listed = ", ".join(brands[:5])
+    return f"I do not have the brand {listed} in this catalog, so I could not filter on it."
+
+
 SPEC_UNKNOWN = (
     "I do not have a reliable explanation for that term. Try asking about a specification such "
     "as RAM, SSD, refresh rate or resolution."

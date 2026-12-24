@@ -2,11 +2,31 @@
 
 from __future__ import annotations
 
-from app.modules.ai import prompts, resolve
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+from app.modules.ai import followup, prompts, resolve
+from app.modules.ai.brands import Brands, read_brands
+from app.modules.ai.budget import Budget, read_budget
 from app.modules.ai.intent import Intent, IntentKind
 from app.modules.ai.refusal import RefusalReason, classify
-from app.modules.ai.state import Conversation
+from app.modules.ai.state import Conversation, StoredIntent
 from app.modules.ai.turn import TurnDeps, TurnState
+from app.modules.ai.wording import mask, prepare
+
+ANY_PRICE = re.compile(
+    r"\b(?:no (?:budget|price) ?(?:limit)?$|any (?:price|budget)|no budget limit|no price limit"
+    r"|(?:price|budget) (?:does not|doesn't) matter)\b"
+)
+MAX_BRAND_FILTER = 5  # the search tool's limit
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogNames:
+    categories: Sequence[tuple[str, str]] = ()
+    parents: dict[str, str | None] = field(default_factory=dict)
+    brands: Sequence[tuple[str, str]] = ()
 
 
 async def guard(state: TurnState, deps: TurnDeps) -> TurnState:
@@ -19,45 +39,107 @@ async def guard(state: TurnState, deps: TurnDeps) -> TurnState:
     return {"refusal": classify(state["text"])}
 
 
+def _limits(
+    said: Budget, previous: StoredIntent | None, text: str
+) -> tuple[int | None, int | None]:
+    """(max, min): what this message says, else what the conversation already had. A new limit
+    that crosses the old opposite one replaces it."""
+    maximum, minimum = said.max_cents, said.min_cents
+    if previous is None or ANY_PRICE.search(text):
+        return maximum, minimum
+    old_max, old_min = previous.budget_cents, previous.min_budget_cents
+    if maximum is None and not (minimum is not None and old_max and old_max < minimum):
+        maximum = old_max
+    if minimum is None and not (said.max_cents and old_min and old_min > said.max_cents):
+        minimum = old_min
+    return maximum, minimum
+
+
+def _brand_filter(said: Brands, previous: StoredIntent | None) -> tuple[list[str], list[str]]:
+    old_in = previous.brands if previous else []
+    old_out = previous.exclude_brands if previous else []
+    if said.any_brand:
+        return [], []
+    include = list(said.include) or [b for b in old_in if b not in said.exclude]
+    exclude = [b for b in dict.fromkeys([*old_out, *said.exclude]) if b not in said.include]
+    return include, exclude[:40]
+
+
 def merge_with_history(
-    intent: Intent, text: str, conversation: Conversation, budget_hint: int | None = None
+    intent: Intent,
+    text: str,
+    conversation: Conversation,
+    budget_hint: Budget | None = None,
+    catalog: CatalogNames | None = None,
 ) -> TurnState:
     """Combine the model's proposal with the shopper's own words and the stored state.
 
-    * the budget is only what the shopper wrote (or a "cheaper" refinement of the previous one);
-    * brands must be named by the shopper; attribute hints come from the text;
-    * a follow-up ("cheaper", "more RAM", "with 16 GB") inherits category, budget, brands and
-      attributes from the previous turn."""
+    * price limits are only what the shopper wrote (or a "cheaper" refinement of the previous
+      one); brands must be named by the shopper; sizes come from the text;
+    * a follow-up keeps category, budget, brands and specifications unless the message changes
+      them; asking for an unrelated product type keeps only the budget and the brands."""
+    catalog = catalog or CatalogNames()
+    prepared = prepare(text)
+    spans = read_budget(prepared).spans
+    said = budget_hint or read_budget(prepared)
+    brands = read_brands(mask(prepared, spans), catalog.brands)
+    masked = mask(prepared, [*spans, *brands.spans])
     previous = conversation.last_intent
-    refinement = previous is not None and resolve.is_refinement(text)
-    budget = budget_hint if budget_hint is not None else resolve.money_cents(text)
-    exclude: list[str] = []
-    if budget is None and refinement and previous is not None:
-        budget = previous.budget_cents
-    if refinement and resolve.wants_cheaper(text) and conversation.shown:
-        cheaper_than = max(s.price_cents for s in conversation.shown) - 1
-        budget = min(budget, cheaper_than) if budget else cheaper_than
-        exclude = [s.slug for s in conversation.shown]
-    inherited = previous.attributes if refinement and previous else []
-    hints = resolve.attribute_hints(text)
-    attributes = resolve.merge_attributes(
-        inherited, hints, resolve.raise_minimum(text, inherited)
-    )  # trusted; the model's proposals are checked against the category schema in `search`
-    brands = resolve.brands_in_text(intent.brands, text) or (
-        previous.brands if refinement and previous else []
+    named = followup.named_category(masked, catalog.categories, has_previous=previous is not None)
+    before = previous.category if previous else None
+    # budget and brands are the shopper's; category and specifications belong to the product
+    same_product = previous is not None and followup.continues(
+        prepared, named, before, catalog.parents
     )
-    category = intent.category or (previous.category if refinement and previous else None)
+    product = previous if same_product else None
+    before = before if same_product else None
+    maximum, minimum = _limits(said, previous, prepared)
+    cheaper = resolve.wants_cheaper(prepared)
+    exclude: list[str] = []
+    if cheaper and product and conversation.shown:
+        cheaper_than = max(s.price_cents for s in conversation.shown) - 1
+        maximum = min(maximum, cheaper_than) if maximum else cheaper_than
+        exclude = [s.slug for s in conversation.shown]
+    inherited = product.attributes if product else []
+    attributes = resolve.merge_attributes(
+        inherited,
+        resolve.attribute_hints(prepared),
+        resolve.raise_minimum(prepared, inherited),
+        limit=None,
+    )  # trusted; the model's proposals are checked against the category schema in `search`
+    include, excluded = _brand_filter(brands, previous)
+    valid = {slug for slug, _ in catalog.categories}
+    proposed = intent.category if intent.category in valid or not valid else None
+    if named:
+        keep = before or proposed
+        category = resolve.choose_category(keep, named, catalog.parents)
+    else:
+        category = before or proposed
     return {
         "intent": intent,
         "kind": intent.kind,
         "category": category,
-        "budget_cents": budget,
-        "brands": brands,
+        "budget_cents": maximum,
+        "min_budget_cents": minimum,
+        "budget_hint": said,
+        "brands": include,
+        "exclude_brands": excluded,
+        "unknown_brands": list(brands.unknown),
         "attributes": attributes,
         "proposed_attributes": list(intent.attributes),
         "exclude": exclude,
-        "prefer_low_price": resolve.wants_cheaper(text),
+        "prefer_low_price": cheaper or bool(resolve.CHEAPEST.search(prepared)),
+        "cheapest": bool(resolve.CHEAPEST.search(prepared)),
     }
+
+
+async def _catalog_names(deps: TurnDeps) -> CatalogNames:
+    listing = await deps.tools.categories()
+    return CatalogNames(
+        categories=[(c.slug, c.name) for c in listing.categories],
+        parents={c.slug: c.parent_slug for c in listing.categories},
+        brands=await deps.reference.brands(),
+    )
 
 
 async def parse_intent(state: TurnState, deps: TurnDeps) -> TurnState:
@@ -66,7 +148,14 @@ async def parse_intent(state: TurnState, deps: TurnDeps) -> TurnState:
     system = prompts.INTENT_SYSTEM.format(canary=deps.canary)
     messages = prompts.history_messages(conversation.exchanges, state["text"])
     intent = await deps.llm.structured(Intent, system, messages)
-    update = merge_with_history(intent, state["text"], conversation, state.get("budget_hint"))
+    catalog = await _catalog_names(deps) if intent.kind is IntentKind.RECOMMEND else None
+    update = merge_with_history(
+        intent, state["text"], conversation, state.get("budget_hint"), catalog
+    )
+    if catalog is not None:
+        update["categories"] = list(catalog.categories)
+        update["parents"] = catalog.parents
+        update["brand_names"] = dict(catalog.brands)
     if intent.kind is IntentKind.REFUSE:
         update["refusal"] = RefusalReason.UNSUPPORTED
     return update

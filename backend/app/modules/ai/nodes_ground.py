@@ -62,20 +62,26 @@ def _template(state: TurnState, shown_count: int) -> str:
         return templates.SPEC_UNKNOWN
     return templates.recommendation_text(
         shown_count,
-        budget=state.get("budget_cents") is not None,
+        budget=(state.get("budget_cents") or state.get("min_budget_cents")) is not None,
         attributes=bool(state.get("attributes")),
         partial=bool(state.get("unapplied")),
     )
 
 
 async def validate_grounding(state: TurnState, deps: TurnDeps) -> TurnState:
-    if state.get("mode") in ("refusal", "no_match"):  # fixed texts: nothing to validate
+    if state.get("mode") in ("refusal", "no_match") or state.get("question"):  # fixed texts
         return {}
     comparing = state.get("comparison") is not None
     budget = None if comparing else state.get("budget_cents")
     live = state.get("candidates", {})
     spec = state.get("kind") is IntentKind.EXPLAIN_SPEC
-    shown = [] if spec else grounding.grounded_cards(state.get("shown", []), live, budget)
+    shown = (
+        []
+        if spec
+        else grounding.grounded_cards(
+            state.get("shown", []), live, budget, state.get("min_budget_cents")
+        )
+    )
     if not spec and not shown:
         return {
             "shown": [],

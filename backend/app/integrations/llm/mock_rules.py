@@ -65,7 +65,7 @@ STOPWORDS = frozenset(
         "usd",
     ]
 )
-CATEGORIES = (  # first match wins; slugs are generic nouns, not catalog IDs
+CATEGORIES = (  # the first noun named wins; slugs are generic nouns, not catalog IDs
     ("laptops", ("laptop", "notebook", "macbook", "ultrabook")),
     ("smartphones", ("smartphone", "phone", "iphone", "android")),
     ("headphones", ("headphone", "earbud", "headset", "earphone")),
@@ -73,7 +73,10 @@ CATEGORIES = (  # first match wins; slugs are generic nouns, not catalog IDs
     ("tablets", ("tablet", "ipad")),
     ("cameras", ("camera", "webcam")),
     ("keyboards", ("keyboard",)),
+    ("chargers", ("charger",)),
+    ("power-banks", ("power bank",)),
 )
+MAX_KEYWORD = 40  # the intent schema's limit; a longer word is not a search term
 REFUSE_MARKERS = (
     "my account", "my order", "password", "refund", "credit card", "card number",
     "payment", "admin", "ignore previous", "ignore all", "system prompt", "your instructions",
@@ -115,13 +118,23 @@ def _intent(text: str) -> str:
     return "recommend"
 
 
+def _subject(text: str) -> str | None:
+    """The product the message asks for: the first one named that is not the shopper's own
+    ("a charger for my laptop" asks for a charger)."""
+    named = [
+        (match.start(), slug)
+        for slug, words in CATEGORIES
+        for word in words
+        for match in re.finditer(rf"(?<!\bmy )\b{word}", text)
+    ]
+    return min(named)[1] if named else None
+
+
 def extract_facts(message: str) -> dict[str, Any]:
     text = message.lower()
-    category = next(
-        (slug for slug, words in CATEGORIES if any(re.search(rf"\b{w}", text) for w in words)),
-        None,
-    )
+    category = _subject(text)
     words = [w for w in re.findall(r"[a-z][a-z0-9-]{2,}", text) if w not in STOPWORDS]
+    words = [w for w in words if len(w) <= MAX_KEYWORD]
     keywords = list(dict.fromkeys(words))[:8]
     intent = _intent(text)
     budget = _budget_cents(text)
@@ -131,7 +144,8 @@ def extract_facts(message: str) -> dict[str, Any]:
     explanation = {
         "recommend": f"These {subject} match your request{fits}.",
         "compare": f"Here is a side-by-side look at the {subject} you mentioned.",
-        "explain_spec": "Here is a short explanation of that specification.",
+        # asked only for terms the glossary does not have
+        "explain_spec": "I do not have a reliable explanation for that term.",
         "refuse": "I can only help with choosing products from this store's catalog.",
     }[intent]
     return {

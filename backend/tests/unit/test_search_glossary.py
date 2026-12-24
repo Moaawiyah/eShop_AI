@@ -19,7 +19,7 @@ SAFE_WORD = re.compile(r"[0-9a-z]+")
 
 
 def test_the_glossary_is_versioned() -> None:
-    assert GLOSSARY_VERSION == glossary.GLOSSARY_VERSION == "search-glossary-1"
+    assert GLOSSARY_VERSION == glossary.GLOSSARY_VERSION == "search-glossary-2"
 
 
 def test_every_alias_points_to_a_real_demo_category() -> None:

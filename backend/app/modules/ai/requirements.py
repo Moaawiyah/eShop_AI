@@ -2,49 +2,25 @@
 
 The model may propose attribute constraints, but a constraint is applied only when the shopper's
 text supports it (ADR-0022: the model cannot invent a requirement). Support is derived from the
-category's own attribute schema: a boolean attribute is supported by its name or a synonym in the
-text ("5G", "wireless", "noise cancelling"); a numeric attribute by a number the shopper typed next
-to a compatible unit ("27 inch", "144 Hz", "1.3 kg", "4 lb"). Constraints we derive from the text
-this way are applied even when the model proposed nothing. Whatever cannot be applied is reported,
-by a fixed template, so the reply never claims a full match it did not make.
+category's own schema and values: a yes/no attribute by its name or a synonym ("5G", "wired"),
+a text attribute by one of its values ("linear", "DDR5", "4K"), a numeric attribute by a number
+next to a compatible unit or noun ("27 inch", "144 Hz", "3 ports"). Constraints derived this way
+are applied even when the model proposed nothing. Whatever cannot be applied is reported, by a
+fixed template, so the reply never claims a full match it did not make.
 """
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
-from pydantic import BaseModel, ConfigDict
-
+from app.modules.ai import spec_numbers, spec_words
+from app.modules.ai.attributes import AttributeInfo
 from app.modules.ai.intent import AttributeConstraint
+from app.modules.ai.spec_words import find, normalize
 
-NUMBER = r"(?<![\w.$,])(\d+(?:\.\d+)?)"
-# schema unit (lowercase) -> (words the shopper may write, factor from that word to the unit)
-UNIT_WORDS: dict[str, dict[str, float]] = {
-    "in": {"in": 1, "inch": 1, "inches": 1, '"': 1, "″": 1},
-    "hz": {"hz": 1, "hertz": 1},
-    "kg": {"kg": 1, "kgs": 1, "kilo": 1, "kilos": 1, "kilogram": 1, "kilograms": 1,
-           "lb": 0.45359237, "lbs": 0.45359237, "pound": 0.45359237, "pounds": 0.45359237},
-    "h": {"h": 1, "hr": 1, "hrs": 1, "hour": 1, "hours": 1},
-    "gb": {"gb": 1, "tb": 1000},
-    "mp": {"mp": 1, "megapixel": 1, "megapixels": 1},
-    "mah": {"mah": 1},
-    "ms": {"ms": 1},
-    "w": {"w": 1, "watt": 1, "watts": 1},
-    "ghz": {"ghz": 1},
-    "mbps": {"mbps": 1},
-    "dpi": {"dpi": 1},
-}  # fmt: skip
-BOOLEAN_SYNONYMS: dict[str, tuple[str, ...]] = {
-    "noise_cancelling": ("noise canceling", "anc", "active noise cancelling"),
-    "wireless": ("wireless", "bluetooth", "cordless"),
-    "has_5g": ("5g",),
-    "has_cellular": ("cellular", "lte"),
-    "adaptive_sync": ("freesync", "g sync", "gsync", "adaptive sync"),
-    "stylus_support": ("stylus", "pencil"),
-    "surround_sound": ("surround",),
-}
+__all__ = ["AttributeInfo", "Resolved", "derive", "holds", "notice_for", "resolve", "supported"]
+
 # Requirement words we recognise even when the category has no such attribute (reported then).
 KNOWN_TERMS: dict[str, str] = {
     "5g": "5G",
@@ -57,26 +33,8 @@ KNOWN_TERMS: dict[str, str] = {
     "cellular": "cellular",
     "oled": "OLED",
 }
-MAXIMUM_CUES = ("under", "below", "less than", "lighter than", "max", "maximum", "up to", "at most",
-                "no more than", "within", "shorter than", "smaller than")  # fmt: skip
-MINIMUM_CUES = ("over", "above", "at least", "min", "minimum", "more than", "from", "bigger than",
-                "faster than", "longer than")  # fmt: skip
-EXACT_UNITS = frozenset({"in"})  # "a 27 inch monitor" means 27, not "at least 27"
-MAXIMUM_BY_DEFAULT = frozenset({"kg"})  # "a 1.3 kg laptop" is a weight limit
-NEGATION = re.compile(r"(?:\bno|\bwithout|\bnot|\bnon)[\s-]+(?:\w+\s+){0,1}$")
+MAX_APPLIED = 3  # the search tool takes three attribute filters; the rest is reported
 MAX_LABEL = 40
-
-
-class AttributeInfo(BaseModel):
-    """What the catalog says about one attribute of a category (public schema data)."""
-
-    model_config = ConfigDict(frozen=True)
-
-    key: str
-    name: str
-    data_type: str
-    unit: str | None = None
-    filterable: bool = True  # False: the catalog cannot filter on it; checked in code on specs
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,83 +43,54 @@ class Resolved:
     post: list[AttributeConstraint] = field(
         default_factory=list
     )  # the part the catalog cannot filter
-    unapplied: list[str] = field(default_factory=list)  # labels from fixed vocabularies only
+    unapplied: list[str] = field(default_factory=list)  # fixed vocabularies and catalog names
+    conflicts: list[str] = field(default_factory=list)  # attributes asked for two ways
+    spans: tuple[tuple[int, int], ...] = ()  # the text understood, for the "left over" report
 
 
-def normalize(text: str) -> str:
-    return " ".join(re.sub(r"[^a-z0-9\"″.]+", " ", text.lower().replace("-", " ")).split())
+@dataclass(frozen=True, slots=True)
+class Reading:
+    constraints: dict[str, AttributeConstraint]
+    conflicts: list[str]
+    spans: list[tuple[int, int]]
 
 
-def _phrases(info: AttributeInfo) -> list[str]:
-    name = normalize(info.name)
-    found = [name, *(normalize(s) for s in BOOLEAN_SYNONYMS.get(info.key, ()))]
-    if name.endswith(" support"):
-        found.append(name.removesuffix(" support"))
-    return [p for p in dict.fromkeys(found) if p]
-
-
-def _mentions(text: str, phrase: str) -> re.Match[str] | None:
-    return re.search(rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])", text)
-
-
-def _boolean(info: AttributeInfo, text: str) -> AttributeConstraint | None:
-    for phrase in _phrases(info):
-        match = _mentions(text, phrase)
-        if match:
-            negated = NEGATION.search(text[: match.start()]) is not None
-            return AttributeConstraint(key=info.key, values=["false" if negated else "true"])
-    return None
-
-
-def _unit_values(info: AttributeInfo, text: str) -> list[tuple[float, int]]:
-    """Numbers typed next to a unit word compatible with the attribute: `(value, position)`."""
-    words = UNIT_WORDS.get((info.unit or "").lower())
-    if words is None:
-        return []
-    alternatives = "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
-    pattern = rf"{NUMBER}\s?(?:{alternatives})(?![a-z0-9])"
-    found: list[tuple[float, int]] = []
-    for match in re.finditer(pattern, text.lower()):
-        unit_word = match.group()[len(match.group(1)) :].strip()
-        found.append((round(float(match.group(1)) * words[unit_word], 6), match.start()))
-    return found
-
-
-def _numeric(info: AttributeInfo, text: str) -> AttributeConstraint | None:
-    unit = (info.unit or "").lower()
-    values = _unit_values(info, text)
-    if not values:
-        return None
-    value, position = values[0]
-    before = text.lower()[max(0, position - 24) : position]
-    if any(cue in before for cue in MAXIMUM_CUES):
-        return AttributeConstraint(key=info.key, maximum=value)
-    if any(cue in before for cue in MINIMUM_CUES):
-        return AttributeConstraint(key=info.key, minimum=value)
-    if unit in EXACT_UNITS:
-        return AttributeConstraint(key=info.key, minimum=value, maximum=value)
-    if unit in MAXIMUM_BY_DEFAULT:
-        return AttributeConstraint(key=info.key, maximum=value)
-    return AttributeConstraint(key=info.key, minimum=value)
+def read(text: str, schema: Sequence[AttributeInfo]) -> Reading:
+    """Every constraint the text itself states for this category's attributes."""
+    normal = normalize(text)
+    constraints: dict[str, AttributeConstraint] = {}
+    conflicts: list[str] = []
+    spans: list[tuple[int, int]] = []
+    for info in schema:
+        if info.data_type == "numeric":
+            found = spec_numbers.bounds(info, normal, schema)
+            if not found:
+                continue
+            low = max((b.minimum for b in found if b.minimum is not None), default=None)
+            high = min((b.maximum for b in found if b.maximum is not None), default=None)
+            spans += [b.span for b in found]
+            if low is not None and high is not None and low > high:
+                conflicts.append(info.name)
+                continue
+            constraints[info.key] = AttributeConstraint(key=info.key, minimum=low, maximum=high)
+            continue
+        reader = spec_words.booleans if info.data_type == "boolean" else spec_words.choices
+        choices = reader(info, normal)
+        if not choices:
+            continue
+        spans += [c.span for c in choices]
+        values = {c.values for c in choices}
+        if len(values) > 1 or not choices[0].values:
+            conflicts.append(info.name)
+        else:
+            constraints[info.key] = AttributeConstraint(
+                key=info.key, values=list(choices[0].values)
+            )
+    return Reading(constraints, conflicts, spans)
 
 
 def derive(text: str, schema: Sequence[AttributeInfo]) -> list[AttributeConstraint]:
-    """Constraints the text itself states for this category's attributes. A unit shared by
-    several attributes (GB: memory, storage) is ambiguous and left to the explicit RAM and
-    storage phrasings."""
-    normal = normalize(text)
-    units = [(a.unit or "").lower() for a in schema if a.data_type == "numeric" and a.unit]
-    derived: list[AttributeConstraint] = []
-    for info in schema:
-        if info.data_type == "boolean":
-            found = _boolean(info, normal)
-        elif info.data_type == "numeric" and info.unit and units.count(info.unit.lower()) == 1:
-            found = _numeric(info, text)
-        else:
-            found = None
-        if found is not None:
-            derived.append(found)
-    return derived
+    return list(read(text, schema).constraints.values())
 
 
 def supported(constraint: AttributeConstraint, text: str, schema: Sequence[AttributeInfo]) -> bool:
@@ -173,14 +102,34 @@ def supported(constraint: AttributeConstraint, text: str, schema: Sequence[Attri
         return False
     normal = normalize(text)
     if info.data_type == "boolean":
-        return any(_mentions(normal, p) for p in _phrases(info))
+        return bool(spec_words.booleans(info, normal))
     if info.data_type == "numeric":
         bounds = {b for b in (constraint.minimum, constraint.maximum) if b is not None}
-        typed = {v for v, _ in _unit_values(info, text)}
+        typed = {
+            v
+            for b in spec_numbers.bounds(info, normal, schema)
+            for v in (b.minimum, b.maximum)
+            if v is not None
+        }
         return bool(bounds) and bounds <= typed
     return bool(constraint.values) and all(
-        _mentions(normal, normalize(value)) for value in constraint.values
+        find(normalize(value), normal) for value in constraint.values
     )
+
+
+def _role_key(key: str, schema: dict[str, AttributeInfo]) -> str:
+    """RAM and storage sizes of a category that calls them differently (memory kits, drives,
+    graphics cards)."""
+    if key in schema:
+        return key
+    memory_kit = "ddr_generation" in schema
+    if key == "ram_gb":
+        other = "capacity_gb" if memory_kit else "memory_gb"
+    elif key == "storage_gb" and not memory_kit:
+        other = "capacity_gb"
+    else:
+        return key
+    return other if other in schema else key
 
 
 def _label(info: AttributeInfo | None) -> str:
@@ -202,35 +151,48 @@ def resolve(
     by_key = {a.key: a for a in schema}
     applied: dict[str, AttributeConstraint] = {}
     unapplied: list[str] = []
+    said = read(text, schema)
     for constraint in trusted:
-        if constraint.key in by_key:
-            applied[constraint.key] = constraint
+        key = _role_key(constraint.key, by_key)
+        if key in by_key:
+            applied[key] = constraint.model_copy(update={"key": key})
         else:
-            unapplied.append((trusted_labels or {}).get(constraint.key, "a requirement"))
+            fallback = constraint.key.removesuffix("_gb").replace("_", " ")
+            unapplied.append((trusted_labels or {}).get(constraint.key, fallback))
     for constraint in proposed:
-        if constraint.key in applied:
+        if constraint.key in applied or constraint.key in said.constraints:
             continue
         if supported(constraint, text, schema):
             applied[constraint.key] = constraint
         else:
             unapplied.append(_label(by_key.get(constraint.key)))
-    for derived in derive(text, schema):
-        applied[derived.key] = derived  # the shopper's own words win over any proposal
+    applied.update(said.constraints)  # the shopper's own words win over any proposal
     normal = normalize(text)
     for term, label in KNOWN_TERMS.items():
-        if _mentions(normal, term) and not _covered(term, schema, applied):
+        if find(term, normal) and not _covered(term, schema, applied):
             unapplied.append(label)
-    chosen = list(applied.values())[:3]
+    chosen = list(applied.values())[:MAX_APPLIED]
+    unapplied += [_label(by_key[c.key]) for c in list(applied.values())[MAX_APPLIED:]]
     post = [c for c in chosen if not by_key[c.key].filterable]
-    return Resolved(applied=chosen, unapplied=list(dict.fromkeys(unapplied)), post=post)
+    return Resolved(
+        applied=chosen,
+        unapplied=list(dict.fromkeys(unapplied)),
+        post=post,
+        conflicts=said.conflicts,
+        spans=tuple(said.spans),
+    )
 
 
 def _covered(
     term: str, schema: Sequence[AttributeInfo], applied: dict[str, AttributeConstraint]
 ) -> bool:
-    return any(
-        a.key in applied and any(term in p or p in term for p in _phrases(a)) for a in schema
-    )
+    for info in schema:
+        if info.key in applied:
+            values = [normalize(v) for v in applied[info.key].values]
+            names = [normalize(info.name), *spec_words.BOOLEAN_SYNONYMS.get(info.key, ())]
+            if any(term in p or p in term for p in [*names, *values]):
+                return True
+    return False
 
 
 def holds(constraint: AttributeConstraint, value: bool | float | str | None) -> bool:
@@ -247,8 +209,9 @@ def holds(constraint: AttributeConstraint, value: bool | float | str | None) -> 
 
 
 def notice_for(unapplied: Sequence[str]) -> str | None:
-    """A fixed sentence naming what was not applied (labels come from fixed vocabularies and
-    catalog attribute names, never from model text)."""
+    """A fixed sentence naming what was not applied. The words come from fixed vocabularies,
+    catalog names, or are single plain words of the shopper (`leftovers`), never model text."""
     if not unapplied:
         return None
-    return "I could not apply these requirements: " + ", ".join(unapplied[:5]) + "."
+    more = " and more" if len(unapplied) > 8 else ""
+    return "I could not apply these requirements: " + ", ".join(unapplied[:8]) + more + "."
