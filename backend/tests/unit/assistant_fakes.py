@@ -4,7 +4,7 @@ memory: no database, no Redis, the deterministic mock rules as the model."""
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from app.core.redaction import redact_text
@@ -12,16 +12,17 @@ from app.integrations.llm import mock_rules
 from app.integrations.mcp import sanitize_text
 from app.modules.ai.attributes import AttributeInfo
 from app.modules.ai.budget import read_budget
+from app.modules.ai.errors import AssistantDegraded
 from app.modules.ai.intent import Intent
 from app.modules.ai.nodes_intent import parse_intent
 from app.modules.ai.nodes_search import rank_candidates, search
-from app.modules.ai.state import Conversation, ShownRef, StoredIntent
+from app.modules.ai.state import Conversation, ShownRef
 from app.modules.ai.tools.schemas import (
     ListCategoriesOutput,
     ProductCard,
     SearchProductsOutput,
 )
-from app.modules.ai.turn import TurnDeps, TurnState
+from app.modules.ai.turn import TurnDeps, TurnState, stored_intent
 from app.modules.catalog.demo_data import brand_slug, load_demo_dataset
 
 DATASET = load_demo_dataset()
@@ -90,9 +91,22 @@ def _holds(wanted: Any, value: Any) -> bool:
 
 
 class Tools:
-    remaining = 5
+    """Counts calls like the gateway: one per categories, search or comparison call."""
+
+    def __init__(self, limit: int = 5) -> None:
+        self.limit, self.calls = limit, 0
+
+    @property
+    def remaining(self) -> int:
+        return self.limit - self.calls
+
+    def _consume(self) -> None:
+        if not self.remaining:
+            raise AssistantDegraded("budget_exhausted", "tool_call_limit")
+        self.calls += 1
 
     async def categories(self) -> ListCategoriesOutput:
+        self._consume()
         items = [
             {"slug": c.slug, "name": c.name, "parent_slug": c.parent_slug, "depth": c.depth}
             for c in DATASET.categories
@@ -100,6 +114,7 @@ class Tools:
         return ListCategoriesOutput.model_validate({"categories": items})
 
     async def search(self, **wanted: Any) -> SearchProductsOutput:
+        self._consume()
         low, high = wanted.get("price_min_cents"), wanted.get("price_max_cents")
         words = (wanted.get("query") or "").split()
         cards = [
@@ -127,6 +142,7 @@ class Tools:
         )
 
     async def specs(self, slugs: list[str]) -> dict[str, dict[str, bool | float | str]]:
+        self._consume()
         return {
             p.slug: {k: v if isinstance(v, bool | str) else float(v) for k, v in p.specs.items()}
             for p in DATASET.products
@@ -183,6 +199,7 @@ class Chat:
         return asyncio.run(self._say(message))
 
     async def _say(self, message: str) -> Turn:
+        self.deps = replace(self.deps, tools=Tools())  # type: ignore[arg-type]  # per turn
         cleaned = sanitize_text(message, 2000)
         state: TurnState = {
             "text": redact_text(cleaned).text,
@@ -193,15 +210,7 @@ class Chat:
         state |= await search(state, self.deps)
         if state.get("question") is None:
             state |= await rank_candidates(state, self.deps)
-        self.conversation.last_intent = StoredIntent(
-            kind=state["intent"].kind,
-            category=state.get("category"),
-            budget_cents=state.get("budget_cents"),
-            min_budget_cents=state.get("min_budget_cents"),
-            brands=state.get("brands", []),
-            exclude_brands=state.get("exclude_brands", []),
-            attributes=state.get("attributes", []),
-        )
+        self.conversation.last_intent = stored_intent(state["intent"].kind, state)
         if shown := state.get("shown"):
             self.conversation.shown = [
                 ShownRef(

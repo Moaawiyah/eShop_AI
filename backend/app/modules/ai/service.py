@@ -44,12 +44,11 @@ from app.modules.ai.state import (
     Conversation,
     Exchange,
     ShownRef,
-    StoredIntent,
     TurnDelta,
 )
 from app.modules.ai.stream import StreamSettings
 from app.modules.ai.stream_slots import StreamSlot, StreamSlots
-from app.modules.ai.turn import TurnDeps, TurnState
+from app.modules.ai.turn import TurnDeps, TurnState, stored_intent
 from app.platform.rate_limit import RateLimiter, RateRules
 from app.platform.rate_limit_http import enforce
 
@@ -381,15 +380,7 @@ class AssistantService:
         kind = state.get("kind")
         intent = None
         if reply.mode in ("assistant", "no_match") and kind is IntentKind.RECOMMEND:
-            intent = StoredIntent(
-                kind=kind,
-                category=state.get("category"),
-                budget_cents=state.get("budget_cents"),
-                min_budget_cents=state.get("min_budget_cents"),
-                brands=state.get("brands", []),
-                exclude_brands=state.get("exclude_brands", []),
-                attributes=state.get("attributes", []),
-            )
+            intent = stored_intent(kind, state)
         delta = TurnDelta(
             Exchange(user=user, assistant=reply.message[:MAX_STORED_TEXT]),
             self._limits.history_turns,

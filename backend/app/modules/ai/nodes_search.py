@@ -4,31 +4,16 @@ from __future__ import annotations
 
 import re
 
-from app.integrations.mcp import ToolError, ToolFailedError
 from app.modules.ai import followup, leftovers, requirements, resolve, templates
 from app.modules.ai.brands import read_brands
 from app.modules.ai.budget import read_budget
-from app.modules.ai.errors import AssistantDegraded
-from app.modules.ai.intent import AttributeConstraint
-from app.modules.ai.ranking import RankPrefs, eligible, name_slug, rank
-from app.modules.ai.tools.schemas import AttributeFilterInput, ProductCard
+from app.modules.ai.candidates import apply_post_filters, find_candidates
+from app.modules.ai.ranking import RankPrefs, name_slug, rank
 from app.modules.ai.turn import TurnDeps, TurnState
 from app.modules.ai.wording import mask, prepare
 from app.modules.catalog.search_glossary import CATEGORY_ALIASES
 
-MAX_QUERY_WORDS = 4
-GENERIC_FAILURE = "tool_failed"  # the registry's code for an unexpected handler error
-WORDS = re.compile(r"[a-z][a-z0-9-]{2,}")
 TRUSTED_LABELS = {"ram_gb": "RAM", "storage_gb": "storage"}
-MAX_SPEC_CHECKS = 12  # candidates whose specs are read (at most three comparison calls)
-SPEC_CHUNK = 4
-
-
-def query_words(state: TurnState) -> list[str]:
-    intent = state.get("intent")
-    words = list(intent.keywords) if intent else []
-    words += WORDS.findall(state["text"].lower())
-    return list(dict.fromkeys(w for w in words if w not in resolve.FILLER))[:MAX_QUERY_WORDS]
 
 
 def preferences(state: TurnState) -> RankPrefs:
@@ -103,85 +88,6 @@ def conflicts(state: TurnState, resolved: requirements.Resolved) -> str | None:
     return templates.ask_conflict(names) if names else None
 
 
-async def apply_post_filters(
-    deps: TurnDeps,
-    candidates: dict[str, ProductCard],
-    state: TurnState,
-    filters: list[AttributeConstraint],
-) -> dict[str, ProductCard]:
-    """Keep the candidates whose spec values satisfy filters the catalog cannot apply itself.
-    Only the best-ranked candidates are checked (the tool-call cap bounds this); a product with
-    no value for a required attribute is excluded."""
-    checked = rank(list(candidates.values()), preferences(state), MAX_SPEC_CHECKS)
-    slugs = [card.slug for card in checked]
-    specs: dict[str, dict[str, bool | float | str]] = {}
-    for start in range(0, len(slugs), SPEC_CHUNK):
-        chunk = slugs[start : start + SPEC_CHUNK]
-        if len(chunk) == 1 and start > 0:
-            chunk = [slugs[start - 1], chunk[0]]  # a comparison needs at least two products
-        specs.update(await deps.tools.specs(chunk))
-    return {
-        card.slug: card
-        for card in checked
-        if all(requirements.holds(f, specs.get(card.slug, {}).get(f.key)) for f in filters)
-    }
-
-
-async def find_candidates(
-    deps: TurnDeps,
-    state: TurnState,
-    category: str | None,
-    filters: list[AttributeConstraint],
-) -> dict[str, ProductCard]:
-    """One search per filter set (alternative sizes need several), while tool calls remain."""
-    found: dict[str, ProductCard] = {}
-    for one in requirements.alternatives(filters):
-        if found and deps.tools.remaining < 1:
-            break
-        found |= await _search_pages(deps, state, category, one)
-    return found
-
-
-async def _search_pages(
-    deps: TurnDeps,
-    state: TurnState,
-    category: str | None,
-    filters: list[AttributeConstraint],
-) -> dict[str, ProductCard]:
-    """The live search. Exclusions are applied here in code, so further pages are read while a
-    page holds nothing eligible and tool calls remain."""
-    query = None if category else " ".join(query_words(state)) or None
-    if not category and not query:
-        return {}
-    page, found = 1, dict[str, ProductCard]()
-    while True:
-        try:
-            result = await deps.tools.search(
-                query=query,
-                category=category,
-                brands=state.get("brands", [])[:5],
-                price_max_cents=state.get("budget_cents"),
-                price_min_cents=state.get("min_budget_cents"),
-                availability=["in_stock", "low_stock"],
-                attributes=[AttributeFilterInput.model_validate(a.model_dump()) for a in filters],
-                sort=None
-                if query
-                else ("price_asc" if state.get("prefer_low_price") else "rating"),
-                page=page,
-            )
-        except ToolFailedError as error:
-            if error.code == GENERIC_FAILURE:
-                raise AssistantDegraded("provider_unavailable", "catalog_unavailable") from None
-            return found
-        except ToolError:
-            return found
-        found |= {card.slug: card for card in result.items}
-        usable = eligible(found.values(), preferences(state))
-        if usable or page >= result.total_pages or deps.tools.remaining < 2:
-            return found
-        page += 1
-
-
 async def search(state: TurnState, deps: TurnDeps) -> TurnState:
     """Resolve the requirements against the category, then search through the registry."""
     category = state.get("category")
@@ -201,6 +107,10 @@ async def search(state: TurnState, deps: TurnDeps) -> TurnState:
     unapplied = not_applied(state, category, text, resolved)
     if len(state.get("brands", [])) > 5:
         unapplied.append("more than five brands")
+    if unanswered := state.get("unanswered_brands"):
+        notices.append(templates.unanswered_brand_notice([names.get(b, b) for b in unanswered]))
+    if (dropped_minimum := state.get("dropped_minimum")) is not None:
+        notices.append(templates.dropped_minimum_notice(dropped_minimum))
     if (notice := requirements.notice_for(unapplied)) is not None:
         notices.append(notice)
     update: TurnState = {
@@ -216,9 +126,15 @@ async def search(state: TurnState, deps: TurnDeps) -> TurnState:
         return update
     post_keys = {c.key for c in resolved.post}
     filterable = [a for a in resolved.applied if a.key not in post_keys]
-    candidates = await find_candidates(deps, state, category, filterable)
+    prefs = preferences(state)
+    found = await find_candidates(
+        deps, state, category, filterable, prefs, reserve=1 if resolved.post else 0
+    )
+    candidates = found.cards
+    if found.unsearched:
+        update["notices"] = [*notices, templates.unsearched_sizes_notice(found.unsearched)]
     if resolved.post and candidates:
-        candidates = await apply_post_filters(deps, candidates, state, resolved.post)
+        candidates = await apply_post_filters(deps, candidates, resolved.post, prefs)
     update["candidates"] = candidates
     return update
 

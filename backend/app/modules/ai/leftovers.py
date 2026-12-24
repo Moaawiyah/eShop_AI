@@ -36,7 +36,8 @@ myself yourself himself herself someone somebody person please kindly greatly
 rating rated reviews review popular recommended that ideally preferably raise lower increase
 decrease computer computers laptop laptops kit kits hundred thousand after since care fan
 nothing problem mind first second bought old extra beats fancy name add either worries
-leave into done besides doubt broke separate
+leave into done besides doubt broke separate rush heavy huge tag wait never owned
+charge anymore included include exclude excluded pass off table nope nah yup
 grandmother grandfather grandma grandpa parents brother sister
 """.split()  # noqa: SIM905
 )

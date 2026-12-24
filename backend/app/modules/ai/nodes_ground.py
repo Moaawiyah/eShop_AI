@@ -87,7 +87,7 @@ async def validate_grounding(state: TurnState, deps: TurnDeps) -> TurnState:
             "shown": [],
             "comparison": None,
             "mode": "no_match",
-            "message": templates.NO_MATCH_TEXT,
+            "message": templates.no_match_text(state.get("min_budget_cents")),
             "suggestions": templates.NO_MATCH_SUGGESTIONS,
         }
     text = state.get("explanation") or ""

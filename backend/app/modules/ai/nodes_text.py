@@ -68,7 +68,8 @@ async def no_match(state: TurnState, deps: TurnDeps) -> TurnState:
     what is needed instead."""
     return {
         "mode": "no_match",
-        "message": state.get("explanation") or templates.NO_MATCH_TEXT,
+        "message": state.get("explanation")
+        or templates.no_match_text(state.get("min_budget_cents")),
         "shown": [],
         "comparison": None,
         "suggestions": templates.NO_MATCH_SUGGESTIONS,

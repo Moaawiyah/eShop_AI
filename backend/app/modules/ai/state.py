@@ -64,6 +64,8 @@ class StoredIntent(StateModel):
     min_budget_cents: int | None = None
     brands: list[Slug] = Field(default_factory=list, max_length=5)
     exclude_brands: list[Slug] = Field(default_factory=list, max_length=40)
+    # asked about last turn ("Should I leave out X?"); absent in records stored before
+    asked_brands: list[Slug] = Field(default_factory=list, max_length=5)
     attributes: list[AttributeConstraint] = Field(default_factory=list, max_length=3)
 
 

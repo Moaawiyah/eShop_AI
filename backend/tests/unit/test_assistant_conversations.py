@@ -3,9 +3,15 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from app.integrations.llm import mock_rules
+from app.modules.ai import templates
+from app.modules.ai.nodes_text import no_match
+from app.modules.ai.refusal import classify
+from app.modules.ai.state import StoredIntent
 from tests.unit.assistant_fakes import Chat, Turn
 
 LAPTOPS = "laptop under $1500"
@@ -298,7 +304,7 @@ def test_a_negative_word_that_cannot_be_read_never_filters_for_the_brand(message
     turn = say(LAPTOPS, message)
     assert turn.state["brands"] == []
     assert turn.shown == []
-    assert "Do you want Vexel included or left out?" in (turn.question or "")
+    assert "Should I leave out Vexel?" in (turn.question or "")
 
 
 @pytest.mark.parametrize(
@@ -383,3 +389,154 @@ def test_a_property_value_is_not_money(message: str) -> None:
 def test_filler_words_are_not_reported() -> None:
     notices = say(LAPTOPS, "add 16 GB either way, no worries").notices
     assert not any(word in notices for word in ("add", "either", "worries"))
+
+
+UNSURE = "I doubt Vexel would do for a laptop"
+
+
+def test_the_brand_question_has_one_meaning_for_yes_and_no() -> None:
+    assert say(UNSURE).question == (
+        "Should I leave out Vexel? I have not recommended anything yet."
+    )
+    two = say("I doubt Vexel or Quillon would do for a laptop").question or ""
+    assert two.startswith(
+        ("Should I leave out Vexel and Quillon?", "Should I leave out Quillon and")
+    )
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["leave it out", "left out", "exclude it", "without it", "yes", "yes please",
+     "yes, leave it out", "leave them out", "leave out Vexel", "yes, leave Vexel out"],
+)  # fmt: skip
+def test_an_answer_that_leaves_the_brand_out_is_remembered(answer: str) -> None:
+    for turn in (say(UNSURE, answer), say(UNSURE, answer, "under $900")):
+        assert turn.category == "laptops"
+        assert turn.state["exclude_brands"] == ["vexel"]
+        assert turn.shown
+        assert "Vexel" not in brands_of(turn)
+        assert turn.question is None
+    assert classify(answer.lower()) is None  # the guard lets the answer through
+
+
+@pytest.mark.parametrize("answer", ["include it", "included", "no, include it", "keep it"])
+def test_an_answer_that_includes_the_brand(answer: str) -> None:
+    turn = say(UNSURE, answer)
+    assert (turn.state["brands"], turn.state["exclude_brands"]) == (["vexel"], [])
+    assert turn.shown
+    assert classify(answer) is None
+
+
+@pytest.mark.parametrize("answer", ["no", "nope", "no thanks"])
+def test_no_means_the_brand_is_not_filtered(answer: str) -> None:
+    turn = say(UNSURE, answer)
+    assert (turn.state["brands"], turn.state["exclude_brands"]) == ([], [])
+    assert turn.shown
+    assert turn.notices == ""
+    assert classify(answer) is None
+
+
+def test_the_answer_covers_every_brand_asked_about() -> None:
+    turn = say("I doubt Vexel or Quillon would do for a laptop", "leave them out")
+    assert sorted(turn.state["exclude_brands"]) == ["quillon", "vexel"]
+
+
+def test_a_message_that_is_no_answer_works_and_says_the_brand_is_not_left_out() -> None:
+    turn = say(UNSURE, "under $900")
+    assert turn.state["budget_cents"] == 90_000
+    assert turn.shown
+    assert 'I have not left out Vexel. Say "leave out Vexel"' in turn.notices
+    assert say(UNSURE, "under $900", "under $800").notices == ""  # said once
+
+
+def test_a_session_stored_before_the_question_was_recorded_still_loads() -> None:
+    old = {"kind": "recommend", "category": "laptops", "exclude_brands": []}
+    assert StoredIntent.model_validate(old).asked_brands == []
+
+
+@pytest.mark.parametrize(
+    "message", ["what about a monitor?", "show me headphones", "I also need a mouse"]
+)
+def test_a_minimum_price_stays_with_its_product(message: str) -> None:
+    turn = say("laptop over $1000", message)
+    assert turn.state["min_budget_cents"] is None
+    assert turn.shown
+    assert "minimum price of $1,000" in turn.notices
+
+
+@pytest.mark.parametrize("message", ["what about a gaming laptop", "16 GB RAM", "cheapest"])
+def test_a_minimum_price_is_kept_for_the_same_product(message: str) -> None:
+    assert say("laptop over $1000", message).state["min_budget_cents"] == 100_000
+
+
+def test_a_no_match_names_the_minimum_price() -> None:
+    state = say("laptop over $50000").state
+    reply = asyncio.run(no_match(state, None))  # type: ignore[arg-type]
+    assert "costs at least $50,000" in reply["message"]
+    assert "at least" not in templates.no_match_text(None)
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["I'll pass on Vexel", "Vexel is off the table", "I'm over Vexel", "Vexel can go",
+     "passing on Vexel this time"],
+)  # fmt: skip
+def test_idioms_that_turn_a_brand_down(message: str) -> None:
+    turn = say("laptops", message)
+    assert turn.state["exclude_brands"] == ["vexel"]
+    assert turn.shown
+    assert "Vexel" not in brands_of(turn)
+
+
+@pytest.mark.parametrize("message", ["not that brand", "not this brand", "anything but that make"])
+def test_not_that_brand_leaves_the_earlier_one(message: str) -> None:
+    turn = say("Lumora phone", message)
+    assert turn.shown
+    assert "Lumora" not in brands_of(turn)
+
+
+@pytest.mark.parametrize(
+    ("message", "brand"),
+    [("I am not a gamer and want a Vexel laptop", "vexel"),
+     ("I am not a gamer I want a Vexel laptop", "vexel"),
+     ("I would not mind a Vexel laptop", "vexel"),
+     ("I can't wait to get a Vexel laptop", "vexel"),
+     ("nothing works so I need a Vexel laptop", "vexel"),
+     ("my phone won't charge so I want a Lumora phone", "lumora")],
+)  # fmt: skip
+def test_a_plain_wish_after_a_negative_part_is_not_questioned(message: str, brand: str) -> None:
+    turn = say(message)
+    assert turn.question is None
+    assert turn.state["brands"] == [brand]
+
+
+@pytest.mark.parametrize(
+    "message", ["I don't think I want a Vexel laptop", "I doubt I want a Vexel laptop"]
+)
+def test_a_hedged_wish_is_still_questioned(message: str) -> None:
+    turn = say(message)
+    assert turn.state["brands"] == []
+    assert turn.question
+
+
+@pytest.mark.parametrize(
+    ("message", "last"),
+    [("a 24, 27, 32, 34 or 49 inch monitor", "49"), ("a 19, 21, 22, 23 or 27 inch monitor", "27")],
+)  # fmt: skip
+def test_a_size_left_without_a_tool_call_is_named(message: str, last: str) -> None:
+    turn = say(message)  # the fake enforces the cap: a sixth call would raise
+    assert f"Not searched: {last} inch." in turn.notices
+
+
+def test_every_size_gets_a_call_before_an_empty_one_pages_on() -> None:
+    chat = Chat()
+    turn = chat.say("a 55, 65 or 77 inch TV, not Vexel")
+    assert "Not searched" not in turn.notices
+    assert {int(value) for value in turn.spec("screen_size_in")} <= {55, 65, 77}
+
+
+def test_more_noise_words_are_not_reported() -> None:
+    message = "laptop, no rush, not heavy or huge, the price tag can wait, never owned one anymore"
+    notices = say(message).notices
+    words = ("rush", "heavy", "huge", "tag", "wait", "never", "owned", "anymore")
+    assert not any(word in notices for word in words)

@@ -22,7 +22,7 @@ _CUE = (
     r"|skip|hate|dislike|other than|anything but|apart from|aside from|besides|instead of"
     r"|leave out|leaving out|leave off|rule out|ruling out|done with|tired of|sick of|enough of"
     r"|stay away from|steer clear of|forget|ditch|drop|remove|can't stand|don't|do not|aren't"
-    r"|isn't|rather not)"
+    r"|isn't|rather not|pass on|passing on|i'm over|i am over)"
 )
 # words that may stand between a negation and the brand it rules out
 _BETWEEN = (
@@ -31,7 +31,18 @@ _BETWEEN = (
     r"|trust|really"
     r"|that|those|another|more|or|nor|and|either)"
 )
-NEGATED_AFTER = re.compile(r" (?:is|are)? ?(?:not|no good|out|excluded)\b|[ -]free\b| no thanks\b")
+NEGATED_AFTER = re.compile(
+    r" (?:is|are)? ?(?:not|no good|out|excluded|off the table)\b|[ -]free\b| no thanks\b"
+    r"| can go\b(?! (?:up|to|with)\b)"
+)
+# "... and want a X": a plain wish after the negative part, unless the clause hedges it
+WISH_BEFORE = re.compile(
+    r"\b(?:(?:and|so|then) (?:i )?(?:(?:now|really|just) )?(?:want|need|get|buy)|i (?:want|need))"
+    r"(?: to (?:get|buy))?(?: me)? (?:(?:a|an|the|some) )?$"
+)
+HEDGE = re.compile(
+    r"\b(?:think|doubt|sure|say|know|believe|if|whether|why|way|would|never|nobody|longer)\b"
+)
 # "not Y, X please": after a comma a brand followed by a wish is a correction, not a list
 WISH_AFTER = re.compile(
     r"(?:'s)?(?: (?:one|ones|laptops?|phones?))? (?:please|instead|is|are|would|will|should|works?"
@@ -40,13 +51,15 @@ WISH_AFTER = re.compile(
 # negative words that do not turn a brand down
 BENIGN = re.compile(
     r"\bwhy (?:not|don't \w+)|\bdon't (?:you|mind)\b|\bdo(?:es)? not (?:you|mind)\b"
+    r"|\b(?:would not|wouldn't|do not|don't|not) mind\b|\b(?:can't|cannot) wait\b"
     r"|\bnothing against\b|\bno (?:problem|rush|hurry|worries|preference)\b|\bnot (?:only|just"
     r"|sure)\b|\bif not\b|\bcan't go wrong\b|\bno (?:budget|price) limit\b"
 )
 NEGATIVE = re.compile(
     r"\b(?:no|not|never|nothing|none|nor|without|except|avoid|hate|dislike|doubt|against|stop"
     r"|cannot|can't|won't|don't|doesn't|isn't|aren't|wouldn't|shouldn't|leave|left|drop|remove"
-    r"|forget|skip|rather than|instead of|bad|worst|terrible|awful|broke|broken|returned)\b"
+    r"|forget|skip|pass on|passing|rather than|instead of|bad|worst|terrible|awful|broke|broken"
+    r"|returned)\b"
 )
 NEGATIVE_AFTER = re.compile(
     r"(?: (?:one|ones|laptops?|phones?|products?))? (?:isn't|aren't|is not|are not|doesn't|don't"
@@ -71,6 +84,9 @@ def stance(before: str, after: str, names: str) -> Stance:
     clause = CLAUSE.split(head)[-1]
     if re.search(r"\b(?:from|by) $", clause):  # "without a fan, from X"
         return Stance.WANTED
-    if NEGATIVE.search(BENIGN.sub(" ", clause)) or NEGATIVE_AFTER.match(after):
+    clause = BENIGN.sub(" ", clause)
+    if WISH_BEFORE.search(clause) and not HEDGE.search(clause):
+        return Stance.WANTED
+    if NEGATIVE.search(clause) or NEGATIVE_AFTER.match(after):
         return Stance.UNSURE
     return Stance.WANTED

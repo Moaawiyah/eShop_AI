@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.modules.ai import followup, prompts, resolve
+from app.modules.ai.brand_answer import Answer, read_answer
 from app.modules.ai.brands import Brands, read_brands
 from app.modules.ai.budget import Budget, read_budget
 from app.modules.ai.intent import Intent, IntentKind
@@ -75,6 +76,21 @@ def _brand_filter(
     return include, exclude[:40]
 
 
+def _answered(said: Brands, previous: StoredIntent | None, text: str) -> tuple[Brands, list[str]]:
+    """This message read as the answer to "Should I leave out X?", and the brands still
+    unanswered (the message is about something else)."""
+    asked = previous.asked_brands if previous else []
+    named = {*said.include, *said.exclude, *said.unsure}
+    if not asked or said.any_brand or said.other_brands or named & set(asked):
+        return said, []
+    answer = read_answer(text)
+    if answer is Answer.LEAVE_OUT:
+        return replace(said, exclude=(*said.exclude, *asked)), []
+    if answer is Answer.INCLUDE:
+        return replace(said, include=(*said.include, *asked)), []
+    return said, [] if answer is Answer.NO else list(asked)
+
+
 def merge_with_history(
     intent: Intent,
     text: str,
@@ -103,21 +119,6 @@ def merge_with_history(
     )
     product = previous if same_product else None
     before = before if same_product else None
-    maximum, minimum = _limits(said, previous, prepared)
-    cheaper = resolve.wants_cheaper(prepared)
-    exclude: list[str] = []
-    if cheaper and product and conversation.shown:
-        cheaper_than = max(s.price_cents for s in conversation.shown) - 1
-        maximum = min(maximum, cheaper_than) if maximum else cheaper_than
-        exclude = [s.slug for s in conversation.shown]
-    inherited = product.attributes if product else []
-    owned = followup.FOR_OWNED.search(masked) is not None  # "more RAM for my laptop"
-    attributes = resolve.merge_attributes(
-        inherited,
-        resolve.attribute_hints(prepared),
-        [] if owned else resolve.raise_minimum(prepared, inherited),
-        limit=None,
-    )  # trusted; the model's proposals are checked against the category schema in `search`
     valid = {slug for slug, _ in catalog.categories}
     proposed = intent.category if intent.category in valid or not valid else None
     if named:
@@ -135,6 +136,25 @@ def merge_with_history(
             or old in resolve.lineage(category, catalog.parents)
         )
     )
+    maximum, minimum = _limits(said, previous, prepared)
+    dropped_minimum = None
+    if unrelated and said.min_cents is None and minimum is not None:
+        dropped_minimum, minimum = minimum, None
+    brands, unanswered = _answered(brands, previous, prepared)
+    cheaper = resolve.wants_cheaper(prepared)
+    exclude: list[str] = []
+    if cheaper and product and conversation.shown:
+        cheaper_than = max(s.price_cents for s in conversation.shown) - 1
+        maximum = min(maximum, cheaper_than) if maximum else cheaper_than
+        exclude = [s.slug for s in conversation.shown]
+    inherited = product.attributes if product else []
+    owned = followup.FOR_OWNED.search(masked) is not None  # "more RAM for my laptop"
+    attributes = resolve.merge_attributes(
+        inherited,
+        resolve.attribute_hints(prepared),
+        [] if owned else resolve.raise_minimum(prepared, inherited),
+        limit=None,
+    )  # trusted; the model's proposals are checked against the category schema in `search`
     keep_wanted = not unrelated or SAME_BRAND.search(prepared) is not None
     include, excluded = _brand_filter(brands, previous, keep_wanted=keep_wanted)
     dropped = [] if keep_wanted or include or previous is None else previous.brands
@@ -152,6 +172,8 @@ def merge_with_history(
         "exclude_brands": excluded,
         "unknown_brands": list(brands.unknown),
         "unsure_brands": list(brands.unsure),
+        "unanswered_brands": unanswered,
+        "dropped_minimum": dropped_minimum,
         "attributes": attributes,
         "proposed_attributes": list(intent.attributes),
         "exclude": exclude,

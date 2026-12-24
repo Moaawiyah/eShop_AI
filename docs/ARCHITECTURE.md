@@ -1761,7 +1761,12 @@ flowchart TD
   (component makers such as Intel are reported as a requirement instead, and everyday words such as
   "sharp" count as a brand only when the sentence says so). A negation does not reach across a
   comma, and "why not X" asks for X. A negative word in the same clause that cannot be read leads to
-  a question, never to a filter for that brand (`brand_negation.py`). "Other brands" clears the wanted
+  the question "Should I leave out X?", never to a filter for that brand (`brand_negation.py`); a
+  plain wish after the negative part ("... so I want a X") is read as wanted. The brands asked about
+  are stored with the conversation (`asked_brands`; records stored before have none). On the next
+  turn a bare answer is applied (`brand_answer.py`): "yes" or "leave it out" excludes, "include it"
+  limits the results to the brand, "no" does neither. Any other message is handled as usual, with one
+  note that the brand has not been left out. "Other brands" clears the wanted
   brand and "a different brand" also rules it out; brand names are never read as specification values,
   except as the maker of a part ("a Vexel processor").
 - Catalog data comes only from registry tool calls (`list_categories`, `search_products`,
@@ -1817,7 +1822,10 @@ flowchart TD
   is memory up to 32 GB (64 GB for computers) and storage from 128 GB; anything else is reported.
   Alternatives ("16GB or 32GB") filter at the looser one, and a whole inch is its size class
   (15 includes 15.6). Alternative inch sizes ("24 or 27") show only the named classes: one catalog
-  search per class, within the tool-call cap. At most three filters are applied (the search tool's limit). Attributes the catalog
+  search per class, within the tool-call cap: every size gets its first page before any further page,
+  and a size left without a call is named in a note. A minimum price, like a wanted brand, is not
+  carried to an unrelated product type (the note says so), and a no-match reply names the minimum
+  that applied. At most three filters are applied (the search tool's limit). Attributes the catalog
   cannot filter are checked on the specs of the best twelve candidates (at most three comparison
   calls, inside the tool-call cap). Anything that cannot be applied is named in a fixed `notice`
   ("I could not apply these requirements: ...") and the summary stops claiming a full match. This

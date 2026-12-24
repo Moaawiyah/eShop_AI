@@ -187,3 +187,27 @@ async def test_the_cheapest_mouse_comes_first(
             )
         ).scalar_one()
     assert body["products"][0]["price_cents"] == lowest
+
+
+async def test_the_answer_to_the_brand_question_is_remembered(
+    database_settings: Settings, seeded: None
+) -> None:
+    asked, answered, later = await turns(
+        database_settings,
+        "I doubt Vexel would do for a laptop",
+        "leave it out",
+        "under $1,500",
+    )
+    assert asked["message"].startswith("Should I leave out Vexel?")
+    assert asked["products"] == []
+    for body in (answered, later):
+        assert body["products"]
+        assert not any("vexel" in p["slug"] for p in body["products"])
+
+
+async def test_a_minimum_price_is_not_carried_to_another_product(
+    database_settings: Settings, seeded: None
+) -> None:
+    _, body = await turns(database_settings, "laptop over $1,000", "show me headphones")
+    assert body["products"]
+    assert "minimum price of $1,000" in body["notice"]

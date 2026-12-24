@@ -214,6 +214,12 @@ def holds(constraint: AttributeConstraint, value: bool | float | str | None) -> 
     return not constraint.values or value.lower() in {v.lower() for v in constraint.values}
 
 
+def sizes_of(filters: Sequence[AttributeConstraint]) -> list[str]:
+    """The alternative sizes asked for, in the order `alternatives` searches them."""
+    listed = next((f for f in filters if f.minimum is not None and f.values), None)
+    return list(listed.values) if listed else []
+
+
 def alternatives(filters: Sequence[AttributeConstraint]) -> list[list[AttributeConstraint]]:
     """The catalog filters one range per attribute, so alternative sizes are one search each:
     the filter sets to search, their results taken together."""
