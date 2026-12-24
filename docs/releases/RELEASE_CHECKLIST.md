@@ -134,8 +134,9 @@ Images workflow mean for everyone who already saw it.
 
 The commands work in bash and zsh. Each block is one `&&` chain: after a failure nothing else in it runs, and
 your shell stays open. Run them in the repository folder of the stack, after setting these once (the values
-are examples). `docker compose ls` lists the projects; take the one whose configuration file is in this folder
-(`scripts/up.sh` calls it `eshop`). Keep this page open elsewhere: after a `git switch` to an older release the
+are examples). `docker compose ls` lists the projects and their configuration files (`scripts/up.sh` calls its
+project `eshop`). Two projects can list the same file, so choose by name **and** by what runs in it
+(`docker compose -p` with that name, then `ps`): it is the one serving the store you use. Keep this page open elsewhere: after a `git switch` to an older release the
 file in the folder is the older copy.
 
 ```bash
@@ -149,17 +150,19 @@ P=eshop OLD=0.2.0 NEW=0.2.1
 If the stack does not use `.env`, also `export COMPOSE_ENV_FILES=/path/to/file ESHOP_ENV_FILE=/path/to/file`; if
 you use the mail catcher, `export COMPOSE_PROFILES=mail`.
 
-**1. Back up** before every upgrade. First copy the two database scripts out of an up-to-date `main` checkout:
-the older releases do not contain them, and the copies work whatever is checked out.
+**1. Back up** before every upgrade. The stack's `postgres` must be running. The releases before this page do
+not contain the two database scripts, so the block copies them from `origin/main`, whatever is checked out:
 
 ```bash
+git fetch --tags origin &&
 mkdir -p ../eshop-tools &&
-cp scripts/db_backup.sh scripts/db_restore.sh ../eshop-tools/ &&
+git show origin/main:scripts/db_backup.sh > ../eshop-tools/db_backup.sh &&
+git show origin/main:scripts/db_restore.sh > ../eshop-tools/db_restore.sh &&
 bash ../eshop-tools/db_backup.sh "$P"
 ```
 
 It prints the path of a new file in `~/eshop-backups`, named after the project, the database and the time.
-Do not continue without that line.
+Do not continue without that line. An existing file is never overwritten.
 
 **2. Upgrade** with the published images (to build from source instead, replace the four `docker pull` and
 `docker tag` lines, in this and the next blocks, with `docker compose -p "$P" build &&`):
@@ -179,7 +182,8 @@ Only `amd64` images are published; on Apple Silicon they run under emulation and
 **3. Roll back.** The older application runs on the newer database schema, but its one-shot `migrate` service
 does not know the newer revision: it exits with `Can't locate revision identified by '0024'`, and because
 `backend` and `worker` wait for it, a plain `up` leaves the store down. Start only the application services,
-without their dependencies:
+without their dependencies. In a new terminal, set the variables above again and paste the whole block:
+`IMAGE_TAG` is unset there, and the last line alone would not start the release you want.
 
 ```bash
 git switch --detach "v$OLD" &&
@@ -223,10 +227,38 @@ docker tag "ghcr.io/moaawiyah/eshop-ai-frontend:$OLD" "eshop-ai-frontend:$OLD" &
 docker compose -p "$P" up -d --no-build --wait
 ```
 
-The script reads the whole file before it changes anything and asks you to type the project name. It renames
-the current database instead of dropping it, gives the name back if the restore fails, and prints how to drop
-the kept copy. If it stopped the application and then failed, start it again with the command of step 2 or 3
-that matches what was running. Product images ingested into the media volume are not part of the backup; they
+A dump runs as database superuser: restore only a file that `db_backup.sh` wrote and that only you can change.
+The script refuses a file you do not own or others may write to, and a file named for another project (unless
+you add `--other-project`). It shows the project's configuration files and asks you to type the project name.
+
+It restores into a new database, `eshop_restore_` and the UTC time, while the store keeps running, and checks
+it (PostgreSQL needs disk space for a second copy). Only then does it stop the application, clear the sessions (Redis restarts) and swap the names in one
+transaction. So `eshop` is at every moment entirely the old or entirely the restored database. Interrupted
+(Ctrl-C, closed terminal, `kill`) before the swap, only the new database is removed again; the script says what
+is unchanged and which containers to start (people may already be signed out). The old data stays as `eshop_before_` and the time. After a
+`kill -9` or a power cut nothing is cleaned up and the application may be stopped (start it as in step 2
+or 3): the next run names a leftover `eshop_restore_` database and how
+to release its lock. A missing `eshop` database does not block a restore.
+
+To list the databases, drop a leftover restore database, or go back to a kept one (put your own timestamps in):
+
+```bash
+docker compose -p "$P" exec postgres psql -U postgres -d postgres -c '\l eshop*'
+```
+
+```bash
+docker compose -p "$P" exec postgres psql -U postgres -d postgres -c 'DROP DATABASE eshop_restore_20261224120000 WITH (FORCE)'
+```
+
+```bash
+docker compose -p "$P" stop frontend backend worker &&
+docker compose -p "$P" restart redis &&
+docker compose -p "$P" exec postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'BEGIN; ALTER DATABASE eshop RENAME TO eshop_discarded; ALTER DATABASE eshop_before_20261224120000 RENAME TO eshop; COMMIT;' &&
+docker compose -p "$P" up -d --no-deps --no-build --wait backend worker frontend
+```
+
+Kept databases (`eshop_before_`, `eshop_discarded`) and the files in `~/eshop-backups` hold personal data:
+delete them when you no longer need them. Product images in the media volume are not part of the backup; they
 are left in place.
 
 | Upgrade | Migrations | Rollback |

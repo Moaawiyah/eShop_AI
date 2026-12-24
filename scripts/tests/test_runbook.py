@@ -54,6 +54,12 @@ class RunbookCommandTests(unittest.TestCase):
                 (block,) = [b for b in BLOCKS if f"bash ../eshop-tools/{script} " in b]
                 self.assertNotIn(after, self.paste(shell, block, script), block)
 
+    def test_the_scripts_come_from_main_while_a_release_is_checked_out(self) -> None:
+        (block,) = [b for b in BLOCKS if "bash ../eshop-tools/db_backup.sh " in b]
+        self.assertTrue(block.startswith("git fetch --tags origin &&"))
+        for script in ("db_backup.sh", "db_restore.sh"):
+            self.assertIn(f"git show origin/main:scripts/{script} > ../eshop-tools/{script} &&", block)
+
     def test_blocks_paste_into_an_interactive_shell(self) -> None:
         for block in BLOCKS:
             self.assertNotRegex(block, r"(?m)(^|\s)#", "interactive zsh does not treat # as a comment")

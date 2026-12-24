@@ -5,7 +5,7 @@
 #
 # Writes <project>-<database>-<UTC time>.dump (mode 600, it holds account data) and prints its path.
 # The file appears only after pg_dump succeeded and the whole archive could be read back; an existing
-# file is never touched. Self-contained: needs no checkout, Compose file or env file.
+# file or symlink is never touched. Restore only your own, private files. Self-contained: needs no checkout, Compose file or env file.
 set -euo pipefail
 umask 077
 
@@ -27,5 +27,6 @@ docker exec "$cid" pg_dump -U postgres -Fc "$db" > "$tmp" || die "pg_dump failed
 # Reads and converts every entry and data block, without touching any database.
 [[ -s "$tmp" ]] && docker exec -i "$cid" pg_restore -f /dev/null < "$tmp" ||
   die "the dump cannot be read back; no backup was written"
-ln "$tmp" "$file" || die "$file already exists; not overwriting it"
+# `ln` alone would follow a symlink to a directory.
+[[ ! -e "$file" && ! -L "$file" ]] && ln "$tmp" "$file" || die "$file already exists; not overwriting it"
 echo "$file"

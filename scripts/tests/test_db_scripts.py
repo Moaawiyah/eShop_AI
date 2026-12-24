@@ -1,129 +1,207 @@
-"""scripts/db_backup.sh and db_restore.sh (rel-01) with a stub `docker`: a failure never costs data."""
+"""db_backup.sh and db_restore.sh (RELEASE_CHECKLIST.md section 4.1) against a stubbed `docker`."""
 
-from __future__ import annotations
-
-import os
+import shutil
+import signal
 import stat
-import subprocess
-import tempfile
 import unittest
-from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parents[1]
-# A "dump" is complete only if it ends with END. Only project `shop` has containers.
-DOCKER = r"""#!/usr/bin/env bash
-set -u
-echo "$*" >> "$STUB/calls"
-case "$1" in
-  ps) all="$*"; case "$all" in *"project=shop "*) echo "cid-${all##*service=}" ;; esac ;;
-  stop|restart) ;;
-  exec)
-    shift; [ "$1" = -i ] && shift; shift
-    case "$*" in
-      "printenv POSTGRES_APP_DB") echo "${STUB_DB:-eshop}" ;;
-      pg_dump*) printf '%s' "${STUB_DUMP-data END}"; [ -z "${STUB_DUMP_FAILS:-}" ] ;;
-      "pg_restore -f /dev/null") [[ "$(cat)" == *END ]] ;;
-      "pg_restore -l") cat > /dev/null; echo ";     dbname: ${STUB_ARCHIVE_DB:-${STUB_DB:-eshop}}" ;;
-      pg_restore*--create*) cat > /dev/null; [ -z "${STUB_RESTORE_FAILS:-}" ] ;;
-      psql*|dropdb*) ;;
-      *) exit 9 ;;
-    esac ;;
-  *) exit 9 ;;
-esac
-"""
+from db_case import BACKUP, NAME, ScriptCase
 
 
-class Base(unittest.TestCase):
-    def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
-        (self.root / "docker").write_text(DOCKER, encoding="utf-8")
-        (self.root / "docker").chmod(0o755)
-        self.backups = self.root / "backups"
+class BackupTests(ScriptCase):
+    def backup(self, project: str = "shop", **stub: str):
+        return self.run_script(BACKUP, project, str(self.backups), **stub)
 
-    def script(self, name: str, *args: str, stdin: str = "", **env: str) -> subprocess.CompletedProcess[str]:
-        full = {**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}", "STUB": str(self.root), **env}
-        return subprocess.run(["bash", str(SCRIPTS / name), *args], env=full, input=stdin,
-                              capture_output=True, text=True)
-
-    def calls(self) -> str:
-        log = self.root / "calls"
-        return log.read_text(encoding="utf-8") if log.exists() else ""
-
-
-class BackupTests(Base):
-    def backup(self, **env: str) -> subprocess.CompletedProcess[str]:
-        return self.script("db_backup.sh", "shop", str(self.backups), **env)
-
-    def test_the_file_names_project_database_and_time_and_is_private(self) -> None:
-        result = self.backup(STUB_DB="shopdb")
+    def test_writes_a_private_verified_file_for_that_project(self) -> None:
+        result = self.backup()
         self.assertEqual(result.returncode, 0, result.stderr)
-        (dump,) = self.backups.iterdir()
-        self.assertRegex(dump.name, r"^shop-shopdb-\d{8}T\d{6}Z\.dump$")
+        [dump] = self.backups.iterdir()
         self.assertEqual(result.stdout.strip(), str(dump))
+        self.assertRegex(dump.name, r"^shop-eshop-\d{8}T\d{6}Z\.dump$")
         self.assertEqual(stat.S_IMODE(dump.stat().st_mode), 0o600)
-        self.assertIn("pg_dump -U postgres -Fc shopdb", self.calls())
+        self.assertTrue(any("pg_restore -f /dev/null" in call for call in self.calls()))
 
-    def test_a_failed_empty_or_truncated_dump_leaves_no_file_and_keeps_older_ones(self) -> None:
+    def test_a_failed_or_truncated_dump_leaves_no_file(self) -> None:
+        for stub in ({"STUB_DUMP_FAILS": "1"}, {"STUB_DUMP": "PGDMP cut off"}, {"STUB_DUMP": ""}):
+            result = self.backup(**stub)
+            self.assertNotEqual(result.returncode, 0, stub)
+            self.assertEqual(list(self.backups.iterdir()), [], stub)
+
+    def frozen_name(self):
+        (self.tmp / "date").write_text("#!/bin/sh\necho 20261224T000000Z\n")
+        (self.tmp / "date").chmod(0o755)
         self.backups.mkdir()
-        old = self.backups / "shop-eshop-20260101T000000Z.dump"
-        old.write_text("good END", encoding="utf-8")
-        for env in ({"STUB_DUMP_FAILS": "1"}, {"STUB_DUMP": ""}, {"STUB_DUMP": "data EN"}):
-            result = self.backup(**env)
-            self.assertNotEqual(result.returncode, 0, env)
-            self.assertEqual(list(self.backups.iterdir()), [old], env)
-            self.assertEqual(old.read_text(encoding="utf-8"), "good END")
+        return self.backups / NAME
 
-    def test_an_unknown_project_is_refused(self) -> None:
-        self.assertNotEqual(self.script("db_backup.sh", "other", str(self.backups)).returncode, 0)
-        self.assertNotIn("exec", self.calls())
+    def test_an_existing_backup_is_never_overwritten(self) -> None:
+        target = self.frozen_name()
+        target.write_text("earlier backup")
+        self.assertNotEqual(self.backup().returncode, 0)
+        self.assertEqual(target.read_text(), "earlier backup")
+        self.assertEqual(list(self.backups.iterdir()), [target])
+
+    def test_a_backup_appearing_at_the_last_moment_is_not_overwritten(self) -> None:
+        target = self.frozen_name()
+        (self.tmp / "ln").write_text('#!/bin/sh\necho "other backup" > "$2"\nexec /bin/ln "$@"\n')
+        (self.tmp / "ln").chmod(0o755)
+        self.assertNotEqual(self.backup().returncode, 0)
+        self.assertEqual(target.read_text(), "other backup\n")
+
+    def test_a_symlinked_target_is_refused(self) -> None:
+        for points_to in (self.tmp / "elsewhere", self.tmp / "nowhere"):
+            if not self.backups.exists():
+                target = self.frozen_name()
+                (self.tmp / "elsewhere").mkdir()
+            target.unlink(missing_ok=True)
+            target.symlink_to(points_to)
+            self.assertNotEqual(self.backup().returncode, 0, points_to.name)
+        self.assertEqual(list((self.tmp / "elsewhere").iterdir()), [])
+        self.assertFalse((self.tmp / "nowhere").exists())
+
+    def test_a_project_that_is_not_running_is_refused(self) -> None:
+        self.assertNotEqual(self.backup("other").returncode, 0)
+        self.assertFalse(self.backups.exists())
 
 
-class RestoreTests(Base):
-    def dump(self, content: str = "data END") -> str:
-        path = self.root / "a.dump"
-        path.write_text(content, encoding="utf-8")
-        return str(path)
+class RestoreTests(ScriptCase):
+    def assert_untouched(self, result, message: str) -> None:
+        self.assertNotEqual(result.returncode, 0, message)
+        self.assertEqual(self.databases(), {"eshop": 1}, message)
+        self.assertFalse(any(call.startswith(("stop ", "restart ")) for call in self.calls()), message)
+        self.assertFalse((self.tmp / "lock").exists(), message)
 
-    def restore(self, *args: str, stdin: str = "shop\n", **env: str) -> subprocess.CompletedProcess[str]:
-        return self.script("db_restore.sh", *args, stdin=stdin, **env)
+    def test_restores_aside_then_stops_the_application_then_swaps(self) -> None:
+        result = self.restore()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        databases = self.databases()
+        self.assertEqual(databases.pop("eshop"), 2)
+        [(aside, oid)] = databases.items()
+        self.assertRegex(aside, r"^eshop_before_\d{14}$")
+        self.assertEqual(oid, 1)
+        swap = next(call for call in self.calls() if "RENAME" in call)
+        self.assertLess(self.index("-d eshop_restore_"), self.index("stop cid-frontend"))
+        self.assertLess(self.index("stop cid-worker"), self.index("RENAME"))
+        self.assertLess(self.index("restart cid-redis"), self.index("RENAME"))
+        self.assertLess(swap.index("pg_terminate_backend"), swap.index("RENAME"))
+        self.assertRegex(swap, r'-c BEGIN; ALTER DATABASE "eshop" RENAME TO "eshop_before_\d+"; '
+                               r'ALTER DATABASE "eshop_restore_\d+" RENAME TO "eshop"; COMMIT;$')
+        self.assertIn("docker start cid-frontend cid-backend cid-worker", result.stdout)
+        self.assertIn("/work/eshop/compose.yaml", result.stdout)
+        self.assertIn(f"dropdb -U postgres {aside}", result.stdout)
+        self.assertIn("personal data", result.stdout)
+        self.assertFalse((self.tmp / "lock").exists())
 
-    def assert_untouched(self, result: subprocess.CompletedProcess[str]) -> None:
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        for word in ("stop", "restart", "RENAME", "dropdb", "--create"):
-            self.assertNotIn(word, self.calls())
+    def test_the_definition_from_the_backup_is_applied_to_the_new_database(self) -> None:
+        self.restore()
+        definition = (self.tmp / "definition").read_text()
+        self.assertRegex(definition, r'CREATE DATABASE "eshop_restore_\d+" WITH')
+        self.assertRegex(definition, r'OWNER TO own;\nGRANT CONNECT ON DATABASE "eshop_restore_\d+" TO app;')
+        self.assertNotIn("\\connect", definition)
 
-    def test_an_unusable_dump_changes_nothing(self) -> None:
-        for content in ("", "data EN"):
-            self.assert_untouched(self.restore("shop", self.dump(content)))
-        self.assert_untouched(self.restore("shop", str(self.root / "missing.dump")))
-        self.assert_untouched(self.restore("shop", self.dump(), STUB_ARCHIVE_DB="another"))
+    def test_bad_input_is_refused_before_anything_changes(self) -> None:
+        cases = {
+            "truncated": (lambda: self.dump.write_text("PGDMP cut"), {}),
+            "empty": (lambda: self.dump.write_text(""), {}),
+            "writable by others": (lambda: self.dump.chmod(0o620), {}),
+            "another database": (lambda: None, {"STUB_ARCHIVE_DB": "other"}),
+            "not confirmed": (lambda: None, {"stdin": "yes\n"}),
+            "closed input": (lambda: None, {"stdin": ""}),
+        }
+        for message, (spoil, how) in cases.items():
+            self.dump.write_text("PGDMP data END")
+            self.dump.chmod(0o600)
+            spoil()
+            self.assert_untouched(self.restore(**how), message)
 
-    def test_an_unconfirmed_or_unknown_project_changes_nothing(self) -> None:
-        self.assert_untouched(self.restore("shop", self.dump(), stdin="yes\n"))
-        self.assert_untouched(self.restore("shop", self.dump(), stdin=""))
-        self.assert_untouched(self.restore("other", self.dump(), "--yes"))
+    def test_a_dump_owned_by_someone_else_is_refused(self) -> None:
+        self.dump = self.dump.parent / "/etc/hosts"
+        result = self.restore("--other-project")
+        self.assert_untouched(result, "not owned")
+        self.assertIn("not yours", result.stderr)
 
-    def test_restore_keeps_the_old_database_and_touches_only_this_project(self) -> None:
-        result = self.restore("shop", self.dump(), STUB_DB="shopdb")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        calls = self.calls()
-        order = [calls.index(w) for w in ("pg_restore -f /dev/null", "stop cid-", 'RENAME TO "shopdb_before_',
-                                          "--create", "restart cid-redis")]
-        self.assertEqual(order, sorted(order))
-        self.assertNotIn("dropdb", calls)
-        self.assertIn('ALTER DATABASE "shopdb" RENAME', calls)
-        for line in calls.splitlines():
-            if line.startswith("ps "):
-                self.assertIn("label=com.docker.compose.project=shop ", line)
+    def test_a_backup_of_another_project_needs_the_option(self) -> None:
+        self.dump = self.dump.rename(self.tmp / "elsewhere-eshop-20261224T000000Z.dump")
+        result = self.restore()
+        self.assert_untouched(result, "foreign name")
+        self.assertIn("--other-project", result.stderr)
+        result = self.restore("--other-project")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_a_failed_restore_puts_the_old_database_back(self) -> None:
-        result = self.restore("shop", self.dump(), "--yes", STUB_RESTORE_FAILS="1")
+    def test_a_failed_restore_or_check_removes_only_the_new_database(self) -> None:
+        for stub in ({"STUB_RESTORE_FAILS": "1"}, {"STUB_CHECK": "f"}):
+            self.seed({"eshop": 1})
+            result = self.restore(**stub)
+            self.assert_untouched(result, str(stub))
+            self.assertIn("'eshop' is unchanged", result.stderr)
+
+    def test_a_missing_database_does_not_block_a_restore(self) -> None:
+        self.seed({})
+        result = self.restore()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.databases(), {"eshop": 2})
+        self.assertNotIn("_before_", result.stdout)
+
+    def test_a_reconnecting_client_is_retried_and_never_blocks_the_live_database(self) -> None:
+        result = self.restore(STUB_BUSY="2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.seed({"eshop": 1})
+        result = self.restore(STUB_BUSY="9")
         self.assertNotEqual(result.returncode, 0)
-        calls = self.calls()
-        self.assertRegex(calls, r'(?s)--create.*dropdb -U postgres --force --if-exists eshop.*RENAME TO "eshop"')
-        self.assertNotIn("restart", calls)
+        self.assertEqual(self.databases(), {"eshop": 1})
+        self.assertIn("docker start cid-frontend cid-backend cid-worker", result.stderr)
+        self.assertFalse(any("ALLOW_CONNECTIONS" in call for call in self.calls()))
+
+    def test_only_one_restore_of_a_project_at_a_time(self) -> None:
+        (self.tmp / "lock").mkdir()
+        (self.tmp / "lock" / "owner").write_text("another\n")
+        result = self.restore()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.databases(), {"eshop": 1})
+        self.assertFalse(any(call.startswith("stop ") for call in self.calls()))
+        self.assertTrue((self.tmp / "lock" / "owner").exists())
+
+
+class SignalTests(ScriptCase):
+    def test_ctrl_c_during_the_checks_is_not_swallowed(self) -> None:
+        result = self.signalled(signal.SIGINT, "verify")
+        self.assertEqual(result.returncode, 130, result.stdout)
+        self.assertIn("nothing was changed", result.stderr)
+        self.assertEqual(self.databases(), {"eshop": 1})
+
+    def test_a_signal_during_the_clean_up_releases_the_lock_and_fails(self) -> None:
+        for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            with self.subTest(signal=number.name):
+                self.seed({"eshop": 1})
+                (self.tmp / "hung").unlink(missing_ok=True)
+                result = self.signalled(number, "release")
+                self.assertFalse((self.tmp / "lock").exists(), "lock left behind")
+                self.assertNotEqual(result.returncode, 0, "the && chain must stop")
+                self.assertEqual(self.databases()["eshop"], 2)
+                self.assertIn("'eshop' holds the backup", result.stderr)
+
+    def test_every_signal_at_every_step_leaves_a_whole_database_and_fails(self) -> None:
+        steps = ("confirm", "create", "restore", "stop", "redis", "swap-before", "swap-after")
+        for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            for step in steps:
+                with self.subTest(signal=number.name, step=step):
+                    self.seed({"eshop": 1})
+                    shutil.rmtree(self.tmp / "lock", ignore_errors=True)
+                    (self.tmp / "hung").unlink(missing_ok=True)
+                    result = self.signalled(number, step)
+                    self.assertNotEqual(result.returncode, 0, "the && chain must stop")
+                    self.assertNotIn("nothing was changed", result.stderr)  # only before the confirmation
+                    databases = self.databases()
+                    self.assertFalse([name for name in databases if "_restore_" in name], databases)
+                    self.assertFalse((self.tmp / "lock").exists())
+                    if step == "swap-after":
+                        self.assertEqual(databases["eshop"], 2)
+                        self.assertIn("after the swap", result.stderr)
+                        self.assertIn(1, databases.values())
+                    else:
+                        self.assertEqual(databases, {"eshop": 1})
+                        self.assertIn("'eshop' is unchanged", result.stderr)
+                    if step in ("stop", "redis", "swap-before", "swap-after"):
+                        self.assertIn("docker start cid-", result.stderr)
 
 
 if __name__ == "__main__":
