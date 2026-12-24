@@ -17,7 +17,7 @@ cid="$(docker ps -q --filter "label=com.docker.compose.project=$project" \
   --filter "label=com.docker.compose.service=postgres")"
 [[ -n "$cid" && "$cid" != *$'\n'* ]] || die "no single running postgres in project '$project' (docker compose ls)"
 db="$(docker exec "$cid" printenv POSTGRES_APP_DB)"
-[[ "$db" =~ ^[A-Za-z0-9_-]+$ ]] || die "unexpected database name '$db'"
+[[ "$db" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || die "unexpected database name '$db'"
 
 mkdir -p "$dir"
 file="$(cd "$dir" && pwd)/$project-$db-$(date -u +%Y%m%dT%H%M%SZ).dump"

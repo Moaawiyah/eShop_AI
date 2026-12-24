@@ -97,6 +97,17 @@ class RestoreTests(ScriptCase):
         self.assertRegex(definition, r'CREATE DATABASE "eshop_restore_\d+" WITH')
         self.assertRegex(definition, r'OWNER TO own;\nGRANT CONNECT ON DATABASE "eshop_restore_\d+" TO app;')
         self.assertNotIn("\\connect", definition)
+        self.assertTrue(definition.startswith("\\restrict k\n"), "psql's guard against hidden commands")
+        self.assertIn("\\unrestrict k", definition)
+
+    def test_an_unanswered_container_query_stops_the_run_before_the_swap(self) -> None:
+        """Otherwise old sessions would survive into the restored data, or the app would keep writing."""
+        for service in ("backend", "redis"):
+            self.seed({"eshop": 1})
+            result = self.restore(STUB_PS_FAILS=service)
+            self.assertNotEqual(result.returncode, 0, service)
+            self.assertEqual(self.databases(), {"eshop": 1}, service)
+            self.assertIn("docker start cid-frontend", result.stderr)
 
     def test_bad_input_is_refused_before_anything_changes(self) -> None:
         cases = {

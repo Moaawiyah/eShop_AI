@@ -257,7 +257,7 @@ docker compose -p "$P" exec postgres psql -U postgres -d postgres -v ON_ERROR_ST
 docker compose -p "$P" up -d --no-deps --no-build --wait backend worker frontend
 ```
 
-Kept databases (`eshop_before_`, `eshop_discarded`) and the files in `~/eshop-backups` hold personal data:
+Kept databases (`eshop_before_`, `eshop_discarded`, a leftover `eshop_restore_`) and the files in `~/eshop-backups` hold personal data:
 delete them when you no longer need them. Product images in the media volume are not part of the backup; they
 are left in place.
 

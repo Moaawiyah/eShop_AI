@@ -74,8 +74,8 @@ def pg_restore():
     if "--create -l" in LINE:
         print(f";     dbname: {ENV('STUB_ARCHIVE_DB', 'eshop')}\n1; 1262 2 DATABASE - eshop own")
     elif "--create -L" in LINE:
-        print('\\connect x\nCREATE DATABASE eshop WITH TEMPLATE = template0;\nALTER DATABASE eshop OWNER TO own;\n'
-              "GRANT CONNECT ON DATABASE eshop TO app;\n\\connect eshop")
+        print('\\restrict k\n\\connect x\nCREATE DATABASE eshop WITH TEMPLATE = template0;\nALTER DATABASE eshop OWNER TO own;\n'
+              "GRANT CONNECT ON DATABASE eshop TO app;\n\\connect eshop\n\\unrestrict k")
     else:
         sys.stdin.buffer.read()
         hang("restore")
@@ -88,6 +88,8 @@ def main():
         calls.write(LINE + "\n")
     if ARGS[0] == "ps":
         service = re.search(r"service=(\S+)", LINE)[1]
+        if service == ENV("STUB_PS_FAILS"):
+            return 1
         if "project=shop " in LINE and service != "migrate":
             print(f"cid-{service}")
     elif ARGS[0] == "inspect":

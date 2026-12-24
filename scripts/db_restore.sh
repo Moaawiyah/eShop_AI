@@ -126,12 +126,13 @@ leftover="$(query "SELECT string_agg(datname, ' ') FROM pg_database WHERE starts
 docker exec "$cid" sh -c "mkdir $lock && echo $token > $lock/owner" < /dev/null 2> /dev/null ||
   die "another restore of '$project' is running, or one was killed. If none is: docker exec $cid rm -r $lock"
 
-# The new database gets the owner, encoding, privileges and settings recorded in the backup.
+# The new database gets the owner, encoding, privileges and settings recorded in the backup. Only the
+# \connect lines go: \restrict stays, it keeps psql from running commands hidden in a dump.
 entries="$(grep -E ' (DATABASE|ACL - DATABASE|DATABASE PROPERTIES|COMMENT - DATABASE) ' <<< "$list")" ||
   die "$dump records no database definition"
 docker exec -i "$cid" sh -c "cat > $lock/entries" <<< "$entries"
 properties="$(docker exec -i "$cid" pg_restore --create -L "$lock/entries" -f - < "$dump" |
-  sed -e '/^\\/d' -e "s/DATABASE \"\{0,1\}$db\"\{0,1\}\([ ;]\)/DATABASE \"$new\"\1/")"
+  sed -e '/^\\connect /d' -e "s/DATABASE \"\{0,1\}$db\"\{0,1\}\([ ;]\)/DATABASE \"$new\"\1/")"
 echo "Restoring into '$new'; the application keeps running."
 creating=1
 run docker exec -i "$cid" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q <<< "$properties" > /dev/null
@@ -143,13 +144,15 @@ check="SELECT count(*) = 1 AND to_regclass('public.users') IS NOT NULL AND to_re
 [[ "$(query "$check" "$new")" = t ]] || die "'$new' lacks the schema version or core tables"
 
 for service in frontend backend worker migrate; do
-  for app in $(find_in_project "$service" '{{.Names}}'); do
+  apps="$(find_in_project "$service" '{{.Names}}')" # assigned first: a failure here must stop the run
+  for app in $apps; do
     stopped="$stopped $app"
     run docker stop "$app" > /dev/null
   done
 done
 # Redis first: its sessions must not survive into the restored data, where user IDs are issued again.
-for redis in $(find_in_project redis '{{.Names}}'); do run docker restart "$redis" > /dev/null; done
+caches="$(find_in_project redis '{{.Names}}')"
+for redis in $caches; do run docker restart "$redis" > /dev/null; done
 
 swap="ALTER DATABASE \"$new\" RENAME TO \"$db\";"
 [[ -z "$live" ]] || swap="ALTER DATABASE \"$db\" RENAME TO \"$aside\"; $swap"
