@@ -70,6 +70,13 @@ SCREEN_LEADS = re.compile(
     r"\b(?:screen|display)(?: size)?(?: ?:| of| is| (?:should|must|needs? to|has to|to) be)? ?$"
 )
 EITHER = re.compile(r" ?(?:or|/) ?(?:a |an )?")
+# "24 or 27 inch", "13/14 inch": the sizes named before this one, each a size class of its own
+SIZE_LIST = re.compile(
+    rf"(?<![a-z0-9.,$])(?:(?:{NUM})(?:[ -]?(?:inch(?:es)?\b|\"))?"
+    r"(?: ?, ?| ?/ ?| or (?:maybe |possibly |even )?(?:a |an )?)){1,4}$"
+)
+PLAUSIBLE_INCHES = (5.0, 120.0)
+LIST_REACH = 60  # characters before a size that can belong to its list
 ALTERNATIVE_START = re.compile(rf"(?<![a-z0-9.,$])(?P<n>{NUM}) ?(?:or|/) ?$")
 RANGE_START = re.compile(rf"(?:\bbetween |\bfrom )?(?<![a-z0-9.,$])(?P<n>{NUM}) ?(?:-|to|and) ?$")
 NOUN_AFTER = re.compile(r"(?:[ -](?:screen|display|panel|battery(?: life)?|refresh rate)\b)*")
@@ -86,6 +93,24 @@ class Bound:
     minimum: float | None
     maximum: float | None
     span: tuple[int, int]
+    sizes: tuple[float, ...] = ()  # alternative inch sizes: only these classes qualify
+
+
+def size_class(size: float) -> tuple[float, float]:
+    """A whole inch is its size class (15 includes 15.6); a decimal size is exact."""
+    return size, size + 0.999 if size.is_integer() else size
+
+
+def _size_list(text: str, start: int, value: float) -> tuple[int, list[float]]:
+    """Where a list of alternative inch sizes ending in `value` begins, and its sizes."""
+    origin = max(0, start - LIST_REACH)
+    listed = SIZE_LIST.search(text[origin:start])
+    if listed is None:
+        return start, []
+    low, high = PLAUSIBLE_INCHES
+    others = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", listed.group())]
+    others = [n for n in others if low <= n <= high]
+    return (origin + listed.start(), sorted({*others, value})) if others else (start, [])
 
 
 def _words_for(info: AttributeInfo) -> tuple[dict[str, float], str]:
@@ -158,6 +183,14 @@ def bounds(info: AttributeInfo, text: str, schema: Sequence[AttributeInfo]) -> l
                 continue
         if info.unit == "in" and (screen := SCREEN_LEADS.search(text[:start])):
             start = screen.start()
+        if info.unit == "in":
+            begins, sizes = _size_list(text, match.start(), value)
+            if sizes:
+                found = [b for b in found if b.span[1] <= begins]  # "13 inch or 14 inch"
+                top = size_class(sizes[-1])[1]
+                span = (begins, _after_noun(text, end))
+                found.append(Bound(info.key, sizes[0], top, span, tuple(sizes)))
+                continue
         if choice := ALTERNATIVE_START.search(text[: match.start()]):
             first = round(float(choice["n"].replace(",", "")) * words[unit], 6)
             span = (choice.start(), _after_noun(text, end))
@@ -166,7 +199,9 @@ def bounds(info: AttributeInfo, text: str, schema: Sequence[AttributeInfo]) -> l
         if ranged := RANGE_START.search(text[: match.start()]):
             first = round(float(ranged["n"].replace(",", "")) * words[unit], 6)
             span = (ranged.start(), _after_noun(text, end))
-            found.append(Bound(info.key, min(first, value), max(first, value), span))
+            top = max(first, value)
+            top = size_class(top)[1] if info.unit == "in" else top
+            found.append(Bound(info.key, min(first, value), top, span))
             continue
         before = BEFORE.search(text[max(0, match.start() - 24) : match.start()])
         after = AFTER.match(text, end)
@@ -183,8 +218,7 @@ def bounds(info: AttributeInfo, text: str, schema: Sequence[AttributeInfo]) -> l
         elif cue in ("le", "lt"):  # a weight limit includes the weight named
             high = value - (EPSILON if cue == "lt" and unit_name != "kg" else 0)
         elif unit_name in EXACT_UNITS:  # a whole inch is its size class: 15 includes 15.6
-            low = value
-            high = value + 0.999 if value.is_integer() else value
+            low, high = size_class(value)
         elif unit_name in MAXIMUM_BY_DEFAULT:
             high = value
         else:

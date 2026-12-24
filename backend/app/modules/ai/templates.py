@@ -47,6 +47,12 @@ def unknown_brand_notice(brands: Sequence[str]) -> str:
     return f"I do not have the brand {listed} in this catalog, so I could not filter on it."
 
 
+def ask_brand(brands: Sequence[str]) -> str:
+    """`brands` are catalog brand names."""
+    listed = ", ".join(brands[:5])
+    return f"Do you want {listed} included or left out? I have not recommended anything yet."
+
+
 def dropped_brand_notice(brands: Sequence[str]) -> str:
     """`brands` are catalog brand names."""
     listed = ", ".join(brands[:5])

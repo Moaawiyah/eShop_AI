@@ -79,6 +79,9 @@ def not_applied(
         remaining = mask(remaining, spans)
     covered = prepare(" ".join(found))
     consumed = [w for name in state.get("unknown_brands", []) for w in name.lower().split()]
+    consumed += [a.key.removesuffix("_gb") for a in resolved.applied]  # "more storage" applied
+    if any(a.key == "cpu" for a in resolved.applied):
+        consumed.append("processor")  # "a processor from X", applied as the processor
     left = leftovers.unapplied_phrases(remaining, consumed)
     return found + [p for p in left if p not in covered]
 
@@ -91,6 +94,9 @@ def conflicts(state: TurnState, resolved: requirements.Resolved) -> str | None:
     low, high = state.get("min_budget_cents"), state.get("budget_cents")
     if low is not None and high is not None and low > high:
         return templates.ASK_PRICE_RANGE
+    if unsure := state.get("unsure_brands"):
+        sold = state.get("brand_names", {})
+        return templates.ask_brand([sold.get(b, b) for b in unsure])
     names = list(resolved.conflicts)
     if set(state.get("brands", [])) & set(state.get("exclude_brands", [])):
         names.append("brand")
@@ -122,6 +128,21 @@ async def apply_post_filters(
 
 
 async def find_candidates(
+    deps: TurnDeps,
+    state: TurnState,
+    category: str | None,
+    filters: list[AttributeConstraint],
+) -> dict[str, ProductCard]:
+    """One search per filter set (alternative sizes need several), while tool calls remain."""
+    found: dict[str, ProductCard] = {}
+    for one in requirements.alternatives(filters):
+        if found and deps.tools.remaining < 1:
+            break
+        found |= await _search_pages(deps, state, category, one)
+    return found
+
+
+async def _search_pages(
     deps: TurnDeps,
     state: TurnState,
     category: str | None,

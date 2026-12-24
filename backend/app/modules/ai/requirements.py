@@ -72,7 +72,10 @@ def read(text: str, schema: Sequence[AttributeInfo]) -> Reading:
             if low is not None and high is not None and low > high:
                 conflicts.append(info.name)
                 continue
-            constraints[info.key] = AttributeConstraint(key=info.key, minimum=low, maximum=high)
+            sizes = list(dict.fromkeys(f"{s:g}" for b in found for s in b.sizes))[:5]
+            constraints[info.key] = AttributeConstraint(
+                key=info.key, minimum=low, maximum=high, values=sizes
+            )
             continue
         reader = spec_words.booleans if info.data_type == "boolean" else spec_words.choices
         choices = reader(info, normal)
@@ -202,10 +205,28 @@ def holds(constraint: AttributeConstraint, value: bool | float | str | None) -> 
     if isinstance(value, bool):
         return [str(value).lower()] == [v.lower() for v in constraint.values]
     if isinstance(value, int | float):
+        if constraint.values:  # alternative sizes: inside one of their classes
+            classes = (spec_numbers.size_class(float(v)) for v in constraint.values)
+            return any(a <= value <= b for a, b in classes)
         low = constraint.minimum is None or value >= constraint.minimum
         high = constraint.maximum is None or value <= constraint.maximum
         return low and high
     return not constraint.values or value.lower() in {v.lower() for v in constraint.values}
+
+
+def alternatives(filters: Sequence[AttributeConstraint]) -> list[list[AttributeConstraint]]:
+    """The catalog filters one range per attribute, so alternative sizes are one search each:
+    the filter sets to search, their results taken together."""
+    listed = next((f for f in filters if f.minimum is not None and f.values), None)
+    if listed is None:
+        return [list(filters)]
+    others = [f for f in filters if f.key != listed.key]
+    sets = []
+    for size in listed.values:
+        low, high = spec_numbers.size_class(float(size))
+        one = AttributeConstraint(key=listed.key, minimum=low, maximum=high)
+        sets.append([*others, one])
+    return sets
 
 
 def notice_for(unapplied: Sequence[str]) -> str | None:

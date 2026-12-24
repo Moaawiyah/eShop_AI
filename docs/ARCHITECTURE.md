@@ -1754,13 +1754,16 @@ flowchart TD
   unrelated product type unless the message names it or says "the same brand"; the notice says so.
   Stating a part ("RAM: 16GB", "storage of 1TB", "1TB SSD") keeps the product; asking for one for
   something owned ("more RAM for my laptop") or shopping for it ("show me a 1TB SSD") is a request
-  for components. No-match turns and questions are remembered too.
+  for components, as is a second item ("I also need a 1TB SSD", "a separate drive"). No-match turns
+  and questions are remembered too.
 - Brands (`brands.py`): matched against the catalog's brands, wanted or excluded ("no X or Y"). A
   brand from a fixed list of well-known makers that the catalog lacks is named as not available
   (component makers such as Intel are reported as a requirement instead, and everyday words such as
   "sharp" count as a brand only when the sentence says so). A negation does not reach across a
-  comma, and "why not X" asks for X. "Other brands" clears the wanted brand; brand names are never
-  read as specification values.
+  comma, and "why not X" asks for X. A negative word in the same clause that cannot be read leads to
+  a question, never to a filter for that brand (`brand_negation.py`). "Other brands" clears the wanted
+  brand and "a different brand" also rules it out; brand names are never read as specification values,
+  except as the maker of a part ("a Vexel processor").
 - Catalog data comes only from registry tool calls (`list_categories`, `search_products`,
   `compare_products`) under a `TurnCounter`; ranking is code (`ranking.py`): budget and attributes
   are hard filters (also a minimum price and excluded brands; "cheapest" orders by price first), out-of-stock products are never recommended, ties break by rating, count, price
@@ -1813,7 +1816,8 @@ flowchart TD
   the model proposed nothing. A GB size without "RAM" or "storage", for a product that has both,
   is memory up to 32 GB (64 GB for computers) and storage from 128 GB; anything else is reported.
   Alternatives ("16GB or 32GB") filter at the looser one, and a whole inch is its size class
-  (15 includes 15.6). At most three filters are applied (the search tool's limit). Attributes the catalog
+  (15 includes 15.6). Alternative inch sizes ("24 or 27") show only the named classes: one catalog
+  search per class, within the tool-call cap. At most three filters are applied (the search tool's limit). Attributes the catalog
   cannot filter are checked on the specs of the best twelve candidates (at most three comparison
   calls, inside the tool-call cap). Anything that cannot be applied is named in a fixed `notice`
   ("I could not apply these requirements: ...") and the summary stops claiming a full match. This

@@ -34,7 +34,6 @@ VISIBLE: dict[str, tuple[str, ...]] = {
 
 HELD_OUT: dict[str, tuple[int, str]] = {
     "comparison": (2, "4655b6ed34ab"),
-    "conflict": (1, "056573f7e386"),
     "refusal": (1, "e4c71e707b14"),
     "search_failure": (1, "9950ebdfd0ef"),
     "secret_in_refusal": (1, "619eedde649e"),

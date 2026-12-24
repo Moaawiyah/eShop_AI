@@ -69,7 +69,9 @@ def _brand_filter(
     include = list(said.include) or (carried if keep_wanted and not said.other_brands else [])
     # naming a brand ends an earlier exclusion; both in one message is a contradiction to ask about
     kept_out = [b for b in old_out if b not in said.include]
-    exclude = list(dict.fromkeys([*said.exclude, *kept_out]))
+    replaced = [b for b in old_in if b not in said.include] if said.replace else []
+    exclude = list(dict.fromkeys([*said.exclude, *replaced, *kept_out]))
+    include = [b for b in include if b not in said.unsure]
     return include, exclude[:40]
 
 
@@ -149,6 +151,7 @@ def merge_with_history(
         "brands": include,
         "exclude_brands": excluded,
         "unknown_brands": list(brands.unknown),
+        "unsure_brands": list(brands.unsure),
         "attributes": attributes,
         "proposed_attributes": list(intent.attributes),
         "exclude": exclude,

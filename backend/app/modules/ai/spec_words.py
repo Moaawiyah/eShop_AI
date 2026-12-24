@@ -35,7 +35,7 @@ NEGATION = re.compile(r"(?:\bno|\bwithout|\bnot|\bnon)[ -]+(?:(?:a|an|any|the) )
 OR_BETWEEN = re.compile(r"(?: ?[/,] ?| (?:or|nor) (?:a |an )?)")
 NOUNS = re.compile(
     r"(?:[ -](?:switch(?:es)?|panel|resolution|display|screen|connector|interface|generation"
-    r"|format|support|capability|operating system|ports?|connection))*"
+    r"|format|support|capability|operating system|ports?|connection|processor|cpu|chip))*"
 )
 
 

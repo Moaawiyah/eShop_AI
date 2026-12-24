@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection, Iterable, Mapping
+from functools import lru_cache
+from itertools import islice
 
 from app.modules.ai.intent import AttributeConstraint
 from app.modules.ai.state import ShownRef
@@ -114,11 +116,15 @@ CONTEXT = re.compile(
 )
 
 
+MAX_PARTS = 80
+
+
 def head_category(text: str, categories: Collection[tuple[str, str]]) -> str | None:
     """The category of the product the shopper asks for: the first part of the sentence, split
     at context words ("for", "to", "with", "that"...), that names one. "a wall charger to power
     my laptop" -> chargers, not laptops (the thing to be charged is context)."""
-    for part in CONTEXT.split(text):
+    parts = (p for p in dict.fromkeys(CONTEXT.split(text)) if any(c.isalpha() for c in p))
+    for part in islice(parts, MAX_PARTS):  # the product asked for is named early
         if (category := infer_category(part, categories)) is not None:
             return category
     return None
@@ -148,15 +154,20 @@ def choose_category(
     return head
 
 
+@lru_cache(maxsize=256)
+def _category_tokens(slug: str, name: str) -> tuple[frozenset[str], frozenset[str]]:
+    return frozenset(tokens(slug.replace("-", " "))), frozenset(tokens(name))
+
+
 def category_from_words(words: set[str], categories: Collection[tuple[str, str]]) -> str | None:
     best: tuple[int, str] | None = None
     for slug, name in categories:
-        parts = tokens(slug.replace("-", " ")) | tokens(name)
-        slug_parts = tokens(slug.replace("-", " "))
+        slug_parts, name_parts = _category_tokens(slug, name)
+        parts = slug_parts | name_parts
         if slug_parts and slug_parts <= words and (best is None or len(slug_parts) > best[0]):
             best = (len(slug_parts), slug)
-        elif tokens(name) and tokens(name) <= words and (best is None or len(parts) > best[0]):
-            best = (len(tokens(name)), slug)
+        elif name_parts and name_parts <= words and (best is None or len(parts) > best[0]):
+            best = (len(name_parts), slug)
     return best[1] if best else None
 
 

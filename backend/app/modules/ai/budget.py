@@ -38,7 +38,8 @@ NEGATED = (
 )
 MAX_BEFORE = re.compile(
     rf"\b(?:{NEGATED}|under|below|less than|cheaper than|lower than|less expensive than|up to"
-    r"|upto|max|maximum|within|budget|limit|ceiling|at most|around|about|roughly|spend|afford"
+    r"|upto|max|maximum|within|budget|limit|ceiling|cap|at most|around|about|roughly|spend|afford"
+    r"|stretch to|go up to|go to|top out at"
     rf"|pay|no more than){_ARTICLE} ?$"
 )
 MIN_BEFORE = re.compile(
@@ -48,14 +49,18 @@ MIN_BEFORE = re.compile(
 )
 MAX_AFTER = re.compile(
     r" ?,? ?(?:(?:or (?:less|under|below|cheaper|lower))|max(?:imum)?|tops|at (?:the )?most"
-    r"|budget|limit|to spend|to work with|is (?:my|the) (?:budget|limit|max(?:imum)?))\b"
+    r"|budget|limit|to spend|to work with"
+    r"|is (?:my|the) (?:absolute )?(?:budget|limit|max(?:imum)?|ceiling|cap|most))\b"
 )
 MIN_AFTER = re.compile(r" ?(?:(?:or|and) (?:more|up|above|over|higher)\b|\+|minimum\b|at least\b)")
 # A bare number is read as money only when nothing follows it that it could be counting.
 CLAUSE_END = re.compile(r" ?(?:$|[.,;!?|]|(?:but|and|please|only|total|or so)\b)")
 FOR_BEFORE = re.compile(r"\bfor (?:about |around )?$")
+# a number right after one of these counts that property: "dpi over 10000", "refresh of at least"
 SPEC_BEFORE = re.compile(
-    r"\b(?:ram|memory|storage|ssd|battery|screen|display|refresh rate|resolution)\b[^,.;]{0,24}$"
+    r"\b(?:ram|memory|storage|ssd|capacity|battery|mah|screen|display|refresh(?: rate)?|dpi"
+    r"|sensitivity|speed|brightness|resolution|rpm)(?: of| is| ?:)?"
+    r"(?: (?:at least|over|above|more than|min(?:imum)?(?: of)?|from))? ?$"
 )
 ONLY_A_NUMBER = re.compile(r"\W*(?:(?:about|around|maybe|say) )?[\d,]+(?:\.\d\d)?\W*")
 NOT_A_PRICE = frozenset({720, 1080, 1440, 2160, *range(2020, 2036)})  # resolutions, years

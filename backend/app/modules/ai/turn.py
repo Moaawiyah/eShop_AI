@@ -47,6 +47,7 @@ class TurnState(TypedDict, total=False):
     brand_names: dict[str, str]  # catalog slug -> name
     exclude_brands: list[str]
     unknown_brands: list[str]
+    unsure_brands: list[str]  # near a negative word that could not be read: asked about
     dropped_brands: list[str]  # asked for with another kind of product, so not carried over
     question: str | None  # ask instead of recommending (unreadable or contradictory request)
     attributes: list[AttributeConstraint]  # trusted: the shopper's sizes and the stored ones
