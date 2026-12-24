@@ -719,10 +719,9 @@ Implementation notes (SHOP-033):
   | Without the rule | 10.2 s | 36.4 s |
   | With the rule | 0.05 s | 0.19 s |
 
-  A client can stay under the rule by mixing in larger chunks,
-  or open new connections, and the rule cannot close a connection whose request the backend has
+  A client can stay under the rule by mixing in larger chunks or by opening new connections, and the rule cannot close a connection whose request the backend has
   already answered without reading the body.
-  **Without the rule below,** parsing the chunks occupies Node while they arrive. With 20 connections
+  **Earlier, without this rule, in the image:** parsing the chunks occupied Node while they arrived. With 20 connections
   an ordinary API request waited up to 28.7 s, until the attack ended; with 5, 3.6 to 6.3 s. A shared
   environment needs an edge proxy that buffers bodies and limits connections (M10).
 - **Stalled request bodies:** the frontend proxy streams bodies (it counts and merges small
@@ -731,8 +730,8 @@ Implementation notes (SHOP-033):
   0.7 to 1.3 MiB each for 60 stalled sign-in bodies). Through the proxy it is released when the
   10 s call is abandoned; a client that reaches the backend directly holds it until it
   disconnects. Neither service limits the number of connections, and the backend does not limit
-  the read time (a shared environment needs an edge proxy for that). The import upload is not buffered: an unauthenticated one is refused without
-  its body being read, and 60 stalled 10 MiB uploads left the memory of both services flat.
+  the read time (a shared environment needs an edge proxy for that). The import upload is not
+  buffered: an unauthenticated one is refused without its body being read, and 60 stalled 10 MiB uploads left the memory of both services flat.
 - Redis memory: sessions, counters and assistant state share one Redis of 64 MB with
   `volatile-ttl` eviction. The anonymous session limit slows filling it (one address holds about
   1,800 idle guest sessions, one per 30-minute idle lifetime) but does not rule it out: a client
