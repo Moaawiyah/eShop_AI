@@ -38,7 +38,8 @@ OTHER_THAN_NOW = re.compile(
     r" (?:brands?|makes?|makers?|manufacturers?|company|companies)\b(?! than\b)"
     r"(?P<too> (?:too|as well|also)\b)?"
     r"|\b(?P<who>who else) (?:makes|sells)\b"
-    r"|\b(?P<that>(?:not|anything but|no more of|avoid|skip) (?:that|this) (?:brand|make|maker))\b"
+    r"|(?<!\bwhy )\b(?P<that>(?:not|anything but|no more of|avoid|skip)"
+    r" (?:that|this) (?:brand|make|maker))\b"
 )
 # "a Vexel processor" is a wish about the processor, not about who made the product
 _PART_MAKER = r"(?:processor|cpu|chip|graphics|gpu)"

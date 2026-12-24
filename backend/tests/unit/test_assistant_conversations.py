@@ -9,9 +9,12 @@ import pytest
 
 from app.integrations.llm import mock_rules
 from app.modules.ai import templates
+from app.modules.ai.brand_answer import Answer, read_answer
+from app.modules.ai.brands import read_brands
 from app.modules.ai.nodes_text import no_match
 from app.modules.ai.refusal import classify
 from app.modules.ai.state import StoredIntent
+from app.modules.ai.wording import prepare
 from tests.unit.assistant_fakes import Chat, Turn
 
 LAPTOPS = "laptop under $1500"
@@ -540,3 +543,49 @@ def test_more_noise_words_are_not_reported() -> None:
     notices = say(message).notices
     words = ("rush", "heavy", "huge", "tag", "wait", "never", "owned", "anymore")
     assert not any(word in notices for word in words)
+
+
+@pytest.mark.parametrize(
+    ("text", "answer"),
+    [
+        ("don't include it", Answer.LEAVE_OUT),
+        ("do not include it please", Answer.LEAVE_OUT),
+        ("don't keep it", Answer.LEAVE_OUT),
+        ("no, leave it out", Answer.LEAVE_OUT),
+        ("no, exclude it", Answer.LEAVE_OUT),
+        ("no, I don't want it", Answer.LEAVE_OUT),
+        ("no, don't include them", Answer.LEAVE_OUT),
+        ("yes, under $900", Answer.LEAVE_OUT),
+        ("ok", Answer.LEAVE_OUT),
+        ("sure, please", Answer.LEAVE_OUT),
+        ("don't leave it out", Answer.NO),
+        ("no, don't exclude it", Answer.NO),
+        ("no, under $500", Answer.NO),
+        ("no thanks", Answer.NO),
+        ("no, include it", Answer.INCLUDE),
+        ("yes, keep it", Answer.INCLUDE),
+        ("ok, show me phones", None),
+        ("sure, but cheaper", None),
+        ("no idea", None),
+        ("I don't want a heavy one", None),
+        ("keep looking", None),
+    ],
+)
+def test_the_answer_to_the_brand_question_is_read_as_said(text: str, answer: Answer | None) -> None:
+    assert read_answer(prepare(text)) is answer
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "not that I want a Vexel laptop",
+        "I'm not saying I want a Vexel laptop",
+        "the last thing I want is a Vexel laptop",
+    ],
+)
+def test_a_wish_that_is_taken_back_does_not_limit_to_the_brand(text: str) -> None:
+    assert read_brands(prepare(text), [("vexel", "Vexel")]).include == ()
+
+
+def test_why_not_that_brand_does_not_rule_it_out() -> None:
+    assert not read_brands("why not that brand", [("vexel", "Vexel")]).replace

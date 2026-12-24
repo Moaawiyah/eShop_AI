@@ -41,7 +41,8 @@ WISH_BEFORE = re.compile(
     r"(?: to (?:get|buy))?(?: me)? (?:(?:a|an|the|some) )?$"
 )
 HEDGE = re.compile(
-    r"\b(?:think|doubt|sure|say|know|believe|if|whether|why|way|would|never|nobody|longer)\b"
+    r"\b(?:think|doubt|sure|say|saying|not that|last thing|know|believe"
+    r"|if|whether|why|way|would|never|nobody|longer)\b"
 )
 # "not Y, X please": after a comma a brand followed by a wish is a correction, not a list
 WISH_AFTER = re.compile(
@@ -56,7 +57,8 @@ BENIGN = re.compile(
     r"|sure)\b|\bif not\b|\bcan't go wrong\b|\bno (?:budget|price) limit\b"
 )
 NEGATIVE = re.compile(
-    r"\b(?:no|not|never|nothing|none|nor|without|except|avoid|hate|dislike|doubt|against|stop"
+    r"\b(?:no|not|never|nothing|none|nor|last thing|without"
+    r"|except|avoid|hate|dislike|doubt|against|stop"
     r"|cannot|can't|won't|don't|doesn't|isn't|aren't|wouldn't|shouldn't|leave|left|drop|remove"
     r"|forget|skip|pass on|passing|rather than|instead of|bad|worst|terrible|awful|broke|broken"
     r"|returned)\b"
