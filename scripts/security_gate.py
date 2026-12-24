@@ -7,7 +7,7 @@ Subcommands (standard library only):
   trivy-ignore         Print the active Trivy exceptions as a Trivy ignore file (JSON is valid YAML);
                        Trivy itself also enforces `expired_at`.
   npm-audit            Read `npm audit --json` on stdin; fail on high or critical findings
-                       that have no active exception.
+                       unless every advisory they come from has an active exception.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from pathlib import Path
 DEFAULT_FILE = Path(__file__).resolve().parents[1] / "security" / "exceptions.toml"
 SCANNERS = frozenset({"npm-audit", "pip-audit", "trivy"})
 MAX_LIFETIME = timedelta(days=90)
-BLOCKING_NPM = frozenset({"high", "critical"})
+REPORTED_NPM = frozenset({"info", "low", "moderate"})  # everything else blocks, also an unknown severity
 MIN_JUSTIFICATION = 20
 
 
@@ -77,17 +77,45 @@ def load(path: Path, today: date) -> tuple[list[Waiver], list[str]]:
     return active, errors
 
 
-def advisory_ids(vulnerability: Mapping[str, object]) -> set[str]:
-    """Blocking advisory ids of an npm audit entry (origin entries only; strings are transitive)."""
-    blocking: set[str] = set()
-    for via in vulnerability.get("via", []):  # type: ignore[attr-defined]
-        if isinstance(via, dict) and via.get("severity") in BLOCKING_NPM:
-            blocking.add(str(via.get("url", "")).rsplit("/", 1)[-1] or str(via.get("source")))
-    return blocking
+def blocking_origins(name: str, vulnerabilities: Mapping[str, Mapping[str, object]]) -> tuple[set[str], set[str]]:
+    """Follow the `via` chain of a package; return (blocking advisory ids, links that lead nowhere).
+
+    A `via` entry is an advisory (object) or the name of another affected package (string).
+    An advisory without a known non-blocking severity counts as blocking.
+    """
+    advisories: set[str] = set()
+    unresolved: set[str] = set()
+    seen: set[str] = set()
+    queue = [name]
+    while queue:
+        package = queue.pop()
+        if package in seen:
+            continue
+        seen.add(package)
+        via = vulnerabilities.get(package, {}).get("via")
+        if not isinstance(via, list) or not via:
+            unresolved.add(package)
+            continue
+        for link in via:
+            if isinstance(link, str):
+                queue.append(link)
+            elif not isinstance(link, dict):
+                unresolved.add(package)
+            elif link.get("severity") not in REPORTED_NPM:
+                advisory = str(link.get("url") or "").rsplit("/", 1)[-1]
+                if advisory:
+                    advisories.add(advisory)
+                else:  # nothing an exception could name
+                    unresolved.add(package)
+    return advisories, unresolved
 
 
 def npm_gate(report: Mapping[str, object], waived: Iterable[str]) -> tuple[list[str], dict[str, int]]:
-    """Return (blocking finding descriptions, counts per severity)."""
+    """Return (blocking finding descriptions, counts per severity).
+
+    A high or critical package passes only when its whole chain resolves and every blocking
+    advisory in it is waived.
+    """
     waived_ids = set(waived)
     vulnerabilities: Mapping[str, Mapping[str, object]] = report.get("vulnerabilities", {})  # type: ignore[assignment]
     counts: dict[str, int] = {}
@@ -95,12 +123,13 @@ def npm_gate(report: Mapping[str, object], waived: Iterable[str]) -> tuple[list[
     for name, vuln in sorted(vulnerabilities.items()):
         severity = str(vuln.get("severity", "unknown"))
         counts[severity] = counts.get(severity, 0) + 1
-        if severity not in BLOCKING_NPM:
+        if severity in REPORTED_NPM:
             continue
-        ids = advisory_ids(vuln)
-        if ids and ids <= waived_ids:
+        ids, unresolved = blocking_origins(name, vulnerabilities)
+        if ids and not unresolved and ids <= waived_ids:
             continue
-        blocking.append(f"{name}: {severity} ({', '.join(sorted(ids)) or 'transitive'})")
+        reasons = sorted(ids - waived_ids) + [f"unresolved chain at {link}" for link in sorted(unresolved)]
+        blocking.append(f"{name}: {severity} ({', '.join(reasons) or 'no advisory found'})")
     return blocking, counts
 
 
@@ -145,7 +174,7 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
         print("\n".join(sorted(e.id for e in active if e.scanner == args.scanner)))
         return 0
     report = json.load(sys.stdin)
-    if "vulnerabilities" not in report:  # e.g. {"error": ...}: the audit did not run
+    if "error" in report or "vulnerabilities" not in report:  # the audit did not run
         print("::error::npm audit produced no vulnerability report (registry or lockfile error).")
         return 1
     blocking, counts = npm_gate(report, (e.id for e in active if e.scanner == "npm-audit"))

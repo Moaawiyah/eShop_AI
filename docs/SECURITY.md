@@ -959,7 +959,7 @@ secrets with a cryptographically secure generator, for example
 | **Gitleaks** secret scanning | Repository | Implemented (SHOP-018, SHOP-079): job "Gitleaks" (required check) scans the full checked-out history on every pull request, blocking, config `.gitleaks.toml`; job "Gitleaks (all refs)" scans every branch and tag (`--log-opts=--all`) on push to `main`, weekly and on manual runs. `--redact` everywhere, so findings never print the secret |
 | **Dependabot** version and security updates (pip/uv, npm, GitHub Actions, Docker) | Repository | Implemented (SHOP-018): `.github/dependabot.yml` (uv, npm, Docker, GitHub Actions; weekly, minor+patch grouped) |
 | **pip-audit** against the locked backend dependencies (runtime and development) | Backend | Implemented (SHOP-079), blocking: any known vulnerability fails the job unless an active exception exists |
-| **npm audit** against the lockfile (runtime and development) | Frontend | Implemented (SHOP-079), blocking: `high` and `critical` fail the job unless an active exception exists; `moderate` and `low` are reported |
+| **npm audit** against every committed `package-lock.json` (runtime and development) | Frontend, end-to-end and performance tooling | Implemented (SHOP-079), blocking: `high` and `critical` fail the job unless an active exception exists; `moderate` and `low` are reported |
 | **Trivy** configuration scan of Dockerfiles and, as they appear, Helm and Terraform | Repository | Implemented (SHOP-079), blocking on HIGH and CRITICAL. Terraform and Helm do not exist yet; Terraform scanning arrives with SHOP-095 |
 | **Trivy** image scan of the backend and frontend images built in CI | Images | Implemented (SHOP-079): CRITICAL vulnerabilities and any secret block; HIGH with a fix blocks once the HIGH gate is `enforce` (see below) |
 | **SBOM** (CycloneDX JSON) per scanned image | Images | Implemented (SHOP-079): artifact `image-security-<name>` (`sbom.cdx.json`); attached to the release by `images.yml` on version tags (SHOP-080; the workflow never creates the release) through the reusable workflow `.github/workflows/image-security.yml` |
@@ -981,7 +981,7 @@ Rationale: an unfixed HIGH cannot be acted on besides waiting or replacing the b
 tracked, not blocking; a CRITICAL is never silently accepted. The HIGH image gate is `enforce` since
 SHOP-075: the hardened images apply the base distribution's security updates at build time (`apt-get
 upgrade`, `apk upgrade`) and carry no pip, npm or other package managers, so no fixable HIGH finding
-remains except the one excepted below. Local reproduction and the exact policy: `scripts/trivy_scan.sh`.
+remains. Local reproduction and the exact policy: `scripts/trivy_scan.sh`.
 
 ### 15.2 Exceptions
 
@@ -991,11 +991,13 @@ remains except the one excepted below. Local reproduction and the exact policy: 
   (inline ignores, `.trivyignore`, `--ignore-vuln` in a workflow) may carry an exception.
 - Job "Security exceptions" (`scripts/security_gate.py check`) and every scanner step fail when an entry
   is expired or incomplete. Renewal is a reviewed pull request that restates the justification.
-- Active exceptions: three. Trivy rule `gcp-service-account` under `site-packages/anthropic/**`, a false
-  positive on SDK docstring text (expires 2027-02-12). Trivy `CVE-2026-38754` (Alpine busybox in the frontend
-  image): the advisory names a fixed package (r33) that the Alpine 3.24 repository has not published, so it
-  cannot be installed yet (expires 2027-01-15; the next image build picks it up). pip-audit `CVE-2026-137940`
-  (Pillow), described below (expires 2027-01-21).
+- An npm exception names the original advisory. A package that is affected only through its dependencies
+  passes when every blocking advisory in its chain has an active exception; a chain that cannot be followed
+  to an advisory fails.
+- Active exceptions: two. Trivy rule `gcp-service-account` under `site-packages/anthropic/**`, a false
+  positive on SDK docstring text (expires 2027-02-12). pip-audit `CVE-2026-137940` (Pillow), described below
+  (expires 2027-01-21). The former Alpine busybox exception (`CVE-2026-38754`) was removed on 2026-12-24:
+  the frontend image installs the fixed package.
 
 **Pillow, CVE-2026-137940** ([GHSA-rr9w-vmjp-9cg9](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9)),
 approved by the owner on 2026-12-22 for 30 days:
