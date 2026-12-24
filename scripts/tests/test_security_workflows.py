@@ -104,5 +104,20 @@ class MinimatchAdvisoryTests(unittest.TestCase):
             self.assertEqual(pkg["overrides"][parent]["minimatch"], "^11.0.10")
 
 
+class DomutilsAdvisoryTests(unittest.TestCase):
+    """domutils up to 4.0.2 has High advisories; linkedom (Astryx CLI, development only) still asks for htmlparser2 10."""
+
+    def test_lockfile_has_no_affected_domutils(self) -> None:
+        lock = json.loads((REPO / "frontend" / "package-lock.json").read_text(encoding="utf-8"))
+        versions = {p: m["version"] for p, m in lock["packages"].items() if p.endswith("node_modules/domutils")}
+        self.assertTrue(versions)
+        for path, version in versions.items():
+            self.assertGreaterEqual(tuple(map(int, version.split("."))), (4, 0, 3), f"{path} is {version}")
+
+    def test_override_pins_the_patched_parser(self) -> None:
+        pkg = json.loads((REPO / "frontend" / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(pkg["overrides"]["linkedom"]["htmlparser2"], "^12.0.0")
+
+
 if __name__ == "__main__":
     unittest.main()
