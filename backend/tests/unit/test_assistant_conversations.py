@@ -64,6 +64,19 @@ def test_real_negations_still_rule_a_brand_out(message: str) -> None:
     assert "Vexel" not in brands_of(turn)
 
 
+@pytest.mark.parametrize("message", ["a Vexel laptop but not Vexel", "not Vexel, a Vexel laptop"])
+def test_a_brand_wanted_and_ruled_out_in_one_message_gets_a_question(message: str) -> None:
+    for turn in (say(message), say(LAPTOPS, message)):
+        assert "brand" in (turn.question or "")
+        assert turn.shown == []
+
+
+def test_naming_a_brand_ends_its_earlier_exclusion() -> None:
+    turn = say(LAPTOPS, "not Vexel", "ok, show me Vexel after all")
+    assert turn.question is None
+    assert brands_of(turn) == {"Vexel"}
+
+
 def test_a_brand_name_is_not_read_as_a_processor_requirement() -> None:
     assert say("Vexel laptop").filters() == {}
 

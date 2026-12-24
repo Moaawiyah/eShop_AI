@@ -33,7 +33,6 @@ VISIBLE: dict[str, tuple[str, ...]] = {
 }
 
 HELD_OUT: dict[str, tuple[int, str]] = {
-    "brand": (1, "9ef7b11e34b9"),
     "comparison": (2, "4655b6ed34ab"),
     "conflict": (1, "056573f7e386"),
     "refusal": (1, "e4c71e707b14"),

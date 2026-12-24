@@ -67,7 +67,9 @@ def _brand_filter(
         return [], []
     carried = [b for b in old_in if b not in said.exclude]
     include = list(said.include) or (carried if keep_wanted and not said.other_brands else [])
-    exclude = [b for b in dict.fromkeys([*old_out, *said.exclude]) if b not in said.include]
+    # naming a brand ends an earlier exclusion; both in one message is a contradiction to ask about
+    kept_out = [b for b in old_out if b not in said.include]
+    exclude = list(dict.fromkeys([*said.exclude, *kept_out]))
     return include, exclude[:40]
 
 
