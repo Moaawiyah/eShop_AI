@@ -78,7 +78,9 @@ async def test_enrollment_returns_the_secret_once_and_activates_with_a_code(
         assert secret not in stored
         assert len(hashes) == 10
         assert not {c.replace("-", "") for c in codes} & set(hashes)
-        assert [(row.action, row.target_id) for row in audit] == [("mfa.enroll", str(user_id))]
+        failed = ("auth.reauthentication_failed", "auth.mfa_failed")  # the refused attempts
+        expected = [(action, str(user_id)) for action in (*failed, "mfa.enroll")]
+        assert [(row.action, row.target_id) for row in audit] == expected
         everything = str(audit) + log_capture.text
         assert secret not in everything
         assert not any(code in everything or code.replace("-", "") in everything for code in codes)

@@ -7,6 +7,7 @@ from typing import Any
 import httpx2 as httpx
 from sqlalchemy import Engine, text
 
+from app.api.security_audit_rules import ACTIONS as SECURITY_ACTIONS
 from tests.integration.admin_support import ADMIN
 from tests.integration.auth_support import CsrfClient
 
@@ -76,6 +77,8 @@ def attribute(key: str = "ram_gb", data_type: str = "numeric", **over: Any) -> d
 
 
 def audit_rows(engine: Engine, action: str | None = None) -> list[dict[str, Any]]:
+    """Entries of one action, or of all back-office writes (security entries of refusals,
+    FR-PLAT-011, are not writes and are tested in `test_security_audit*.py`)."""
     sql = "SELECT action, target_type, target_id, actor_label, changes FROM audit_events"
     params: dict[str, Any] = {}
     if action:
@@ -83,4 +86,4 @@ def audit_rows(engine: Engine, action: str | None = None) -> list[dict[str, Any]
         params["a"] = action
     with engine.connect() as conn:
         rows = conn.execute(text(sql + " ORDER BY id"), params).mappings().all()
-    return [dict(row) for row in rows]
+    return [dict(row) for row in rows if action or row["action"] not in SECURITY_ACTIONS]

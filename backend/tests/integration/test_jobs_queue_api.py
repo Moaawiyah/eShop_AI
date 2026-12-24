@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 
 import pytest
+from pydantic_core import to_jsonable_python
 from sqlalchemy import Engine, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -115,6 +116,13 @@ async def test_dead_letter_view_and_discard(harness: Harness, session: AsyncSess
         e.action for e in (await audit.search(session, audit.AuditFilters(), limit=10, offset=0))[0]
     ]
     assert actions == ["job.discard"]
+    entry = (await audit.search(session, audit.AuditFilters(), limit=1, offset=0))[0][0]
+    assert entry.changes == {
+        "discarded_at": {
+            "before": None,
+            "after": to_jsonable_python(discarded.discarded_at),
+        }
+    }
 
 
 async def test_discard_requires_a_dead_lettered_job(
@@ -155,6 +163,13 @@ async def test_cancel_only_before_the_job_starts(harness: Harness, session: Asyn
     cancelled = await harness.queue.cancel(session, queued, admin)
     await session.commit()
     assert cancelled.status == JobStatus.CANCELLED
+    events, _ = await audit.search(
+        session, audit.AuditFilters(action="job.cancel"), limit=1, offset=0
+    )
+    assert events[0].changes == {
+        "status": {"before": "queued", "after": "cancelled"},
+        "finished_at": {"before": None, "after": to_jsonable_python(cancelled.finished_at)},
+    }
     assert await harness.worker().run_once() is False
     with pytest.raises(InvalidJobStateError):
         await harness.queue.cancel(session, queued, admin)

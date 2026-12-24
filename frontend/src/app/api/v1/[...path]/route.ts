@@ -10,6 +10,7 @@ import {
   REQUEST_HEADERS,
   RESPONSE_HEADERS,
   STREAM_PATH,
+  tooFragmented,
   tooLarge,
 } from "./upstream";
 
@@ -77,6 +78,7 @@ async function proxy(request: Request, { params }: Context): Promise<Response> {
     return new Response(upstream.body, { status: upstream.status, headers });
   } catch {
     if (body?.exceeded()) return tooLarge();
+    if (body?.fragmented()) return tooFragmented();
     // Short message only: URLs and errors may contain internal details.
     console.error("API proxy: backend request failed");
     return badGateway();

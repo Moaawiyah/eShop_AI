@@ -182,9 +182,8 @@ class JobQueue:
             retry_of=job_id,
         )
         if result.created:
-            await self._audit(
-                session, actor_id, "job.retry", job_id, {"retry_job_id": result.job.id}
-            )
+            changes = {"retry_job_id": {"before": None, "after": result.job.id}}
+            await self._audit(session, actor_id, "job.retry", job_id, changes)
         return result
 
     async def discard(self, session: AsyncSession, job_id: int, actor_id: int) -> JobView:
@@ -193,16 +192,22 @@ class JobQueue:
         if row.dead_lettered_at is None or row.discarded_at is not None:
             raise InvalidJobStateError("only a dead-lettered job can be discarded")
         row.discarded_at = self._clock()
-        await self._audit(session, actor_id, "job.discard", job_id, {})
+        changes = {"discarded_at": {"before": None, "after": row.discarded_at}}
+        await self._audit(session, actor_id, "job.discard", job_id, changes)
         return job_view(row)
 
     async def cancel(self, session: AsyncSession, job_id: int, actor_id: int) -> JobView:
         """Cancel a job that has not started."""
         row = await self._row(session, job_id, lock=True)
-        ensure_transition(JobStatus(row.status), JobStatus.CANCELLED)
+        before = JobStatus(row.status)
+        ensure_transition(before, JobStatus.CANCELLED)
         row.status = JobStatus.CANCELLED
         row.finished_at = self._clock()
-        await self._audit(session, actor_id, "job.cancel", job_id, {})
+        changes: audit.ChangeSet = {
+            "status": {"before": before, "after": JobStatus.CANCELLED},
+            "finished_at": {"before": None, "after": row.finished_at},
+        }
+        await self._audit(session, actor_id, "job.cancel", job_id, changes)
         return job_view(row)
 
     @staticmethod
@@ -214,7 +219,6 @@ class JobQueue:
 
     @staticmethod
     async def _audit(
-        session: AsyncSession, actor_id: int, action: str, job_id: int, extra: dict[str, int]
+        session: AsyncSession, actor_id: int, action: str, job_id: int, changes: audit.ChangeSet
     ) -> None:
-        changes = {name: {"before": None, "after": value} for name, value in extra.items()}
         await audit.record(session, audit.AuditActor.user(actor_id), action, "job", job_id, changes)

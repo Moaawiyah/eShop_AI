@@ -106,8 +106,12 @@ def get_mfa_flows(session: SessionDep, components: Components) -> MfaFlows:
 MfaFlowsDep = Annotated[MfaFlows, Depends(get_mfa_flows)]
 
 
-def require_staff(record: RequireSignedIn) -> SessionRecord:
+def require_staff(request: Request, record: RequireSignedIn) -> SessionRecord:
     if not record.is_staff:
+        route = str(getattr(request.scope.get("route"), "path", "<unmatched>"))
+        security_event(
+            "authorization_denied", user_id=record.user_id, route=route, reason="not_staff_session"
+        )
         raise PermissionDeniedError
     return record
 

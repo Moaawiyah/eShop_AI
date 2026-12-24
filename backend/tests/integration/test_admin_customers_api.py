@@ -21,6 +21,7 @@ from tests.integration.order_admin_support import (
     force_status,
     place_paid,
 )
+from tests.integration.security_audit_support import clear_audit_budgets, security_rows
 
 pytestmark = pytest.mark.anyio
 ADA = "ada@example.com"
@@ -28,8 +29,9 @@ BOB = "bob@example.com"
 
 
 @pytest.fixture(autouse=True)
-def _stores(live_redis: None) -> None:
-    """Sessions need Redis next to PostgreSQL."""
+async def _stores(live_redis: None, database_settings: Settings) -> None:
+    """Sessions need Redis next to PostgreSQL; security entries need an unused budget."""
+    await clear_audit_budgets(database_settings)
 
 
 @pytest.fixture
@@ -138,7 +140,8 @@ async def test_refusals_record_no_audit_entry(
         unknown = await admin.post(f"{CUSTOMERS_URL}/999999/disable")
         assert (unknown.status_code, unknown.json()["code"]) == (404, "customer_not_found")
         assert (await admin.post(f"{CUSTOMERS_URL}/0/disable")).status_code == 422
-        assert count(clean_tables, "SELECT count(*) FROM audit_events") == 0
+        # no write entry; the refused attempt on the own account is a security entry
+        assert [row["action"] for row in security_rows(clean_tables)] == ["customer.access_refused"]
         assert count(clean_tables, "SELECT count(*) FROM users WHERE is_active") == 1
 
 
@@ -152,8 +155,8 @@ async def test_back_office_accounts_need_roles_manage_and_are_not_listed(
         reduced = frozenset(Permission) - {Permission.ROLES_MANAGE}
         monkeypatch.setitem(permissions.ROLE_PERMISSIONS, Role.ADMINISTRATOR, reduced)
         denied = await admin.post(f"{CUSTOMERS_URL}/{two_id}/disable")
-        assert (denied.status_code, denied.json()["code"]) == (403, "permission_denied")
-        assert count(clean_tables, "SELECT count(*) FROM audit_events") == 0
+        assert (denied.status_code, denied.json()["code"]) == (404, "customer_not_found")
+        assert audit_entries(clean_tables, "customer.disable") == []
         monkeypatch.undo()
         allowed = await admin.post(f"{CUSTOMERS_URL}/{two_id}/disable")
         assert allowed.status_code == 200

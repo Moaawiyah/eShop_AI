@@ -377,11 +377,13 @@ command writes an audit entry with the actor `system:cli`. Both refuse
 - **Same transaction:** `audit.record(session, actor, ...)` never commits; the
   business change and its audit row commit or roll back together. A successful
   back-office write creates exactly one entry (a repeated idempotent grant, which
-  changes nothing, creates none); failed or refused writes create none and are
-  logged as security events instead.
+  changes nothing, creates none); failed or refused writes create no write entry.
+  Refusals that are security events are recorded as described below.
 - **Append-only in the database:** UPDATE, DELETE and TRUNCATE are revoked from the
-  application role (migration 0010) and a trigger rejects UPDATE and DELETE for
-  every role, the table owner included. No API route updates or deletes entries.
+  application role (migration 0010) and triggers reject UPDATE, DELETE and (migration
+  0025, cascades included) TRUNCATE for every role, the table owner included. The owner
+  can still switch a trigger off or drop it; the application role cannot. No API route
+  updates or deletes entries.
   A user with audit history cannot be deleted (no `ON DELETE` action on `actor_id`).
 - **No secrets:** field names are checked against the shared redaction denylist
   (passwords and hashes, tokens, session and CSRF values, TOTP secrets, recovery
@@ -393,12 +395,42 @@ command writes an audit entry with the actor `system:cli`. Both refuse
   sends a minimal valid write to every admin write route (discovered from the application; a
   route without a case fails) and asserts exactly one audit row with the registered action, the
   actor and the target, and no secret, email or personal data; refused writes (401, 403, missing
-  CSRF) and rejected ones (422) leave no row. Background jobs are requested, never run.
+  CSRF) and rejected ones (422) leave no write entry. Background jobs are requested, never run.
+
+**Security events in the audit log (FR-PLAT-011, NFR-SEC-019).** These events are
+searchable entries as well as log lines; all other security events stay in the logs only.
+
+| Action | Recorded for | Actor; target |
+|---|---|---|
+| `auth.sign_in_failed`, `auth.sign_in_locked` | back-office accounts only (wrong password, disabled account; 429 at sign-in or second factor) | `system:security`; user ID |
+| `auth.mfa_failed` | wrong second-factor code at sign-in, enrollment, disable or recovery codes | the signed-in user, or `system:security` during sign-in; user ID |
+| `auth.reauthentication_failed` | back-office accounts | that user; user ID |
+| `access.denied` | any signed-in account refused a back-office or staff route, and staff without MFA where it is required | that user; route template |
+| `role.change_refused`, `customer.access_refused` | refused role changes; refused reads and writes of an account | the caller; user ID |
+| `ai.tool_denied` | a denied tool call in an HTTP request | `system:security`; tool name |
+
+- An entry holds user IDs, a route template or tool name, short fixed reasons and the
+  correlation ID: no email, address, password, code, token or session ID.
+- **Written after the response** (`app/api/security_audit.py`), in its own transaction, once
+  the request's database connection is back in the pool. A refused request's rollback cannot
+  remove it, no request holds two connections, and the answer and its timing do not depend on
+  it: unknown, customer and staff accounts look alike (FR-AUTH-007). A write that fails or
+  takes over 2 s is dropped with a warning; it changes no decision.
+- **Flood bound:** per action, 20 entries per client network and 100 in all per one-hour
+  window, so at most 800 rows per window (up to 1,600 across a window boundary). Beyond that
+  an event is only logged. Account lookups for refused sign-ins are limited to 30 per network
+  and minute. The counters are in Redis; without Redis nothing is written.
+- **Limits:** the logs, not the audit table, are the complete record. A client that holds
+  several networks can use up the total budget of one action and so keep later events of that
+  action out of the table for up to an hour. Redis restarts or evictions reset the counters. A
+  process that stops between the response and the write loses the entry. Customer sign-in
+  failures and denials outside an HTTP request (MCP server, CLI) are logged only.
 
 ### 7.4 Customer Management and Masking (SHOP-044)
 
 - **List (`GET /admin/customers`):** customer accounts only (users without a back-office
-  role). Personal fields are masked on the server inside the users module, before they reach
+  role). A back-office account does not exist for a caller without `roles.manage`: detail,
+  disable and enable answer 404 `customer_not_found`, as for an unknown ID. Personal fields are masked on the server inside the users module, before they reach
   the admin layer: the email keeps its first character and domain (`j***@example.test`), the
   display name keeps the first letter of each word (`A*** L***`); the mask length is fixed, so
   it never reveals the hidden length. The list response has no `email` or `display_name` field;
@@ -422,8 +454,9 @@ command writes an audit entry with the actor `system:cli`. Both refuse
   (`cannot_disable_self`, 409), and the last active administrator cannot be disabled
   (`last_administrator`, 409, serialized by the same advisory lock as role revocation). A
   back-office account can be disabled or enabled only by an actor who also holds `roles.manage`
-  (403 otherwise). Repeating the call is a no-op without a second audit entry. One audit entry
-  (`customer.disable`, `customer.enable`) per effective change; refusals record none.
+  (404 otherwise). Repeating the call is a no-op without a second audit entry. One audit entry
+  (`customer.disable`, `customer.enable`) per effective change; refusals record a
+  `customer.access_refused` security entry only.
 - **Order transitions (`orders.write`):** limited to `processing`, `shipped`, `delivered`,
   `cancelled`; every other target, or one the state machine refuses, is `invalid_transition`
   (409). The optional note is one line of plain text (max 200 characters, no control
@@ -478,6 +511,9 @@ docs-specific CSP allowing only `cdn.jsdelivr.net` scripts and styles, the
 FastAPI favicon host and inline code for that page. `Strict-Transport-Security:
 max-age=31536000; includeSubDomains` is sent only when `APP_ENV` is `staging` or
 `production`. Uvicorn's `server` header is disabled.
+
+**Image optimizer:** `next.config.ts` sets `images.unoptimized`, because no page uses the
+optimizer and `/_next/image` would otherwise accept requests from anyone.
 
 **Frontend (Next.js)**: the same static headers (`Referrer-Policy:
 strict-origin-when-cross-origin`) from `next.config.ts`, plus a per-request CSP set by
@@ -671,8 +707,23 @@ Implementation notes (SHOP-033):
   In the image (Node 26.13.1) 20 such sign-in bodies took the frontend from 151 to 569 MiB and it
   recovered. Compose limits the frontend to 768 MiB (100 parallel visitors need 379): more
   attacking connections could restart it, but not exhaust the host.
-  **Open:** while the chunks arrive, parsing them occupies Node. With 20 connections an ordinary
-  API request waited up to 28.7 s, until the attack ended; with 5, 3.6 to 6.3 s. A shared
+  **Fragmented bodies are refused:** when 1,000 consecutive chunks of an API body carry fewer
+  than 16,000 bytes, the proxy answers 400 `request_fragmented` with `Connection: close`
+  (`src/app/api/v1/[...path]/body.ts`). Ordinary slow clients, the 10 MiB import and response
+  streams are not affected by the rule. Measured on the production build (host, Node 26.0.0, heap
+  512 MB, 12 s of attackers that reconnect as soon as they are cut off, one ordinary API request
+  after the other):
+
+  | Slowest ordinary request | 5 connections | 20 connections |
+  |---|---|---|
+  | Without the rule | 10.2 s | 36.4 s |
+  | With the rule | 0.05 s | 0.19 s |
+
+  A client can stay under the rule by mixing in larger chunks,
+  or open new connections, and the rule cannot close a connection whose request the backend has
+  already answered without reading the body.
+  **Without the rule below,** parsing the chunks occupies Node while they arrive. With 20 connections
+  an ordinary API request waited up to 28.7 s, until the attack ended; with 5, 3.6 to 6.3 s. A shared
   environment needs an edge proxy that buffers bodies and limits connections (M10).
 - **Stalled request bodies:** the frontend proxy streams bodies (it counts and merges small
   chunks, it does not collect) and gives an ordinary upstream call 10 s. The backend reads a
@@ -949,7 +1000,8 @@ secrets with a cryptographically secure generator, for example
   (references do not correlate across restarts).
 - Logged security events: sign-in failures, lockouts, CSRF failures,
   authorization denials, role changes, account disabling, import of
-  rejected files, AI tool denials and budget exhaustion (NFR-SEC-019).
+  rejected files, AI tool denials and budget exhaustion (NFR-SEC-019). Selected ones
+  are also audit entries (section 7.3).
 - Audit events record actor, action, target, time and changed fields,
   excluding secrets (FR-ADM-010).
 - Background jobs (SHOP-052, ADR-0016): payloads reference records by ID and

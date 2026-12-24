@@ -3,6 +3,10 @@
 Events go through the `app.security` logger as structured records. Callers
 pass only non-sensitive references: never passwords, tokens, session IDs or
 raw email addresses. Use `account_ref` for an account identifier.
+
+Inside `collect_security_events` (every HTTP request) the events are also kept in memory, so
+that selected ones can be written to the audit log after the response (FR-PLAT-011,
+`app.api.security_audit`). `account_email` is only for that lookup: never logged or stored.
 """
 
 from __future__ import annotations
@@ -11,11 +15,38 @@ import hashlib
 import hmac
 import logging
 import secrets
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 
 from app.core.settings import get_settings
 
 security_logger = logging.getLogger("app.security")
 REF_LENGTH = 12
+MAX_COLLECTED = 8  # per request
+
+Field = str | int | bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class CollectedEvent:
+    name: str
+    fields: Mapping[str, Field]
+    account_email: str | None = field(default=None, repr=False)
+
+
+_collected: ContextVar[list[CollectedEvent] | None] = ContextVar("security_events", default=None)
+
+
+@contextmanager
+def collect_security_events() -> Iterator[list[CollectedEvent]]:
+    events: list[CollectedEvent] = []
+    token = _collected.set(events)
+    try:
+        yield events
+    finally:
+        _collected.reset(token)
 
 
 # Used when LOG_PSEUDONYM_KEY is unset (local and test only): refs then differ per process.
@@ -36,7 +67,14 @@ def pseudonym(value: str, key: bytes) -> str:
 
 
 def security_event(
-    event: str, *, level: int = logging.WARNING, **fields: str | int | bool | None
+    event: str,
+    *,
+    level: int = logging.WARNING,
+    account_email: str | None = None,
+    **fields: Field,
 ) -> None:
     """Log one security event (`event` is a stable snake_case name)."""
     security_logger.log(level, event, extra={"security_event": event, **fields})
+    collected = _collected.get()
+    if collected is not None and len(collected) < MAX_COLLECTED:
+        collected.append(CollectedEvent(event, fields, account_email))

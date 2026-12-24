@@ -15,6 +15,7 @@ from app.api.errors import register_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.router import API_PREFIX, api_router, unversioned_routers
 from app.api.security import OriginCheckMiddleware, SecurityHeadersMiddleware
+from app.api.security_audit import SecurityAuditMiddleware
 from app.bootstrap import close_components, wire_components
 from app.core.logging import configure_logging
 from app.core.readiness import Readiness
@@ -52,11 +53,12 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
     """Register middleware; `add_middleware` makes the last one added the outermost.
 
     Request flow: security headers -> request context (correlation ID, access
-    log, last-resort 500) -> CORS -> Origin check -> body limit -> routing. Headers are
-    outermost so they also cover the context middleware's own 500 response;
-    CORS answers preflights before the Origin check (which only sees unsafe
-    methods anyway). The same-origin proxy is the primary browser path; CORS
-    covers direct calls in development.
+    log, last-resort 500) -> security-event audit (writes after the response) ->
+    CORS -> Origin check -> body limit -> routing. Headers are outermost so they
+    also cover the context middleware's own 500 response; CORS answers preflights
+    before the Origin check (which only sees unsafe methods anyway). The
+    same-origin proxy is the primary browser path; CORS covers direct calls in
+    development.
     """
     app.add_middleware(BodyLimitMiddleware, unlimited=UPLOAD_ROUTES)
     app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.allowed_origins)
@@ -69,6 +71,7 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
         expose_headers=["X-Request-ID"],
         max_age=600,
     )
+    app.add_middleware(SecurityAuditMiddleware)
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(
         SecurityHeadersMiddleware,

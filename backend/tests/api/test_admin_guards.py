@@ -13,6 +13,10 @@ from dataclasses import dataclass
 from fastapi import Depends, FastAPI, routing
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute
+from starlette.requests import Request
+from starlette.responses import Response
+from starlette.routing import Mount, Route, WebSocketRoute
+from starlette.websockets import WebSocket
 
 from app.core.permissions import Permission
 from app.core.settings import Settings
@@ -27,21 +31,26 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 class AdminRoute:
     path: str
     methods: set[str]
-    dependant: Dependant
+    dependant: Dependant | None  # None: a route type that cannot carry a permission guard
 
 
 def admin_routes(app: FastAPI) -> list[AdminRoute]:
-    """Routes under /api/v1/admin, flattened through every `include_router` level."""
+    """Back-office routes, flattened through every `include_router` level: everything under
+    /api/v1/admin whatever its type, and every route anywhere that uses a `PermissionGuard`."""
     found = []
     for context in routing.iter_route_contexts(app.router.routes):
         original = context.original_route
-        if (
-            isinstance(original, APIRoute)
-            and context.path is not None
-            and context.path.startswith(ADMIN_PREFIX)
-        ):
-            found.append(AdminRoute(context.path, set(context.methods or ()), original.dependant))
+        dependant = original.dependant if isinstance(original, APIRoute) else None
+        path = context.path or getattr(original, "path", "")
+        guarded = dependant is not None and required_guard(dependant) is not None
+        if path.startswith(ADMIN_PREFIX) or guarded:
+            found.append(AdminRoute(path, set(context.methods or ()), dependant))
     return found
+
+
+def misplaced(app: FastAPI) -> list[str]:
+    """Permission-guarded routes outside the prefix (the audit sweep would not expect them)."""
+    return [r.path for r in admin_routes(app) if not r.path.startswith(ADMIN_PREFIX)]
 
 
 def required_guard(dependant: Dependant) -> PermissionGuard | None:
@@ -65,7 +74,7 @@ def unguarded(app: FastAPI) -> list[str]:
     return [
         f"{sorted(route.methods)} {route.path}"
         for route in admin_routes(app)
-        if required_permission(route.dependant) is None
+        if route.dependant is None or required_permission(route.dependant) is None
     ]
 
 
@@ -129,3 +138,36 @@ def test_the_guards_detect_an_unprotected_or_unaudited_route(
         ("POST", f"{ADMIN_PREFIX}/probe-unguarded"),
         ("DELETE", f"{ADMIN_PREFIX}/probe-guarded-unaudited"),
     }
+
+
+def test_the_sweep_covers_every_route_type(make_settings: Callable[..., Settings]) -> None:
+    """A guard outside the prefix and routes that are not `APIRoute` are all reported (m4-05)."""
+    app = create_app(make_settings(app_env="test"))
+
+    @app.post("/api/v1/probe-outside", dependencies=[require_permission(Permission.CATALOG_WRITE)])
+    async def outside() -> None: ...
+
+    async def plain(_: Request) -> Response:
+        return Response()
+
+    async def socket(_: WebSocket) -> None: ...
+
+    app.router.routes.append(Route(f"{ADMIN_PREFIX}/probe-plain", plain, methods=["POST"]))
+    app.router.routes.append(WebSocketRoute(f"{ADMIN_PREFIX}/probe-socket", socket))
+    app.router.routes.append(Mount(f"{ADMIN_PREFIX}/probe-mount", app=FastAPI()))
+
+    assert misplaced(app) == ["/api/v1/probe-outside"]
+    assert sorted(route.split()[-1] for route in unguarded(app)) == [
+        f"{ADMIN_PREFIX}/probe-mount",
+        f"{ADMIN_PREFIX}/probe-plain",
+        f"{ADMIN_PREFIX}/probe-socket",
+    ]
+    assert ("POST", "/api/v1/probe-outside") in unmapped_writes(app)
+    assert ("POST", f"{ADMIN_PREFIX}/probe-plain") in unmapped_writes(app)
+
+
+def test_no_guarded_route_lives_outside_the_admin_prefix(
+    make_settings: Callable[..., Settings],
+) -> None:
+    app = create_app(make_settings(app_env="test"))
+    assert misplaced(app) == []
