@@ -253,11 +253,11 @@ docker compose -p "$P" exec postgres psql -U postgres -d postgres -c 'DROP DATAB
 ```bash
 docker compose -p "$P" stop frontend backend worker &&
 docker compose -p "$P" restart redis &&
-docker compose -p "$P" exec postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'BEGIN; ALTER DATABASE eshop RENAME TO eshop_discarded; ALTER DATABASE eshop_before_20261224120000 RENAME TO eshop; COMMIT;' &&
+docker compose -p "$P" exec postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'BEGIN; ALTER DATABASE eshop RENAME TO eshop_discarded_20261224130000; ALTER DATABASE eshop_before_20261224120000 RENAME TO eshop; COMMIT;' &&
 docker compose -p "$P" up -d --no-deps --no-build --wait backend worker frontend
 ```
 
-Kept databases (`eshop_before_`, `eshop_discarded`, a leftover `eshop_restore_`) and the files in `~/eshop-backups` hold personal data:
+Kept databases (`eshop_before_`, `eshop_discarded_`, a leftover `eshop_restore_`) and the files in `~/eshop-backups` hold personal data:
 delete them when you no longer need them. Product images in the media volume are not part of the backup; they
 are left in place.
 

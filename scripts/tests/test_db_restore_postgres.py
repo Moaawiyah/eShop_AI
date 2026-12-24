@@ -53,7 +53,7 @@ class RealPostgresTests(unittest.TestCase):
             "--label", "com.docker.compose.service=postgres", "-e", "POSTGRES_APP_DB=eshop",
             "-e", "POSTGRES_HOST_AUTH_METHOD=trust", IMAGE,
         )
-        cls.addClassCleanup(docker, "rm", "-f", cls.cid)
+        cls.addClassCleanup(docker, "rm", "-f", "-v", cls.cid)
         deadline = time.monotonic() + 90
         # TCP answers only once initialisation is over.
         while subprocess.run(["docker", "exec", cls.cid, "pg_isready", "-h", "127.0.0.1", "-q"]).returncode:

@@ -92,7 +92,11 @@ finish() {
     say "not restored: '$db' is unchanged"
   elif [[ -z "$done" ]]; then
     if ! current="$(apart oid_of "$db")"; then
-      say "interrupted; '$db' is entirely old or entirely new, check: docker exec $cid psql -U postgres -l"
+      if [[ -n "$live" ]]; then
+        say "interrupted; '$db' holds the backup if '$aside' exists, otherwise it is unchanged. Check: docker exec $cid psql -U postgres -l"
+      else
+        say "interrupted; '$db' holds the backup if it exists. Check: docker exec $cid psql -U postgres -l"
+      fi
     elif [[ "$current" = "$new_oid" ]]; then
       say "interrupted after the swap: '$db' holds the backup${live:+, the old data is in '$aside'}"
     else
