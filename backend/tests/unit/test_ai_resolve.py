@@ -163,3 +163,27 @@ def test_a_proposal_is_replaced_only_by_an_unrelated_or_more_specific_head_noun(
     proposed: str | None, head: str | None, chosen: str | None
 ) -> None:
     assert resolve.choose_category(proposed, head, PARENTS) == chosen
+
+
+@pytest.mark.parametrize(
+    ("text", "cents"),
+    [
+        ("Lightweight laptop under 1.3 kg and under $2,000", 200_000),
+        ("laptop under 1.3 kg", None),
+        ("a laptop under 2 lbs under $1,500", 150_000),
+        ("phone under 150 g and under 900 dollars", 90_000),
+        ("monitor under 27 inch, budget $400", 40_000),
+        ("laptop under 14 in and under 1200", 120_000),
+        ("battery over 10 hours, up to $800", 80_000),
+        ("under 65 w charger under 50 usd", 5_000),
+        ("a screen under 60 cm", None),
+        ("laptop under 2.5 kg", None),
+        ("under 1,5 kg", None),
+        ("keyboard under 100", 10_000),
+        ("a tv up to 55 inches or $700", 70_000),
+    ],
+)
+def test_physical_units_are_never_money_and_currency_marked_amounts_win(
+    text: str, cents: int | None
+) -> None:
+    assert read_budget(text).max_cents == cents

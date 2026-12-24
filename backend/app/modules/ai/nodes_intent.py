@@ -55,12 +55,18 @@ def _limits(
     return maximum, minimum
 
 
-def _brand_filter(said: Brands, previous: StoredIntent | None) -> tuple[list[str], list[str]]:
+SAME_BRAND = re.compile(r"\bsame (?:brand|make|manufacturer)\b")
+
+
+def _brand_filter(
+    said: Brands, previous: StoredIntent | None, *, keep_wanted: bool
+) -> tuple[list[str], list[str]]:
     old_in = previous.brands if previous else []
     old_out = previous.exclude_brands if previous else []
     if said.any_brand:
         return [], []
-    include = list(said.include) or [b for b in old_in if b not in said.exclude]
+    carried = [b for b in old_in if b not in said.exclude]
+    include = list(said.include) or (carried if keep_wanted and not said.other_brands else [])
     exclude = [b for b in dict.fromkeys([*old_out, *said.exclude]) if b not in said.include]
     return include, exclude[:40]
 
@@ -101,13 +107,13 @@ def merge_with_history(
         maximum = min(maximum, cheaper_than) if maximum else cheaper_than
         exclude = [s.slug for s in conversation.shown]
     inherited = product.attributes if product else []
+    owned = followup.FOR_OWNED.search(masked) is not None  # "more RAM for my laptop"
     attributes = resolve.merge_attributes(
         inherited,
         resolve.attribute_hints(prepared),
-        resolve.raise_minimum(prepared, inherited),
+        [] if owned else resolve.raise_minimum(prepared, inherited),
         limit=None,
     )  # trusted; the model's proposals are checked against the category schema in `search`
-    include, excluded = _brand_filter(brands, previous)
     valid = {slug for slug, _ in catalog.categories}
     proposed = intent.category if intent.category in valid or not valid else None
     if named:
@@ -115,7 +121,23 @@ def merge_with_history(
         category = resolve.choose_category(keep, named, catalog.parents)
     else:
         category = before or proposed
+    # a brand asked for with one kind of product is not assumed for an unrelated one
+    old = previous.category if previous else None
+    unrelated = (
+        old is not None
+        and category is not None
+        and not (
+            category in resolve.lineage(old, catalog.parents)
+            or old in resolve.lineage(category, catalog.parents)
+        )
+    )
+    keep_wanted = not unrelated or SAME_BRAND.search(prepared) is not None
+    include, excluded = _brand_filter(brands, previous, keep_wanted=keep_wanted)
+    dropped = [] if keep_wanted or include or previous is None else previous.brands
+    if brands.any_brand or brands.other_brands:
+        dropped = []
     return {
+        "dropped_brands": [b for b in dropped if b not in excluded],
         "intent": intent,
         "kind": intent.kind,
         "category": category,

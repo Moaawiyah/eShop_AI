@@ -200,3 +200,38 @@ def test_the_mock_does_not_name_the_shoppers_own_device() -> None:
     assert extract_facts("a charger to power my laptop")["category"] == "chargers"
     assert "do not have" in extract_facts("what is a zorp")["explanation"]
     assert extract_facts("recommend " + "a" * 41)["keywords"] == ["recommend"]
+
+
+@pytest.mark.parametrize(
+    ("text", "dollars"),
+    [("one thousand five hundred dollars", 1500), ("under two thousand five hundred", 2500),
+     ("under two thousand, five hundred dollars", 2500), ("fifteen hundred bucks", 1500),
+     ("under a thousand two hundred", 1200), ("twelve hundred and fifty dollars", 1250),
+     ("one and a half thousand dollars", 1500), ("a thousand and a half dollars", 1500),
+     ("two hundred and fifty dollars", 250), ("a grand and a half", 1500),
+     ("two and a half grand", 2500)],
+)  # fmt: skip
+def test_compound_spelled_amounts(text: str, dollars: int) -> None:
+    assert read_budget(text).max_cents == dollars * 100
+
+
+@pytest.mark.parametrize(
+    ("text", "low", "high"),
+    [("between one hundred and two hundred dollars", 100, 200),
+     ("between one thousand and fifteen hundred dollars", 1000, 1500),
+     ("from one thousand to two thousand dollars", 1000, 2000)],
+)  # fmt: skip
+def test_two_spelled_amounts_stay_two_amounts(text: str, low: int, high: int) -> None:
+    budget = read_budget(text)
+    assert (budget.min_cents, budget.max_cents) == (low * 100, high * 100)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["a tv for 2 people", "laptop for 2025", "gpu for 1080", "charger for iphone 15",
+     "monitor at least 1000 nits", "over 120 reviews", "storage at least 512",
+     "battery over 5000", "a case for 2 phones", "show me 3 laptops"],
+)  # fmt: skip
+def test_model_numbers_counts_and_sizes_are_not_prices(text: str) -> None:
+    budget = read_budget(text)
+    assert (budget.max_cents, budget.min_cents, budget.problem) == (None, None, None)

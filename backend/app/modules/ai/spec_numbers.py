@@ -57,6 +57,20 @@ EXACT_UNITS = frozenset({"in"})  # "a 27 inch monitor" means 27, not "at least 2
 MAXIMUM_BY_DEFAULT = frozenset({"kg"})  # "a 1.3 kg laptop" is a weight limit
 
 
+# sizes said without "RAM" or "storage" for a product that has both
+BARE_RAM_MAX, BARE_STORAGE_MIN = 32, 128
+ANY_NOUN = rf"(?:{MEMORY_NOUN}|{STORAGE_NOUN})"
+NOUN_FOLLOWS = re.compile(rf" (?:of )?{ANY_NOUN}\b")
+SIZE_LEAD = (
+    r"(?: size| capacity)?(?: ?:| of| is| (?:should|must|needs? to|has to|to) be)?"
+    r" ?(?:(?:at least|min(?:imum)?(?: of)?) )?$"
+)
+NOUN_LEADS = re.compile(rf"\b{ANY_NOUN}{SIZE_LEAD}")
+SCREEN_LEADS = re.compile(
+    r"\b(?:screen|display)(?: size)?(?: ?:| of| is| (?:should|must|needs? to|has to|to) be)? ?$"
+)
+EITHER = re.compile(r" ?(?:or|/) ?(?:a |an )?")
+ALTERNATIVE_START = re.compile(rf"(?<![a-z0-9.,$])(?P<n>{NUM}) ?(?:or|/) ?$")
 RANGE_START = re.compile(rf"(?:\bbetween |\bfrom )?(?<![a-z0-9.,$])(?P<n>{NUM}) ?(?:-|to|and) ?$")
 NOUN_AFTER = re.compile(r"(?:[ -](?:screen|display|panel|battery(?: life)?|refresh rate)\b)*")
 
@@ -90,6 +104,34 @@ def _words_for(info: AttributeInfo) -> tuple[dict[str, float], str]:
     return UNIT_WORDS.get(unit, {}), noun
 
 
+def _bare_size(info: AttributeInfo, size: float, schema: Sequence[AttributeInfo]) -> bool:
+    """Is a GB size with no noun clearly this attribute? Small sizes are memory, large ones
+    storage; what is in between is left for the "not applied" note."""
+    keys = {a.key for a in schema}
+    if not {"ram_gb", "storage_gb"} <= keys:
+        return False
+    computer = "cpu" in keys
+    if info.key == "ram_gb":
+        return size <= BARE_RAM_MAX or (size == 2 * BARE_RAM_MAX and computer)
+    return info.key == "storage_gb" and size >= BARE_STORAGE_MIN
+
+
+def _either(found: list[Bound], text: str) -> list[Bound]:
+    """ "16GB or 32GB": alternatives, so the looser bound holds."""
+    joined: list[Bound] = []
+    for bound in found:
+        last = joined[-1] if joined else None
+        if last is None or not EITHER.fullmatch(text[last.span[1] : bound.span[0]]):
+            joined.append(bound)
+            continue
+        lows = [v for v in (last.minimum, bound.minimum) if v is not None]
+        highs = [v for v in (last.maximum, bound.maximum) if v is not None]
+        low = min(lows) if len(lows) == 2 else None
+        high = max(highs) if len(highs) == 2 else None
+        joined[-1] = Bound(bound.key, low, high, (last.span[0], bound.span[1]))
+    return joined
+
+
 def bounds(info: AttributeInfo, text: str, schema: Sequence[AttributeInfo]) -> list[Bound]:
     """What `text` says about one numeric attribute. GB sizes of a category with two GB
     attributes need their noun ("RAM", "storage"); TB always means storage."""
@@ -103,14 +145,24 @@ def bounds(info: AttributeInfo, text: str, schema: Sequence[AttributeInfo]) -> l
     found: list[Bound] = []
     for match in re.finditer(pattern, text):
         unit, start, end = match["u"], match.start(), match.end()
-        lead = None
-        if info.unit == "GB" and shared and not match["tail"]:
-            lead = re.search(rf"\b{noun}(?: of| size)?[ :]*(?:(?:at least|min) )?$", text[:start])
-            if lead is None and not (unit == "tb" and info.key == "storage_gb"):
-                continue
-        if lead is not None:
-            start = lead.start()
         value = round(float(match["n"].replace(",", "")) * words[unit], 6)
+        if info.unit == "GB" and shared and not match["tail"]:
+            lead = re.search(rf"\b{noun}{SIZE_LEAD}", text[:start])
+            if lead is not None:
+                start = lead.start()
+            elif (
+                NOUN_FOLLOWS.match(text, end)
+                or NOUN_LEADS.search(text[:start])
+                or not _bare_size(info, value, schema)
+            ):
+                continue
+        if info.unit == "in" and (screen := SCREEN_LEADS.search(text[:start])):
+            start = screen.start()
+        if choice := ALTERNATIVE_START.search(text[: match.start()]):
+            first = round(float(choice["n"].replace(",", "")) * words[unit], 6)
+            span = (choice.start(), _after_noun(text, end))
+            found.append(Bound(info.key, min(first, value), None, span))
+            continue
         if ranged := RANGE_START.search(text[: match.start()]):
             first = round(float(ranged["n"].replace(",", "")) * words[unit], 6)
             span = (ranged.start(), _after_noun(text, end))
@@ -130,11 +182,12 @@ def bounds(info: AttributeInfo, text: str, schema: Sequence[AttributeInfo]) -> l
             low = value + (EPSILON if cue == "gt" else 0)
         elif cue in ("le", "lt"):  # a weight limit includes the weight named
             high = value - (EPSILON if cue == "lt" and unit_name != "kg" else 0)
-        elif unit_name in EXACT_UNITS:
-            low = high = value
+        elif unit_name in EXACT_UNITS:  # a whole inch is its size class: 15 includes 15.6
+            low = value
+            high = value + 0.999 if value.is_integer() else value
         elif unit_name in MAXIMUM_BY_DEFAULT:
             high = value
         else:
             low = value
         found.append(Bound(info.key, low, high, (start, _after_noun(text, end))))
-    return found
+    return _either(found, text)

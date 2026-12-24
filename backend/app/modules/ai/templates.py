@@ -47,6 +47,15 @@ def unknown_brand_notice(brands: Sequence[str]) -> str:
     return f"I do not have the brand {listed} in this catalog, so I could not filter on it."
 
 
+def dropped_brand_notice(brands: Sequence[str]) -> str:
+    """`brands` are catalog brand names."""
+    listed = ", ".join(brands[:5])
+    return (
+        f"You asked for {listed} with a different kind of product, so I have not limited these "
+        f"results to it. Ask for {listed} if you want only that brand."
+    )
+
+
 SPEC_UNKNOWN = (
     "I do not have a reliable explanation for that term. Try asking about a specification such "
     "as RAM, SSD, refresh rate or resolution."

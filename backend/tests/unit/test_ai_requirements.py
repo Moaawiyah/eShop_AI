@@ -49,7 +49,7 @@ def keys(constraints: list[AttributeConstraint]) -> dict[str, AttributeConstrain
             "a 27 inch monitor",
             MONITORS,
             "screen_size_in",
-            lambda c: (c.minimum, c.maximum) == (27, 27),
+            lambda c: (c.minimum, c.maximum) == (27, 27.999),  # the 27 inch size class
         ),
         ('a 27" monitor', MONITORS, "screen_size_in", lambda c: c.minimum == 27),
         ("a 144 Hz monitor", MONITORS, "refresh_rate_hz", lambda c: c.minimum == 144),
@@ -81,7 +81,10 @@ def test_nothing_is_derived_without_words_in_the_text() -> None:
 
 
 def test_a_unit_shared_by_several_attributes_is_ambiguous() -> None:
-    assert req.derive("a phone with 128 GB", PHONES) == []  # memory or storage? not guessed
+    assert req.derive("a phone with 64 GB", PHONES) == []  # memory or storage? not guessed
+    # small sizes are memory and large ones storage
+    assert [c.key for c in req.derive("a phone with 8 GB", PHONES)] == ["ram_gb"]
+    assert [c.key for c in req.derive("a phone with 128 GB", PHONES)] == ["storage_gb"]
 
 
 def test_the_model_cannot_invent_a_requirement() -> None:

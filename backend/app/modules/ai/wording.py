@@ -30,18 +30,24 @@ TENS = {
 }
 SMALL = {**UNITS, **TENS}
 _SMALL_WORD = "|".join(sorted(SMALL, key=len, reverse=True))
-_GROUP = rf"(?:a|an|{_SMALL_WORD}|\d{{1,3}}(?:\.\d)?)"
+_DIGIT_WORD = "|".join(w for w, n in UNITS.items() if 0 < n < 10)
+_GROUP = rf"(?:a|an|{_SMALL_WORD}|\d{{1,3}}(?:\.\d)?)(?:[ -](?:{_SMALL_WORD}))?"
 _HALF = r"(?: and a half)?"
+_NO_SCALE = r"\b(?![ -]?(?:hundred|thousand)\b)"
+_REST = rf"(?:[ ,]+(?:and )?(?:{_SMALL_WORD})(?:[ -](?:{_SMALL_WORD}))?{_NO_SCALE})?"
+_HUNDREDS = rf"{_HALF}[ -]?hundred\b{_HALF}{_REST}"
+# after "thousand" only one to nine hundreds continue the amount: "one thousand and fifteen
+# hundred" are two amounts
+_AFTER_THOUSAND = rf"(?:[ ,]+(?:and )?(?:a|{_DIGIT_WORD}){_HUNDREDS}(?![ -]?thousand\b)|{_REST})"
 BIG_AMOUNT = re.compile(
-    rf"\b(?P<lead>{_GROUP}(?:[ -](?:{_SMALL_WORD}))?)(?P<half>{_HALF})[ -]?"
-    rf"(?P<scale>hundred|thousand)\b(?P<half2>{_HALF})"
-    rf"(?:[ ,]+(?:and )?(?P<rest>(?:{_SMALL_WORD})(?:[ -](?:{_SMALL_WORD}))?)\b)?"
+    rf"\b(?:{_GROUP}{_HALF}[ -]?thousand\b{_HALF}{_AFTER_THOUSAND}|{_GROUP}{_HUNDREDS})"
 )
+SCALES = {"hundred": 100, "thousand": 1000}
 PLAIN_AMOUNT = re.compile(
     rf"\b(?P<lead>(?:{_SMALL_WORD})(?:[ -](?:{_SMALL_WORD}))?)"
     r"(?=[ -]?(?:dollars?|bucks|usd|grand|gb|gigs?|tb|terabytes?|inch|inches|ports?|cores?)\b)"
 )
-GRAND = re.compile(rf"\b(?:a|an|one)(?P<half>{_HALF}) grand\b")
+GRAND = re.compile(rf"\b(?P<lead>a|an|{_SMALL_WORD})(?P<half>{_HALF}) grand\b(?P<half2>{_HALF})")
 SPELLINGS = (
     (re.compile(r"\bwi[ -]fi\b"), "wifi"),
     (re.compile(r"\bgigs?\b|\bgigabytes?\b"), "gb"),
@@ -59,17 +65,32 @@ def _number(words: str) -> float:
 
 
 def _big(match: re.Match[str]) -> str:
-    half = 0.5 if match["half"] or match["half2"] else 0
-    scale = 100 if match["scale"] == "hundred" else 1000
-    rest = _number(match["rest"]) if match["rest"] else 0
-    return f"{(_number(match['lead']) + half) * scale + rest:g}"
+    """The value of a spelled amount: "one thousand five hundred" -> "1500"."""
+    total, current, scale = 0.0, 0.0, 0
+    words = match.group().replace(" and a half", " half")
+    for word in re.findall(r"[a-z]+|\d+(?:\.\d)?", words):
+        if word == "hundred":
+            current, scale = (current or 1) * 100, 100
+        elif word == "thousand":
+            total, current, scale = (current or 1) * 1000, 0.0, 1000
+        elif word == "half":
+            if scale:
+                current += scale / 2
+                scale = 0
+            else:
+                current += 0.5
+        elif word != "and":
+            current, scale = current + _number(word), 0
+    return f"{total + current:g}"
 
 
 def prepare(text: str) -> str:
     out = unicodedata.normalize("NFKC", text[:MAX_TEXT]).lower()
     for pattern, spelling in SPELLINGS:
         out = pattern.sub(spelling, out)
-    out = GRAND.sub(lambda m: "1.5 grand" if m["half"] else "1 grand", out)
+    out = GRAND.sub(
+        lambda m: f"{_number(m['lead']) + (0.5 if m['half'] or m['half2'] else 0):g} grand", out
+    )
     out = BIG_AMOUNT.sub(_big, out)
     return PLAIN_AMOUNT.sub(lambda m: f"{_number(m['lead']):g}", out)
 

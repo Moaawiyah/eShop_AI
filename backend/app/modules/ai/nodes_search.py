@@ -68,8 +68,8 @@ def not_applied(
     """What the resolver could not apply, plus the words of the message nothing understood.
     Without a category the words are the keyword query itself, so they are applied."""
     found = list(resolved.unapplied)
-    if category is None:
-        return found
+    if category is None:  # the words are the search query; sizes and numbers are not in it
+        return found + leftovers.measurements(mask(text, resolved.spans))
     words = followup.category_words(
         category, state.get("categories", []), state.get("parents", {}), CATEGORY_ALIASES
     )
@@ -168,12 +168,16 @@ async def search(state: TurnState, deps: TurnDeps) -> TurnState:
     if category is None:
         category = resolve.infer_category(state["text"], state.get("categories", []))
     text = mask(prepared, read_budget(prepared).spans)
+    names = state.get("brand_names", {})
+    # a brand name is not also a specification ("Vexel laptop" is not "with a Vexel processor")
+    text = mask(text, read_brands(text, list(names.items())).spans)
     resolved = await usable_attributes(deps, category, state, text)
     notices = list(state.get("notices", []))
+    if dropped := state.get("dropped_brands"):
+        notices.append(templates.dropped_brand_notice([names.get(b, b) for b in dropped]))
     if unknown := state.get("unknown_brands"):
         notices.append(templates.unknown_brand_notice(unknown))
-    brand_spans = read_brands(text, list(state.get("brand_names", {}).items())).spans
-    unapplied = not_applied(state, category, mask(text, brand_spans), resolved)
+    unapplied = not_applied(state, category, text, resolved)
     if len(state.get("brands", [])) > 5:
         unapplied.append("more than five brands")
     if (notice := requirements.notice_for(unapplied)) is not None:

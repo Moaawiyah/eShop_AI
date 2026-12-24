@@ -1750,9 +1750,17 @@ flowchart TD
   specifications unless it changes them. Words that describe a part ("at least 16 GB RAM", "a 4K
   display", "more storage") never change the category. A message that asks for an unrelated product
   type without a change of mind ("headphones" after laptops; "I meant a desktop" is one) keeps the
-  budget and the brands and drops the specifications. No-match turns and questions are remembered too.
+  budget and ruled-out brands and drops the specifications. A wanted brand is not carried to an
+  unrelated product type unless the message names it or says "the same brand"; the notice says so.
+  Stating a part ("RAM: 16GB", "storage of 1TB", "1TB SSD") keeps the product; asking for one for
+  something owned ("more RAM for my laptop") or shopping for it ("show me a 1TB SSD") is a request
+  for components. No-match turns and questions are remembered too.
 - Brands (`brands.py`): matched against the catalog's brands, wanted or excluded ("no X or Y"). A
-  brand from a fixed list of well-known makers that the catalog lacks is named as not available.
+  brand from a fixed list of well-known makers that the catalog lacks is named as not available
+  (component makers such as Intel are reported as a requirement instead, and everyday words such as
+  "sharp" count as a brand only when the sentence says so). A negation does not reach across a
+  comma, and "why not X" asks for X. "Other brands" clears the wanted brand; brand names are never
+  read as specification values.
 - Catalog data comes only from registry tool calls (`list_categories`, `search_products`,
   `compare_products`) under a `TurnCounter`; ranking is code (`ranking.py`): budget and attributes
   are hard filters (also a minimum price and excluded brands; "cheapest" orders by price first), out-of-stock products are never recommended, ties break by rating, count, price
@@ -1789,7 +1797,9 @@ flowchart TD
   action (place an order, check out, add to cart, pay, use a saved card, cancel or return an order);
   the assistant performs no actions.
 - Budgets (`budget.py`, `wording.py`): a maximum, a minimum or a range in integer cents, from
-  digits or spelled amounts ("two hundred dollars", "1 grand"). Amounts followed by a physical unit
+  digits or spelled amounts ("one thousand five hundred dollars", "1 grand"). A number without a
+  currency is a price only next to a budget word, or when it is at least 100 and ends its clause
+  after "over", "for", or stands alone as the answer to the budget question. Amounts followed by a physical unit
   ("under 1.3 kg") are not money, and currency-marked amounts attached to a budget word win. An amount
   that cannot be read (another currency, "a few hundred", "1.200", "$100 more"), limits that cross,
   or two requirements that exclude each other (two panel types, a brand both wanted and excluded)
@@ -1800,13 +1810,17 @@ flowchart TD
   synonym or antonym ("5G", "noise cancelling", "wired"), a text attribute by one of its values
   ("linear", "DDR5", "4K", "NVMe"), a number by a typed value with a compatible unit or noun
   ("27 inch", "144 Hz", "1.3 kg", "3 ports"). Constraints stated in the text are applied even when
-  the model proposed nothing; a unit shared by several attributes (GB) needs its noun ("RAM",
-  "storage"). At most three filters are applied (the search tool's limit). Attributes the catalog
+  the model proposed nothing. A GB size without "RAM" or "storage", for a product that has both,
+  is memory up to 32 GB (64 GB for computers) and storage from 128 GB; anything else is reported.
+  Alternatives ("16GB or 32GB") filter at the looser one, and a whole inch is its size class
+  (15 includes 15.6). At most three filters are applied (the search tool's limit). Attributes the catalog
   cannot filter are checked on the specs of the best twelve candidates (at most three comparison
   calls, inside the tool-call cap). Anything that cannot be applied is named in a fixed `notice`
   ("I could not apply these requirements: ...") and the summary stops claiming a full match. This
   includes words of the message that no parser understood (`leftovers.py`: at most six short plain
-  phrases of the redacted text, no markup), so a requirement is not dropped silently.
+  phrases of the redacted text, including sizes and numbers; no markup, addresses, redaction marks,
+  health words or words that follow "my password is", "name is" or a relative), so a requirement is
+  not dropped silently.
 - Token budgets: the Gatekeeper reserves, atomically in one script, the request, the session, the
   per-address hourly and the daily token budgets (`AI_TOKENS_PER_REQUEST`, `_PER_SESSION`,
   `_PER_IP_PER_HOUR` default 100,000, `_PER_DAY`); a denial by any budget consumes none of the others.

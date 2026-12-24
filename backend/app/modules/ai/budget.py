@@ -30,7 +30,7 @@ AMOUNT = re.compile(
 )
 NUMBER_FORMAT = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?")
 FOREIGN = re.compile(r"[€£¥₹]|\b(?:euros?|eur|gbp|sterling|quid|yen|rupees?|chf|cad|aud)\b")
-_ARTICLE = r"(?: (?:is|of|about|around|roughly|like|only|just|a|an|the|my|to|:|=))*"
+_ARTICLE = r"(?: ?[:=]| (?:is|of|about|around|roughly|like|only|just|a|an|the|my|to))*"
 # cue directly before an amount
 NEGATED = (
     r"(?:no|not|never|nothing|without|won't|can't|cannot|don't|shouldn't|mustn't)(?: \w+){0,3}?"
@@ -48,9 +48,18 @@ MIN_BEFORE = re.compile(
 )
 MAX_AFTER = re.compile(
     r" ?,? ?(?:(?:or (?:less|under|below|cheaper|lower))|max(?:imum)?|tops|at (?:the )?most"
-    r"|budget|limit|is (?:my|the) (?:budget|limit|max(?:imum)?))\b"
+    r"|budget|limit|to spend|to work with|is (?:my|the) (?:budget|limit|max(?:imum)?))\b"
 )
 MIN_AFTER = re.compile(r" ?(?:(?:or|and) (?:more|up|above|over|higher)\b|\+|minimum\b|at least\b)")
+# A bare number is read as money only when nothing follows it that it could be counting.
+CLAUSE_END = re.compile(r" ?(?:$|[.,;!?|]|(?:but|and|please|only|total|or so)\b)")
+FOR_BEFORE = re.compile(r"\bfor (?:about |around )?$")
+SPEC_BEFORE = re.compile(
+    r"\b(?:ram|memory|storage|ssd|battery|screen|display|refresh rate|resolution)\b[^,.;]{0,24}$"
+)
+ONLY_A_NUMBER = re.compile(r"\W*(?:(?:about|around|maybe|say) )?[\d,]+(?:\.\d\d)?\W*")
+NOT_A_PRICE = frozenset({720, 1080, 1440, 2160, *range(2020, 2036)})  # resolutions, years
+MIN_BARE_CENTS = 10_000
 RELATIVE = re.compile(r" ?(?:more|less|extra|cheaper|off)\b(?! than)")
 RANGE_JOIN = re.compile(r" ?(?:-|\u2013|\u2014|to|and) ?")
 RANGE_LEAD = re.compile(r"\b(?:between|from|range(?: of)?|priced?) ?$")
@@ -109,6 +118,15 @@ def _cue_span(text: str, amount: _Amount, cue: re.Pattern[str]) -> tuple[int, in
     return (start + found.start(), amount.match.end()) if found else None
 
 
+def _bare_price(text: str, amount: _Amount) -> bool:
+    """An unmarked number large enough to be a price, with nothing after it to count."""
+    return (
+        amount.cents >= MIN_BARE_CENTS
+        and CLAUSE_END.match(text, amount.match.end()) is not None
+        and SPEC_BEFORE.search(text[: amount.match.start()]) is None
+    )
+
+
 def read_budget(text: str) -> Budget:
     """`text` is the shopper's message, raw or already prepared (preparing is idempotent)."""
     text = prepare(text)
@@ -149,7 +167,7 @@ def read_budget(text: str) -> Budget:
             highs.append((0 if amount.marked else 2, amount.cents))
             spans.append((below[0], after_max.end() if after_max else end))
         elif above or after_min:
-            if amount.marked:  # a bare "at least 8" counts something else
+            if amount.marked or _bare_price(text, amount):  # "at least 8" counts other things
                 lows.append((0, amount.cents))
                 spans.append((above[0] if above else amount.match.start(), end))
         elif after_max:
@@ -157,6 +175,13 @@ def read_budget(text: str) -> Budget:
             spans.append((amount.match.start(), after_max.end()))
         elif amount.marked:
             highs.append((1, amount.cents))
+            spans.append(amount.match.span())
+        elif (  # "a laptop for 1500", or a number alone answering "what is your budget?"
+            _bare_price(text, amount)
+            and amount.cents // 100 not in NOT_A_PRICE
+            and (FOR_BEFORE.search(text[: amount.match.start()]) or ONLY_A_NUMBER.fullmatch(text))
+        ):
+            highs.append((2, amount.cents))
             spans.append(amount.match.span())
     maximum = min(highs, key=lambda h: h[0])[1] if highs else None
     minimum = lows[0][1] if lows else None
