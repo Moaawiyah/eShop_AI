@@ -12,36 +12,27 @@ export function bodyLimit(method: string, path: readonly string[]): number {
     : MAX_BODY_BYTES;
 }
 
+/** True when the declared `Content-Length` alone already exceeds `limit`. */
+export function declaresMoreThan(request: Request, limit: number): boolean {
+  return Number(request.headers.get("content-length")) > limit;
+}
+
 /**
- * The whole request body, or `"too-large"` as soon as it is known to exceed `limit`: from
- * `Content-Length` before reading, and by counting the stream when there is none.
+ * The body passed through a byte counter, never collected here: each chunk goes to the backend
+ * as it arrives, so a stalled upload holds only what is in flight. The stream fails as soon as
+ * it passes `limit`, which aborts the upstream request; `exceeded()` then says why.
  */
-export async function readBody(
-  request: Request,
-  limit: number,
-): Promise<Uint8Array<ArrayBuffer> | null | "too-large"> {
-  if (Number(request.headers.get("content-length")) > limit) {
-    return "too-large";
-  }
-  if (request.body === null) return null;
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
+export function limitBody(body: ReadableStream<Uint8Array>, limit: number) {
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel();
-      return "too-large";
-    }
-    chunks.push(value);
-  }
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return body;
+  const counter = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      size += chunk.byteLength;
+      if (size > limit) controller.error(new Error("request body too large"));
+      else controller.enqueue(chunk);
+    },
+  });
+  return {
+    stream: body.pipeThrough(counter),
+    exceeded: () => size > limit,
+  };
 }

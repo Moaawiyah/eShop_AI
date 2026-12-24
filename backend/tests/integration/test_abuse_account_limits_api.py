@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+from collections.abc import AsyncIterator
 
 import pytest
 from sqlalchemy import Engine
@@ -25,7 +26,12 @@ WRONG = {"code": "000000"}
 
 
 @pytest.fixture(autouse=True)
-async def _stores(clean_tables: Engine, live_redis: None, database_settings: Settings) -> None:
+async def _stores(
+    clean_tables: Engine, live_redis: None, database_settings: Settings
+) -> AsyncIterator[None]:
+    await clear_redis(database_settings)
+    yield
+    # User IDs restart with the tables: leave no counter, lockout or session for the next test.
     await clear_redis(database_settings)
 
 

@@ -9,10 +9,13 @@ from contextlib import asynccontextmanager
 import httpx2 as httpx
 import pytest
 from fastapi import FastAPI
+from redis.asyncio.client import Pipeline
+from redis.exceptions import WatchError
 from sqlalchemy import Engine
 
 from app.core.settings import Settings
 from app.database.redis import RedisStore
+from app.modules.auth.session_cap import MAX_ATTEMPTS
 from app.modules.auth.sessions import SessionStore
 from tests.integration.admin_support import ROOT_EMAIL
 from tests.integration.auth_support import (
@@ -21,6 +24,7 @@ from tests.integration.auth_support import (
     FakeClock,
     random_ip,
     register,
+    replace_cookie,
     running_app,
     sign_in,
 )
@@ -39,7 +43,12 @@ SESSIONS = f"{API}/sessions"
 
 
 @pytest.fixture(autouse=True)
-async def _stores(clean_tables: Engine, live_redis: None, database_settings: Settings) -> None:
+async def _stores(
+    clean_tables: Engine, live_redis: None, database_settings: Settings
+) -> AsyncIterator[None]:
+    await clear_redis(database_settings)
+    yield
+    # User IDs restart with the tables: leave no counter, lockout or session for the next test.
     await clear_redis(database_settings)
 
 
@@ -133,3 +142,61 @@ async def test_stale_index_members_do_not_count_against_the_cap(
         assert await sessions.load(issued[0].token)  # still within the cap
         assert await sessions.load(newest.token)
         assert len(await sessions.member_hashes(1)) == 3
+
+
+async def test_signing_in_again_at_the_cap_ends_no_other_session(
+    database_settings: Settings,
+) -> None:
+    clock = FakeClock()
+    async with running_app(capped(database_settings), clock) as (app, ada):
+        await register(ada, "ada@example.com")
+        clients = await open_sessions(app, clock, 3)
+        try:
+            old_cookie = clients[2].cookies.get("eshop_session")
+            clock.advance(seconds=1)
+            assert (await sign_in(clients[2], "ada@example.com")).status_code == 200
+            assert [await signed_in(c) for c in clients] == [True] * 3
+            assert clients[2].cookies.get("eshop_session") != old_cookie  # still rotated
+            replace_cookie(clients[2], str(old_cookie))
+            assert not await signed_in(clients[2])
+        finally:
+            for client in clients:
+                await client.aclose()
+
+
+async def test_completing_mfa_again_at_the_cap_ends_no_other_session(
+    database_settings: Settings, clean_tables: Engine
+) -> None:
+    clock = FakeClock()
+    async with staff_with_mfa(capped(database_settings, 2), clean_tables, clock) as found:
+        app, first, _, secret, _ = found
+        async with fresh_client(app) as second:
+            for _ in range(2):
+                clock.advance(seconds=31)
+                await start_sign_in(second, ROOT_EMAIL)
+                code = {"code": code_for(secret, clock)}
+                assert (await second.post(f"{MFA}/verify", json=code)).status_code == 200
+            assert await signed_in(second)
+            assert await signed_in(first)
+
+
+async def test_an_index_that_never_settles_answers_503(
+    database_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts = 0
+
+    async def conflict(*_: object, **__: object) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts > 100:
+            raise AssertionError("unbounded retry")
+        raise WatchError
+
+    async with running_app(database_settings) as (_, client):
+        await register(client, "ada@example.com")
+        monkeypatch.setattr(Pipeline, "execute", conflict)
+        response = await sign_in(client, "ada@example.com")
+    assert response.status_code == 503
+    assert response.json()["code"] == "service_unavailable"
+    assert "set-cookie" not in response.headers
+    assert attempts == MAX_ATTEMPTS

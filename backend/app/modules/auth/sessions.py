@@ -195,6 +195,7 @@ class SessionStore:
         generation: int | None = None,
         credential_version: int = 0,
         device: str = UNKNOWN_DEVICE,
+        replaces: str | None = None,
     ) -> IssuedSession:
         """Create a guest (no user), customer or staff (`role=STAFF_ROLE`) session.
 
@@ -203,6 +204,7 @@ class SessionStore:
         Sign-in passes the `generation` it read BEFORE verifying the password; when None
         the current generation is read here (password change, tests). Likewise it passes the
         `credential_version` of the user row it verified the password against.
+        `replaces` is the caller's current session, which the new one rotates out.
         """
         if user_id is not None and generation is None:
             generation = await self.current_generation(user_id)
@@ -222,10 +224,10 @@ class SessionStore:
             device=device,
             reauthenticated_at=now if user_id is not None else None,  # sign-in checked a password
         )
-        await self._save(record, now)
+        await self._save(record, now, replaces)
         return IssuedSession(token=token, record=record)
 
-    async def _save(self, record: SessionRecord, now: datetime) -> None:
+    async def _save(self, record: SessionRecord, now: datetime, replaces: str | None) -> None:
         ttl = self._ttl_seconds(record, now)
         if record.user_id is None:  # guests have no index
             await self._redis.set(self._key(record.id_hash), record.dumps(), ex=ttl)
@@ -240,6 +242,7 @@ class SessionStore:
             ttl_seconds=ttl,
             generation=record.generation,
             cap=self._max_per_user,
+            replaces=replaces,
         )
         ended = await store_capped(
             self._redis, write, session_key=self._key, created_if_live=self._created_if_live

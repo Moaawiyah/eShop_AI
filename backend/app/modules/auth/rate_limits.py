@@ -1,8 +1,8 @@
 """Auth rate limits (FR-AUTH-006, NFR-SEC-015, SECURITY section 9). All fail closed.
 
 Sign-in counts FAILED attempts: every attempt is charged up front (atomically) and
-refunded when the sign-in succeeds. An attempt that is refused is never left on the account
-counters, so one address cannot lock an account with attempts it was not allowed to make.
+refunded when the sign-in succeeds. An attempt that is refused is never counted on the account
+windows, so one address cannot lock an account with attempts it was not allowed to make.
 Four counters apply:
 - per account: 5 per minute and 30 per hour, plain windows that never escalate, so an
   attacker spreading guesses over many addresses gets about 720 a day at most and can
@@ -29,8 +29,8 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 from app.modules.auth.dependencies import RequireSignedIn
 from app.platform.rate_limit import RateRule
 from app.platform.rate_limit_http import (
-    RateLimitedError,
     enforce,
+    enforce_together,
     get_limiter,
     get_rules,
     visitor_network,
@@ -56,24 +56,19 @@ async def charge_client_then_account(
 ) -> SignInCharges:
     """Count one attempt against the client's own limits, then the account's.
 
-    An attempt that any limit refuses is not left on an account or user counter, so nobody
-    can lock somebody else out with attempts they were not allowed to make.
+    An attempt that any limit refuses is not counted on an account or user window, so nobody
+    can use one up with attempts they were not allowed to make. The account windows are checked
+    and charged in one step, so a refusal leaves nothing to give back. (The per-user MFA rule
+    has back-off: refusing by its own limit sets its lockout and strike.)
     """
     await enforce(get_limiter(request), client, route=route)
-    charged: SignInCharges = []
-    for check in account:
-        charged.append(check)
-        try:
-            await enforce(get_limiter(request), [check], route=route)
-        except RateLimitedError:
-            await refund_sign_in(request, charged)
-            raise
-    return client + charged
+    await enforce_together(get_limiter(request), account, route=route)
+    return client + account
 
 
 async def refund_sign_in(request: Request, charges: SignInCharges) -> None:
-    """Give charges back (successful or refused attempt). Best effort: a Redis failure here
-    only means the attempt is counted like a failure."""
+    """A successful sign-in does not count. Best effort: a Redis failure here only means
+    the success is counted like a failure."""
     limiter = get_limiter(request)
     try:
         for rule, identifier in charges:

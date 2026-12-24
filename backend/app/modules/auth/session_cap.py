@@ -3,18 +3,30 @@
 One WATCH transaction over the user's index and revocation generation: the new session is
 stored and indexed, and the oldest live sessions beyond the limit are deleted with it, so
 concurrent sign-ins cannot exceed the limit. Index members that are no longer live (TTL run
-out, expired, revoked) are removed and do not count. A conflicting write (another sign-in,
-sign-out or revocation) makes the transaction start again.
+out, expired, revoked) are removed and do not count. The session being replaced (rotation) is
+deleted in the same transaction, so it does not count either. A conflicting write (another
+sign-in, sign-out or revocation) makes the transaction start again after a short random pause,
+`MAX_ATTEMPTS` times at most; then the request fails as a session store outage (503).
 """
 
 from __future__ import annotations
 
+import asyncio
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
 from redis.asyncio import Redis
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from redis.exceptions import WatchError
+
+MAX_ATTEMPTS = 16
+MAX_PAUSE_MS = 10
+
+
+class SessionIndexBusyError(RedisTimeoutError):
+    """The account's session index kept changing; handled like a Redis timeout (503)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +39,7 @@ class CappedWrite:
     ttl_seconds: int
     generation: int
     cap: int
+    replaces: str | None = None  # id hash of the session this one rotates out
 
 
 async def store_capped(
@@ -41,7 +54,7 @@ async def store_capped(
     `created_if_live(id_hash, raw, generation)` is the creation time of a usable session,
     else None.
     """
-    while True:
+    for _ in range(MAX_ATTEMPTS):
         async with redis.pipeline(transaction=True) as pipe:
             try:
                 await pipe.watch(write.index_key, write.generation_key)
@@ -54,6 +67,9 @@ async def store_capped(
                 live: list[tuple[datetime, str]] = []
                 dead: list[str] = []
                 for member, raw in zip(members, raws, strict=True):
+                    if member == write.replaces:  # only ever one of this user's own
+                        dead.append(member)
+                        continue
                     created = created_if_live(member, raw, current)
                     if created is None:
                         dead.append(member)
@@ -71,5 +87,7 @@ async def store_capped(
                 pipe.expire(write.index_key, write.index_ttl_seconds)
                 await pipe.execute()
             except WatchError:
+                await asyncio.sleep(secrets.randbelow(MAX_PAUSE_MS) / 1000)
                 continue
             return len(ended)
+    raise SessionIndexBusyError("session index busy")

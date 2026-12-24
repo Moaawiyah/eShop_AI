@@ -30,14 +30,17 @@ class BodyLimitMiddleware:
             return
         length = Headers(scope=scope).get("content-length", "")
         too_large = length.isdigit() and int(length) > MAX_BODY_BYTES
-        read: list[Message] = []
-        size = 0
+        # One buffer, not one object per message: a body may arrive in very many tiny pieces.
+        body = bytearray()
+        interrupted: Message | None = None  # a disconnect before the body ended
         while not too_large:
             message = await receive()
-            read.append(message)
-            size += len(message.get("body", b""))
-            too_large = size > MAX_BODY_BYTES
-            if message["type"] != "http.request" or not message.get("more_body", False):
+            if message["type"] != "http.request":
+                interrupted = message
+                break
+            body += message.get("body", b"")
+            too_large = len(body) > MAX_BODY_BYTES
+            if not message.get("more_body", False):
                 break
         if too_large:
             response = problem_response(
@@ -48,6 +51,13 @@ class BodyLimitMiddleware:
             )
             await response(scope, receive, send)
             return
+
+        read: list[Message] = [
+            {"type": "http.request", "body": bytes(body), "more_body": interrupted is not None}
+        ]
+        if interrupted is not None:
+            read.append(interrupted)
+        del body
 
         async def replay() -> Message:
             return read.pop(0) if read else await receive()

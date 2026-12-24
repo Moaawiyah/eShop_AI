@@ -12,7 +12,10 @@ Progressive back-off (rules with `backoff_max_seconds`): the hit that exceeds
 the limit starts a lockout of one window; every repeated violation doubles it
 (window, 2x, 4x, ...) up to the cap. While locked, attempts are refused without
 being counted. The strike counter decays after twice the cap. Rules without
-back-off simply refuse until their window ends and never escalate.
+back-off simply refuse until their window ends and never escalate; the refused hit
+is taken back inside the same script, so their counter never passes the limit.
+
+`hit_all` checks several plain windows and charges all of them or none, in one script.
 
 `refund` gives back one hit, so that rules can count FAILED attempts only: the
 caller charges every attempt up front (atomic, no check-then-act race) and refunds
@@ -43,7 +46,30 @@ if cap > 0 then
   redis.call('DEL', KEYS[1])
   return {0, lock * 1000}
 end
-return {0, math.max(redis.call('PTTL', KEYS[1]), 1000)}
+local wait = math.max(redis.call('PTTL', KEYS[1]), 1000)
+if cap == 0 then redis.call('DECR', KEYS[1]) end
+return {0, wait}
+"""
+
+# KEYS: one counter per plain window; ARGV: limit and window seconds of each. Returns one wait
+# in milliseconds per window (0: it has room); nothing is charged unless all have room.
+TOGETHER_SCRIPT = """
+local waits, full = {}, false
+for i, key in ipairs(KEYS) do
+  waits[i] = 0
+  if tonumber(redis.call('GET', key) or '0') >= tonumber(ARGV[2 * i - 1]) then
+    waits[i] = math.max(redis.call('PTTL', key), 1000)
+    full = true
+  end
+end
+if not full then
+  for i, key in ipairs(KEYS) do
+    if redis.call('INCR', key) == 1 then
+      redis.call('PEXPIRE', key, tonumber(ARGV[2 * i]) * 1000)
+    end
+  end
+end
+return waits
 """
 
 
@@ -145,6 +171,7 @@ class RateLimiter:
     def __init__(self, redis: RedisStore) -> None:
         self._script = redis.client.register_script(SCRIPT)
         self._refund = redis.client.register_script(REFUND_SCRIPT)
+        self._together = redis.client.register_script(TOGETHER_SCRIPT)
 
     @staticmethod
     def _keys(rule: RateRule, identifier: str) -> list[str]:
@@ -160,6 +187,21 @@ class RateLimiter:
         if allowed:
             return RateDecision(True)
         return RateDecision(False, max(1, math.ceil(int(wait_ms) / 1000)))
+
+    async def hit_all(self, checks: list[tuple[RateRule, str]]) -> list[RateDecision]:
+        """Count one attempt on every window, or on none when any of them is full.
+
+        A single rule is an ordinary `hit`; several must be plain windows (no back-off).
+        """
+        if len(checks) < 2:
+            return [await self.hit(rule, identifier) for rule, identifier in checks]
+        if any(rule.backoff_max_seconds for rule, _ in checks):
+            raise ValueError("Only plain windows can be charged together")
+        waits = await self._together(
+            keys=[self._keys(rule, identifier)[0] for rule, identifier in checks],
+            args=[value for rule, _ in checks for value in (rule.limit, rule.window_seconds)],
+        )
+        return [RateDecision(not int(wait), math.ceil(int(wait) / 1000)) for wait in waits]
 
     async def refund(self, rule: RateRule, identifier: str) -> None:
         """Give back one counted hit (never below zero); a lockout already set stays."""

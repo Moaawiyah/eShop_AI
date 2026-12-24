@@ -142,6 +142,7 @@ class AuthService:
             generation=generation,
             credential_version=user.credential_version,  # of the row the password was verified on
             device=device,
+            replaces=previous.id_hash if previous else None,
         )
         guest_hash: str | None = None
         if previous is not None:
