@@ -604,14 +604,13 @@ Implementation notes (SHOP-033):
   checked and charged in one script, and a refused hit is never counted on a plain window.
 - **Residuals of the account-bound limits** (allowed attempts still count):
   - Sign-in: measured, one address made 30 allowed wrong attempts in 5.1 minutes and the
-    account was then refused for about 54 minutes.
+    account was then refused for about 54 minutes. Many addresses get there sooner, and it can
+    be repeated every hour (T-20).
   - Password reset: 5 allowed requests naming the victim use up the account's hourly quota,
     so the owner's own request is refused for up to an hour.
   - MFA: somebody who has the password can keep the owner's second factor refused; the
-    per-user lockout escalates up to `RATE_LIMIT_BACKOFF_MAX_SECONDS` (900 s). **Residual (T-20):** attempts that are allowed still count. One address that
-  stays within 5 a minute reaches 30 failures in about five minutes, and many addresses reach
-  it sooner; the account is then refused until the hourly window ends, and this can be repeated
-  every hour. Progressive back-off applies to the client network and to the
+    per-user lockout escalates up to `RATE_LIMIT_BACKOFF_MAX_SECONDS` (900 s).
+- Progressive back-off applies to the client network and to the
   (client network, account) pair only: the first violation locks the key for one window
   (60 s) and every repeated violation doubles the lockout up to
   `RATE_LIMIT_BACKOFF_MAX_SECONDS` (default 900 s); locked attempts are not counted.
