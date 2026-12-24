@@ -8,7 +8,7 @@ from fastapi import Depends, Request, Response
 
 from app.core.shipping import ShippingRates
 from app.database.session import SessionDep
-from app.modules.auth.dependencies import CurrentSession
+from app.modules.auth.dependencies import Components, CurrentSession
 from app.modules.auth.errors import NotAuthenticatedError, StaffAccountError
 from app.modules.auth.sessions import SessionRecord
 from app.modules.cart.domain import CartOwner
@@ -34,8 +34,16 @@ def _rates(request: Request) -> ShippingRates:
     )
 
 
-def get_cart_service(request: Request, session: SessionDep) -> CartService:
-    return CartService(session, max_quantity=_max_quantity(request), rates=_rates(request))
+def get_cart_service(request: Request, session: SessionDep, auth: Components) -> CartService:
+    async def guest_is_live(id_hash: str) -> bool:
+        return await auth.sessions.peek(id_hash) is not None
+
+    return CartService(
+        session,
+        max_quantity=_max_quantity(request),
+        rates=_rates(request),
+        guest_is_live=guest_is_live,
+    )
 
 
 def get_wishlist_service(request: Request, session: SessionDep) -> WishlistService:

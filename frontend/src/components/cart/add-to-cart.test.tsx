@@ -61,6 +61,26 @@ describe("AddToCart", () => {
     expect(screen.getByText(/currently unavailable/)).toBeInTheDocument();
   });
 
+  it("says nothing was saved and refreshes on cart_changed", async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue(cart());
+    api.setQuantity.mockRejectedValue(
+      new ApiError({
+        status: 409,
+        code: "cart_changed",
+        title: "t",
+        detail: "d",
+      }),
+    );
+    render(<AddToCart productId={7} name="Vexel" availability="in_stock" />);
+    await user.click(screen.getByRole("button", { name: "Add to cart" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "that change was not saved",
+    );
+    expect(router.refresh).toHaveBeenCalled();
+    expect(screen.queryByRole("link", { name: "View cart" })).toBeNull();
+  });
+
   it("shows a safe message when stock is insufficient", async () => {
     const user = userEvent.setup();
     api.get.mockResolvedValue(cart({ lines: [cartLine({ quantity: 1 })] }));

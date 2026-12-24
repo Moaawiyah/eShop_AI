@@ -85,6 +85,27 @@ async def test_a_cart_change_waits_for_the_checkout_and_is_not_lost(
         assert quantities((await client.get(CART)).json()) == after
 
 
+async def test_a_second_checkout_waits_and_then_finds_the_cart_empty(
+    database_settings: Settings,
+    seed: Seed,
+    clean_tables: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with customer_client(database_settings) as (_, client):
+        await add_to_cart(client, seed.cheap, 2)
+        async with paused_checkout(monkeypatch) as (paused, release):
+            first = asyncio.create_task(place(client, order_body(TOTAL)))
+            await paused.wait()
+            second = asyncio.create_task(place(client, order_body(TOTAL)))
+            state = await done_or_blocked(second, clean_tables)
+            release.set()
+            winner, loser = await asyncio.gather(first, second)
+        assert state == "blocked"
+        assert (winner.status_code, loser.status_code) == (201, 409)
+        assert loser.json()["code"] == "cart_empty"
+    assert scalar(clean_tables, "SELECT count(*) FROM orders") == 1
+
+
 async def test_a_sign_in_merge_waits_for_the_checkout(
     database_settings: Settings,
     seed: Seed,

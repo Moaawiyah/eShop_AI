@@ -1520,16 +1520,23 @@ explicit row locks; the choice is confirmed in SHOP-037.
 | Admin stock adjustment (implemented, SHOP-043) | Inventory update, movement, audit | `SELECT ... FOR UPDATE` on the inventory row (the lock checkout and cancellation take), so adjustments serialize with them; negative result refused (`stock_would_be_negative`) |
 | Admin product update | Product, specifications, price history, audit | Row lock plus optimistic concurrency on an update timestamp: a retry or a concurrent edit gets 409 and adds no history row |
 | Import batch | One batch of upserts with price history | Unique source and external ID; idempotent upserts |
-| Cart change (add, update, remove, accept prices) | Cart lines | Cart row lock, the one checkout takes |
-| Cart merge on sign-in | Cart lines merge | Guest cart lock, then customer cart lock; unique cart and product pair |
+| Cart change (add, update, remove, accept prices) | Cart lines | Cart row lock, the one checkout takes; a guest also takes the guest session lock |
+| Cart merge on sign-in | Cart lines merge | Guest session lock, guest cart lock, then customer cart lock; unique cart and product pair |
 
-Lock order (FR-CHK-005): order idempotency key, cart row (guest before customer), stock rows in
-product ID order. Checkout locks the cart before it reads the lines, so two checkouts of one cart
-with different keys give one order: the second finds the cart empty (`409 cart_empty`). A cart
-change made during a checkout waits and applies to the cart left afterwards. A declined payment
-leaves the cart for a retry, and buying the same items again later is not restricted. There is no
-database constraint for this rule: checkout is the only code that creates orders, and a constraint
-would need a new cart-version column and migration.
+Lock order (FR-CHK-005): order idempotency key, guest session (advisory lock), cart row (guest
+before customer), stock rows in product ID order. Checkout locks the cart before it reads the lines,
+so two checkouts of one cart with different keys give one order: the second finds the cart empty
+(`409 cart_empty`). A cart change made during a checkout waits and applies to the cart left
+afterwards. A declined payment leaves the cart for a retry, and buying the same items again later is
+not restricted. There is no database constraint for this rule: checkout is the only code that creates
+orders, and a constraint would need a new cart-version column and migration.
+
+A guest change and the sign-in merge take turns on the guest session lock. Sign-in deletes the guest
+session before it merges, so a change that gets the lock afterwards is refused with
+`409 cart_changed` and writes nothing; one that got it first is merged. A live guest whose old cart
+was removed by the cleanup job gets a new one (at most three attempts, then `409 cart_changed`). The
+storefront reloads the cart on `cart_changed`, and on `cart_empty` replaces the checkout form with a
+link to the order history.
 
 ### 7.6 Historical Purchase Prices
 

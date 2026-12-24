@@ -41,11 +41,13 @@ async def paused_checkout(
         release.set()
 
 
-async def done_or_blocked(task: asyncio.Task[Any], engine: Engine) -> str:
-    """ "blocked" once a database lock wait appears, "done" if the request finished first."""
-    async with asyncio.timeout(10):
-        while not task.done():
-            if scalar(engine, BLOCKED):
-                return "blocked"
-            await asyncio.sleep(0.02)
-    return "done"
+async def done_or_blocked(task: asyncio.Task[Any], engine: Engine, waiters: int = 1) -> str:
+    """ "blocked" once `waiters` lock waits appear, "done" if the task finished first and
+    "idle" if neither happened. It never raises, so the caller still releases its locks."""
+    for _ in range(250):
+        if task.done():
+            return "done"
+        if scalar(engine, BLOCKED) >= waiters:
+            return "blocked"
+        await asyncio.sleep(0.02)
+    return "idle"
