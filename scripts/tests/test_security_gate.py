@@ -94,6 +94,7 @@ class NpmGateTests(unittest.TestCase):
 
     def test_audit_that_did_not_run_blocks(self) -> None:
         self.assertEqual(self.gate(json.dumps({"error": {"code": "ENOAUDIT"}}))[0], 1)
+        self.assertEqual(self.gate(json.dumps({"error": {"code": "ENOAUDIT"}, "vulnerabilities": {}}))[0], 1)
 
     def test_high_blocks(self) -> None:
         self.assertEqual(self.gate(npm_report("high"))[0], 1)
@@ -137,7 +138,7 @@ class NpmGateTests(unittest.TestCase):
     def test_chain_that_cannot_be_resolved_blocks(self) -> None:
         path = write(VALID.format(expires="2027-01-31"))
         known = {"source": 1, "severity": "high", "url": "https://github.com/advisories/GHSA-aaaa-bbbb-cccc"}
-        for tail in ([], ["missing"], [known, "missing"], [known, 7], "domutils", ["cli"]):
+        for tail in ([], [{"source": 1, "severity": "high"}], ["missing"], [known, "missing"], [known, 7], "domutils", ["cli"]):
             self.assertEqual(self.gate(self.chain(tail=tail), path)[0], 1, tail)
         without_severity = {"source": 9, "url": "https://github.com/advisories/GHSA-zzzz-zzzz-zzzz"}
         self.assertEqual(self.gate(self.chain(tail=[known, without_severity]), path)[0], 1)

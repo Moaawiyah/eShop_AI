@@ -102,7 +102,11 @@ def blocking_origins(name: str, vulnerabilities: Mapping[str, Mapping[str, objec
             elif not isinstance(link, dict):
                 unresolved.add(package)
             elif link.get("severity") not in REPORTED_NPM:
-                advisories.add(str(link.get("url") or "").rsplit("/", 1)[-1] or f"source-{link.get('source')}")
+                advisory = str(link.get("url") or "").rsplit("/", 1)[-1]
+                if advisory:
+                    advisories.add(advisory)
+                else:  # nothing an exception could name
+                    unresolved.add(package)
     return advisories, unresolved
 
 
@@ -170,7 +174,7 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
         print("\n".join(sorted(e.id for e in active if e.scanner == args.scanner)))
         return 0
     report = json.load(sys.stdin)
-    if "vulnerabilities" not in report:  # e.g. {"error": ...}: the audit did not run
+    if "error" in report or "vulnerabilities" not in report:  # the audit did not run
         print("::error::npm audit produced no vulnerability report (registry or lockfile error).")
         return 1
     blocking, counts = npm_gate(report, (e.id for e in active if e.scanner == "npm-audit"))
