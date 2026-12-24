@@ -243,7 +243,7 @@ to release its lock. A missing `eshop` database does not block a restore.
 To list the databases, drop a leftover restore database, or go back to a kept one (put your own timestamps in):
 
 ```bash
-docker compose -p "$P" exec postgres psql -U postgres -d postgres -c '\l eshop*'
+docker compose -p "$P" exec postgres psql -U postgres -d postgres -P pager=off -c '\l eshop*'
 ```
 
 ```bash
@@ -253,9 +253,11 @@ docker compose -p "$P" exec postgres psql -U postgres -d postgres -c 'DROP DATAB
 ```bash
 docker compose -p "$P" stop frontend backend worker &&
 docker compose -p "$P" restart redis &&
-docker compose -p "$P" exec postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'BEGIN; ALTER DATABASE eshop RENAME TO eshop_discarded_20261224130000; ALTER DATABASE eshop_before_20261224120000 RENAME TO eshop; COMMIT;' &&
-docker compose -p "$P" up -d --no-deps --no-build --wait backend worker frontend
+docker compose -p "$P" exec postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'BEGIN; ALTER DATABASE eshop RENAME TO eshop_discarded_20261224130000; ALTER DATABASE eshop_before_20261224120000 RENAME TO eshop; COMMIT;'
 ```
+
+The last block leaves the application stopped. Start the release that matches the kept database: after undoing
+a restore that is the newer one, so run the block of step 2. The older release could damage a newer database.
 
 Kept databases (`eshop_before_`, `eshop_discarded_`, a leftover `eshop_restore_`) and the files in `~/eshop-backups` hold personal data:
 delete them when you no longer need them. Product images in the media volume are not part of the backup; they
