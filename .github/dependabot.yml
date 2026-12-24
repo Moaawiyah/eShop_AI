@@ -81,3 +81,14 @@ updates:
     groups:
       performance-tooling-minor-patch:
         update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /tests/e2e
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      e2e-tooling-minor-patch:
+        update-types: [minor, patch]
