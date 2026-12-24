@@ -94,6 +94,7 @@ class NpmGateTests(unittest.TestCase):
 
     def test_audit_that_did_not_run_blocks(self) -> None:
         self.assertEqual(self.gate(json.dumps({"error": {"code": "ENOAUDIT"}}))[0], 1)
+        self.assertEqual(self.gate(json.dumps({"error": {"code": "ENOAUDIT"}, "vulnerabilities": {}}))[0], 1)
 
     def test_high_blocks(self) -> None:
         self.assertEqual(self.gate(npm_report("high"))[0], 1)
@@ -112,6 +113,43 @@ class NpmGateTests(unittest.TestCase):
         path = write(VALID.format(expires="2027-01-31"))
         self.assertEqual(self.gate(npm_report("high"), path)[0], 0)
         self.assertEqual(self.gate(npm_report("high", "GHSA-zzzz-zzzz-zzzz"), path)[0], 1)
+
+    def chain(self, *advisories: tuple[str, str], tail: object = None) -> str:
+        """cli -> linkedom -> htmlparser2 -> domutils, where domutils carries the advisories."""
+        origin: list[object] = [
+            {"source": i, "severity": severity, "url": f"https://github.com/advisories/{ghsa}"}
+            for i, (ghsa, severity) in enumerate(advisories)
+        ]
+        via: dict[str, object] = {"cli": ["linkedom"], "linkedom": ["htmlparser2"], "htmlparser2": ["domutils"],
+                                  "domutils": origin if tail is None else tail}
+        return json.dumps({"vulnerabilities": {n: {"severity": "high", "via": v} for n, v in via.items()}})
+
+    def test_chain_passes_only_when_every_blocking_origin_is_waived(self) -> None:
+        path = write(VALID.format(expires="2027-01-31"))
+        waived, other = ("GHSA-aaaa-bbbb-cccc", "high"), ("GHSA-zzzz-zzzz-zzzz", "critical")
+        self.assertEqual(self.gate(self.chain(waived), path)[0], 0)
+        self.assertEqual(self.gate(self.chain(waived, ("GHSA-zzzz-zzzz-zzzz", "moderate")), path)[0], 0)
+        self.assertEqual(self.gate(self.chain(waived))[0], 1)
+        code, out = self.gate(self.chain(waived, other), path)
+        self.assertEqual(code, 1)
+        for name in ("cli", "linkedom", "htmlparser2", "domutils"):
+            self.assertIn(f"{name}: high (GHSA-zzzz-zzzz-zzzz)", out)
+
+    def test_chain_that_cannot_be_resolved_blocks(self) -> None:
+        path = write(VALID.format(expires="2027-01-31"))
+        known = {"source": 1, "severity": "high", "url": "https://github.com/advisories/GHSA-aaaa-bbbb-cccc"}
+        for tail in ([], [{"source": 1, "severity": "high"}], ["missing"], [known, "missing"], [known, 7], "domutils", ["cli"]):
+            self.assertEqual(self.gate(self.chain(tail=tail), path)[0], 1, tail)
+        without_severity = {"source": 9, "url": "https://github.com/advisories/GHSA-zzzz-zzzz-zzzz"}
+        self.assertEqual(self.gate(self.chain(tail=[known, without_severity]), path)[0], 1)
+
+    def test_cycle_with_a_waived_origin_ends(self) -> None:
+        path = write(VALID.format(expires="2027-01-31"))
+        known = {"source": 1, "severity": "high", "url": "https://github.com/advisories/GHSA-aaaa-bbbb-cccc"}
+        self.assertEqual(self.gate(self.chain(tail=[known, "cli"]), path)[0], 0)
+
+    def test_unknown_package_severity_blocks(self) -> None:
+        self.assertEqual(self.gate(json.dumps({"vulnerabilities": {"pkg": {"via": []}}}))[0], 1)
 
     def test_expired_exception_blocks_the_run(self) -> None:
         path = write(VALID.format(expires="2026-12-01"))

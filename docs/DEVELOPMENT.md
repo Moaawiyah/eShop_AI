@@ -957,7 +957,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Validate Compose file | `docker compose config --quiet` (root; without `.env`: `docker compose --env-file .env.example config --quiet`) | **Available now** |
 | Secret scan (Gitleaks) | `docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --config /repo/.gitleaks.toml --redact` (root; needs Docker; uses `.gitleaks.toml`) | **Available now** once `.gitleaks.toml` is merged |
 | Python dependency audit | See [section 10.2](#102-security-checks) (`backend/`) | **Available now** |
-| npm dependency audit | `npm audit --json \| python3 ../scripts/security_gate.py npm-audit` (`frontend/`) | **Available now** |
+| npm dependency audit | `npm audit --json` through `scripts/security_gate.py npm-audit`, for all three lockfiles (section 10.2) | **Available now** |
 | Trivy image and config scans, SBOM | `scripts/trivy_scan.sh image <tar> <out>` / `config <out>` (root; needs Docker; section 10.2) | **Available now** |
 | Start only PostgreSQL | `docker compose up -d postgres` (root; for native backend work and integration tests) | **Available now** |
 | Apply migrations | `uv run alembic upgrade head` (`backend/`; current revision: `uv run alembic current`) | **Available now** |
@@ -1033,7 +1033,9 @@ docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
   && uvx pip-audit==2.10.1 -r "$REQ" --no-deps --disable-pip; rm -f "$REQ")
 
 # npm audit (blocking: high and critical; needs python3)
-(cd frontend && npm audit --json | python3 ../scripts/security_gate.py npm-audit)
+for dir in frontend tests/e2e tests/performance; do
+  npm --prefix "$dir" audit --json | python3 scripts/security_gate.py npm-audit || { echo "FAILED: $dir"; break; }
+done
 
 # Exceptions are valid and unexpired
 python3 scripts/security_gate.py check
