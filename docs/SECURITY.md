@@ -851,6 +851,7 @@ Numbering follows the M6 acceptance report; SHOP-082 (M7 Batch A) changed R4 to 
 | R10 | The external MCP server used the application database role (read-only transactions) | **Closed (PR #126):** dedicated SELECT-only role (section 7.7) |
 | R11 | About 40 new transitive packages in the production image | **Closed (SHOP-079):** pip-audit blocks on any known vulnerability |
 | R12 | Real-provider behaviour is untested (mock transport only) | Disabled by default; a budget-capped evaluation after approval (SHOP-074) |
+| R13 | The assistant's notice repeats words of the shopper's own message that it did not turn into a filter (SHOP-069) | Accepted: the words come from the redacted text, at most six phrases of three plain words of 20 characters, markup, links, `key=value` text, redaction marks, health words and what follows "password", "code", "name is" or a relative removed; numbers of three to six digits and sizes can be repeated; plain text, rendered as text, never sent back as instructions. A heuristic: a polite word can be reported, and an unusual phrasing of a requirement can still be missed |
 
 Other limits:
 

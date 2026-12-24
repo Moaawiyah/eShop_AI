@@ -7,38 +7,27 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection, Iterable, Mapping
+from functools import lru_cache
+from itertools import islice
 
-from app.modules.ai.intent import MAX_BUDGET_CENTS, AttributeConstraint
+from app.modules.ai.intent import AttributeConstraint
 from app.modules.ai.state import ShownRef
+from app.modules.ai.wording import prepare
 from app.modules.catalog import search_glossary
 
-_NUM = r"\d[\d,]*(?:\.\d{1,2})?"
-# A bare number followed by a physical unit is a quantity, never money ("under 1.3 kg").
-_PHYSICAL_UNITS = (
-    r"(?:gb|tb|mb|kb|hz|khz|mhz|ghz|mp|mah|wh|ms|kg|kgs|g|lb|lbs|oz|cm|mm|m|km|in|ins|inch|inches"
-    r"|ft|feet|hours?|hrs?|h|mins?|minutes?|seconds?|secs?|w|watts?|v|volts?|a|amps?|fps|nits|ppi|dpi"
-    r"|cores?|threads?|ports?|%)"
-)
-_UNITS_AFTER = rf"(?!\d|[.,]\d|\s?(?:{_PHYSICAL_UNITS}\b|\"|%))"
-MONEY = re.compile(
-    rf"\$\s?(?P<a>{_NUM})(?P<ka>k)?(?![\w])"  # $1,500  $1.5k
-    rf"|(?P<b>{_NUM})\s?(?:dollars?|usd|bucks)\b"  # 1500 dollars
-    r"|\b(?:under|below|less than|up to|max(?:imum)?|within|budget(?: of| is)?|at most"
-    r"|around|about)"
-    rf"\s+(?P<cm>\$\s?)?(?P<c>{_NUM}){_UNITS_AFTER}(?P<kc>k)?(?![\w])",
-    re.IGNORECASE,
-)
-RAM = re.compile(r"(\d{1,3})\s?gb(?:\s+of)?\s+(?:ram|memory)\b", re.IGNORECASE)
+_SIZE = r"(?<![\d.,])(\d{1,3}(?:\.\d)?) ?(tb|gb)\+?"
+_RAM_NOUN = r"(?:ram|memory)"
+_STORAGE_NOUN = r"(?:ssd|storage|hdd|nvme|disk|drive)"
+RAM = re.compile(rf"{_SIZE}(?: of)? {_RAM_NOUN}\b|\b{_RAM_NOUN}(?: of)?(?: at least)? {_SIZE}")
 STORAGE = re.compile(
-    r"(\d{1,2}(?:\.\d)?)\s?(tb|gb)(?:\s+of)?\s+(?:ssd|storage|hdd|nvme|disk|drive)\b", re.IGNORECASE
+    rf"{_SIZE}(?: of)? {_STORAGE_NOUN}\b|\b{_STORAGE_NOUN}(?: of)?(?: at least)? {_SIZE}"
 )
-REFINEMENT = re.compile(
-    r"\b(?:cheaper|less expensive|lower (?:price|budget)|more (?:ram|memory|storage|battery)"
-    r"|bigger|larger|smaller|faster|lighter|better|another|something else|other options"
-    r"|what about|instead|also|too|with (?:more|\d+\s?gb)|only|but)\b",
+CHEAPER = re.compile(
+    r"\b(?:cheaper|less expensive|lower (?:price|budget)|more affordable)\b"
+    r"(?! than (?:\$|usd|\d))",  # "cheaper than $900" is a budget, not "cheaper than before"
     re.IGNORECASE,
 )
-CHEAPER = re.compile(r"\b(?:cheaper|less expensive|lower (?:price|budget)|more affordable)\b", re.I)
+CHEAPEST = re.compile(r"\b(?:cheapest|lowest[ -]priced?|least expensive)\b", re.IGNORECASE)
 MORE_RAM = re.compile(r"\bmore (?:ram|memory)\b", re.IGNORECASE)
 MORE_STORAGE = re.compile(r"\bmore storage\b", re.IGNORECASE)
 RAM_STEPS = (4, 8, 16, 32, 64, 128)
@@ -57,41 +46,16 @@ FILLER = frozenset(  # request words that carry no search signal
 ALL_REF = re.compile(r"\b(?:all|both|these|those|them|each)\b", re.IGNORECASE)
 
 
-def money_cents(text: str) -> int | None:
-    """The budget the shopper wrote, in integer cents (None when there is none).
-
-    Amounts with a currency marker ("$", "dollars", "usd", "bucks") beat bare numbers; among
-    them, one attached to a budget word ("under $1,000") beats the first one ("I have $5000 but
-    want under $1000"). A bare number counts only after a budget word and never before a physical
-    unit ("under 1.3 kg")."""
-    best: tuple[int, int] | None = None  # (tier, cents); lower tier wins, first of a tier wins
-    for match in MONEY.finditer(text):
-        raw = match.group("a") or match.group("b") or match.group("c")
-        scale = 1000 if (match.group("ka") or match.group("kc")) else 1
-        dollars, _, fraction = raw.replace(",", "").partition(".")
-        cents = (int(dollars) * 100 + int((fraction or "0").ljust(2, "0")[:2])) * scale
-        if not 0 < cents <= MAX_BUDGET_CENTS:
-            continue
-        # budget word with a currency marker: 0; marked amount alone: 1; budget word alone: 2
-        tier = (0 if match.group("cm") else 2) if match.group("c") else 1
-        if best is None or tier < best[0]:
-            best = (tier, cents)
-    return best[1] if best else None
-
-
 def attribute_hints(text: str) -> list[AttributeConstraint]:
     """Mandatory attribute filters the shopper wrote explicitly (RAM and storage sizes)."""
     hints: list[AttributeConstraint] = []
-    if (ram := RAM.search(text)) is not None:
-        hints.append(AttributeConstraint(key="ram_gb", minimum=float(ram.group(1))))
-    if (disk := STORAGE.search(text)) is not None:
-        size = float(disk.group(1)) * (1000 if disk.group(2).lower() == "tb" else 1)
-        hints.append(AttributeConstraint(key="storage_gb", minimum=size))
+    normal = prepare(text)
+    for pattern, key in ((RAM, "ram_gb"), (STORAGE, "storage_gb")):
+        if (found := pattern.search(normal)) is not None:
+            number, unit = [g for g in found.groups() if g is not None]
+            size = float(number) * (1000 if unit == "tb" else 1)
+            hints.append(AttributeConstraint(key=key, minimum=size))
     return hints
-
-
-def is_refinement(text: str) -> bool:
-    return REFINEMENT.search(text) is not None
 
 
 def wants_cheaper(text: str) -> bool:
@@ -113,13 +77,15 @@ def raise_minimum(text: str, previous: Iterable[AttributeConstraint]) -> list[At
     return result
 
 
-def merge_attributes(*groups: Iterable[AttributeConstraint]) -> list[AttributeConstraint]:
-    """Later groups replace earlier constraints with the same key; at most three remain."""
+def merge_attributes(
+    *groups: Iterable[AttributeConstraint], limit: int | None = 3
+) -> list[AttributeConstraint]:
+    """Later groups replace earlier constraints with the same key; at most `limit` remain."""
     merged: dict[str, AttributeConstraint] = {}
     for group in groups:
         for attribute in group:
             merged[attribute.key] = attribute
-    return list(merged.values())[:3]
+    return list(merged.values())[:limit]
 
 
 def tokens(text: str) -> set[str]:
@@ -150,14 +116,26 @@ CONTEXT = re.compile(
 )
 
 
+MAX_PARTS = 80
+
+
 def head_category(text: str, categories: Collection[tuple[str, str]]) -> str | None:
     """The category of the product the shopper asks for: the first part of the sentence, split
     at context words ("for", "to", "with", "that"...), that names one. "a wall charger to power
     my laptop" -> chargers, not laptops (the thing to be charged is context)."""
-    for part in CONTEXT.split(text):
+    parts = (p for p in dict.fromkeys(CONTEXT.split(text)) if any(c.isalpha() for c in p))
+    for part in islice(parts, MAX_PARTS):  # the product asked for is named early
         if (category := infer_category(part, categories)) is not None:
             return category
     return None
+
+
+def lineage(slug: str, parents: Mapping[str, str | None]) -> list[str]:
+    """The category and its ancestors."""
+    chain = [slug]
+    while (parent := parents.get(chain[-1])) is not None and parent not in chain:
+        chain.append(parent)
+    return chain
 
 
 def choose_category(
@@ -171,33 +149,26 @@ def choose_category(
     if proposed is None:
         return head
 
-    def lineage(slug: str) -> list[str]:
-        chain = [slug]
-        while (parent := parents.get(chain[-1])) is not None and parent not in chain:
-            chain.append(parent)
-        return chain
-
-    if head in lineage(proposed):  # the proposal is already more specific
+    if head in lineage(proposed, parents):  # the proposal is already more specific
         return proposed
     return head
+
+
+@lru_cache(maxsize=256)
+def _category_tokens(slug: str, name: str) -> tuple[frozenset[str], frozenset[str]]:
+    return frozenset(tokens(slug.replace("-", " "))), frozenset(tokens(name))
 
 
 def category_from_words(words: set[str], categories: Collection[tuple[str, str]]) -> str | None:
     best: tuple[int, str] | None = None
     for slug, name in categories:
-        parts = tokens(slug.replace("-", " ")) | tokens(name)
-        slug_parts = tokens(slug.replace("-", " "))
+        slug_parts, name_parts = _category_tokens(slug, name)
+        parts = slug_parts | name_parts
         if slug_parts and slug_parts <= words and (best is None or len(slug_parts) > best[0]):
             best = (len(slug_parts), slug)
-        elif tokens(name) and tokens(name) <= words and (best is None or len(parts) > best[0]):
-            best = (len(tokens(name)), slug)
+        elif name_parts and name_parts <= words and (best is None or len(parts) > best[0]):
+            best = (len(name_parts), slug)
     return best[1] if best else None
-
-
-def brands_in_text(proposed: Iterable[str], text: str) -> list[str]:
-    """Only brands the shopper actually named are kept (a model cannot add a hard filter)."""
-    words = tokens(text)
-    return [b for b in proposed if tokens(b.replace("-", " ")) <= words][:3]
 
 
 def referenced(text: str, shown: list[ShownRef]) -> list[ShownRef]:

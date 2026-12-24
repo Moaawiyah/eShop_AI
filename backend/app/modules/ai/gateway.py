@@ -18,9 +18,9 @@ from app.integrations.mcp import (
     ToolRegistry,
     TurnCounter,
 )
+from app.modules.ai.attributes import AttributeInfo
 from app.modules.ai.bootstrap import SHOPPING_ASSISTANT
 from app.modules.ai.errors import AssistantDegraded
-from app.modules.ai.requirements import AttributeInfo
 from app.modules.ai.tools.schemas import (
     AttributeFilterInput,
     CompareProductsOutput,
@@ -36,6 +36,10 @@ class CatalogReference(Protocol):
     async def attribute_keys(self, category_slug: str) -> frozenset[str]: ...
 
     async def attributes(self, category_slug: str) -> Sequence[AttributeInfo]: ...
+
+    async def brands(self) -> Sequence[tuple[str, str]]:
+        """(slug, name) of every brand with an active product."""
+        ...
 
 
 class ToolGateway:
@@ -74,6 +78,8 @@ class ToolGateway:
         category: str | None = None,
         brands: list[str] | None = None,
         price_max_cents: int | None = None,
+        price_min_cents: int | None = None,
+        page: int = 1,
         availability: list[str] | None = None,
         attributes: list[AttributeFilterInput] | None = None,
         sort: str | None = None,
@@ -85,6 +91,8 @@ class ToolGateway:
             "category": category,
             "brands": brands or None,
             "price_max_cents": price_max_cents,
+            "price_min_cents": price_min_cents,
+            "page": page if page > 1 else None,
             "availability": availability or None,
             "attributes": [a.model_dump(exclude_none=True) for a in attributes or []] or None,
             "sort": sort,

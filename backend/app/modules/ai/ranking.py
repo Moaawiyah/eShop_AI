@@ -20,6 +20,9 @@ MAX_RECOMMENDED = 4
 @dataclass(frozen=True, slots=True)
 class RankPrefs:
     budget_cents: int | None = None
+    min_budget_cents: int | None = None
+    exclude_brands: frozenset[str] = frozenset()
+    cheapest: bool = False  # the lowest price first, before ratings
     brands: frozenset[str] = frozenset()
     exclude_slugs: frozenset[str] = field(default_factory=frozenset)
     prefer_low_price: bool = False
@@ -37,21 +40,27 @@ def eligible(cards: Iterable[ProductCard], prefs: RankPrefs) -> list[ProductCard
             continue
         if prefs.budget_cents is not None and card.price_cents > prefs.budget_cents:
             continue
-        if prefs.brands and _brand_slug(card) not in prefs.brands:
+        if prefs.min_budget_cents is not None and card.price_cents < prefs.min_budget_cents:
+            continue
+        if name_slug(card.brand) in prefs.exclude_brands:
+            continue
+        if prefs.brands and name_slug(card.brand) not in prefs.brands:
             continue
         kept.append(card)
     return kept
 
 
-def _brand_slug(card: ProductCard) -> str:
-    return "-".join("".join(c if c.isalnum() else " " for c in card.brand.lower()).split())
+def name_slug(name: str) -> str:
+    """A brand name in the form `RankPrefs` compares (a card carries the name, not the slug)."""
+    return "-".join("".join(c if c.isalnum() else " " for c in name.lower()).split())
 
 
-def _key(prefs: RankPrefs) -> Callable[[ProductCard], tuple[int, float, int, int, int]]:
+def _key(prefs: RankPrefs) -> Callable[[ProductCard], tuple[int, int, float, int, int, int]]:
     sign = 1 if prefs.prefer_low_price else -1
 
-    def key(card: ProductCard) -> tuple[int, float, int, int, int]:
+    def key(card: ProductCard) -> tuple[int, int, float, int, int, int]:
         return (
+            card.price_cents if prefs.cheapest else 0,
             AVAILABILITY_RANK[card.availability],
             -(card.rating_average or 0.0),
             -card.rating_count,
