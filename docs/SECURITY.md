@@ -670,7 +670,7 @@ Implementation notes (SHOP-033):
   The backend alone held 161, 165 and 189 MiB (158 before).
   In the image (Node 26.13.1) 20 such sign-in bodies took the frontend from 151 to 569 MiB and it
   recovered. Compose limits the frontend to 768 MiB (100 parallel visitors need 379): more
-  attacking connections can restart it, but not exhaust the host.
+  attacking connections could restart it, but not exhaust the host.
   **Open:** while the chunks arrive, parsing them occupies Node. With 20 connections an ordinary
   API request waited up to 28.7 s, until the attack ended; with 5, 3.6 to 6.3 s. A shared
   environment needs an edge proxy that buffers bodies and limits connections (M10).

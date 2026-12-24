@@ -42,3 +42,4 @@ services:
     deploy:
       resources:
         limits: {cpus: "1", memory: 1G}
+    memswap_limit: 1g # the base file's 768 MB would be below this memory limit

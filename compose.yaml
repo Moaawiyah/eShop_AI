@@ -263,12 +263,14 @@ services:
     read_only: true
     tmpfs:
       # /tmp and the Next.js image/data cache are the only writable paths (SHOP-075). They count
-      # towards mem_limit, so the cache has its own cap.
+      # towards the memory limit, so the cache has its own cap.
       - /tmp:size=16m
       - /app/.next/cache:uid=1000,gid=1000,mode=0700,size=64m
     # About twice the peak of 100 parallel visitors (379 MiB): a memory attack restarts this
     # container instead of exhausting the host (docs/SECURITY.md section 9).
-    mem_limit: 768m
+    deploy:
+      resources:
+        limits: {memory: 768M}
     memswap_limit: 768m
     security_opt:
       - no-new-privileges:true
