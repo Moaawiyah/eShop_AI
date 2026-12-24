@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.catalog import CatalogImportWriter
 from app.modules.catalog.import_keys import gtin14, gtin_forms
-from app.modules.catalog.import_models import ImportAction, ProductUpsert
+from app.modules.catalog.import_models import ImportAction, ProductUpsert, SimilarityPolicy
 from app.modules.catalog.import_state import CHUNK, Lookups
 from app.modules.imports.gtin import is_valid_gtin
 
@@ -84,3 +84,23 @@ async def test_the_reason_names_what_the_database_refused(
         apply=True,
     )
     assert (outcome.action, outcome.reason) == (ImportAction.FAILED, reason)
+
+
+async def test_a_dry_run_looks_for_similar_titles_only_under_brands_that_exist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[int] = []
+
+    async def record(*_: object, brand_id: int, **__: object) -> None:
+        asked.append(brand_id)
+
+    monkeypatch.setattr("app.modules.catalog.import_writer.most_similar", record)
+    policy = SimilarityPolicy(threshold=0.6, released=frozenset())
+    writer = CatalogImportWriter(cast("AsyncSession", None), "feed", policy)
+    lookups = Lookups()
+    lookups.brand_id("acme")  # what the preview of an earlier new row leaves behind
+    assert await writer._similar(ROW, 1, lookups) is None
+    assert asked == []
+    lookups.brand_ids["acme"] = 7
+    await writer._similar(ROW, 1, lookups)
+    assert asked == [7]

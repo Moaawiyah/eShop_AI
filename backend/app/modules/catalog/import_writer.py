@@ -119,7 +119,9 @@ class CatalogImportWriter:
         """Hold a new product that looks like an existing one; reviewed rows are let through."""
         policy = self._similarity
         brand_id = lookups.brand_ids.get(brand_slug(row.brand))
-        if policy is None or brand_id is None or row.row_number in policy.released:
+        if policy is None or row.row_number in policy.released:
+            return None
+        if brand_id is None or brand_id < 0:  # a new brand has no products to resemble
             return None
         found = await most_similar(
             self._session,
