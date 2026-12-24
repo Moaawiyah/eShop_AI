@@ -85,6 +85,8 @@ class RateRules:
     search: RateRule
     media: RateRule
     session_write: RateRule
+    guest_session: RateRule
+    guest_cart_write: RateRule
     mfa_user: RateRule
     mfa_ip: RateRule
     password_reset_account: RateRule
@@ -126,6 +128,12 @@ class RateRules:
             ),
             assistant_global=RateRule(
                 "assistant-global", settings.rate_limit_assistant_global_per_minute, 60
+            ),
+            guest_session=RateRule(
+                "guest-session", settings.rate_limit_guest_session_per_minute, 60
+            ),
+            guest_cart_write=RateRule(
+                "guest-cart", settings.rate_limit_guest_cart_write_per_minute, 60
             ),
             session_write=RateRule(
                 "session-write", settings.rate_limit_session_write_per_minute, 60

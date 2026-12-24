@@ -10,6 +10,7 @@ from argon2 import PasswordHasher
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 
+from app.api.body_limit import BodyLimitMiddleware
 from app.api.errors import register_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.router import API_PREFIX, api_router, unversioned_routers
@@ -22,6 +23,8 @@ from app.modules.auth.sessions import Clock, utc_now
 from app.platform.flags import FeatureFlags
 
 logger = logging.getLogger(__name__)
+# Streams its body under `IMPORT_MAX_UPLOAD_BYTES` instead of the general body limit.
+UPLOAD_ROUTES = {("POST", f"{API_PREFIX}/admin/imports/dry-runs")}
 
 
 @asynccontextmanager
@@ -49,12 +52,13 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
     """Register middleware; `add_middleware` makes the last one added the outermost.
 
     Request flow: security headers -> request context (correlation ID, access
-    log, last-resort 500) -> CORS -> Origin check -> routing. Headers are
+    log, last-resort 500) -> CORS -> Origin check -> body limit -> routing. Headers are
     outermost so they also cover the context middleware's own 500 response;
     CORS answers preflights before the Origin check (which only sees unsafe
     methods anyway). The same-origin proxy is the primary browser path; CORS
     covers direct calls in development.
     """
+    app.add_middleware(BodyLimitMiddleware, unlimited=UPLOAD_ROUTES)
     app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.allowed_origins)
     app.add_middleware(
         CORSMiddleware,

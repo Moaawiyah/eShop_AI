@@ -22,6 +22,9 @@ job runs. Every session therefore also stores the user's `credential_version` (a
 column incremented in the same transaction as the password change). The request dependency
 compares it with the database on every authenticated request (`app.modules.auth.dependencies`),
 which makes a password change effective synchronously and independently of Redis.
+
+A user holds at most `SESSION_MAX_PER_USER` sessions; signing in beyond that ends the oldest
+(`app.modules.auth.session_cap`).
 """
 
 from __future__ import annotations
@@ -36,8 +39,10 @@ from typing import Any
 
 from redis.exceptions import WatchError
 
+from app.core.security_events import security_event
 from app.core.settings_auth import AuthSettings
 from app.database.redis import RedisStore, redis_key
+from app.modules.auth.session_cap import CappedWrite, store_capped
 
 Clock = Callable[[], datetime]
 TOUCH_INTERVAL = timedelta(seconds=60)
@@ -153,6 +158,7 @@ class SessionStore:
         self._absolute = timedelta(seconds=settings.session_absolute_seconds)
         self._staff_idle = timedelta(seconds=settings.admin_session_idle_seconds)
         self._staff_absolute = timedelta(seconds=settings.admin_session_absolute_seconds)
+        self._max_per_user = settings.session_max_per_user
         self._clock = clock
 
     def _idle_for(self, role: str | None) -> timedelta:
@@ -216,14 +222,46 @@ class SessionStore:
             device=device,
             reauthenticated_at=now if user_id is not None else None,  # sign-in checked a password
         )
-        async with self._redis.pipeline(transaction=True) as pipe:
-            pipe.set(self._key(record.id_hash), record.dumps(), ex=self._ttl_seconds(record, now))
-            if user_id is not None:
-                pipe.sadd(self._user_key(user_id), record.id_hash)
-                # The customer limit is the longest: it bounds the set for every session kind.
-                pipe.expire(self._user_key(user_id), int(self._absolute.total_seconds()))
-            await pipe.execute()
+        await self._save(record, now)
         return IssuedSession(token=token, record=record)
+
+    async def _save(self, record: SessionRecord, now: datetime) -> None:
+        ttl = self._ttl_seconds(record, now)
+        if record.user_id is None:  # guests have no index
+            await self._redis.set(self._key(record.id_hash), record.dumps(), ex=ttl)
+            return
+        write = CappedWrite(
+            index_key=self._user_key(record.user_id),
+            generation_key=self._generation_key(record.user_id),
+            # The customer limit is the longest: it bounds the set for every session kind.
+            index_ttl_seconds=int(self._absolute.total_seconds()),
+            id_hash=record.id_hash,
+            value=record.dumps(),
+            ttl_seconds=ttl,
+            generation=record.generation,
+            cap=self._max_per_user,
+        )
+        ended = await store_capped(
+            self._redis, write, session_key=self._key, created_if_live=self._created_if_live
+        )
+        if ended:
+            security_event("sessions_capped", user_id=record.user_id, count=ended)
+
+    def _created_if_live(
+        self, id_hash: str, raw: bytes | str | None, generation: int
+    ) -> datetime | None:
+        if raw is None:
+            return None
+        try:
+            record = SessionRecord.loads(id_hash, raw)
+        except (ValueError, KeyError, TypeError):
+            return None
+        live = record.generation == generation and not self._expired(record, self._clock())
+        return record.created_at if live else None
+
+    def _expired(self, record: SessionRecord, now: datetime) -> bool:
+        idle = now - record.last_seen_at >= self._idle_for(record.role)
+        return idle or now >= record.absolute_expires_at
 
     async def load(self, token: str) -> SessionRecord | None:
         """The live session for a cookie token, refreshed on use; None if unknown or expired."""
@@ -276,10 +314,7 @@ class SessionStore:
         ):
             await self.delete_hash(id_hash)  # issued before a revoke-all
             return None
-        now = self._clock()
-        if now >= record.absolute_expires_at or now - record.last_seen_at >= self._idle_for(
-            record.role
-        ):
+        if self._expired(record, self._clock()):
             await self.delete_hash(id_hash)
             return None
         return record

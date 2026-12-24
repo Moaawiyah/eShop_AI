@@ -48,6 +48,13 @@ library.
   is capped at about 720 attempts a day per account.
   Escalation is keyed on the (address, account) pair and on the address alone,
   so an attacker's own address is slowed down, not the victim's account.
+- **Refused attempts are not charged to the account** (amendment 2026-12-24, audit finding
+  secapp-02): the address and pair rules are checked first, then each account window; an attempt
+  refused at any step is given back to the account counters. Before this, about 31 quick attempts
+  from one address used up the hourly account cap. Password reset
+  requests and MFA verification use the same helper (`charge_client_then_account`). Successful
+  sign-ins are refunded, so sessions are bounded instead by a cap per account
+  (`SESSION_MAX_PER_USER`, the oldest end first).
 - **Failure behaviour (ARCHITECTURE 12.5):** a Redis error propagates; sign-in,
   registration and password change fail closed with the central 503. Search catches
   it, logs a warning and lets the request through (fail open).
@@ -72,8 +79,12 @@ library.
 **Positive**
 
 - Every instance shares the limits; no new dependency or connection.
-- Sign-in cannot be used to lock out a victim for longer than one hour, and
-  per-address back-off still slows password guessing and account enumeration.
+- One sign-in lockout lasts at most one hour, and per-address back-off still slows password
+  guessing and account enumeration. It can be repeated: one address staying within 5 attempts a
+  minute uses up the hourly cap in about five minutes (T-20, availability residual).
+- New anonymous sessions and guest cart writes are limited per client network with the same
+  limiter (`RATE_LIMIT_GUEST_SESSION_PER_MINUTE`, `RATE_LIMIT_GUEST_CART_WRITE_PER_MINUTE`;
+  amendment 2026-12-24, secapp-01 and secapp-10).
 - Password changes have their own escalating rule per user (only the session
   holder can trigger it).
 - Small, fully tested component (two Lua scripts, 100% coverage).

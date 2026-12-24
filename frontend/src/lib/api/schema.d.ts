@@ -5105,6 +5105,13 @@ export interface operations {
                     "application/json": components["schemas"]["CsrfResponse"];
                 };
             };
+            /** @description Rate limit exceeded; see Retry-After (problem details). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Session store unavailable (problem details). */
             503: {
                 headers: {
@@ -5617,6 +5624,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Too many guest cart changes; see Retry-After (problem details). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     cart_remove_item: {
@@ -5655,6 +5669,13 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too many guest cart changes; see Retry-After (problem details). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     cart_acknowledge_changes: {
@@ -5677,6 +5698,13 @@ export interface operations {
             };
             /** @description CSRF validation failed (problem details). */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too many guest cart changes; see Retry-After (problem details). */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

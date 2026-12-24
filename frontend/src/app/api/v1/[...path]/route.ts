@@ -1,5 +1,6 @@
 import { getServerConfig } from "@/lib/config/server";
 
+import { bodyLimit, readBody } from "./body";
 import {
   badGateway,
   badRequest,
@@ -9,6 +10,7 @@ import {
   REQUEST_HEADERS,
   RESPONSE_HEADERS,
   STREAM_PATH,
+  tooLarge,
 } from "./upstream";
 
 /**
@@ -44,6 +46,10 @@ async function proxy(request: Request, { params }: Context): Promise<Response> {
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   try {
+    const body = hasBody
+      ? await readBody(request, bodyLimit(request.method, path))
+      : undefined;
+    if (body === "too-large") return tooLarge();
     const url = buildUpstreamUrl(
       getServerConfig().backendInternalUrl,
       path,
@@ -52,9 +58,7 @@ async function proxy(request: Request, { params }: Context): Promise<Response> {
     const upstream = await fetch(url, {
       method: request.method,
       headers: filterHeaders(request.headers, REQUEST_HEADERS),
-      body: hasBody ? request.body : undefined,
-      // Required by Node when streaming a request body.
-      ...(hasBody ? { duplex: "half" } : {}),
+      body,
       redirect: "manual",
       cache: "no-store",
       signal: upstreamSignal(request, path),

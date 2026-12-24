@@ -115,6 +115,7 @@ async def test_a_redis_failure_in_admit_costs_one_search_and_no_provider_call(
 ) -> None:
     async with assistant_app(database_settings) as (app, client, llm):
         metas = observe(app)
+        await client.get("/api/v1/auth/csrf")  # the session exists before Redis "fails"
         monkeypatch.setattr(app.state.rate_limiter, "hit", redis_down)
         body = (await ask(client, "a zzzz qqqq lumora laptop")).json()  # three queries possible
         assert llm.requests == []  # type: ignore[attr-defined]  # no provider call
@@ -133,6 +134,7 @@ async def test_a_redis_failure_still_gives_cards_with_one_search(
 ) -> None:
     async with assistant_app(database_settings) as (app, client, _llm):
         metas = observe(app)
+        await client.get("/api/v1/auth/csrf")  # the session exists before Redis "fails"
         monkeypatch.setattr(app.state.rate_limiter, "hit", redis_down)
         body = (await ask(client, "laptop")).json()
     assert 0 < len(body["products"]) <= 6

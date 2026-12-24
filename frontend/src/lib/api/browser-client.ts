@@ -1,4 +1,5 @@
 import { createApiClient } from "./client";
+import { ApiError, errorFromResponse } from "./errors";
 
 const CSRF_PATH = "/api/v1/auth/csrf";
 const CSRF_TIMEOUT_MS = 5_000;
@@ -12,7 +13,9 @@ const globalFetch: Fetch = (...args) => fetch(...args);
 /**
  * Caches the session's CSRF token (ADR-0004). The token is fetched lazily from
  * `GET /api/v1/auth/csrf`, which also creates the guest session whose cookie
- * the browser stores. Concurrent callers share one request.
+ * the browser stores. Concurrent callers share one request. A 429 (too many new
+ * guest sessions) is thrown as the `ApiError` of the request that needed the token,
+ * so forms show the usual rate-limit message with the wait.
  */
 export function createCsrfTokenStore(fetchImpl: Fetch = globalFetch) {
   let cached: string | null = null;
@@ -26,6 +29,7 @@ export function createCsrfTokenStore(fetchImpl: Fetch = globalFetch) {
         cache: "no-store",
         signal: AbortSignal.timeout(CSRF_TIMEOUT_MS),
       });
+      if (response.status === 429) throw await errorFromResponse(response);
       if (!response.ok) return null;
       const body: unknown = await response.json();
       const token =
@@ -34,7 +38,8 @@ export function createCsrfTokenStore(fetchImpl: Fetch = globalFetch) {
           : null;
       cached = typeof token === "string" && token !== "" ? token : null;
       return cached;
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
       return null; // the unsafe request is sent without a token and fails visibly
     }
   }

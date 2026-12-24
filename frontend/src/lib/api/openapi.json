@@ -576,6 +576,9 @@
               }
             }
           },
+          "429": {
+            "description": "Rate limit exceeded; see Retry-After (problem details)."
+          },
           "503": {
             "description": "Session store unavailable (problem details)."
           }
@@ -1369,6 +1372,9 @@
           },
           "422": {
             "description": "Invalid request or quantity (problem details)."
+          },
+          "429": {
+            "description": "Too many guest cart changes; see Retry-After (problem details)."
           }
         }
       },
@@ -1405,6 +1411,9 @@
           "403": {
             "description": "CSRF validation failed (problem details)."
           },
+          "429": {
+            "description": "Too many guest cart changes; see Retry-After (problem details)."
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1438,6 +1447,9 @@
           },
           "403": {
             "description": "CSRF validation failed (problem details)."
+          },
+          "429": {
+            "description": "Too many guest cart changes; see Retry-After (problem details)."
           }
         }
       }

@@ -75,6 +75,27 @@ describe("CSRF token store", () => {
 });
 
 describe("browser API client", () => {
+  it("reports a 429 on the token request as the rate limit, without sending", async () => {
+    const fetchMock = mockFetch(() =>
+      json(
+        { code: "rate_limited", title: "Too many requests", status: 429 },
+        { status: 429, headers: { "retry-after": "42" } },
+        "application/problem+json",
+      ),
+    );
+    const api = createBrowserApi(fetchMock);
+    await expect(
+      api.request("POST", "/api/v1/auth/sign-in", { body: {} }),
+    ).rejects.toMatchObject({
+      status: 429,
+      code: "rate_limited",
+      retryAfterSeconds: 42,
+    });
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      "/api/v1/auth/csrf",
+    ]);
+  });
+
   it("attaches the token to unsafe methods and not to GET", async () => {
     const fetchMock = mockFetch((path) =>
       path === "/api/v1/auth/csrf"

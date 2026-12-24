@@ -1554,6 +1554,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | CSRF | Synchronizer token bound to the session, fetched from `GET /api/v1/auth/csrf`, sent in `X-CSRF-Token` on unsafe methods; `Origin` verified. Implemented: `Origin` (else `Referer`) verification of unsafe requests (SHOP-019, SHOP-032) and the token (SHOP-032; `403 csrf_failed`; client retries once after refreshing it). |
 | CORS | Explicit allow-list from `ALLOWED_ORIGINS` (never `*`), credentials allowed; the same-origin proxy is the primary path. Implemented (SHOP-019). |
 | Rate limiting | Gatekeeper middleware; `429` with `Retry-After`. |
+| Request size | 1 MiB body limit on every endpoint (`413 request_too_large`, `app/api/body_limit.py`, enforced before routing; the frontend proxy applies the same limit). The import upload has its own limit (SECURITY section 9). |
 | Idempotency | `Idempotency-Key` header required on `POST /api/v1/orders`; same key and payload returns the original order; same key with a different payload returns 409. |
 | OpenAPI | Served at `/api/v1/openapi.json`; interactive docs enabled locally and protected or disabled in shared environments. |
 

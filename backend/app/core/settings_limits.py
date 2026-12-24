@@ -16,6 +16,11 @@ class LimitSettings(AuthSettings, BaseSettings):
     # Long, non-escalating cap on failed sign-ins per account across all addresses:
     # bounds distributed guessing (about 720 a day) and any lockout to one hour.
     rate_limit_signin_account_per_hour: int = Field(default=30, ge=1, le=100_000)
+    # New anonymous sessions (`GET /auth/csrf` without a valid session), per client network: keeps
+    # one address from filling Redis. Requests that carry a session are never counted.
+    rate_limit_guest_session_per_minute: int = Field(default=60, ge=1, le=1_000_000)
+    # Cart writes of visitors who are not signed in, per client network.
+    rate_limit_guest_cart_write_per_minute: int = Field(default=120, ge=1, le=1_000_000)
     rate_limit_registration_per_hour: int = Field(default=10, ge=1, le=100_000)
     rate_limit_search_per_minute: int = Field(default=60, ge=1, le=100_000)
     # Public media route (`/api/v1/media`), per client network; generous: pages load many images.
