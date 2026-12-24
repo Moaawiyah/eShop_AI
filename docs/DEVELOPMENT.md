@@ -791,12 +791,12 @@ row 0 is the file itself. Samples: `backend/tests/fixtures/product_data/products
 |---|---|---|
 | `external_id` | yes | text up to 100 characters; with the source it identifies the product (upsert key) |
 | `name` | yes | text up to 300 characters |
-| `brand` | yes | text up to 100 characters; created when new |
+| `brand` | yes | text up to 100 characters containing a letter or digit (its lowercase letters and digits, hyphenated, at most 80 characters, identify it); created when new |
 | `category` | yes | category slug, or a unique category name; must exist and not be archived |
 | `price_cents` | yes | whole number of USD cents, 0 to 100,000,000 (`12.50` is rejected) |
 | `description` | no | text up to 5,000 characters; empty keeps the existing text |
 | `sku` | no | uppercase letters, digits, hyphens (up to 40); derived as `<SOURCE>-<EXTERNAL-ID>` when absent |
-| `gtin` | no | 8, 12, 13 or 14 digits with a valid check digit (GTIN-8, UPC-A, EAN-13, GTIN-14) |
+| `gtin` | no | 8, 12, 13 or 14 digits with a valid check digit (GTIN-8, UPC-A, EAN-13, GTIN-14); compared as GTIN-14, so leading zeros do not make another code; the stored form is kept |
 | `mpn` | no | manufacturer part number, up to 100 characters |
 | `status` | no | `draft` (default) or `active`; applies to new products. `active` needs an image and all required specifications |
 | `image_url`, `image_license`, `image_attribution`, `image_alt` | no | an `/demo/...` asset path or an https URL whose host is in `CATALOG_IMAGE_HOSTS`; licence and attribution are required with a URL; never fetched |
@@ -804,17 +804,31 @@ row 0 is the file itself. Samples: `backend/tests/fixtures/product_data/products
 
 Unknown columns are ignored (listed in the dry run). Optional columns that are absent or empty never
 clear existing values; `spec.*` values are set key by key. Updates never change SKU, slug or status.
+Text in a used column or `spec.*` column name that the database cannot store (NUL, unpaired
+surrogate, both possible only in JSON) makes the row invalid.
 `source` (query/field, default `file-import`) names the origin: products are matched on `(source,
-external_id)`; `admin`, `demo` and `perf` are reserved. Matching and duplicates, per row in this order:
-same `(source, external_id)` updates the product (no change = `skipped`, last-synced time refreshed);
-otherwise the same GTIN, then the same brand + MPN as another product makes the row a duplicate (skipped
-and reported, never merged); otherwise a product is created with a zero-stock row. A price change writes one
-`price_history` row (old, new, source, `simulated` false, time); creation writes none. Repeats inside the
-file are duplicates too (first row wins). Counts: created, updated, skipped (unchanged and duplicates),
-failed (invalid rows and database conflicts). Job states: `queued`, `running`, `succeeded`,
-`partially_succeeded` (some rows failed), `failed` (nothing could be imported). A retry
-(`POST /admin/imports/{id}/retry`, only from `failed` or `partially_succeeded`, once per import) creates a
-new linked import that reads the same stored file again; unchanged rows are skipped.
+external_id)`; `admin`, `demo` and `perf` are reserved.
+
+**Row verdict.** The dry run and the job apply the same rules to the rows in file order, and a key
+that one row releases or takes (GTIN, brand + MPN) counts for the later rows, whatever the batch size:
+
+1. a repeat of an earlier row of the file (external ID, GTIN, brand + MPN) is a duplicate;
+2. the same GTIN, then the same brand + MPN (including the MPN a product keeps when the row changes
+   its brand), as another product is a duplicate: skipped and reported, never merged;
+3. a new product whose SKU or address is taken fails;
+4. a row that changes the price of an archived product fails; other changes to it still apply;
+5. otherwise the product is updated (no change = `skipped`, last-synced time refreshed) or created
+   with a zero-stock row.
+
+An applied price change, whatever its size (the price sync threshold does not apply to imports),
+writes one `price_history` row (old, new, source, `simulated` false, the database's time of writing)
+and clears a list price below the new price; creation and an unchanged price write none. The job
+judges each row against the catalog as it is when the job runs, so edits, syncs or imports made
+after the dry run change its counts and errors accordingly. Counts: created, updated, skipped
+(unchanged and duplicates), failed (invalid and refused rows). Job states: `queued`, `running`,
+`succeeded`, `partially_succeeded` (some rows failed), `failed` (nothing could be imported). A retry
+(`POST /admin/imports/{id}/retry`, only from `failed` or `partially_succeeded`, once per import)
+creates a new linked import that reads the same stored file again; unchanged rows are skipped.
 
 **Probable duplicates and record retry (SHOP-061).** After the exact rules above, a row that would
 create a new product is compared by normalised title (lower case, punctuation folded; PostgreSQL

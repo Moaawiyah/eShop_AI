@@ -15,6 +15,20 @@ class CellError(ValueError):
     """The cell is unusable; the message is a fixed text, never the cell content."""
 
 
+def storable(value: Cell) -> bool:
+    """False for text PostgreSQL cannot keep: NUL, or half of a surrogate pair (from JSON)."""
+    if isinstance(value, list):
+        return all(storable(item) for item in value)
+    if not isinstance(value, str):
+        return True
+    return "\x00" not in value and not any("\ud800" <= c <= "\udfff" for c in value)
+
+
+def printable(text: str) -> str:
+    """A column name that is safe to store and to return."""
+    return "".join(c if storable(c) else "?" for c in text)[:100]
+
+
 def clean_text(
     values: Mapping[str, Cell], field: str, *, limit: int, multiline: bool = False
 ) -> str | None:
