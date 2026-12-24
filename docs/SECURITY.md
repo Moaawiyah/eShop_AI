@@ -668,14 +668,19 @@ Implementation notes (SHOP-033):
   | Page path, refused | 140 | not measured | 141 |
 
   The backend alone held 161, 165 and 189 MiB (158 before).
+  In the image (Node 26.13.1) 20 such sign-in bodies took the frontend from 151 to 569 MiB and it
+  recovered. Compose limits the frontend to 768 MiB (100 parallel visitors need 379): more
+  attacking connections can restart it, but not exhaust the host.
+  **Open:** while the chunks arrive, parsing them occupies Node. With 20 connections an ordinary
+  API request waited up to 28.7 s, until the attack ended; with 5, 3.6 to 6.3 s. A shared
+  environment needs an edge proxy that buffers bodies and limits connections (M10).
 - **Stalled request bodies:** the frontend proxy streams bodies (it counts and merges small
   chunks, it does not collect) and gives an ordinary upstream call 10 s. The backend reads a
   body before routing and authentication, so it can hold up to 1 MiB per connection (measured:
   0.7 to 1.3 MiB each for 60 stalled sign-in bodies). Through the proxy it is released when the
   10 s call is abandoned; a client that reaches the backend directly holds it until it
   disconnects. Neither service limits the number of connections, and the backend does not limit
-  the read time (a shared environment needs an edge proxy for that). The frontend container has
-  no memory limit. The import upload is not buffered: an unauthenticated one is refused without
+  the read time (a shared environment needs an edge proxy for that). The import upload is not buffered: an unauthenticated one is refused without
   its body being read, and 60 stalled 10 MiB uploads left the memory of both services flat.
 - Redis memory: sessions, counters and assistant state share one Redis of 64 MB with
   `volatile-ttl` eviction. The anonymous session limit slows filling it (one address holds about
