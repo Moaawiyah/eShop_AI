@@ -1095,11 +1095,17 @@ for that job. Controlled failing pull requests for every blocking category are l
 - Registry: GHCR, $0 for public packages. Credential: the job's `GITHUB_TOKEN` with `packages: write`, only
   in `publish-arch` and `publish-manifest`, which run only for a semantic-version tag (`v*`) whose commit is an
   ancestor of `main`, or a manual run on `main` or on such a tag. No push on pull requests or `main` pushes.
+- Only a commit proven green is published (`scripts/release_gate.py`, `actions: read` on the `plan` job): the latest
+  `ci.yml` and `security.yml` runs on `main` for exactly that commit succeeded, with `CI result`, `Security result` and
+  `Gitleaks`. It reads workflow runs by workflow file, so a commit status or a same-named check of another app,
+  workflow or pull request run cannot satisfy it. It fails closed and never waits.
 - The published image is the scanned one: the scan job exports the image it scanned and reports the archive's
   SHA-256 and the image ID as job outputs; the publish job compares the downloaded archive and the loaded
   image against those outputs (not against a file that travels in the artifact) and pushes it; nothing is
   rebuilt. Trivy gates (section 15.1) run before and block publishing. The SBOM is attached to the release,
-  add-only (no `--clobber`).
+  add-only (no `--clobber`), and only if it names the image ID of the published image (`scripts/verify_sbom.sh`).
+- Published release images are rescanned weekly (`released-images.yml`, read-only, fails on CRITICAL), because a
+  published image is never rebuilt.
 - Tags `sha-<commit>-<arch>`, `sha-<commit>` and `<version>` are never overwritten (`scripts/publish_images.sh`,
   tested with a stub registry); a rerun of a complete earlier publish of the same commit keeps it. The
   registry itself does not enforce immutability, so package write access must stay limited to the owner.

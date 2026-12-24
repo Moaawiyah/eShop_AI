@@ -28,7 +28,7 @@ def jobs(name: str) -> dict[str, str]:
 
 
 def run_block(job: str) -> str:
-    run = job.split("        run: |\n", 1)[1]
+    run = job.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]  # that step only
     return "\n".join(line[10:] for line in run.splitlines())
 
 

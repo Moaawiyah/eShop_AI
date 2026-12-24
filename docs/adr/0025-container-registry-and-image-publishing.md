@@ -94,6 +94,17 @@ Status of the amendment: temporary, owner-approved.
   version, then run the Images dry run on a pull request: arm64 shows no fixable HIGH), then set
   `PUBLISH_PLATFORMS: amd64 arm64`. Tracked as a ROADMAP follow-up.
 
+## Amendment 2026-12-24: validated commits and matching SBOMs
+
+- A commit is published only if the latest `ci.yml` and `security.yml` runs on `main` for exactly that commit
+  succeeded, including `CI result`, `Security result` and `Gitleaks` (`scripts/release_gate.py`, `actions: read`).
+  Until now this was a checklist step. The gate does not wait for a running workflow; the failed jobs are re-run.
+- A release SBOM is attached only if it names the image ID of the published image (`scripts/verify_sbom.sh`).
+  `v0.2.0`, a second tag on the commit of `v0.1.0-portfolio`, got the SBOMs of rebuilt images that the publish
+  step had correctly discarded. Failing was chosen over regenerating the SBOM in the job that holds
+  `contents: write`; such a tag now ends with a failed SBOM job and a manual step (RELEASE_CHECKLIST section 3).
+- Published release images are rescanned weekly (`released-images.yml`).
+
 ## Reconsideration Conditions
 
 - GitHub starts billing public Container registry storage or bandwidth, or the repository becomes private.
