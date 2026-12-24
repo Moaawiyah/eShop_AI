@@ -1,11 +1,12 @@
 """File analysis shared by the dry run and the job (AC-021, AC-023): validate every row, then set
-aside rows that repeat an earlier row of the same file (external ID, GTIN, then brand + MPN).
+aside rows that repeat an earlier row of the same file (external ID, GTIN as GTIN-14, then
+brand + MPN).
 The first occurrence wins; the repeat is reported as a duplicate and skipped (FR-IMP-008)."""
 
 from __future__ import annotations
 
 from app.integrations.product_data.models import ParsedFile
-from app.modules.catalog.import_keys import brand_slug
+from app.modules.catalog.import_keys import brand_slug, gtin14
 from app.modules.catalog.import_models import ImportAction, ProductUpsert, RowOutcome
 from app.modules.imports.issues import Analysis, IssueKind, RowIssue
 from app.modules.imports.validation import RowValidator, unknown_columns
@@ -36,7 +37,7 @@ def _drop_repeats(rows: list[ProductUpsert]) -> tuple[list[ProductUpsert], list[
     for row in rows:
         keys = [("external_id", row.external_id)]
         if row.gtin:
-            keys.append(("gtin", row.gtin))
+            keys.append(("gtin", gtin14(row.gtin)))
         if row.mpn:
             keys.append(("brand_mpn", f"{brand_slug(row.brand)}\x00{row.mpn}"))
         earlier = next((first[k] for k in keys if k in first), None)

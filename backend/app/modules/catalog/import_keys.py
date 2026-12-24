@@ -13,7 +13,7 @@ from decimal import Decimal
 from app.modules.catalog.demo_data import brand_slug
 from app.modules.catalog.domain import SpecValue
 
-__all__ = ["brand_slug", "comparable", "derive_sku", "derive_slug"]
+__all__ = ["brand_slug", "comparable", "derive_sku", "derive_slug", "gtin14", "gtin_forms"]
 
 SKU_LIMIT = 40
 SLUG_LIMIT = 80
@@ -21,6 +21,17 @@ SLUG_LIMIT = 80
 
 def _words(text: str) -> str:
     return re.sub(r"[^A-Z0-9]+", "-", text.upper()).strip("-")
+
+
+def gtin14(value: str) -> str:
+    """The GTIN padded to 14 digits: the same item code whatever length a source uses."""
+    return value.zfill(14)
+
+
+def gtin_forms(value: str) -> list[str]:
+    """Every length (GTIN-8, UPC-A, EAN-13, GTIN-14) this code can be stored as."""
+    full = gtin14(value)
+    return [full[14 - n :] for n in (8, 12, 13, 14) if not full[: 14 - n].strip("0")]
 
 
 def derive_sku(source: str, external_id: str) -> str:
