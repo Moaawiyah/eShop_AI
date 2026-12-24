@@ -71,6 +71,16 @@ def test_a_brand_wanted_and_ruled_out_in_one_message_gets_a_question(message: st
         assert turn.shown == []
 
 
+@pytest.mark.parametrize(
+    "message",
+    ["not Vexel, a Quillon laptop", "no Vexel, show me Quillon", "not Vexel, I want Quillon"],
+)
+def test_a_correction_after_a_comma_is_not_ruled_out(message: str) -> None:
+    turn = say(LAPTOPS, message)
+    assert turn.state["exclude_brands"] == ["vexel"]
+    assert turn.state["brands"] == ["quillon"]
+
+
 def test_naming_a_brand_ends_its_earlier_exclusion() -> None:
     turn = say(LAPTOPS, "not Vexel", "ok, show me Vexel after all")
     assert turn.question is None

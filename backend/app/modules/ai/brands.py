@@ -76,8 +76,9 @@ def _negated(before: str, after: str, names: str) -> bool:
     ("nothing from X", "no X or Y"); "not too heavy, from X" rules nothing out."""
     if NEGATED_AFTER.match(after):
         return True
-    # a comma only continues a list of brands: "no, show me X" rules nothing out
-    between = rf"(?: +(?:{_BETWEEN}|(?:{names})(?: *,)?))*"
+    # a comma only continues a list of brands: "no, show me X" and "not Y, a X" do not rule out X
+    comma = rf"(?: *,(?= *(?:(?:{names})\b|(?:or|nor|and)\b|$)))"
+    between = rf"(?: +(?:{_BETWEEN}|(?:{names}){comma}?))*"
     return re.search(rf"\b{_CUE}{between} +$", before[-80:]) is not None
 
 
