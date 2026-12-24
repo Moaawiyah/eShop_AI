@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.integrations.product_data.models import PriceRecord
 from app.integrations.product_data.port import ProductDataSource
-from app.modules.catalog import CatalogPriceSync, PriceChangedError, SyncPrice
+from app.modules.catalog import CatalogPriceSync, SyncPrice
 from app.modules.imports.price_models import PriceChangeApproval, PriceSyncRun
 from app.platform.jobs import (
     JobContext,
@@ -182,17 +182,14 @@ class PriceSyncRunner:
                 )
             )
             return "held"
-        try:
-            changed = await catalog.apply_price(
-                product.product_id,
-                new,
-                source=source,
-                simulated=record.simulated,
-                now=self._clock(),
-                expected_old=old,
-            )
-        except PriceChangedError:
-            return "unchanged"  # edited by hand since it was read: the next slot decides
+        changed = await catalog.apply_price(
+            product.product_id,
+            new,
+            source=source,
+            simulated=record.simulated,
+            now=self._clock(),
+            expected_old=old,
+        )
         return "applied" if changed else "unchanged"
 
 

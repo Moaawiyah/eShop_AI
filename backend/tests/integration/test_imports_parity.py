@@ -56,6 +56,7 @@ class Case:
 
 ARCHIVE = "UPDATE products SET status = 'archived'"
 FILLERS = [item(n) for n in range(10, 13)]
+EAN8 = "96385074"
 CASES: dict[str, Case] = {
     # m5-01
     "price above the list price": Case(
@@ -124,6 +125,24 @@ CASES: dict[str, Case] = {
     "own GTIN in another length": Case(
         setup=[item(1, gtin=CODE)], rows=[item(1, gtin=f"00{CODE}")], expect=verdict(skipped=1)
     ),
+    "GTIN-8 against its 12 digits": Case(
+        setup=[item(1, gtin=EAN8)],
+        rows=[item(2, gtin=EAN8.zfill(12))],
+        expect=verdict(skipped=1),
+        issues=[(2, "duplicate", "gtin")],
+    ),
+    "GTIN-8 against its 13 digits": Case(
+        setup=[item(1, gtin=EAN8)],
+        rows=[item(2, gtin=EAN8.zfill(13))],
+        expect=verdict(skipped=1),
+        issues=[(2, "duplicate", "gtin")],
+    ),
+    "14 digits against its GTIN-8": Case(
+        setup=[item(1, gtin=EAN8.zfill(14))],
+        rows=[item(2, gtin=EAN8)],
+        expect=verdict(skipped=1),
+        issues=[(2, "duplicate", "gtin")],
+    ),
     # C-new-01
     "two rows with one SKU": Case(
         rows=[item(1, sku="SKU-X"), item(2, sku="SKU-X")],
@@ -145,6 +164,12 @@ CASES: dict[str, Case] = {
         rows=[{k: v for k, v in item(1, brand="Bolt").items() if k != "mpn"}],
         expect=verdict(skipped=1),
         issues=[(2, "duplicate", "mpn")],
+    ),
+    "move to a new brand keeps the MPN, then a row claims it": Case(
+        setup=[item(1, mpn="K")],
+        rows=[item(1, brand="Nova", mpn=""), item(2, brand="Nova", mpn="K")],
+        expect=verdict(updated=1, skipped=1),
+        issues=[(3, "duplicate", "mpn")],
     ),
     "GTIN released by row 1, reused batches later": Case(
         setup=[item(1, gtin=CODE)],
@@ -204,6 +229,16 @@ async def test_an_applied_price_clears_a_lower_list_price(
     change(clean_tables, "UPDATE products SET list_price_cents = 11000")
     await both(client, database_settings, clean_tables, [item(1, price_cents=12_000)])
     assert product(clean_tables, "ext-1")[1:3] == (12_000, None)
+
+
+async def test_a_list_price_at_or_above_the_new_price_is_kept(
+    client: CsrfClient, database_settings: Settings, clean_tables: Engine
+) -> None:
+    await both(client, database_settings, clean_tables, [item(1)])
+    change(clean_tables, "UPDATE products SET list_price_cents = 15000")
+    for cents in (12_000, 15_000):
+        await both(client, database_settings, clean_tables, [item(1, price_cents=cents)])
+        assert product(clean_tables, "ext-1")[1:3] == (cents, 15_000)
 
 
 async def test_a_price_changed_after_the_dry_run_is_judged_when_the_import_runs(

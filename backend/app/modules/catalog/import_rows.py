@@ -89,6 +89,7 @@ class RowWriter:
 
     def _rekey(self, row: ProductUpsert, product: Product, brand_id: int) -> None:
         """Before the product changes: release its keys and take the ones it will have."""
+        self._lookups.rekeyed.add(product.sku)
         self._lookups.release(product.sku, product.gtin, product.brand_id, product.mpn)
         gtin, mpn = row.gtin or product.gtin, row.mpn or product.mpn
         self._lookups.claim(product.sku, gtin, brand_id, mpn)

@@ -33,7 +33,9 @@ from app.modules.catalog.import_models import (
 )
 from app.modules.catalog.import_rows import RowWriter
 from app.modules.catalog.import_similarity import most_similar
-from app.modules.catalog.import_state import Lookups, load_lookups, sku_of
+from app.modules.catalog.import_state import CHUNK, Lookups, load_lookups, sku_of
+
+PLAN_CHUNK = 500  # products a dry run holds in memory at a time
 
 
 class CatalogImportWriter:
@@ -56,6 +58,9 @@ class CatalogImportWriter:
         return await self._run(rows, None, apply=False)
 
     async def apply(self, rows: Sequence[ProductUpsert], now: datetime) -> list[RowOutcome]:
+        """One batch of at most `CHUNK` rows, so that one ordered query takes all its locks."""
+        if len(rows) > CHUNK:
+            raise ValueError(f"an import batch holds at most {CHUNK} rows")
         return await self._run(rows, now, apply=True)
 
     async def _run(
@@ -64,13 +69,17 @@ class CatalogImportWriter:
         if not rows:
             return []
         directory = await self.directory()
-        lookups = await load_lookups(self._session, self._source, rows, lock=apply)
-        writer = RowWriter(self._session, self._repository, self._source, lookups, now)
-        await writer.preload(rows)
+        lookups = Lookups()
+        size = len(rows) if apply else PLAN_CHUNK
         outcomes: list[RowOutcome] = []
-        for row in rows:
-            outcomes.append(await self._one(row, writer, lookups, directory, apply=apply))
-        await writer.finish()
+        for start in range(0, len(rows), size):
+            part = rows[start : start + size]
+            await load_lookups(self._session, self._source, part, lock=apply, into=lookups)
+            writer = RowWriter(self._session, self._repository, self._source, lookups, now)
+            await writer.preload(part)
+            for row in part:
+                outcomes.append(await self._one(row, writer, lookups, directory, apply=apply))
+            await writer.finish()
         return outcomes
 
     async def _one(
@@ -96,10 +105,13 @@ class CatalogImportWriter:
         try:
             async with self._session.begin_nested():
                 return await writer.write(row, category, existing, sku)
-        except (IntegrityError, DataError):  # another writer took a key after it was read
-            if existing is not None:  # the rollback expired it; later rows still read it
-                await self._session.refresh(existing)
-            return failed(row, "The row conflicts with an existing product.")
+        except IntegrityError:  # another writer took a key after it was read
+            reason = "The row conflicts with an existing product."
+        except DataError:
+            reason = "The row has a value the database cannot store."
+        if existing is not None:  # the rollback expired it; later rows still read it
+            await self._session.refresh(existing)
+        return failed(row, reason)
 
     async def _similar(
         self, row: ProductUpsert, category_id: int, lookups: Lookups

@@ -24,7 +24,7 @@ from app.modules.catalog.import_models import ProductUpsert
 from app.modules.catalog.models import Brand, CategoryAttribute, Product, ProductImage, ProductSpec
 
 ImageKey = tuple[str, str, str, str]  # storage key, licence, attribution, alt text
-CHUNK = 1000  # values per IN list: a whole file can be planned at once
+CHUNK = 1000  # values per IN list, and the most rows one import may lock at once
 
 
 def sku_of(row: ProductUpsert) -> str:
@@ -41,11 +41,13 @@ class Lookups:
     skus: set[str] = field(default_factory=set)
     slugs: set[str] = field(default_factory=set)
     brand_ids: dict[str, int] = field(default_factory=dict)
+    rekeyed: set[str] = field(default_factory=set)  # SKUs a dry run changed: stored keys are old
 
     def see(self, product: Product) -> None:
         self.skus.add(product.sku)
         self.slugs.add(product.slug)
-        self.claim(product.sku, product.gtin, product.brand_id, product.mpn)
+        if product.sku not in self.rekeyed:
+            self.claim(product.sku, product.gtin, product.brand_id, product.mpn)
 
     def claim(self, sku: str, gtin: str | None, brand_id: int, mpn: str | None) -> None:
         if gtin:
@@ -71,11 +73,20 @@ def _chunks[T](values: Collection[T]) -> Iterator[list[T]]:
 
 
 async def load_lookups(
-    session: AsyncSession, source: str, rows: Sequence[ProductUpsert], *, lock: bool
+    session: AsyncSession,
+    source: str,
+    rows: Sequence[ProductUpsert],
+    *,
+    lock: bool,
+    into: Lookups | None = None,
 ) -> Lookups:
     """Chunked queries per key kind; `lock` takes row locks, in ID order like price sync, on
-    the products matched by external ID."""
-    found = Lookups()
+    the products matched by external ID (one query: `rows` must not exceed `CHUNK`).
+
+    `into` carries a dry run's key owners to its next chunk of rows; only the products of the
+    previous chunk are dropped, so memory does not grow with the products in the file."""
+    found = Lookups() if into is None else into
+    found.by_external = {}
     slugs = {brand_slug(r.brand) for r in rows}
     for part in _chunks(slugs):
         brands = await session.execute(select(Brand.slug, Brand.id).where(Brand.slug.in_(part)))
