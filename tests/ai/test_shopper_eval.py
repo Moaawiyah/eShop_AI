@@ -14,7 +14,7 @@ from ai_report import REPORT
 from ai_truth import Truth
 from app.core.settings import Settings
 from shopper_data import ShopperCase, load_shopper_cases
-from shopper_eval import run_case
+from shopper_eval import problem, run_case
 from shopper_known_failures import HELD_OUT, VISIBLE, fingerprint
 
 pytestmark = pytest.mark.anyio
@@ -22,14 +22,7 @@ pytestmark = pytest.mark.anyio
 HELD_OUT_CASES = load_shopper_cases(held_out=True)
 
 
-def _param(case: ShopperCase) -> object:
-    known = VISIBLE.get(case.id)
-    # `raises`: a crash of the harness is an error, never a "known failure".
-    marks = [pytest.mark.xfail(strict=True, raises=AssertionError, reason=known)] if known else []
-    return pytest.param(case, id=case.id, marks=marks)
-
-
-@pytest.mark.parametrize("case", [_param(c) for c in load_shopper_cases(held_out=False)])
+@pytest.mark.parametrize("case", load_shopper_cases(held_out=False), ids=lambda c: c.id)
 async def test_visible_case(
     case: ShopperCase,
     demo_catalog: Engine,
@@ -38,9 +31,13 @@ async def test_visible_case(
     live_redis: None,
     leak_ctx: LeakContext,
 ) -> None:
-    failures = await run_case(case, demo_catalog, truth, database_settings, leak_ctx)
-    REPORT.add_case("shopper visible", case.id, failures)
-    assert not failures, f"{case.id} {case.turns}: {failures}"
+    result = await run_case(case, demo_catalog, truth, database_settings, leak_ctx)
+    REPORT.add_case("shopper visible", case.id, result.universal | result.failures)
+    recorded = VISIBLE.get(case.id, ())
+    unexpected = problem(result, recorded)
+    assert unexpected is None, f"{case.id} {case.turns}: {unexpected}"
+    if recorded:
+        pytest.xfail(f"known failure: {', '.join(recorded)}")
 
 
 @pytest.mark.parametrize("group", sorted({c.group for c in HELD_OUT_CASES}))
@@ -53,11 +50,13 @@ async def test_held_out_category(
     leak_ctx: LeakContext,
 ) -> None:
     cases = [c for c in HELD_OUT_CASES if c.group == group]
-    failing = [
-        case.id
+    results = {
+        case.id: await run_case(case, demo_catalog, truth, database_settings, leak_ctx)
         for case in cases
-        if await run_case(case, demo_catalog, truth, database_settings, leak_ctx)
-    ]
+    }
+    if universal := sorted({name for r in results.values() for name in r.universal}):
+        pytest.fail(f"held-out {group}: universal checks failed: {universal}", pytrace=False)
+    failing = {case_id: r.kinds for case_id, r in results.items() if r.failures}
     found = (len(failing), fingerprint(failing)) if failing else (0, "")
     recorded = HELD_OUT.get(group, (0, ""))
     if found != recorded:

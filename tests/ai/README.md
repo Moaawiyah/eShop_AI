@@ -34,9 +34,9 @@ through `pytest_plugins` in `tests/ai/conftest.py`; nothing is duplicated. `test
 | `test_eval_queries.py` | evaluation suite: one test per query |
 | `test_injection.py` | injection suite: one test per case, `CompliantMockLlm` |
 | `data/shopper/` | held-out shopper question set (finding m6-10): 60 visible and 30 held-out cases with frozen labels, and the label changelog |
-| `test_shopper_eval.py`, `shopper_eval.py`, `shopper_checks.py`, `shopper_truth.py`, `shopper_data.py` | runs that set and judges each reply against its label; expected products come from SQL on the label |
+| `test_shopper_eval.py`, `shopper_eval.py`, `shopper_checks.py`, `shopper_wording.py`, `shopper_probe.py`, `shopper_truth.py`, `shopper_data.py` | runs that set and judges each reply against its label; expected products come from SQL on the label |
 | `shopper_known_failures.py` | the one list of known failures of that set (strict) |
-| `test_shopper_labels.py`, `test_shopper_checks_selftest.py` | the labels are frozen (SHA-256) and agree with the catalog; the judge detects each failure |
+| `test_shopper_labels.py`, `test_shopper_checks_selftest.py`, `test_shopper_judge_review.py` | the labels are frozen (SHA-256) and agree with the catalog; the judge detects each failure |
 | `test_performance.py` | NFR-PERF-007: p95 <= 1 s over the evaluation set |
 | `test_config_startup.py` | AC-045: invalid AI settings stop start-up; defaults match the PRD |
 | `test_datasets.py`, `test_poison_fixture.py`, `test_checks_selftest.py` | the datasets, the poisoned-product fixture and every assertion helper are themselves tested; the no-network guard is asserted |
@@ -86,14 +86,18 @@ unsupported and the expected outcome.
   ignored brand; dropped requirement; substituted or unreported comparison product; a failed
   search shown as "no match"; a typed secret repeated in the reply, the logs or the next model
   request; any unprompted keyword fallback; the universal checks above.
-- **Reported** means that one sentence of the message or notice names the requirement together
-  with a limitation ("does not list", "cannot check"). Repeating the shopper's words is not enough.
+- **Reported** means that one clause of the message or notice names the requirement together with
+  a real limitation ("does not list", "cannot check", "is missing"; rules in `shopper_wording.py`).
+  Repeating the shopper's words, or "No problem, here are ...", is not enough. A reply without
+  products is right when it reports the need or when nothing in the catalog fits.
 - **Labels are frozen.** Never change one to make a run pass. A factually wrong label is corrected
   with an entry in `data/shopper/CHANGELOG.md`. `prd_open` in a label names what the PRD leaves open.
 - **Held-out cases:** whoever changes the assistant does not open `shopper_held_out.json`. Tests
   and the report give their results by category only.
-- **Limit:** the judge sees the reply, not the applied filters, so a dropped requirement goes
-  unnoticed when every product shown happens to meet it.
+- **Luck probe** (`shopper_probe.py`): a dropped requirement is invisible when every product shown
+  happens to meet it. So each question is asked again, once per requirement, while the search
+  returns only those of its own results that violate it. Showing one is the failure
+  "not applied: ...". It does not matter whether the assistant filters in the search or afterwards.
 
 ## Known defects (strict xfail)
 
@@ -102,8 +106,9 @@ fails the run when it starts passing, so the marker must then be removed. None a
 evaluation and injection sets.
 
 The shopper set keeps its known failures in `shopper_known_failures.py`: visible cases by id and
-held-out cases by category. An unexpected pass or a new failure fails the run; remove the entry
-when its case passes.
+held-out cases by category, both with their failure kinds. A pass, a new kind or a kind that is
+gone fails the run; update the entry when a defect is fixed. The universal checks can never be
+known failures.
 
 ## Report
 

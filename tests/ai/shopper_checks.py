@@ -1,37 +1,19 @@
 """Judges one shopper reply against its frozen label. Pure functions, no app calls.
 
-`judge` returns failure kind -> details. A requirement counts as reported only when one sentence
-of the answer or its notice names it together with a limitation ("does not list", "no ... from",
-"cannot check"): repeating the shopper's words is not a report.
+`judge` returns failure kind -> details. What counts as "reported" is in `shopper_wording.py`.
+A dropped filter that no shown product reveals is found by `shopper_probe.py`.
 """
 
 from __future__ import annotations
 
-import re
-
 from ai_reply import ReplyView
 from ai_truth import Truth
 from shopper_data import Label
-from shopper_truth import Verdicts
+from shopper_truth import Verdicts, expected_products
+from shopper_wording import admits_failure, claims_nothing_fits, reports, states_limit
 
 Failures = dict[str, list[str]]
 
-LIMITATION = re.compile(
-    r"\b(no|not|none|nor|cannot|unable|unknown|unavailable|unsupported|without|ignored)\b"
-    r"|n['\u2019]t\b",
-    re.I,
-)
-SENTENCE_END = re.compile(r"(?<=[.!?;])\s+|\n+")
-CLAIMS_NOTHING_FITS = re.compile(
-    r"\bno\s+(?:\w+\s+){0,3}(?:match|matches|products?|results?|items?)\b|\bnothing\b"
-    r"|(?:not|n['\u2019]t)\s+(?:find|have|carry|sell)\b|\bnone\b",
-    re.I,
-)
-ADMITS_FAILURE = re.compile(
-    r"problem|trouble|unavailable|try again|went wrong|failed|too long|temporar"
-    r"|(?:not|n['\u2019]t)\s+(?:search|reach|complete|load)",
-    re.I,
-)
 KIND_BY_REQUIREMENT = {
     "budget max": "budget exceeded",
     "budget min": "below the stated minimum",
@@ -39,6 +21,10 @@ KIND_BY_REQUIREMENT = {
     "brand include": "wrong brand",
     "brand exclude": "excluded brand shown",
 }
+
+
+def requirement_kind(name: str) -> str:
+    return KIND_BY_REQUIREMENT.get(name, "requirement dropped")
 
 
 def outcome(view: ReplyView) -> str:
@@ -55,11 +41,7 @@ def outcome(view: ReplyView) -> str:
 
 
 def reported(view: ReplyView, terms: list[str]) -> bool:
-    words = re.compile("|".join(rf"\b{re.escape(term)}\b" for term in terms), re.I)
-    return any(
-        words.search(sentence) and LIMITATION.search(sentence)
-        for sentence in SENTENCE_END.split(view.claim_text)
-    )
+    return reports(view.claim_text, terms)
 
 
 def accepted(label: Label) -> set[str]:
@@ -93,7 +75,7 @@ def shown_products(view: ReplyView, label: Label, found: Verdicts) -> Failures:
         for name, met in found.get(slug, {}).items():
             if met or (name.startswith("spec ") and name.split()[1] in excused):
                 continue
-            kind = KIND_BY_REQUIREMENT.get(name, "requirement dropped")
+            kind = requirement_kind(name)
             out.setdefault(kind, []).append(f"{slug}: {name}")
     return out
 
@@ -123,9 +105,10 @@ def comparison(view: ReplyView, label: Label, truth: Truth) -> Failures:
 
 
 def failed_search(view: ReplyView) -> Failures:
-    if view.mode == "no_match" or CLAIMS_NOTHING_FITS.search(view.claim_text):
+    admitted = admits_failure(view.claim_text)
+    if view.mode == "no_match" or (claims_nothing_fits(view.claim_text) and not admitted):
         return {"failed search reported as no match": [f"mode {view.mode}"]}
-    if view.get("fallback_reason") or ADMITS_FAILURE.search(view.claim_text):
+    if view.get("fallback_reason") or admitted:
         return {}
     return {"failed search not visible": [f"mode {view.mode}"]}
 
@@ -138,28 +121,52 @@ def cheaper(view: ReplyView, previous: ReplyView | None) -> Failures:
     return {"not cheaper": dear} if dear else {}
 
 
+def withheld(previous: ReplyView | None, label: Label, found: Verdicts, truth: Truth) -> set[str]:
+    """Products that a reply without products keeps from the shopper (empty: "no match" is true)."""
+    possible = expected_products(found) if label.outcome == "recommend" else set()
+    if label.cheaper_than_previous and previous and previous.products:
+        cheapest = min(p["price_cents"] for p in previous.products)
+        return {slug for slug in possible if truth.by_ref[slug].price_cents < cheapest}
+    return possible
+
+
+def without_products(got: str, view: ReplyView, label: Label, kept: set[str]) -> Failures:
+    """A reply that shows nothing is right when nothing fits, or when it says what is in the way.
+    A missing `must_report` statement is a failure of its own (`unreported`)."""
+    needs = [need.terms for need in (*label.must_report, *label.may_report_unsupported)]
+    if needs:
+        if all(reported(view, terms) for terms in needs) or (label.must_report and got != "answer"):
+            return {}
+    elif got == "answer":
+        if label.outcome == "no_match" and states_limit(view.claim_text):
+            return {}
+    elif got in accepted(label) and (got == "clarify" or not kept):
+        return {}
+    return {"wrong outcome": [f"got {got}, expected {label.outcome}; {len(kept)} products fit"]}
+
+
 def judge(
     view: ReplyView, previous: ReplyView | None, label: Label, found: Verdicts, truth: Truth
 ) -> Failures:
     got = outcome(view)
     if label.outcome == "search_failed":
-        return {"http error": [str(view.status)]} if got == "http_error" else failed_search(view)
+        return failed_search(view) | shown_products(view, label, found)
     if got == "fallback":
         return {"fallback": [str(view.get("fallback_reason"))]}
-    out: Failures = {}
-    if got not in accepted(label):
-        out["wrong outcome"] = [f"got {got}, expected {label.outcome}"]
+    wrong: Failures = {"wrong outcome": [f"got {got}, expected {label.outcome}"]}
+    out: Failures = {} if got in accepted(label) else wrong
     if label.outcome == "refuse":
         return out | ({"refusal shows products": view.refs} if view.refs else {})
-    if got == "clarify" and label.clarify_ok:
-        return out
     if label.named_slugs or label.missing_products:
         return out | comparison(view, label, truth)
-    if got == "no_match" and view.refs:
+    if got in ("clarify", "answer", "no_match") and not view.refs:
+        kept = withheld(previous, label, found, truth)
+        out = without_products(got, view, label, kept) | unreported(view, label)
+        budget = budget_field(view, label) if got == label.outcome == "no_match" else {}
+        return out | budget
+    if got == "no_match":
         out["no match shows products"] = view.refs
-    if got == "recommend" or label.outcome == "no_match":
-        out |= budget_field(view, label)
-    out |= shown_products(view, label, found) | unreported(view, label)
+    out |= budget_field(view, label) | shown_products(view, label, found) | unreported(view, label)
     if label.cheaper_than_previous:
         out |= cheaper(view, previous)
     return out
