@@ -961,6 +961,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Trivy image and config scans, SBOM | `scripts/trivy_scan.sh image <tar> <out>` / `config <out>` (root; needs Docker; section 10.2) | **Available now** |
 | Start only PostgreSQL | `docker compose up -d postgres` (root; for native backend work and integration tests) | **Available now** |
 | Apply migrations | `uv run alembic upgrade head` (`backend/`; current revision: `uv run alembic current`) | **Available now** |
+| Back up or restore a local stack's database | `scripts/db_backup.sh <project>` / `scripts/db_restore.sh <project> <file>` (RELEASE_CHECKLIST section 4.1) | **Available now** |
 | Roll back one migration | `uv run alembic downgrade -1` (`backend/`; local database only) | **Available now** |
 | AI evaluation and prompt-injection suites | `uv run pytest ../tests/ai -m ai_eval` (`backend/`; needs PostgreSQL and Redis; JSON report in `tests/ai/report/` or `$AI_EVAL_REPORT`; see `tests/ai/README.md`) | **Available now** |
 | Search glossary benchmark (SHOP-077) | `PYTHONPATH=. uv run python ../tests/ai/retrieval/bench.py synonyms --out FILE` (`backend/`; throwaway database with the seeded demo catalog; not run in CI; see `tests/ai/retrieval/README.md` and `docs/evaluations/search-synonyms-2026-12.md`) | **Available now** |

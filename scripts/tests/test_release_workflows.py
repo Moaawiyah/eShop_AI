@@ -106,6 +106,18 @@ class ReleaseSbomTests(unittest.TestCase):
         self.assertNotEqual(code, 0, out)
         self.assertIn("no single linux/arm64 image", out)
 
+    def test_an_unreadable_registry_says_so(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            docker = Path(tmp) / "docker"
+            docker.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            docker.chmod(0o755)
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}",
+                   "REPO": "r", "VERSION": "1.2.3", "ARCH": "amd64"}
+            result = subprocess.run(["bash", str(ROOT / "scripts/verify_sbom.sh"), "sbom.json"], env=env,
+                                    capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("::error::cannot read r:1.2.3", result.stdout + result.stderr)
+
     def test_the_job_has_read_access_to_the_repository_only_for_the_check(self) -> None:
         block = jobs("images.yml")["release-sbom"]
         self.assertIn("persist-credentials: false", block)
@@ -153,7 +165,7 @@ class RollbackRunbookTests(unittest.TestCase):
         section = self.section()
         self.assertIn("up -d --no-deps --no-build --wait backend worker frontend", section)
         self.assertNotIn("previous tag, `scripts/up.sh", section)
-        for needle in ("Can't locate revision", "pg_dump", "pg_restore", "not safe"):
+        for needle in ("Can't locate revision", "db_backup.sh", "db_restore.sh", "not safe", "docker compose ls"):
             self.assertIn(needle, section)
 
 

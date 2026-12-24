@@ -50,7 +50,7 @@ def check_workflow(fetch: Fetch, repo: str, sha: str, workflow: str, names: tupl
     runs = [r for r in runs if counts(r, repo, sha, workflow)]
     if not runs:
         return [f"no {workflow} run on main for {sha}; only a commit that main's own runs tested is published"]
-    run = max(runs, key=lambda r: r["run_number"])
+    run = max(runs, key=lambda r: (r["run_started_at"], r["run_number"]))  # a re-run starts anew
     where = f"{workflow} run {run['id']} for {sha}"
     if run["status"] != "completed":
         return [f"{where} is still {run['status']}; wait for it to finish, then re-run the failed jobs of this run"]

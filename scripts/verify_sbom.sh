@@ -10,7 +10,7 @@ set -euo pipefail
 sbom="${1:?usage: verify_sbom.sh <sbom.cdx.json>}"
 repo="${REPO:?}" version="${VERSION:?}" arch="${ARCH:?}"
 fail() { echo "::error::$1"; exit 1; }
-raw() { docker buildx imagetools inspect "$1" --raw || fail "cannot read $1 from the registry."; }
+raw() { docker buildx imagetools inspect "$1" --raw || fail "cannot read $1 from the registry." >&2; }
 is_digest() { [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]]; }
 
 index="$(raw "$repo:$version")"

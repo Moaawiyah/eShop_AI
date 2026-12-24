@@ -27,7 +27,8 @@ def load_module() -> Any:
 def run(workflow: str, **over: Any) -> dict[str, Any]:
     return {"id": list(NAMES).index(workflow) * 100 + over.get("run_number", 1), "run_number": 1,
             "path": f".github/workflows/{workflow}", "event": "push", "head_branch": "main", "head_sha": SHA,
-            "head_repository": {"full_name": REPO}, "status": "completed", "conclusion": "success", **over}
+            "head_repository": {"full_name": REPO}, "status": "completed", "conclusion": "success",
+            "run_started_at": f"2026-01-0{over.get('run_number', 1)}T00:00:00Z", **over}
 
 
 def job(name: str, **over: Any) -> dict[str, Any]:
@@ -104,6 +105,14 @@ class ReleaseGateTests(unittest.TestCase):
         self.api.runs["security.yml"] = [run("security.yml", conclusion="failure"),
                                          run("security.yml", run_number=2, event="workflow_dispatch")]
         self.assertEqual(self.check(), [])
+
+    def test_a_later_rerun_of_an_older_run_decides(self) -> None:
+        newer = run("security.yml", run_number=2, event="workflow_dispatch")
+        for status, conclusion, expected in (("completed", "failure", "concluded failure"),
+                                             ("in_progress", None, "is still in_progress")):
+            rerun = run("security.yml", run_started_at="2026-01-03T00:00:00Z", status=status, conclusion=conclusion)
+            self.api.runs["security.yml"] = [newer, rerun]
+            self.refused(expected)
 
     def test_every_required_job_must_have_succeeded(self) -> None:
         for workflow, names in NAMES.items():

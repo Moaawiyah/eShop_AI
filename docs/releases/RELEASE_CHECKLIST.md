@@ -57,7 +57,8 @@ the release record; do not tag with an unchecked box unless the exception is wri
 Plain text for the person who publishes. Push a tag only after the `main` runs of CI and Security for the
 commit have finished: the workflow does not wait for them. If it refused because a run was still going, wait and
 use *Re-run failed jobs* on the Images run (within three days, while the scanned image archives are kept).
-Replace `<sha>` with the checked commit. Annotated tags, created on a
+Never tag a commit of `main` that is older than the publish gate (`scripts/release_gate.py`): a tag runs the
+workflow of its own commit, so nothing would check it. Replace `<sha>` with the checked commit. Annotated tags, created on a
 commit that is on `main`; the Images workflow refuses a tag whose commit is not an ancestor of `origin/main`.
 
 ```text
@@ -92,7 +93,7 @@ gh release upload v0.2.0 /tmp/release-sbom/*.json
 - [ ] **Packages exist and are public**: `ghcr.io/moaawiyah/eshop-ai-backend` and `eshop-ai-frontend` with the
   tags `0.1.0-portfolio` (or `0.2.0`) and `sha-<commit>`. GHCR packages are private by default on first
   publish: set each package to **public** and link it to the repository (package settings; owner action).
-- [ ] **Anonymous pull works**: `docker logout ghcr.io; docker pull ghcr.io/moaawiyah/eshop-ai-backend:<version>`.
+- [ ] **Anonymous pull works**: `docker logout ghcr.io; docker pull --platform linux/amd64 ghcr.io/moaawiyah/eshop-ai-backend:<version>`.
 - [ ] **Digests recorded**: `docker buildx imagetools inspect ghcr.io/moaawiyah/eshop-ai-backend:<version>`
   (both architectures present); copy the index digests into the release notes or the release record.
 - [ ] **SBOM assets attached** to the GitHub release (backend and frontend, CycloneDX JSON). The job attaches
@@ -100,7 +101,7 @@ gh release upload v0.2.0 /tmp/release-sbom/*.json
   tag is put on an already published commit (the rebuilt scan is not the published image): attach the SBOMs of
   the release that published the images, after checking each file with
   `REPO=ghcr.io/moaawiyah/eshop-ai-<image> VERSION=<version> ARCH=amd64 scripts/verify_sbom.sh <file>`. If
-  those files are gone, generate one from the published digest: `docker pull <repo>@<digest>`,
+  those files are gone, generate one from the published digest: `docker pull --platform linux/amd64 <repo>@<digest>`,
   `docker save --output image.tar <repo>@<digest>`, `scripts/trivy_scan.sh image image.tar out`, then verify
   `out/sbom.cdx.json`.
 - [ ] **Release notes published**, the "images" section of the notes no longer says "published on tag", and
@@ -124,69 +125,113 @@ Prefer rolling forward.
 | Images **published**, defect found | **Roll forward**: fix on `main`, release the next patch version (for example `v0.2.1`). Mark the bad GitHub release as a pre-release or edit its notes with a warning that names the fixed version. Do not reuse the version number. |
 | A published image must not be used (security issue) | Roll forward as above, and additionally delete the affected package **version** in the GHCR UI (owner action), keep the git tag so history stays honest, and record the reason in the release notes. |
 | Wrong release notes only | Edit the release (`gh release edit`); no tag change. |
-| Local stack rollback for a user | Section 4.1. Do **not** use `scripts/up.sh` or a plain `docker compose up` with the older release. |
+| Local stack upgrade or rollback | Section 4.1. Do **not** use `scripts/up.sh` or a plain `docker compose up` with the older release. |
 
 Never force-push or move a tag that has been published. Moving a tag changes what `git checkout` and the
 Images workflow mean for everyone who already saw it.
 
-### 4.1 Rolling back a local stack
+### 4.1 Upgrading and rolling back a local stack
 
-Before **every** upgrade, take a backup from the running stack (`eshop` is the default `POSTGRES_DB`; keep the
-file outside the repository, it holds the account data):
-
-```bash
-docker compose -p <name> exec -T postgres pg_dump -U postgres -Fc eshop > ../eshop-before-upgrade.dump
-```
-
-**Rollback** runs the older application on the newer database schema. The one-shot `migrate` service of the
-older image does not know the newer revision: it exits with `Can't locate revision identified by '0024'`, and
-because `backend` and `worker` wait for it, a plain `up` leaves the store down. Start only the application
-services, without their dependencies (read these commands before switching: the older checkout has its own,
-older copy of this file):
+The commands work in bash and zsh. Each block is one `&&` chain: after a failure nothing else in it runs, and
+your shell stays open. Run them in the repository folder of the stack, after setting these once (the values
+are examples). `docker compose ls` lists the projects; take the one whose configuration file is in this folder
+(`scripts/up.sh` calls it `eshop`). Keep this page open elsewhere: after a `git switch` to an older release the
+file in the folder is the older copy.
 
 ```bash
-git switch --detach v<previous>
-export IMAGE_TAG=<previous>                      # for example 0.2.0
-for image in backend frontend; do                # published images; or `docker compose -p <name> build`
-  docker pull ghcr.io/moaawiyah/eshop-ai-$image:$IMAGE_TAG
-  docker tag ghcr.io/moaawiyah/eshop-ai-$image:$IMAGE_TAG eshop-ai-$image:$IMAGE_TAG
-done
-docker compose -p <name> up -d --no-deps --no-build --wait backend worker frontend
-python3 scripts/smoke_stack.py --base http://127.0.0.1:<port> --backend http://127.0.0.1:<backend port>
+docker compose ls
 ```
-
-Add `--env-file <file>` (and `export ESHOP_ENV_FILE=<file>`) if the stack does not use `.env`. PostgreSQL, Redis,
-the volumes and signed-in sessions are untouched. While rolled back, start the stack again after a
-`docker compose down` with `up -d --no-build --wait postgres redis mailpit` (leave out `mailpit` if it was off)
-and then the `--no-deps` command above; `down` removes Redis, which keeps sessions in memory only, so users
-sign in again (orders and carts stay). **Roll forward** with `git switch --detach v<new>`, `export IMAGE_TAG=<new>` and
-`docker compose -p <name> up -d --no-build --wait` (the newer images pulled and tagged the same way).
-
-**When a rollback is not safe.** The command above is safe only if every migration between the two releases is
-additive (new tables, new nullable or defaulted columns, new indexes). It is **not safe** after a migration that
-drops or renames something the older code reads or writes, changes a type, adds a constraint or a required
-column the older code does not fill, rewrites data, or lets the newer release store values the older one cannot
-read. `--no-deps` would start the old application anyway, so decide from the migrations first
-(`git diff v<previous> v<new> -- backend/migrations/versions`, and the release notes). Then either **roll
-forward** with a fix (preferred; `alembic downgrade` across releases is not tested), or **restore the backup**
-taken before the upgrade. Restoring **deletes everything written since that backup**, orders and accounts
-included; it also ends all sessions, because their user IDs may be issued again:
 
 ```bash
-git switch --detach v<previous> && export IMAGE_TAG=<previous>     # images pulled and tagged as above
-docker compose -p <name> stop frontend backend worker
-docker compose -p <name> exec -T postgres dropdb -U postgres --force eshop
-docker compose -p <name> exec -T postgres pg_restore -U postgres --create --exit-on-error -d postgres \
-  < ../eshop-before-upgrade.dump
-docker compose -p <name> rm --stop --force --volumes redis          # sessions and rate-limit counters only
-docker compose -p <name> up -d --no-build --wait
+P=eshop OLD=0.2.0 NEW=0.2.1
 ```
 
-Product images ingested into the media volume are not part of the database backup; they are left in place.
+If the stack does not use `.env`, also `export COMPOSE_ENV_FILES=/path/to/file ESHOP_ENV_FILE=/path/to/file`; if
+you use the mail catcher, `export COMPOSE_PROFILES=mail`.
+
+**1. Back up** before every upgrade. First copy the two database scripts out of an up-to-date `main` checkout:
+the older releases do not contain them, and the copies work whatever is checked out.
+
+```bash
+mkdir -p ../eshop-tools &&
+cp scripts/db_backup.sh scripts/db_restore.sh ../eshop-tools/ &&
+bash ../eshop-tools/db_backup.sh "$P"
+```
+
+It prints the path of a new file in `~/eshop-backups`, named after the project, the database and the time.
+Do not continue without that line.
+
+**2. Upgrade** with the published images (to build from source instead, replace the four `docker pull` and
+`docker tag` lines, in this and the next blocks, with `docker compose -p "$P" build &&`):
+
+```bash
+git switch --detach "v$NEW" &&
+export IMAGE_TAG="$NEW" &&
+docker pull --platform linux/amd64 "ghcr.io/moaawiyah/eshop-ai-backend:$NEW" &&
+docker pull --platform linux/amd64 "ghcr.io/moaawiyah/eshop-ai-frontend:$NEW" &&
+docker tag "ghcr.io/moaawiyah/eshop-ai-backend:$NEW" "eshop-ai-backend:$NEW" &&
+docker tag "ghcr.io/moaawiyah/eshop-ai-frontend:$NEW" "eshop-ai-frontend:$NEW" &&
+docker compose -p "$P" up -d --no-build --wait
+```
+
+Only `amd64` images are published; on Apple Silicon they run under emulation and Compose warns about it.
+
+**3. Roll back.** The older application runs on the newer database schema, but its one-shot `migrate` service
+does not know the newer revision: it exits with `Can't locate revision identified by '0024'`, and because
+`backend` and `worker` wait for it, a plain `up` leaves the store down. Start only the application services,
+without their dependencies:
+
+```bash
+git switch --detach "v$OLD" &&
+export IMAGE_TAG="$OLD" &&
+docker pull --platform linux/amd64 "ghcr.io/moaawiyah/eshop-ai-backend:$OLD" &&
+docker pull --platform linux/amd64 "ghcr.io/moaawiyah/eshop-ai-frontend:$OLD" &&
+docker tag "ghcr.io/moaawiyah/eshop-ai-backend:$OLD" "eshop-ai-backend:$OLD" &&
+docker tag "ghcr.io/moaawiyah/eshop-ai-frontend:$OLD" "eshop-ai-frontend:$OLD" &&
+docker compose -p "$P" up -d --no-deps --no-build --wait backend worker frontend
+```
+
+PostgreSQL, Redis, the volumes and signed-in sessions are untouched. Check the result with
+`python3 scripts/smoke_stack.py --base http://127.0.0.1:3000 --backend http://127.0.0.1:8000` (your ports). It
+**writes** to the stack: a synthetic customer with a paid (simulated) order.
+
+While rolled back, start the stack again after a `docker compose down` with
+`docker compose -p "$P" up -d --no-build --wait postgres redis mailpit` (leave out `mailpit` if it was off) and
+then the `--no-deps` command above. `down` removes Redis, which keeps sessions in memory only, so users sign in
+again (orders and carts stay). To **roll forward**, run the block of step 2 again.
+
+**When a rollback is not safe.** Step 3 is safe only if every migration between the two releases is additive
+(new tables, new nullable or defaulted columns, new indexes). It is **not safe** after a migration that drops or
+renames something the older code reads or writes, changes a type, adds a constraint or a required column the
+older code does not fill, rewrites data, or lets the newer release store values the older one cannot read.
+`--no-deps` would start the old application anyway, so decide from the migrations first
+(`git diff "v$OLD" "v$NEW" -- backend/migrations/versions`, and the release notes). Then either **roll forward**
+with a fix (preferred; `alembic downgrade` across releases is not tested), or **restore the backup**.
+
+**4. Restore the backup** taken before the upgrade. Everything written after it will be missing from the store,
+orders and accounts included, and everybody has to sign in again. Set `DUMP` to the file of step 1
+(`ls ~/eshop-backups`), for example `DUMP=~/eshop-backups/eshop-eshop-20261224T120000Z.dump`, then:
+
+```bash
+bash ../eshop-tools/db_restore.sh "$P" "$DUMP" &&
+git switch --detach "v$OLD" &&
+export IMAGE_TAG="$OLD" &&
+docker pull --platform linux/amd64 "ghcr.io/moaawiyah/eshop-ai-backend:$OLD" &&
+docker pull --platform linux/amd64 "ghcr.io/moaawiyah/eshop-ai-frontend:$OLD" &&
+docker tag "ghcr.io/moaawiyah/eshop-ai-backend:$OLD" "eshop-ai-backend:$OLD" &&
+docker tag "ghcr.io/moaawiyah/eshop-ai-frontend:$OLD" "eshop-ai-frontend:$OLD" &&
+docker compose -p "$P" up -d --no-build --wait
+```
+
+The script reads the whole file before it changes anything and asks you to type the project name. It renames
+the current database instead of dropping it, gives the name back if the restore fails, and prints how to drop
+the kept copy. If it stopped the application and then failed, start it again with the command of step 2 or 3
+that matches what was running. Product images ingested into the media volume are not part of the backup; they
+are left in place.
 
 | Upgrade | Migrations | Rollback |
 |---|---|---|
-| 0.2.0 to 0.2.1 | `0024`: one nullable column (`price_history.actor_user_id`) and its foreign key | Safe with the `--no-deps` command (rehearsed with the published images, 2026-12-24) |
+| 0.2.0 to 0.2.1 | `0024`: one nullable column (`price_history.actor_user_id`) and its foreign key | Safe with step 3 (rehearsed with the published images, 2026-12-24) |
 
 ## 5. v0.2.1 (published on 2026-12-19)
 
