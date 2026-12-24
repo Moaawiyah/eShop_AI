@@ -40,6 +40,20 @@ export function describeCommerceError(error: unknown): FormFailure {
   return describeFormError(error, "account");
 }
 
+const CART_NOT_SAVED =
+  "Your cart changed, so that change was not saved. Check your cart and try again.";
+
+/**
+ * Message for a failed cart change. `cart_changed` here means the server saved
+ * nothing (for example, a guest cart taken over by a sign-in in another tab);
+ * the caller then refreshes the cart.
+ */
+export function cartActionError(error: unknown): string {
+  return errorCode(error) === "cart_changed"
+    ? CART_NOT_SAVED
+    : actionError(error);
+}
+
 /** One-line message for non-form actions (cart, wishlist, cancel). */
 export function actionError(error: unknown): string {
   return describeCommerceError(error).summary;

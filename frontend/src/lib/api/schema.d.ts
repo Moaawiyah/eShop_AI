@@ -5603,7 +5603,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not enough stock (`insufficient_stock`, problem details). */
+            /** @description Not enough stock (`insufficient_stock`), or the cart changed and nothing was saved (`cart_changed`); problem details. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5646,6 +5646,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not enough stock (`insufficient_stock`), or the cart changed and nothing was saved (`cart_changed`); problem details. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5677,6 +5684,13 @@ export interface operations {
             };
             /** @description CSRF validation failed (problem details). */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not enough stock (`insufficient_stock`), or the cart changed and nothing was saved (`cart_changed`); problem details. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

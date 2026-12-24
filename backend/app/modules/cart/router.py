@@ -13,7 +13,10 @@ ProductId = Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807)]
 PROBLEMS: dict[int | str, dict[str, Any]] = {
     403: {"description": "CSRF validation failed (problem details)."},
     404: {"description": "Product not found or not active (problem details)."},
-    409: {"description": "Not enough stock (`insufficient_stock`, problem details)."},
+    409: {
+        "description": "Not enough stock (`insufficient_stock`), or the cart changed and nothing "
+        "was saved (`cart_changed`); problem details."
+    },
     422: {"description": "Invalid request or quantity (problem details)."},
 }
 
@@ -51,7 +54,7 @@ async def set_item_quantity(
     operation_id="cart_remove_item",
     summary="Remove a product from the cart (also succeeds when it is not there)",
     response_model=CartResponse,
-    responses={403: PROBLEMS[403]},
+    responses={code: PROBLEMS[code] for code in (403, 409)},
 )
 async def remove_item(
     product_id: ProductId, owner: RequiredOwner, service: CartServiceDep
@@ -64,7 +67,7 @@ async def remove_item(
     operation_id="cart_acknowledge_changes",
     summary="Accept the current prices of all lines",
     response_model=CartResponse,
-    responses={403: PROBLEMS[403]},
+    responses={code: PROBLEMS[code] for code in (403, 409)},
 )
 async def acknowledge_changes(owner: RequiredOwner, service: CartServiceDep) -> CartResponse:
     return await service.acknowledge_changes(owner)

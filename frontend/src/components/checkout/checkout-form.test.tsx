@@ -223,6 +223,61 @@ describe("cart_changed", () => {
   });
 });
 
+describe("cart_empty (bought or emptied in another tab)", () => {
+  const empty = cart({ lines: [], item_count: 0, shipping_options: [] });
+
+  async function placeOnAnEmptiedCart() {
+    orders.place.mockRejectedValue(problem(409, "cart_empty"));
+    const user = userEvent.setup();
+    const view = render(
+      <CheckoutForm initialCart={cart()} addresses={[address()]} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Place order" }));
+    return view;
+  }
+
+  function expectNothingToOrder() {
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "An order may already have been placed",
+    );
+    expect(
+      screen.getByRole("link", { name: "View order history" }),
+    ).toHaveAttribute("href", "/account/orders");
+    expect(screen.queryByRole("button", { name: "Place order" })).toBeNull();
+    expect(screen.queryByText("Vexel Strider 15")).toBeNull();
+  }
+
+  it("reloads the cart, removes the form and links order history", async () => {
+    carts.get.mockResolvedValue(empty);
+    const view = await placeOnAnEmptiedCart();
+    await waitFor(() => expect(router.refresh).toHaveBeenCalled());
+    expect(carts.get).toHaveBeenCalledTimes(1);
+    expectNothingToOrder();
+    // the refreshed server cart keeps the explanation
+    view.rerender(<CheckoutForm initialCart={empty} addresses={[address()]} />);
+    expectNothingToOrder();
+    // a later visit with new items shows the form again
+    view.rerender(
+      <CheckoutForm initialCart={cart()} addresses={[address()]} />,
+    );
+    expect(screen.getByRole("button", { name: "Place order" })).toBeEnabled();
+  });
+
+  it("removes the form even when the cart cannot be reloaded", async () => {
+    carts.get.mockRejectedValue(problem(0, "network_error"));
+    await placeOnAnEmptiedCart();
+    await screen.findByRole("link", { name: "View order history" });
+    expectNothingToOrder();
+  });
+
+  it("says nothing about an order when the cart was empty on arrival", () => {
+    render(<CheckoutForm initialCart={empty} addresses={[address()]} />);
+    expect(screen.getByText("Your cart is empty")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Place order" })).toBeNull();
+  });
+});
+
 describe("payment failures", () => {
   it.each([
     ["declined", "The simulated payment was declined."],
