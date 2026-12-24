@@ -64,8 +64,9 @@ def topics(label: Label) -> list[str]:
     if label.budget:
         words += BUDGET_WORDS
         for cents in (label.budget.min_cents, label.budget.max_cents):
-            if cents is not None:  # "$1,200" or "$1200"
-                words += [f"{cents // 100:,}", str(cents // 100)]
+            if cents is not None:  # "$1,200" or "$1200"; "under $300" is stored as 29999
+                dollars = -(-cents // 100)
+                words += [f"{dollars:,}", str(dollars)]
     for need in label.specs:
         value = f"{need.value:g}" if isinstance(need.value, float) else str(need.value)
         parts = [part for part in need.key.split("_") if part not in ("in", "type")]

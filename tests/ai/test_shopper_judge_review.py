@@ -22,7 +22,7 @@ FINGERPRINT = {"need": "fingerprint reader", "terms": ["fingerprint"]}
 SONY = {"need": "brand Sony", "terms": ["sony"]}
 XPS = {"need": "Dell XPS 15", "terms": ["dell", "xps"]}
 MEMORY = {"key": "ram_gb", "terms": ["memory"]}
-LIMITS = {"min_cents": 120000, "max_cents": 30000, "reported": "any"}
+LIMITS = {"min_cents": 120000, "max_cents": 29999, "reported": "any"}
 PRODUCT_FREE: dict[str, Any] = {"also_accept": ["no_match"], "clarify_ok": True}
 
 
