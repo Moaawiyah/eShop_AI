@@ -1365,7 +1365,7 @@
             "description": "Product not found or not active (problem details)."
           },
           "409": {
-            "description": "Not enough stock (`insufficient_stock`, problem details)."
+            "description": "Not enough stock (`insufficient_stock`), or the cart changed and nothing was saved (`cart_changed`); problem details."
           },
           "422": {
             "description": "Invalid request or quantity (problem details)."
@@ -1405,6 +1405,9 @@
           "403": {
             "description": "CSRF validation failed (problem details)."
           },
+          "409": {
+            "description": "Not enough stock (`insufficient_stock`), or the cart changed and nothing was saved (`cart_changed`); problem details."
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1438,6 +1441,9 @@
           },
           "403": {
             "description": "CSRF validation failed (problem details)."
+          },
+          "409": {
+            "description": "Not enough stock (`insufficient_stock`), or the cart changed and nothing was saved (`cart_changed`); problem details."
           }
         }
       }
