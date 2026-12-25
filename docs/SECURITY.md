@@ -7,7 +7,7 @@
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-004 |
 | Milestone | Written in M0; maintained through M7 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-25 |
 | Related | [PRD](PRD.md) section 13 · [Architecture](ARCHITECTURE.md) section 12 · [ADR-0004](adr/0004-cookie-sessions-and-csrf.md) · [`.claude/rules/security.md`](../.claude/rules/security.md) |
 
 > **Implementation status (2026-12-19, M7):** the application controls of M1
@@ -398,7 +398,9 @@ command writes an audit entry with the actor `system:cli`. Both refuse
   CSRF) and rejected ones (422) leave no write entry. Background jobs are requested, never run.
 
 **Security events in the audit log (FR-PLAT-011, NFR-SEC-019).** These events are
-searchable entries as well as log lines; all other security events stay in the logs only.
+searchable entries as well as log lines. All other security events stay in the logs only (among them
+password changes and resets, CSRF and Origin failures, rate limits, session revocations and AI canary leaks),
+so **FR-PLAT-011 is partly met**.
 
 | Action | Recorded for | Actor; target |
 |---|---|---|
@@ -459,8 +461,14 @@ searchable entries as well as log lines; all other security events stay in the l
 | the process crashes or is killed (everything queued, silently) | none; the queue starts empty |
 | a shutdown cannot write the queue within 3 s (warning with the count) | none |
 | Redis is down (warning `... not written`) | writing resumes when Redis answers; nothing is replayed |
-| the database is down or a write takes over 2 s (warning `... not written`) | writing resumes when the database answers; a failed entry is not retried, queued ones wait |
+| the database is down or a write takes over 2 s (warning `... not written`) | entries that happen after the database answers again are written; nothing is replayed (see below) |
 
+- **During a database outage the queue does not hold entries back.** The writer takes each queued entry in
+  turn, tries once and drops it when the write fails; an entry waits only for its turn. The hourly budget is
+  charged in Redis just before the insert and is not given back, so entries that need no account lookup
+  first (for example `access.denied` or a sign-in failure of an unknown account) use up budget although
+  nothing is stored. After a longer outage with many events, new entries of that action and population can
+  therefore stay suppressed until the one-hour window ends.
 - **What remains:** the security log line of every event, written when it happens and before
   anything is queued, so it is there in every case above (given `LOG_LEVEL` of `WARNING` or
   lower). It carries the correlation ID; sign-in lines carry a keyed account reference, not the
@@ -493,7 +501,7 @@ searchable entries as well as log lines; all other security events stay in the l
   | Field | Why it is there |
   |---|---|
   | `order_number`, `status`, `created_at` | identify and process the order |
-  | `customer.id` | opens the customer page (`customers.read`; 404 for a staff account) |
+  | `customer.id` | opens the customer page (`customers.read`; for a staff account 404, unless the caller also holds `roles.manage`) |
   | `customer.masked_email`, `masked_name` | tell accounts apart without exposing them |
   | `shipping_address` (recipient, street, city, region, postal code, country), `shipping_method` | ship the order |
   | `items`, `subtotal_cents`, `shipping_cents`, `total_cents` | pick, pack and check the order |
@@ -1360,7 +1368,7 @@ history requires a force push, which needs explicit owner approval
 | SSRF tests: private addresses, redirects and DNS rebinding cases | Integration tests | M5 |
 | Prompt-injection and tool-authorization suite | AI evaluation | M6 |
 | Secret, dependency and image scans | CI | M1, M7 |
-| Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications, plus a log leakage scan, recorded here | Whole system | SHOP-082 (Tier 1 release); repeated before any public deployment (NFR-SEC-020) |
+| Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications, plus a log leakage scan | Whole system | SHOP-082: recorded in section 20.1 (2026-12-25); repeated before any public deployment (NFR-SEC-020) |
 
 **Shared-environment start-up requirements** (`APP_ENV` staging or production; the application
 refuses to start otherwise, naming the variable and never its value): `APP_DEBUG=false`,
@@ -1368,13 +1376,30 @@ refuses to start otherwise, naming the variable and never its value): `APP_DEBUG
 `ADMIN_MFA_REQUIRED=true` with a valid `MFA_ENCRYPTION_KEY`, and `LOG_PSEUDONYM_KEY`. Local,
 development and test keep staff MFA optional.
 
-**SHOP-082 review findings resolved:**
+### 20.1 OWASP review (SHOP-082, NFR-SEC-020)
+
+The full review, with controls, tests, open and accepted items per category, is in
+[OWASP review 2026-12](evaluations/owasp-review-2026-12.md). It covers commit `ec05d2a` (2026-12-25) against the
+OWASP Top 10:2025 and the OWASP Top 10 for LLM Applications 2025.
+
+| List | Met | Partly met | Not applicable |
+|---|---|---|---|
+| Web (A01 to A10) | A05 | A01, A02, A03, A04, A06, A07, A08, A09, A10 | none |
+| LLM (LLM01 to LLM10) | LLM05 | LLM01, LLM02, LLM03, LLM04, LLM06, LLM07, LLM09, LLM10 | LLM08 |
+
+"Partly met" means that at least one item is open, whatever its severity. It is an AI-assisted internal review of
+a local system with a mock LLM provider, not a penetration test by an outside party. It must be repeated before
+any public deployment (M10, SHOP-101). `scripts/validate_docs.py` checks that the review has every category with
+a result, open items and accepted items.
+
+**Findings of the first review, all fixed:**
 
 | Finding | Resolution |
 |---|---|
-| M-2 (Medium): staff MFA optional, not forced in shared environments | Start-up validation requires `ADMIN_MFA_REQUIRED=true` and a valid `MFA_ENCRYPTION_KEY` in staging and production (`backend/app/core/settings.py`) |
-| L-3 (Low): `account_ref` was an unsalted truncated SHA-256 of the email | HMAC-SHA256 under `LOG_PSEUDONYM_KEY`, same 12-character length (`backend/app/core/security_events.py`); the key is held to the same 256-bit strength standard as `AI_KEY_SALT` (`backend/app/core/secret_strength.py`) |
-| L-2 (Low): `claude.yml` and `claude-code-review.yml` used floating action tags | Pinned to full commit SHAs with version comments; the workflow test now covers every workflow |
+| M-1 (Medium, A02): the page CSP allowed inline scripts | Per-request nonce CSP (section 8.1, PR #133) |
+| M-2 (Medium, A02 and A07): staff MFA optional, not forced in shared environments | Start-up validation requires `ADMIN_MFA_REQUIRED=true` and a valid `MFA_ENCRYPTION_KEY` in staging and production (`backend/app/core/settings.py`) |
+| L-3 (Low, A04 and A09): `account_ref` was an unsalted truncated SHA-256 of the email | HMAC-SHA256 under `LOG_PSEUDONYM_KEY`, same 12-character length (`backend/app/core/security_events.py`); the key is held to the same 256-bit strength standard as `AI_KEY_SALT` (`backend/app/core/secret_strength.py`) |
+| L-2 (Low, A03): `claude.yml` and `claude-code-review.yml` used floating action tags | Pinned to full commit SHAs with version comments; the workflow test now covers every workflow |
 
 Security tests follow `.claude/rules/testing.md`; they are never weakened
 or skipped to make a build pass.

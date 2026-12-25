@@ -872,7 +872,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | SHOP-079 | Security scanning maturity: Trivy image and IaC scans, blocking thresholds, Gitleaks history scan, SBOM | MVP | Highest | 2 | SHOP-122 | Done (PRs #124, #128) |
 | SHOP-080 | CI/CD maturity: required checks, branch protection, 80% coverage gate on critical modules, image build and publish from `main`, versioning | MVP | High | 2 | SHOP-078, SHOP-079 | Done (PR #138) |
 | SHOP-081 | Performance baseline on PE-1, Lighthouse CI and accessibility automation | MVP | High | 3 | SHOP-076 | Done (PRs #136, #140) |
-| SHOP-082 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications; log leakage scan | MVP | Highest | 2 | SHOP-079 | Done (PRs #126, #129, #130, #133, #134, #147) |
+| SHOP-082 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications; log leakage scan | MVP | Highest | 2 | SHOP-079 | Done (PRs #126, #129, #130, #133, #134, #147); the per-category review was documented on 2026-12-25 ([OWASP review](evaluations/owasp-review-2026-12.md)) and must be repeated before a public deployment (M10, SHOP-101) |
 | SHOP-083 | MVP release: version tag, release notes, documentation update | MVP | Highest | 1 | SHOP-080, SHOP-081, SHOP-082 | Done (2026-12-18): `v0.2.0` published (PRs #152, #153, #154, #155; amd64 images on GHCR); `v0.2.1` published 2026-12-19 (PRs #157, #158, #159, #160) |
 | SHOP-123 | Tier 1 essential portfolio release `v0.1.0-portfolio`: release checklist, notes, demo script, README showcase (added in SHOP-003) | MVP | Highest | 0.5 | SHOP-045, SHOP-069, SHOP-076, SHOP-082 | Done (2026-12-18): `v0.1.0-portfolio` published (PRs #152, #153, #154, #155; amd64 images on GHCR) |
 
@@ -1249,7 +1249,8 @@ and no stage that costs money starts without explicit approval.
 | FR-ADM-003 to 005, 014 | Catalog admin | M4 | SHOP-042 | — |
 | FR-ADM-006, 007 | Inventory | M4 | SHOP-043 | — |
 | FR-ADM-008, 009 | Orders and customers admin | M4 | SHOP-044 | — |
-| FR-ADM-010, 011, FR-PLAT-011 | Audit | M4 | SHOP-041 | AC-020 |
+| FR-ADM-010, 011 | Audit | M4 | SHOP-041 | AC-020 |
+| FR-PLAT-011 | Audit service (**partly met**: some security events are only in the logs, SECURITY section 7.3) | M4 | SHOP-041 | AC-020 |
 | FR-ADM-012 | Dashboard | M4 | SHOP-045 | — |
 | FR-ADM-013 | Dashboard trends | M4 (ADV) | SHOP-050 | — |
 | FR-PLAT-001 to 003, 016 | Internal SDK | M5 | SHOP-053 | AC-049 |
@@ -1302,7 +1303,7 @@ and no stage that costs money starts without explicit approval.
 | NFR-SEC-017 | SSRF | M5 (ADV) | SHOP-062 | — |
 | NFR-SEC-018 | Container hardening | M7, M8 | SHOP-075, 086 | — |
 | NFR-SEC-019 | Security events | M3, M4 | SHOP-031, 041 | — |
-| NFR-SEC-020 | OWASP review | M7, M10 | SHOP-082, 101 | — |
+| NFR-SEC-020 | OWASP review (local review documented 2026-12-25; to be repeated before a public deployment) | M7, M10 | SHOP-082, 101 | — |
 | NFR-PERF-001 to 006 | Performance | M7 (baseline), M11 | SHOP-081, 112 | AC-030, AC-031 |
 | NFR-PERF-007 | AI performance (mock) | M6 | SHOP-069 | — |
 | NFR-PERF-008 | AI performance (real provider) | M11 (ADV) | SHOP-112 | — |
