@@ -7,7 +7,7 @@ from typing import Any
 import httpx2 as httpx
 from sqlalchemy import Engine, text
 
-from app.api.security_audit_rules import ACTIONS as SECURITY_ACTIONS
+from app.platform.audit import SECURITY_ACTIONS
 from tests.integration.admin_support import ADMIN
 from tests.integration.auth_support import CsrfClient
 

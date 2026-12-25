@@ -22,7 +22,7 @@ async function AuditContent({ searchParams }: { searchParams: SearchParams }) {
   return (
     <AdminPage permission={["audit.read", "audit.read_own"]}>
       <PageHeader title="Audit">
-        Back-office changes, newest first. Times are UTC.
+        Changes and security events, newest first. Times are UTC.
       </PageHeader>
       <AuditView
         ownOnly={ownOnly}

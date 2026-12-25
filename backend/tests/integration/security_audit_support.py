@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from fastapi import FastAPI
 from sqlalchemy import Engine, text
 
-from app.api.security_audit_rules import ACTIONS
 from app.core.settings import Settings
 from app.database.redis import RedisStore
+from app.platform.audit import SECURITY_ACTIONS
 
 
 def security_rows(engine: Engine, action: str | None = None) -> list[dict[str, Any]]:
@@ -21,9 +22,14 @@ def security_rows(engine: Engine, action: str | None = None) -> list[dict[str, A
     return [dict(row) for row in rows]
 
 
+async def flush_audit(app: FastAPI) -> None:
+    """Write what the requests queued, as the writer task would."""
+    await app.state.security_audit.flush()
+
+
 def write_rows(engine: Engine) -> list[dict[str, Any]]:
     """Entries of back-office writes: what a refused write must not leave behind."""
-    return [row for row in security_rows(engine) if row["action"] not in ACTIONS]
+    return [row for row in security_rows(engine) if row["action"] not in SECURITY_ACTIONS]
 
 
 async def clear_audit_budgets(settings: Settings, pattern: str = "eshop:rl:*") -> None:

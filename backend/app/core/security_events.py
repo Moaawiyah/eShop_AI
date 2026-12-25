@@ -5,8 +5,9 @@ pass only non-sensitive references: never passwords, tokens, session IDs or
 raw email addresses. Use `account_ref` for an account identifier.
 
 Inside `collect_security_events` (every HTTP request) the events are also kept in memory, so
-that selected ones can be written to the audit log after the response (FR-PLAT-011,
-`app.api.security_audit`). `account_email` is only for that lookup: never logged or stored.
+that selected ones can be queued for the audit log (FR-PLAT-011, `app.api.security_audit`).
+`account_id` and `account_email` say whose account it was; they are never logged, and the email
+(used only when the request never looked the account up) is never stored.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ class CollectedEvent:
     name: str
     fields: Mapping[str, Field]
     account_email: str | None = field(default=None, repr=False)
+    account_id: int | None = None
 
 
 _collected: ContextVar[list[CollectedEvent] | None] = ContextVar("security_events", default=None)
@@ -71,10 +73,11 @@ def security_event(
     *,
     level: int = logging.WARNING,
     account_email: str | None = None,
+    account_id: int | None = None,
     **fields: Field,
 ) -> None:
     """Log one security event (`event` is a stable snake_case name)."""
     security_logger.log(level, event, extra={"security_event": event, **fields})
     collected = _collected.get()
     if collected is not None and len(collected) < MAX_COLLECTED:
-        collected.append(CollectedEvent(event, fields, account_email))
+        collected.append(CollectedEvent(event, fields, account_email, account_id))

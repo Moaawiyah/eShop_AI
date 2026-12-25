@@ -20,6 +20,7 @@ from app.modules.orders.admin_repository import AdminOrdersRepository, OrderFilt
 from app.modules.orders.admin_schemas import (
     AdminOrderCustomer,
     AdminOrderDetail,
+    AdminOrderListCustomer,
     AdminOrderListResponse,
     AdminOrderSummary,
     PaymentAttemptResponse,
@@ -32,7 +33,13 @@ from app.modules.orders.schemas import OrderPagination
 from app.modules.orders.tracking import RecordedEvent, build_timeline
 from app.modules.orders.transitions import OrderTransitions
 from app.modules.payments import PaymentsService
-from app.modules.users import UserAccount, UsersService, normalize_email
+from app.modules.users import (
+    UserAccount,
+    UsersService,
+    mask_email,
+    mask_name,
+    normalize_email,
+)
 
 ADMIN_TARGETS = frozenset(
     {OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.CANCELLED}
@@ -51,6 +58,16 @@ class OrderChange:
     order_number: str
     before: OrderStatus
     after: OrderStatus
+
+
+def _list_customer(user: UserAccount | None) -> AdminOrderListCustomer | None:
+    if user is None:
+        return None
+    return AdminOrderListCustomer(
+        id=user.id,
+        masked_email=mask_email(user.email),
+        masked_name=mask_name(user.display_name),
+    )
 
 
 def _customer(user: UserAccount | None) -> AdminOrderCustomer | None:
@@ -89,7 +106,7 @@ class OrdersAdminService:
                 total_cents=o.total_cents,
                 item_count=sum(i.quantity for i in items[o.id]),
                 tracking_number=o.tracking_number,
-                customer=_customer(users.get(o.user_id)),
+                customer=_list_customer(users.get(o.user_id)),
             )
             for o in orders
         ]

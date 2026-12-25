@@ -2200,7 +2200,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Search orders, newest first (permission `orders.read`)",
+        "summary": "Search orders, newest first; customer email and name masked (permission `orders.read`)",
         "operationId": "admin_orders_list",
         "parameters": [
           {
@@ -6712,6 +6712,32 @@
         ],
         "title": "AdminOrderDetail"
       },
+      "AdminOrderListCustomer": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "masked_email": {
+            "type": "string",
+            "title": "Masked Email",
+            "description": "e.g. `j***@example.test`."
+          },
+          "masked_name": {
+            "type": "string",
+            "title": "Masked Name",
+            "description": "e.g. `A*** L***`."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "masked_email",
+          "masked_name"
+        ],
+        "title": "AdminOrderListCustomer"
+      },
       "AdminOrderListResponse": {
         "properties": {
           "items": {
@@ -6780,13 +6806,13 @@
           "customer": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/AdminOrderCustomer"
+                "$ref": "#/components/schemas/AdminOrderListCustomer"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "None only if the account is gone."
+            "description": "Masked. None only if the account is gone."
           }
         },
         "additionalProperties": false,

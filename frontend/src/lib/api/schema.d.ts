@@ -696,7 +696,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search orders, newest first (permission `orders.read`) */
+        /** Search orders, newest first; customer email and name masked (permission `orders.read`) */
         get: operations["admin_orders_list"];
         put?: never;
         post?: never;
@@ -1810,6 +1810,21 @@ export interface components {
              */
             allowed_transitions: ("pending_payment" | "paid" | "payment_failed" | "processing" | "shipped" | "delivered" | "cancelled" | "refunded")[];
         };
+        /** AdminOrderListCustomer */
+        AdminOrderListCustomer: {
+            /** Id */
+            id: number;
+            /**
+             * Masked Email
+             * @description e.g. `j***@example.test`.
+             */
+            masked_email: string;
+            /**
+             * Masked Name
+             * @description e.g. `A*** L***`.
+             */
+            masked_name: string;
+        };
         /** AdminOrderListResponse */
         AdminOrderListResponse: {
             /** Items */
@@ -1836,8 +1851,8 @@ export interface components {
             item_count: number;
             /** Tracking Number */
             tracking_number: string | null;
-            /** @description None only if the account is gone. */
-            customer: components["schemas"]["AdminOrderCustomer"] | null;
+            /** @description Masked. None only if the account is gone. */
+            customer: components["schemas"]["AdminOrderListCustomer"] | null;
         };
         /** AdminPage */
         AdminPage: {

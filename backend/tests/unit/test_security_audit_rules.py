@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from app.api.security_audit import TOTAL_LIMIT, full_template
-from app.api.security_audit_rules import ACTIONS
+from app.api.security_audit_write import TOTAL_LIMIT, full_template
 from app.core.security_events import collect_security_events, security_event
+from app.platform.audit.security_rules import ACTIONS, RULES
 
 
 def test_full_template_keeps_the_prefix_and_drops_parameter_values() -> None:
@@ -25,5 +25,8 @@ def test_the_account_email_is_collected_but_never_logged_or_printed() -> None:
 
 
 def test_the_stated_worst_case_holds() -> None:
-    """SECURITY 7.3 states at most 800 security rows in a one-hour window."""
-    assert TOTAL_LIMIT * len(ACTIONS) == 800
+    """SECURITY 7.3 states at most 1,300 security rows in a one-hour window: one budget per
+    action, and a second one where both staff and others can cause it."""
+    two_populations = {rule.action for rule in RULES.values() if rule.split_by_role}
+    two_populations.add("access.denied")
+    assert TOTAL_LIMIT * (len(ACTIONS) + len(two_populations)) == 1300

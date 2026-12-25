@@ -1,5 +1,6 @@
-"""Back-office order API models (FR-ADM-008). Customer email and name are shown in full to
-`orders.read`; no card, CVV or bank field exists (FR-PAY-003). Requests forbid unknown fields."""
+"""Back-office order API models (FR-ADM-008). The LIST carries the customer's email and name
+masked (FR-ADM-009); the detail shows them in full to `orders.read`. No card, CVV or bank field
+exists (FR-PAY-003). Requests forbid unknown fields."""
 
 from __future__ import annotations
 
@@ -44,6 +45,12 @@ class AdminOrderCustomer(Model):
     display_name: str
 
 
+class AdminOrderListCustomer(Model):
+    id: int
+    masked_email: str = Field(description="e.g. `j***@example.test`.")
+    masked_name: str = Field(description="e.g. `A*** L***`.")
+
+
 class AdminOrderSummary(Model):
     order_number: str
     status: OrderStatusValue
@@ -51,7 +58,9 @@ class AdminOrderSummary(Model):
     total_cents: int
     item_count: int
     tracking_number: str | None
-    customer: AdminOrderCustomer | None = Field(description="None only if the account is gone.")
+    customer: AdminOrderListCustomer | None = Field(
+        description="Masked. None only if the account is gone."
+    )
 
 
 class AdminOrderListResponse(Model):

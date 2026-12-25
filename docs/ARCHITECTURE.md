@@ -718,7 +718,8 @@ module from depending on `imports` or `notifications`; only the composition root
   simulator is the only exception because it performs no I/O.
 - Audit events are written in the same transaction as the change they
   describe. Security events have no change to join: selected ones are written
-  in their own transaction after the response (SECURITY 7.3). Side effects outside the database (notifications, external
+  by one writer task from a bounded in-process queue, each in its own
+  transaction (SECURITY 7.3). Side effects outside the database (notifications, external
   calls) are scheduled as jobs after commit.
 
 ### 3.8 Error Handling

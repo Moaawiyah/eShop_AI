@@ -1,7 +1,9 @@
 """Which security events become audit entries, and what each entry says (FR-PLAT-011).
 
 An entry names accounts by user ID only and holds no email, address, password, code or token.
-Events that are not listed stay in the logs only.
+An account that does not exist is the target `unknown`, never anything derived from what
+was typed. Events that are not listed stay in the logs only. These actions are hidden from
+`audit.read_own`, which would otherwise show which hidden IDs belong to staff.
 """
 
 from __future__ import annotations
@@ -15,19 +17,20 @@ from app.core.security_events import CollectedEvent, Field
 @dataclass(frozen=True, slots=True)
 class AuditRule:
     action: str
-    staff_only: bool = False  # recorded only when the account holds a back-office role
+    split_by_role: bool = False  # the writer looks up whether the account is a staff account
+    staff_caller: bool = False  # only a back-office caller can raise it
     actor: str | None = None  # the event field with the signed-in caller's user ID
     target_type: str = "user"
     target: str = "user_id"  # the event field with the target
     details: tuple[str, ...] = field(default=())  # event fields copied into `changes`
 
 
-_SIGN_IN_FAILED = AuditRule("auth.sign_in_failed", staff_only=True)
-_SIGN_IN_LOCKED = AuditRule("auth.sign_in_locked", staff_only=True, details=("step",))
-_MFA_AT_SIGN_IN = AuditRule("auth.mfa_failed", staff_only=True)  # not signed in yet: no actor
-_MFA_SIGNED_IN = AuditRule("auth.mfa_failed", staff_only=True, actor="user_id")
+_SIGN_IN_FAILED = AuditRule("auth.sign_in_failed", split_by_role=True)
+_SIGN_IN_LOCKED = AuditRule("auth.sign_in_locked", split_by_role=True, details=("step",))
+_MFA_AT_SIGN_IN = AuditRule("auth.mfa_failed", split_by_role=True)  # not signed in: no actor
+_MFA_SIGNED_IN = AuditRule("auth.mfa_failed", split_by_role=True, actor="user_id")
 _REAUTH = AuditRule(
-    "auth.reauthentication_failed", staff_only=True, actor="user_id", details=("method",)
+    "auth.reauthentication_failed", split_by_role=True, actor="user_id", details=("method",)
 )
 _DENIED = AuditRule(
     "access.denied",
@@ -47,9 +50,11 @@ RULES: Mapping[str, AuditRule] = {
     "reauthentication_failed": _REAUTH,
     "authorization_denied": _DENIED,
     "mfa_enrollment_required": _DENIED,
-    "role_change_refused": AuditRule("role.change_refused", actor="actor_id", details=("reason",)),
+    "role_change_refused": AuditRule(
+        "role.change_refused", staff_caller=True, actor="actor_id", details=("reason",)
+    ),
     "customer_change_refused": AuditRule(
-        "customer.access_refused", actor="actor_id", details=("reason",)
+        "customer.access_refused", staff_caller=True, actor="actor_id", details=("reason",)
     ),
     "ai_tool_denied": AuditRule(
         "ai.tool_denied",
@@ -58,6 +63,7 @@ RULES: Mapping[str, AuditRule] = {
         details=("assistant", "reason", "caller_kind"),
     ),
 }
+UNKNOWN_TARGET = "unknown"
 ACTIONS = tuple(sorted({rule.action for rule in RULES.values()}))
 
 

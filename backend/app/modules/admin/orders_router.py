@@ -47,7 +47,8 @@ def get_administration(session: SessionDep) -> OrderAdministration:
 @router.get(
     "",
     operation_id="admin_orders_list",
-    summary="Search orders, newest first (permission `orders.read`)",
+    summary="Search orders, newest first; customer email and name masked "
+    "(permission `orders.read`)",
     response_model=AdminOrderListResponse,
     responses={code: PROBLEMS[code] for code in (401, 403, 422)},
 )

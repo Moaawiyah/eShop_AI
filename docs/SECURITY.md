@@ -231,7 +231,7 @@ fine-grained roles Catalog Manager, Order Manager and DevOps Operator (SHOP-049)
 |---|---|---|
 | `roles.manage` | Administrator | `GET /admin/users`, `GET /admin/users/by-email`, `PUT` and `DELETE /admin/users/{id}/roles/{role}` |
 | `audit.read` | Administrator | `GET /admin/audit` (all entries) |
-| `audit.read_own` | Catalog Manager, Order Manager | `GET /admin/audit`, forced to `actor_id` = the caller; any `actor_id` they send is ignored |
+| `audit.read_own` | Catalog Manager, Order Manager | `GET /admin/audit`, forced to `actor_id` = the caller; any `actor_id` they send is ignored; security actions are left out (section 7.3) |
 | `catalog.read` | Administrator, Catalog Manager, Order Manager | `GET /admin/products`, `GET /admin/products/{id}` (exact stock), `GET /admin/categories`, `GET /admin/brands` (SHOP-042) |
 | `catalog.write` | Administrator, Catalog Manager | `POST /admin/products`, `PATCH /admin/products/{id}`, `POST /admin/products/{id}/status`, `POST /admin/categories`, `PATCH /admin/categories/{id}`, `POST /admin/categories/{id}/move`, `/archive`, `/restore`, `PUT /admin/categories/{id}/attributes` (SHOP-042); one audit entry each (`product.*`, `category.*`) |
 | `inventory.read` | Administrator, Catalog Manager, Order Manager | `GET /admin/inventory`, `GET /admin/inventory/movements`, `GET /admin/inventory/{id}/movements` (exact quantities: back office only) |
@@ -402,29 +402,56 @@ searchable entries as well as log lines; all other security events stay in the l
 
 | Action | Recorded for | Actor; target |
 |---|---|---|
-| `auth.sign_in_failed`, `auth.sign_in_locked` | back-office accounts only (wrong password, disabled account; 429 at sign-in or second factor) | `system:security`; user ID |
-| `auth.mfa_failed` | wrong second-factor code at sign-in, enrollment, disable or recovery codes | the signed-in user, or `system:security` during sign-in; user ID |
-| `auth.reauthentication_failed` | back-office accounts | that user; user ID |
+| `auth.sign_in_failed`, `auth.sign_in_locked` | every account: staff, customer and unknown (wrong password, disabled account; 429 at sign-in or second factor) | `system:security`; user ID, or `unknown` |
+| `auth.mfa_failed` | wrong second-factor code at sign-in, enrollment, disable or recovery codes (only staff can have MFA) | the signed-in user, or `system:security` during sign-in; user ID |
+| `auth.reauthentication_failed` | any signed-in account, customers included | that user; user ID |
 | `access.denied` | any signed-in account refused a back-office or staff route, and staff without MFA where it is required | that user; route template |
 | `role.change_refused`, `customer.access_refused` | refused role changes; refused reads and writes of an account | the caller; user ID |
 | `ai.tool_denied` | a denied tool call in an HTTP request | `system:security`; tool name |
 
 - An entry holds user IDs, a route template or tool name, short fixed reasons and the
-  correlation ID: no email, address, password, code, token or session ID.
-- **Written after the response** (`app/api/security_audit.py`), in its own transaction, once
-  the request's database connection is back in the pool. A refused request's rollback cannot
-  remove it, no request holds two connections, and the answer and its timing do not depend on
-  it: unknown, customer and staff accounts look alike (FR-AUTH-007). A write that fails or
-  takes over 2 s is dropped with a warning; it changes no decision.
-- **Flood bound:** per action, 20 entries per client network and 100 in all per one-hour
-  window, so at most 800 rows per window (up to 1,600 across a window boundary). Beyond that
-  an event is only logged. Account lookups for refused sign-ins are limited to 30 per network
+  correlation ID: no email, address, password, code, token or session ID. An account that does
+  not exist is `unknown`, never the typed address or anything derived from it.
+- **Queued, then written by one task** (`app/api/security_audit.py`). After the response, the
+  request appends a small record to an in-memory queue, the same way for a staff, customer or
+  unknown account: no lookup, Redis call or write. One writer task per process writes what is
+  queued every 0.5 to 1.5 s (random), one entry at a time, in its own transaction, so it holds at
+  most one pooled connection and a refused request's rollback cannot remove an entry. Entries
+  appear, and carry a time, up to about that interval after the event. A write that fails or takes
+  over 2 s is dropped with a warning; it changes no decision.
+- **Timing (FR-AUTH-007):** the work that differs between kinds of account is not tied to the
+  request that caused it. It still runs in the same process, so very many samples could in
+  principle show load from it; nothing here claims constant time.
+- **Memory:** a record holds user IDs, the client network and, only for a sign-in refused by a
+  rate limit, the submitted email (the request never looked the account up). The email is never
+  logged or stored and leaves memory when the record is written or dropped.
+- **Hidden from `audit.read_own`:** these actions are returned to `audit.read` only. Otherwise
+  a refused read of a staff ID would appear in the caller's own entries and an unknown ID would
+  not, which reveals which hidden IDs are staff.
+- **Flood bound:** per action and population (back-office, or customer and anonymous), 20 entries
+  per client network and 100 in all per one-hour window. The two populations never share a
+  budget, so customer and anonymous noise cannot use up the entries of staff events. The four
+  `auth.*` actions and `access.denied` have both populations and the other three actions one: at
+  most 1,300 rows per window (up to 2,600 across a window boundary). Beyond that an event is only
+  logged. Account lookups for refused sign-ins and second factors are limited to 30 per network
   and minute. The counters are in Redis; without Redis nothing is written.
-- **Limits:** the logs, not the audit table, are the complete record. A client that holds
-  several networks can use up the total budget of one action and so keep later events of that
-  action out of the table for up to an hour. Redis restarts or evictions reset the counters. A
-  process that stops between the response and the write loses the entry. Customer sign-in
-  failures and denials outside an HTTP request (MCP server, CLI) are logged only.
+- **Queue bound:** four lanes (known back-office session; refused sign-in; sign-in failure
+  matching no account; the rest), each 1,000 records with at most 100 of one client network, so
+  at most 4,000 records per process.
+- **Limits:** the logs, not the audit table, are the complete record.
+  - Entries are lost when the process crashes or is killed (everything still queued), when a
+    shutdown cannot write the queue within 3 s, and when a lane or a network's share of it is
+    full. The request does not know whether an email belongs to staff, so a staff account's
+    failed or locked sign-in shares a lane with other accounts' and can be dropped if a flood from
+    ten or more networks fills that lane within one writer interval. The
+    security log line is written when the event happens, before anything is queued, so it is there
+    even then.
+  - A client that holds several networks can use up the budget of one action and population (for
+    the staff one, only by failing or locking staff accounts) and so keep later entries of it out
+    of the table for up to an hour. Redis restarts or evictions reset the counters.
+  - **AI tool denials in the MCP server and the CLI stay in the logs only:** those processes have
+    a read-only database role or none, so they cannot write the audit table. The shopping
+    assistant calls only its five public tools, so a shopper cannot cause `ai.tool_denied`.
 
 ### 7.4 Customer Management and Masking (SHOP-044)
 
@@ -441,6 +468,16 @@ searchable entries as well as log lines; all other security events stay in the l
   code and country; street lines and recipient names are never returned. Responses are
   `Cache-Control: no-store`. Emails are not written to logs or audit entries (the audit target is
   the user ID).
+- **Order list and detail (`orders.read`):** `GET /admin/orders` masks the customer email and name
+  of every order the same way (`masked_email`, `masked_name`; no `email` or `display_name` field).
+  The search takes an order number or a whole email, never part of one, so an address cannot be
+  guessed letter by letter; nothing in the response repeats the query and the access log records
+  route templates, not query strings. The order detail (and the response to a status change) shows
+  the account's full email and name and the shipping address to every role with `orders.read`,
+  whether the account is a customer or staff, so such a role can read a staff account's name and
+  email there although `/admin/users` and the customer pages are closed to it. No other
+  back-office response lists orders: the dashboard and analytics are aggregates, the customer
+  detail gives only a count and a total, and there is no returns list or order export.
 - **Disable / enable (`customers.write`):** disabling sets `is_active = false` and increments
   `credential_version` in one transaction. That commit is authoritative: every request of a signed-in
   user, customer or staff, re-reads both (one indexed read), so the account is refused at its next

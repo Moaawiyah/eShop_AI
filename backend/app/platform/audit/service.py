@@ -2,7 +2,8 @@
 
 `record` writes in the CALLER's transaction and never commits, so a business change and its
 audit entry commit or roll back together. The correlation ID comes from the request context.
-Failed or refused writes record nothing (they are security events in the log instead).
+Failed or refused writes record no write entry; selected security events are entries of their
+own (`security_rules`).
 """
 
 from __future__ import annotations
@@ -58,6 +59,7 @@ class AuditFilters:
     target_id: str | None = None
     occurred_from: datetime | None = None  # inclusive
     occurred_to: datetime | None = None  # exclusive
+    exclude_actions: tuple[str, ...] = ()
 
     def conditions(self) -> list[ColumnElement[bool]]:
         row = AuditEventRow
@@ -74,6 +76,8 @@ class AuditFilters:
             found.append(row.occurred_at >= self.occurred_from)
         if self.occurred_to is not None:
             found.append(row.occurred_at < self.occurred_to)
+        if self.exclude_actions:
+            found.append(row.action.not_in(self.exclude_actions))
         return found
 
 

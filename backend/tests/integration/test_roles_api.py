@@ -13,7 +13,7 @@ from app.core.settings import Settings
 from app.modules.users.roles import UserRoles
 from tests.integration.admin_support import ADMIN, count, grant_sql, signed_in, user_id_of
 from tests.integration.auth_support import GOOD_PASSWORD, register, running_app, sign_in
-from tests.integration.security_audit_support import security_rows
+from tests.integration.security_audit_support import flush_audit, security_rows
 
 pytestmark = pytest.mark.anyio
 CUSTOMER = "ada@example.com"
@@ -142,12 +142,13 @@ async def test_disabling_the_account_applies_immediately(
 async def test_the_last_active_administrator_cannot_be_revoked(
     database_settings: Settings, clean_tables: Engine
 ) -> None:
-    async with signed_in(database_settings, clean_tables) as (_, admin, admin_id):
+    async with signed_in(database_settings, clean_tables) as (app, admin, admin_id):
         refused = await admin.delete(role_url(admin_id))
         assert refused.status_code == 409
         assert refused.json()["code"] == "last_administrator"
         assert count(clean_tables, "SELECT count(*) FROM user_roles") == 1
         # no write entry: only the refusal itself (FR-PLAT-011)
+        await flush_audit(app)
         assert [r["action"] for r in security_rows(clean_tables)] == ["role.change_refused"]
         assert (await admin.get(f"{ADMIN}/audit")).status_code == 200  # session untouched
 

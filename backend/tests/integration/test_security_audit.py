@@ -8,7 +8,11 @@ from sqlalchemy import Engine
 from app.core.settings import Settings
 from tests.integration.admin_support import ADMIN, grant_sql, signed_in, user_id_of
 from tests.integration.auth_support import GOOD_PASSWORD, register, running_app, sign_in
-from tests.integration.security_audit_support import clear_audit_budgets, security_rows
+from tests.integration.security_audit_support import (
+    clear_audit_budgets,
+    flush_audit,
+    security_rows,
+)
 
 pytestmark = pytest.mark.anyio
 STAFF = "root@example.com"
@@ -30,12 +34,13 @@ def assert_private(rows: list[dict[str, object]]) -> None:
 async def test_a_failed_staff_sign_in_and_a_refused_role_change_are_searchable(
     database_settings: Settings, clean_tables: Engine
 ) -> None:
-    async with signed_in(database_settings, clean_tables) as (_, admin, admin_id):
+    async with signed_in(database_settings, clean_tables) as (app, admin, admin_id):
         async with running_app(database_settings) as (_, attacker):
             assert (await sign_in(attacker, STAFF, WRONG)).status_code == 401
         refused = await admin.delete(f"{ADMIN}/users/{admin_id}/roles/administrator")
         assert (refused.status_code, refused.json()["code"]) == (409, "last_administrator")
 
+        await flush_audit(app)
         found = await admin.get(f"{ADMIN}/audit", params={"target_id": str(admin_id)})
         actions = [item["action"] for item in found.json()["items"]]
         assert sorted(actions) == ["auth.sign_in_failed", "role.change_refused"]
@@ -49,7 +54,7 @@ async def test_a_failed_staff_sign_in_and_a_refused_role_change_are_searchable(
     assert all(row["correlation_id"] for row in rows)
 
 
-async def test_unknown_and_customer_accounts_answer_alike_and_leave_no_entry(
+async def test_every_kind_of_account_answers_alike_and_fails_into_its_own_entry(
     database_settings: Settings, clean_tables: Engine
 ) -> None:
     async with running_app(database_settings) as (_, client):
@@ -63,7 +68,12 @@ async def test_unknown_and_customer_accounts_answer_alike_and_leave_no_entry(
             answers.append((response.status_code, body["code"], body["detail"]))
     assert len(set(answers)) == 1
     rows = security_rows(clean_tables)
-    assert [row["target_id"] for row in rows] == [str(user_id_of(clean_tables, STAFF))]
+    staff, ada = (str(user_id_of(clean_tables, email)) for email in (STAFF, ADA))
+    assert [(row["action"], row["target_id"], row["changes"]) for row in rows] == [
+        ("auth.sign_in_failed", target, {}) for target in (staff, ada, "unknown")
+    ]
+    assert_private(rows)
+    assert "ghost" not in str(rows)
 
 
 async def test_denied_back_office_access_is_recorded_once_per_refusal(

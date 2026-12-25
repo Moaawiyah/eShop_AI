@@ -19,6 +19,7 @@ from tests.integration.mfa_support import (
     start_sign_in,
     with_mfa_key,
 )
+from tests.integration.security_audit_support import flush_audit
 
 pytestmark = pytest.mark.anyio
 
@@ -33,7 +34,7 @@ async def test_enrollment_returns_the_secret_once_and_activates_with_a_code(
 ) -> None:
     clock = FakeClock()
     async with staff_with_mfa(database_settings, clean_tables, clock, enrolled=False) as (
-        _,
+        app,
         client,
         user_id,
         _,
@@ -69,6 +70,7 @@ async def test_enrollment_returns_the_secret_once_and_activates_with_a_code(
         assert (again.status_code, again.json()["code"]) == (409, "mfa_already_enabled")
         assert secret not in (await client.get(MFA)).text
 
+        await flush_audit(app)
         with clean_tables.connect() as conn:
             stored = conn.execute(
                 text("SELECT secret_encrypted FROM user_mfa WHERE user_id = :u"), {"u": user_id}
@@ -80,7 +82,7 @@ async def test_enrollment_returns_the_secret_once_and_activates_with_a_code(
         assert not {c.replace("-", "") for c in codes} & set(hashes)
         failed = ("auth.reauthentication_failed", "auth.mfa_failed")  # the refused attempts
         expected = [(action, str(user_id)) for action in (*failed, "mfa.enroll")]
-        assert [(row.action, row.target_id) for row in audit] == expected
+        assert sorted((row.action, row.target_id) for row in audit) == sorted(expected)
         everything = str(audit) + log_capture.text
         assert secret not in everything
         assert not any(code in everything or code.replace("-", "") in everything for code in codes)

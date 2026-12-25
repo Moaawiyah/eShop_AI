@@ -8,14 +8,18 @@ from typing import Any
 import pytest
 from sqlalchemy import Engine
 
-from app.api import security_audit
+from app.api import security_audit_write
 from app.core.security_events import security_event
 from app.core.settings import Settings
 from app.platform import audit
 from tests.integration.admin_support import ADMIN, signed_in
 from tests.integration.auth_support import API, FakeClock, running_app
 from tests.integration.mfa_support import MFA, code_for, fresh_client, staff_with_mfa, start_sign_in
-from tests.integration.security_audit_support import clear_audit_budgets, security_rows
+from tests.integration.security_audit_support import (
+    clear_audit_budgets,
+    flush_audit,
+    security_rows,
+)
 
 pytestmark = pytest.mark.anyio
 ADA = "ada@example.com"
@@ -49,7 +53,7 @@ async def test_failed_mfa_and_reauthentication_are_recorded(
 async def test_the_total_budget_bounds_a_flood_from_many_networks(
     database_settings: Settings, clean_tables: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(security_audit, "TOTAL_LIMIT", 3)
+    monkeypatch.setattr(security_audit_write, "TOTAL_LIMIT", 3)
     for index in range(5):  # every client has its own address
         async with signed_in(
             database_settings, clean_tables, f"c{index}@example.com", role=None
@@ -76,9 +80,10 @@ async def test_a_failed_write_keeps_the_refusal(
             monkeypatch.setattr(app.state.rate_limiter, "hit_all", fails)
         else:
             monkeypatch.setattr(audit, "record", hangs if fault == "insert_hangs" else fails)
-            monkeypatch.setattr(security_audit, "WRITE_TIMEOUT_SECONDS", 0.2)
+            monkeypatch.setattr(security_audit_write, "WRITE_TIMEOUT_SECONDS", 0.2)
         response = await client.get(DENIED)
         assert (response.status_code, response.json()["code"]) == (403, "permission_denied")
+        await flush_audit(app)
     assert security_rows(clean_tables) == []
 
 
@@ -93,45 +98,6 @@ async def test_the_request_and_its_entry_share_one_pooled_connection(
         url = f"{ADMIN}/users/{admin_id}/roles/administrator"
         assert (await admin.delete(url)).status_code == 409
     assert [r["action"] for r in security_rows(clean_tables)] == ["role.change_refused"]
-
-
-async def test_the_response_is_sent_before_the_entry_is_written(
-    database_settings: Settings, clean_tables: Engine, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    order: list[str] = []
-    real = audit.record
-
-    async def recording(*args: Any, **kwargs: Any) -> Any:
-        order.append("written")
-        return await real(*args, **kwargs)
-
-    async with signed_in(database_settings, clean_tables, ADA, role=None) as (app, client, _):
-        monkeypatch.setattr(audit, "record", recording)
-        cookie = f"eshop_session={client.cookies['eshop_session']}".encode()
-
-        async def receive() -> dict[str, Any]:
-            return {"type": "http.request", "body": b"", "more_body": False}
-
-        async def send(message: dict[str, Any]) -> None:
-            if message["type"] == "http.response.body" and not message.get("more_body"):
-                order.append("sent")
-
-        scope = {
-            "type": "http",
-            "asgi": {"version": "3.0"},
-            "http_version": "1.1",
-            "method": "GET",
-            "scheme": "http",
-            "path": DENIED,
-            "raw_path": DENIED.encode(),
-            "root_path": "",
-            "query_string": b"",
-            "headers": [(b"host", b"test"), (b"cookie", cookie)],
-            "client": ("192.0.2.9", 1),
-            "server": ("test", 80),
-        }
-        await app(scope, receive, send)
-    assert order == ["sent", "written"]
 
 
 async def test_a_denied_ai_tool_call_is_recorded(

@@ -36,7 +36,7 @@ async def test_list_search_filter_and_paginate(
     async with signed_in(database_settings, clean_tables) as (_, admin, _):
         body = (await admin.get(ORDERS_URL)).json()
         assert [o["order_number"] for o in body["items"]] == [bob, first]  # newest first
-        assert body["items"][0]["customer"]["email"] == "bob@example.com"
+        assert body["items"][0]["customer"]["masked_email"] == "b***@example.com"
         assert body["pagination"]["total_items"] == 2
         by_email = (await admin.get(ORDERS_URL, params={"q": "ADA@example.com "})).json()
         assert [o["order_number"] for o in by_email["items"]] == [first]

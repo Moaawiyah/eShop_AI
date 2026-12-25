@@ -85,6 +85,7 @@ class PermissionGuard:
                 permission=self.permission.value,
                 route=str(route),
                 reason=reason,
+                is_staff=record.is_staff,
             )
             raise PermissionDeniedError
         settings = request.app.state.settings
@@ -93,7 +94,11 @@ class PermissionGuard:
         ):
             route = str(getattr(request.scope.get("route"), "path", "<unmatched>"))
             security_event(
-                "mfa_enrollment_required", user_id=record.user_id, route=route, reason="no_mfa"
+                "mfa_enrollment_required",
+                user_id=record.user_id,
+                route=route,
+                reason="no_mfa",
+                is_staff=True,
             )
             raise MfaEnrollmentRequiredError
         if self.recent_reauth:
