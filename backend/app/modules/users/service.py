@@ -47,6 +47,14 @@ class UsersService:
         self._session = session
         self._repository = UserRepository(session)
 
+    async def release_connection(self) -> None:
+        """Give the session's pooled connection back before work that opens its own session.
+
+        Ends the current transaction and discards anything uncommitted, so call it only after
+        reads or a commit. The session stays usable.
+        """
+        await self._session.close()
+
     @property
     def roles(self) -> UserRoles:
         """Back-office role assignments on the same session (the caller commits)."""

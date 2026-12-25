@@ -154,6 +154,9 @@ class AuthService:
             guest_hash = None if previous.is_authenticated else previous.id_hash
         if guest_hash is not None and kind == CUSTOMER_ROLE:  # staff have no cart to merge into
             # The guest session is already deleted: the cart merge relies on this order.
+            # Hooks open their own database session, so this request must not hold one of the
+            # pool's connections meanwhile (ARCHITECTURE 3.6). Everything is committed here.
+            await self._users.release_connection()
             for hook in self._sign_in_hooks:  # hooks handle their own failures
                 await hook(user.id, guest_hash)
         return SignInResult(user=user, session=session, previous_guest_id_hash=guest_hash)
