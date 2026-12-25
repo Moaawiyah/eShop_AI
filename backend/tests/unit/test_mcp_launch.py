@@ -11,6 +11,7 @@ import pytest
 
 from app.core.settings import Settings
 from app.mcp_server.launch import CLIENT_TOKEN_VARIABLE, LaunchRefusedError, check_launch
+from tests.log_leak_capture import capture_process_output
 
 BACKEND = Path(__file__).resolve().parents[2]
 TOKEN = "unit-AbCdEfGhIjKlMnOpQrStUvWx0123456789"  # placeholder, not a credential
@@ -85,7 +86,7 @@ def test_launch_refuses_a_missing_or_reused_database_role(
 
 
 def run_server(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    result = subprocess.run(
         [sys.executable, "-m", "app.mcp_server"],
         cwd=BACKEND,
         env={"PATH": "/usr/bin:/bin", "APP_ENV": "development", **env},
@@ -95,6 +96,8 @@ def run_server(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
         stdin=subprocess.DEVNULL,
         check=False,
     )
+    capture_process_output("mcp-server", result.stdout + result.stderr, env)  # AC-036
+    return result
 
 
 @pytest.mark.parametrize(

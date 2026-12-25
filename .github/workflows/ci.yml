@@ -50,12 +50,17 @@ jobs:
               - 'deployment/docker/redis/**'
               - 'scripts/log_leak_scan.py'
               - 'scripts/ci_log_leak_scan.sh'
+              - 'scripts/ci_start_services.sh'
+              - 'compose.yaml'
               - 'scripts/coverage_gate.py'
               - 'scripts/coverage_critical_modules.toml'
               - 'scripts/check_skips.py'
               - '.github/workflows/ci.yml'
             frontend:
               - 'frontend/**'
+              - 'scripts/log_leak_run.py'
+              - 'scripts/log_leak_scan.py'
+              - 'scripts/ci_log_leak_scan.sh'
               - '.github/workflows/ci.yml'
             e2e:
               - 'frontend/**'
@@ -67,6 +72,7 @@ jobs:
               - 'scripts/check_skips.py'
               - 'scripts/log_leak_scan.py'
               - 'scripts/ci_log_leak_scan.sh'
+              - 'scripts/ci_chromium_deps.sh'
               - '.github/workflows/ci.yml'
 
   # The backend suite is split in three jobs so they run in parallel (SHOP-063 closeout):
@@ -133,17 +139,21 @@ jobs:
         include:
           - name: imports-perf and seeding
             id: heavy-data
+            sources: pytest.log pytest-console.log
             args: >-
               tests/integration/test_imports_perf.py tests/integration/test_seeding.py
               tests/integration/test_search_synonyms.py
           - name: unit, API and search
             id: unit-api-search
+            sources: pytest.log pytest-console.log mcp-server.log
             args: tests/unit tests/api tests/integrations tests/integration/test_search_acceptance.py
           - name: integration a-h
             id: int-a-h
+            sources: pytest.log pytest-console.log mcp-server.log
             args: tests/integration --ignore-glob='*/test_[i-z]*.py'
           - name: integration i-z
             id: int-i-z
+            sources: pytest.log pytest-console.log worker.log
             args: >-
               tests/integration --ignore-glob='*/test_[a-h]*.py'
               --ignore=tests/integration/test_imports_perf.py
@@ -153,19 +163,8 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    # Throwaway CI-only database; the values below are not secrets. Tests use
-    # the isolated eshop_test database, created with the same SQL as Compose.
-    services:
-      postgres:
-        image: postgres:18.7-trixie
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci-superuser-not-secret
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready --host=127.0.0.1 --quiet"
-          --health-interval 5s --health-timeout 3s --health-retries 10
+    # Throwaway CI-only values below, not secrets. Tests use the isolated eshop_test database,
+    # created with the same SQL as Compose.
     env:
       POSTGRES_HOST: localhost
       POSTGRES_PORT: "5432"
@@ -189,22 +188,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Not a service container: Redis must start with the same ACL script as Compose.
-      - name: Start Redis with the Compose ACL
+      - name: Start PostgreSQL and Redis (images pinned in compose.yaml)
         working-directory: .
-        run: |
-          docker run -d --name redis --user redis --read-only --tmpfs /tmp:mode=1777 \
-            --cap-drop ALL --security-opt no-new-privileges:true \
-            -e REDIS_USER -e REDIS_PASSWORD -p 127.0.0.1:6379:6379 \
-            -v "$PWD/deployment/docker/redis:/opt/eshop/redis:ro" \
-            --entrypoint sh redis:8.12.1-trixie /opt/eshop/redis/start-redis.sh
-          for _ in $(seq 1 30); do
-            if docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" redis \
-              redis-cli --user "$REDIS_USER" ping 2>/dev/null | grep -q PONG; then exit 0; fi
-            sleep 1
-          done
-          docker logs redis
-          exit 1
+        run: scripts/ci_start_services.sh
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -216,7 +202,7 @@ jobs:
       - name: Create database roles and the test database
         working-directory: deployment/docker/postgres/sql
         env:
-          CONTAINER: ${{ job.services.postgres.id }}
+          CONTAINER: postgres
         run: |
           psql_in() { docker exec -i "$CONTAINER" psql -v ON_ERROR_STOP=1 --no-psqlrc -U postgres -d postgres "$@"; }
           psql_in -v migrator_user="$POSTGRES_MIGRATION_USER" -v migrator_password="$POSTGRES_MIGRATION_PASSWORD" \
@@ -230,11 +216,13 @@ jobs:
           # SHOP-082: capture every log line and the secrets seen at run time (backend/tests/log_leak_capture.py).
           LOG_LEAK_SCAN_DIR: ${{ runner.temp }}/log-scan/${{ matrix.id }}
           LOG_LEAK_SECRETS_FILE: ${{ runner.temp }}/log-scan-secrets/${{ matrix.id }}.txt
+        shell: bash  # pipefail: a failing run is not hidden by `tee`
         # shellcheck disable=SC2086 -- word splitting and globbing of the shard paths is intended
-        run: >-
-          uv run pytest ${{ matrix.args }}
-          --durations=15 --junitxml=junit-${{ matrix.id }}.xml
-          --cov=app --cov=perf --cov-branch --cov-report=
+        run: |
+          mkdir -p "$LOG_LEAK_SCAN_DIR"
+          uv run pytest ${{ matrix.args }} \
+            --durations=15 --junitxml=junit-${{ matrix.id }}.xml \
+            --cov=app --cov=perf --cov-branch --cov-report= 2>&1 | tee "$LOG_LEAK_SCAN_DIR/pytest-console.log"
       # SHOP-082 (AC-036): log leakage scan. Runs after failed tests too (never when cancelled), in its
       # own step, so it cannot hide a test failure. Logs are uploaded only when the scan found nothing;
       # the masked report (no secret values) is always uploaded.
@@ -242,7 +230,7 @@ jobs:
         id: log-scan
         if: ${{ !cancelled() }}
         working-directory: .
-        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/${{ matrix.id }}" "${{ runner.temp }}/log-scan-secrets/${{ matrix.id }}.txt" "${{ runner.temp }}/log-scan-report-${{ matrix.id }}.json"
+        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/${{ matrix.id }}" "${{ runner.temp }}/log-scan-secrets/${{ matrix.id }}.txt" "${{ runner.temp }}/log-scan-report-${{ matrix.id }}.json" ${{ matrix.sources }}
       - name: Upload the masked log scan report
         if: ${{ !cancelled() && steps.log-scan.conclusion != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -362,17 +350,6 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    services:
-      postgres:
-        image: postgres:18.7-trixie
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci-superuser-not-secret
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready --host=127.0.0.1 --quiet"
-          --health-interval 5s --health-timeout 3s --health-retries 10
     env:
       POSTGRES_HOST: localhost
       POSTGRES_PORT: "5432"
@@ -394,21 +371,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Start Redis with the Compose ACL
+      - name: Start PostgreSQL and Redis (images pinned in compose.yaml)
         working-directory: .
-        run: |
-          docker run -d --name redis --user redis --read-only --tmpfs /tmp:mode=1777 \
-            --cap-drop ALL --security-opt no-new-privileges:true \
-            -e REDIS_USER -e REDIS_PASSWORD -p 127.0.0.1:6379:6379 \
-            -v "$PWD/deployment/docker/redis:/opt/eshop/redis:ro" \
-            --entrypoint sh redis:8.12.1-trixie /opt/eshop/redis/start-redis.sh
-          for _ in $(seq 1 30); do
-            if docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" redis \
-              redis-cli --user "$REDIS_USER" ping 2>/dev/null | grep -q PONG; then exit 0; fi
-            sleep 1
-          done
-          docker logs redis
-          exit 1
+        run: scripts/ci_start_services.sh
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -420,7 +385,7 @@ jobs:
       - name: Create database roles and the test database
         working-directory: deployment/docker/postgres/sql
         env:
-          CONTAINER: ${{ job.services.postgres.id }}
+          CONTAINER: postgres
         run: |
           psql_in() { docker exec -i "$CONTAINER" psql -v ON_ERROR_STOP=1 --no-psqlrc -U postgres -d postgres "$@"; }
           psql_in -v migrator_user="$POSTGRES_MIGRATION_USER" -v migrator_password="$POSTGRES_MIGRATION_PASSWORD" \
@@ -438,7 +403,11 @@ jobs:
           # SHOP-082: log capture for the scan below (backend/tests/log_leak_capture.py).
           LOG_LEAK_SCAN_DIR: ${{ runner.temp }}/log-scan/ai-evals
           LOG_LEAK_SECRETS_FILE: ${{ runner.temp }}/log-scan-secrets/ai-evals.txt
-        run: uv run pytest ../tests/ai -m ai_eval --durations=10 --junitxml="$RUNNER_TEMP/ai-evals-junit.xml"
+        shell: bash
+        run: |
+          mkdir -p "$LOG_LEAK_SCAN_DIR"
+          uv run pytest ../tests/ai -m ai_eval --durations=10 --junitxml="$RUNNER_TEMP/ai-evals-junit.xml" \
+            2>&1 | tee "$LOG_LEAK_SCAN_DIR/pytest-console.log"
       # SHOP-078: no skipped test in the AI suites. Strict xfail (known defects) stays allowed.
       - name: Fail on skipped tests
         working-directory: .
@@ -450,7 +419,7 @@ jobs:
         id: log-scan
         if: ${{ !cancelled() }}
         working-directory: .
-        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/ai-evals" "${{ runner.temp }}/log-scan-secrets/ai-evals.txt" "${{ runner.temp }}/log-scan-report-ai-evals.json"
+        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/ai-evals" "${{ runner.temp }}/log-scan-secrets/ai-evals.txt" "${{ runner.temp }}/log-scan-report-ai-evals.json" pytest.log pytest-console.log
       - name: Upload the masked log scan report
         if: ${{ !cancelled() && steps.log-scan.conclusion != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -530,9 +499,27 @@ jobs:
       - name: Type check
         run: npm run typecheck
       - name: Unit tests
-        run: npm test
+        run: >-
+          python3 ../scripts/log_leak_run.py --log "$RUNNER_TEMP/log-scan/frontend/vitest.log"
+          --secrets "$RUNNER_TEMP/log-scan-secrets/frontend.txt" -- npm test
       - name: Build
-        run: npm run build
+        run: >-
+          python3 ../scripts/log_leak_run.py --log "$RUNNER_TEMP/log-scan/frontend/build.log"
+          --secrets "$RUNNER_TEMP/log-scan-secrets/frontend.txt" -- npm run build
+      # SHOP-082 (AC-036): log leakage scan, under the same rules as the backend shards.
+      - name: Log leakage scan (AC-036)
+        id: log-scan
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/frontend" "${{ runner.temp }}/log-scan-secrets/frontend.txt" "${{ runner.temp }}/log-scan-report-frontend.json" vitest.log build.log
+      - name: Upload the masked log scan report
+        if: ${{ !cancelled() && steps.log-scan.conclusion != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: log-scan-report-frontend
+          path: ${{ runner.temp }}/log-scan-report-frontend.json
+          retention-days: 7
+          if-no-files-found: ignore
 
   api-types:
     name: API types drift
@@ -643,6 +630,10 @@ jobs:
           # Throwaway HMAC secret of the assistant's Redis keys (SHOP-082): 32 random bytes as
           # hex, generated per run, never stored.
           sed -i "s|^AI_KEY_SALT=.*|AI_KEY_SALT=$(openssl rand -hex 32)|" "$E2E_ENV_FILE"
+          # SHOP-082 (AC-036): the scan also searches the stack and test output for these values.
+          (umask 077; mkdir -p "$RUNNER_TEMP/log-scan-secrets"
+           grep -E '^[A-Z_]*(PASSWORD|SECRET|TOKEN|SALT|ENCRYPTION_KEY)[A-Z_]*=.' "$E2E_ENV_FILE" \
+             | sed 's/=/\t/' > "$RUNNER_TEMP/log-scan-secrets/e2e-${{ matrix.id }}.txt")
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Resolve the Compose model
@@ -680,18 +671,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Cache Playwright browsers
-        id: browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('tests/e2e/package-lock.json') }}
       - name: Install Chromium
-        run: |
-          if [ "${{ steps.browsers.outputs.cache-hit }}" = "true" ]; then
-            npx playwright install-deps chromium
-          else
-            npx playwright install --with-deps chromium
-          fi
+        run: ../../scripts/ci_chromium_deps.sh
       - name: Type check
         run: npm run typecheck
       - name: Run the suite (Chromium projects)
@@ -702,7 +687,10 @@ jobs:
         # One Playwright invocation per `;`-separated item of `runs`, in order. Project dependencies are
         # not needed: each job owns its stack and the order is the one written in the matrix.
         # SHOP-078: every invocation writes a JSON report that the skip gate below reads.
+        shell: bash  # pipefail: a failing run is not hidden by `tee`
         run: |
+          output="$RUNNER_TEMP/log-scan/e2e-${{ matrix.id }}"
+          mkdir -p "$output"
           report_dir="$RUNNER_TEMP/e2e-json-${{ matrix.id }}"
           mkdir -p "$report_dir"
           IFS=';' read -r -a invocations <<< "$RUNS"
@@ -710,7 +698,7 @@ jobs:
           for invocation in "${invocations[@]}"; do
             n=$((n + 1))
             read -r -a args <<< "$invocation"
-            PLAYWRIGHT_JSON_OUTPUT_FILE="$report_dir/report-$n.json" npx playwright test "${args[@]}" --no-deps
+            PLAYWRIGHT_JSON_OUTPUT_FILE="$report_dir/report-$n.json" npx playwright test "${args[@]}" --no-deps 2>&1 | tee -a "$output/playwright.log"
           done
       # SHOP-078: only the skips of tests/e2e/skip-allowlist.json are accepted (anything else, such as a
       # runtime skip that would hide AC-015, fails the job); flaky tests (passed on retry) are listed in
@@ -727,10 +715,12 @@ jobs:
         working-directory: .
         run: |
           mkdir -p "$RUNNER_TEMP/log-scan/e2e-${{ matrix.id }}"
+          failed=0
           for service in $(docker compose --env-file "$E2E_ENV_FILE" config --services); do
             docker compose --env-file "$E2E_ENV_FILE" logs --no-color --no-log-prefix "$service" \
-              > "$RUNNER_TEMP/log-scan/e2e-${{ matrix.id }}/$service.log" 2>&1 || true
+              > "$RUNNER_TEMP/log-scan/e2e-${{ matrix.id }}/$service.log" 2>&1 || failed=1
           done
+          exit "$failed"
       # SHOP-082 (AC-036): log leakage scan. Runs after failed tests too (never when cancelled), in its
       # own step, so it cannot hide a test failure. Logs are uploaded only when the scan found nothing;
       # the masked report (no secret values) is always uploaded.
@@ -738,7 +728,7 @@ jobs:
         id: log-scan
         if: ${{ !cancelled() }}
         working-directory: .
-        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/e2e-${{ matrix.id }}" "${{ runner.temp }}/log-scan-secrets/e2e-${{ matrix.id }}.txt" "${{ runner.temp }}/log-scan-report-e2e-${{ matrix.id }}.json"
+        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/e2e-${{ matrix.id }}" "${{ runner.temp }}/log-scan-secrets/e2e-${{ matrix.id }}.txt" "${{ runner.temp }}/log-scan-report-e2e-${{ matrix.id }}.json" postgres.log redis.log mailpit.log migrate.log backend.log worker.log frontend.log backend-degraded.log backend-limited.log frontend-degraded.log frontend-limited.log playwright.log
       - name: Upload the masked log scan report
         if: ${{ !cancelled() && steps.log-scan.conclusion != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -797,11 +787,29 @@ jobs:
         run: docker compose --env-file .env.example config --quiet
       # SHOP-078: CI has jq, bash, git and Docker Compose, so no script test may skip here (locally,
       # tests skip when a tool is missing). The log is checked after the run, in its own step.
+      # Not `-v`: its test names (`..._credentials (module.Class.test_...)`) read like a key and a token to
+      # the leak scan. Failures still print the test name.
       - name: Script tests
         shell: bash  # explicit shell enables pipefail, so a failing run is not hidden by `tee`
-        run: python3 -m unittest discover -s scripts/tests -v 2>&1 | tee "$RUNNER_TEMP/unittest.log"
+        run: >-
+          python3 scripts/log_leak_run.py --log "$RUNNER_TEMP/log-scan/scripts/unittest.log"
+          --secrets "$RUNNER_TEMP/log-scan-secrets/scripts.txt" -- python3 -m unittest discover -s scripts/tests
       - name: Fail on skipped script tests
-        run: python3 scripts/check_skips.py unittest "$RUNNER_TEMP/unittest.log"
+        run: python3 scripts/check_skips.py unittest "$RUNNER_TEMP/log-scan/scripts/unittest.log"
+      # SHOP-082 (AC-036): log leakage scan, under the same rules as the backend shards.
+      - name: Log leakage scan (AC-036)
+        id: log-scan
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: scripts/ci_log_leak_scan.sh "${{ runner.temp }}/log-scan/scripts" "${{ runner.temp }}/log-scan-secrets/scripts.txt" "${{ runner.temp }}/log-scan-report-scripts.json" unittest.log
+      - name: Upload the masked log scan report
+        if: ${{ !cancelled() && steps.log-scan.conclusion != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: log-scan-report-scripts
+          path: ${{ runner.temp }}/log-scan-report-scripts.json
+          retention-days: 7
+          if-no-files-found: ignore
 
   ci-result:
     name: CI result

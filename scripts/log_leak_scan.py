@@ -7,10 +7,11 @@ bearer tokens, session cookies, private keys and 32+ character tokens next to se
 names. Optionally runs Gitleaks over the same files.
 
 A finding shows the file, the line number, the detector and the length of the match. The
-secret itself is never printed or written to the report. Exit status: 0 = clean, 1 = findings,
-2 = usage or input error.
+secret itself is never printed or written to the report. Missing evidence is a failure, never a
+pass: nothing to scan, an `--expect`ed source that is absent or blank, or no usable secret value
+to search for. Exit status: 0 = clean, 1 = findings, 2 = usage, input or missing evidence.
 
-    python3 scripts/log_leak_scan.py --secrets-file secrets.txt --report report.json LOG_DIR...
+    python3 scripts/log_leak_scan.py --secrets-file secrets.txt --expect app.log LOG_DIR...
 
 A secrets file holds one value per line, either `value` or `label<TAB>value`. Values shorter
 than `--min-length` (default 8) or with fewer than 4 distinct characters are skipped and counted,
@@ -134,6 +135,26 @@ def log_files(inputs: Iterable[Path]) -> Iterator[Path]:
             raise FileNotFoundError(entry.name)
 
 
+def missing_evidence(
+    inputs: list[Path], files: list[Path], expected: list[str], secrets: int
+) -> list[str]:
+    """Why a clean result would prove nothing. `expected` names are relative to a log directory."""
+    problems = [] if secrets else ["no secret values were recorded to search for"]
+    if not any(_has_text(path) for path in files):
+        problems.append("there is no log text to scan")
+    for name in expected:
+        if not any(_has_text(root / name) for root in inputs):
+            problems.append(f"expected source is missing or empty: {name}")
+    return problems
+
+
+def _has_text(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    with path.open("rb") as handle:
+        return any(line.strip() for line in handle)
+
+
 def run_gitleaks(binary: str, directory: Path, config: Path | None) -> list[Finding]:
     """Gitleaks over a directory of log files; its report is read, never its secrets."""
     with tempfile.TemporaryDirectory() as workdir:
@@ -160,6 +181,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("logs", nargs="+", type=Path, help="log files or directories")
     parser.add_argument("--secrets-file", action="append", default=[], type=Path)
+    parser.add_argument(
+        "--expect",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="a log file, relative to a log directory, that must exist and not be blank",
+    )
     parser.add_argument("--min-length", type=int, default=8)
     parser.add_argument("--report", type=Path, help="write the masked JSON report here")
     parser.add_argument("--gitleaks", help="path of a gitleaks binary to run as well")
@@ -188,7 +216,10 @@ def main(argv: list[str] | None = None) -> int:
         binary = shutil.which(args.gitleaks) or args.gitleaks
         for root in {p for p in args.logs if p.is_dir()} or {p.parent for p in args.logs}:
             findings += run_gitleaks(binary, root, args.gitleaks_config)
+    missing = missing_evidence(args.logs, files, args.expect, len(secrets))
     summary = {
+        "expected_sources": args.expect,
+        "missing_evidence": missing,
         "files": len(files),
         "lines_scanned": sum(lines.values()),
         "lines_per_file": lines,
@@ -205,7 +236,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     for f in findings:
         print(f"  {f.file}:{f.line}: {f.detector} [{f.label}] (masked, {f.length} chars)")
-    return 1 if findings else 0
+    for problem in missing:
+        print(f"log_leak_scan: {problem}", file=sys.stderr)
+    if findings:
+        return 1
+    return 2 if missing else 0
 
 
 if __name__ == "__main__":

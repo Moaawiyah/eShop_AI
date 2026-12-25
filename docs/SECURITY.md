@@ -51,7 +51,7 @@ threat model, and the operational procedures.
 | Security rules always loaded for AI-assisted work | `.claude/rules/security.md` (no `paths:` filter) |
 | Documentation consistency checks, read-only | `scripts/validate_docs.py` |
 | Claude Code permission rules: secret files denied for reading; force pushes, `terraform apply`/`destroy`, cloud CLIs and `sudo` denied; dependency installs, Git history changes, GitHub and Jira writes and database tools require approval; bypass mode disabled; auto-approved `python3` commands are exact validation commands only, and `git diff`, `git log` and `git show` are auto-approved only in exact read-only forms (`git blame` and other content-printing forms ask) (SHOP-007) | `.claude/settings.json` |
-| Deterministic PreToolUse hooks covering forms the rules cannot express (`git -C . push -f`, `sh -c`, heredocs and stdin fed to shells, wrapper options, `$(...)`, credential-shaped content, deletions outside the project); any command naming a secret file is denied unless it only handles the name. For Git this fails closed: a secret path in any argument, option value (`-L1,5:.env`) or `<rev>:<path>` object is denied, except for `status`, `check-ignore`, `check-attr`, `ls-files`, `rm` and `log` with name-only options. `git -C` outside the project, `-c`, `--git-dir`, `--work-tree`, `--stdin`/`--batch` input, and `git diff`/`git grep` on files outside the repository require approval. Matching is case-insensitive and symlinks are resolved. Known false positives: searching history for the literal text `.env` with `git log -S.env` or `-G.env` is denied (use the Grep tool for working-tree searches). Defense in depth, not a sandbox: secrets opened by a program's own code (`python3 -c "open('.env')"`), variables or globs expanded at run time, aliases and scripts run from files are not inspected (SHOP-007) | `.claude/hooks/`; `scripts/tests/test_claude_hooks*.py`, `scripts/tests/test_claude_git_checks.py` |
+| Deterministic PreToolUse hooks covering forms the rules cannot express (`git -C . push -f`, `sh -c`, heredocs and stdin fed to shells, wrapper options, `$(...)`, commands behind shell keywords (`if`/`then`, `do`, `{`, `!`, function bodies), credential-shaped content, deletions outside the project); any command naming a secret file is denied unless it only handles the name. For Git this fails closed: a secret path in any argument, option value (`-L1,5:.env`) or `<rev>:<path>` object is denied, except for `status`, `check-ignore`, `check-attr`, `ls-files`, `rm` and `log` with name-only options. `git -C` outside the project, `-c`, `--git-dir`, `--work-tree`, `--stdin`/`--batch` input, and `git diff`/`git grep` on files outside the repository require approval. Matching is case-insensitive and symlinks are resolved. Known false positives: searching history for the literal text `.env` with `git log -S.env` or `-G.env` is denied (use the Grep tool for working-tree searches). Defense in depth, not a sandbox: secrets opened by a program's own code (`python3 -c "open('.env')"`), variables or globs expanded at run time, aliases and scripts run from files are not inspected, and the parser is not a full shell grammar (SHOP-007) | `.claude/hooks/`; `scripts/tests/test_claude_hooks*.py`, `scripts/tests/test_claude_git_checks.py` |
 
 ## 3. Trust Boundaries and Attack Surface
 
@@ -965,30 +965,35 @@ secrets with a cryptographically secure generator, for example
   idempotent and fenced by the job lease, so a worker that lost its lease cannot commit side
   effects (ARCHITECTURE section 3.6); the durable session revocation carries the generation it
   must advance past, so a repeated execution cannot end a session opened with the new password.
-- **Log leakage scan (SHOP-082; AC-036, NFR-SEC-014, NFR-PRIV-002).** CI proves that no log line
-  produced by the test suites contains a password, session ID or token. Capture: every record of each
-  backend test shard and of the AI suites is written through the application's own `JsonFormatter` to
-  a per-shard log (`backend/tests/log_leak_capture.py`, active only with `LOG_LEAK_SCAN_DIR`); the
-  end-to-end job collects `docker compose logs` of every service of the stack (backend, worker, frontend,
-  PostgreSQL, Redis, mail catcher and the degraded pair). Secrets: values captured at run time
-  (everything `secrets.token_urlsafe`/`token_hex` returns, so session IDs, CSRF and reset tokens;
-  sensitive keys of every HTTP request and response body, cookies and auth headers seen by the test
-  clients; secret settings values; the per-process prompt canary; the e2e suite's passwords, e-mails,
-  cookies, CSRF and reset tokens), plus distinctive canaries planted on the auth paths
-  (`tests/integration/test_log_leak_canaries.py`). They are kept in a private file (mode 0600, never
-  uploaded). Scanner: `scripts/log_leak_scan.py` (standard library only) looks for every secret value
-  (also JSON-escaped and URL-encoded), for sensitive keys followed by an unredacted value, bearer and
-  basic tokens, session cookies, private keys and 32+ character tokens next to sensitive key names, and
-  runs Gitleaks over the same files. Any finding fails the step with the file, line number, detector and
-  match length only (never the value); the scanned logs are uploaded as an artifact only when the scan
-  is clean, otherwise only the masked report is. Negative tests prove that the scan fails on a leaked
-  password, session ID and bearer token and masks them (`scripts/tests/test_log_leak_scan.py`,
+- **Log leakage scan (SHOP-082; AC-036, NFR-SEC-014, NFR-PRIV-002).** CI scans what the test suites
+  write for passwords, session IDs and tokens. Sources, each named in `ci.yml` and required to exist and
+  hold text: per backend shard and for the AI suites, every log record written through the application's
+  own `JsonFormatter` (`backend/tests/log_leak_capture.py`, active only with `LOG_LEAK_SCAN_DIR`) and the
+  pytest console output; the spawned worker (`worker.log`) and MCP server (`mcp-server.log`) in the shards
+  that start them; the frontend unit test and build output; the script test output; and, per end-to-end
+  job, `docker compose logs` of every service of the stack and the Playwright output. Secrets searched for:
+  values captured at run time (everything `secrets.token_urlsafe`/`token_hex` returns, sensitive keys of
+  HTTP request and response bodies, cookies and auth headers seen by the test clients, secret settings
+  and subprocess environment values, the per-process prompt canary, the e2e suite's passwords, e-mails,
+  cookies and tokens, the passwords and keys of the end-to-end env file), plus canaries planted on the
+  auth paths (`tests/integration/test_log_leak_canaries.py`). The frontend and script suites create no
+  real secrets, so `scripts/log_leak_run.py` gives each run random canaries in `LOG_LEAK_CANARY_*`
+  variables and also searches for the values of secret-named environment variables: an environment dump
+  fails the scan. Secrets files are private (mode 0600) and never uploaded. Scanner:
+  `scripts/log_leak_scan.py` (standard library only) looks for every value (also JSON-escaped and
+  URL-encoded), for sensitive keys followed by an unredacted value, bearer and basic tokens, session
+  cookies, private keys and 32+ character tokens next to sensitive key names, and runs Gitleaks over the
+  same files. **Missing evidence fails the step:** a missing or blank source, nothing to scan, or no usable
+  secret value to search for. A finding shows file, line, detector and match length only (never the
+  value); logs are uploaded only when the scan is clean, otherwise only the masked report. Tests plant a
+  canary in each source named in `ci.yml` and remove or blank each one
+  (`scripts/tests/test_log_leak_evidence.py`, `test_log_leak_scan.py`,
   `backend/tests/unit/test_log_leak_scan_negative.py`). Limits: values shorter than 8 characters or with
-  fewer than 4 distinct characters are not searched for (they match ordinary text; the pattern detectors
-  still apply); output of processes the suites spawn outside pytest and the browser console are not
-  captured; a secret the suites never use cannot be found by its value. Finding in SHOP-082: the HTTP
-  client libraries (`httpx2`, `httpcore2`) log every request URL, query string included, at INFO; they
-  are now pinned to WARNING in `configure_logging` (regression test in `tests/unit/test_log_config.py`).
+  fewer than 4 distinct characters are not searched for (the pattern detectors still apply); the browser
+  console and processes that other spawned processes start are not captured; a secret the suites never use
+  cannot be found by its value. Finding in SHOP-082: the HTTP client libraries (`httpx2`, `httpcore2`) log
+  every request URL, query string included, at INFO; they are now pinned to WARNING in `configure_logging`
+  (regression test in `tests/unit/test_log_config.py`).
 - Log retention is limited locally and, in the cloud, set per log group
   for cost and privacy.
 
@@ -1006,6 +1011,8 @@ secrets with a cryptographically secure generator, for example
 | **Trivy** image scan of the backend and frontend images built in CI | Images | Implemented (SHOP-079): CRITICAL vulnerabilities and any secret block; HIGH with a fix blocks once the HIGH gate is `enforce` (see below) |
 | **SBOM** (CycloneDX JSON) per scanned image | Images | Implemented (SHOP-079): artifact `image-security-<name>` (`sbom.cdx.json`); attached to the release by `images.yml` on version tags (SHOP-080; the workflow never creates the release) through the reusable workflow `.github/workflows/image-security.yml` |
 | Third-party GitHub Actions pinned to full commit SHAs; least-privilege `permissions:`; `persist-credentials: false` | CI | Implemented for `ci.yml`, `security.yml`, `image-security.yml` and `images.yml` (checked by `scripts/tests/test_security_workflows.py` and `test_ci_workflows.py`); all other workflows, including the two Claude app workflows, are covered too (section 15.4) |
+| Third-party images of the local and CI stack (PostgreSQL, Redis, Mailpit) pinned by tag and index digest in `compose.yaml`, updated by Dependabot (`docker-compose`); CI reads the same references | Images | Implemented (`scripts/tests/test_supply_chain_pins.py`). These images are not built here and are not scanned by Trivy |
+| The Claude review plugin comes from one reviewed commit, not from a branch | CI | Implemented (section 15.4) |
 | Published images are the scanned images, tagged immutably, from GHCR with `GITHUB_TOKEN` | Release | Implemented (SHOP-080, ADR-0025, section 15.5) |
 | 80% line coverage per critical module (auth, pricing, cart, checkout, inventory, imports, Gatekeeper) | CI | Implemented (SHOP-080, AC-033): blocking in `Backend coverage` |
 
@@ -1090,6 +1097,11 @@ for that job. Controlled failing pull requests for every blocking category are l
   the app token, not `GITHUB_TOKEN`, performs writes) and `persist-credentials: false` (the action configures
   its own git authentication). They use `CLAUDE_CODE_OAUTH_TOKEN`, which is not available to fork pull
   requests. All workflows are covered by `scripts/tests/test_ci_workflows.py`.
+- `claude-code-review.yml` loads a plugin in the job that holds that token. Anthropic's marketplaces point at
+  plugin sources on a branch, so the workflow writes its own one-entry marketplace naming the
+  `claude-plugins-official` commit (`PLUGIN_SHA`) of the `code-review` plugin; a test rejects a marketplace
+  given as a URL. Dependabot does not update this pin: review the diff of `plugins/code-review` and change the
+  SHA by hand. The action's own pinned SHA remains covered by Dependabot.
 
 ### 15.5 Image publishing (SHOP-080, ADR-0025)
 

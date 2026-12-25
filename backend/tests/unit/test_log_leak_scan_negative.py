@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import subprocess
 import sys
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -13,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from app.core.logging import JsonFormatter
+from tests.log_leak_capture import Collector, State, capture_process_output
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 import log_leak_scan
@@ -60,3 +62,37 @@ def test_the_scan_fails_on_leaked_canaries_and_masks_them(
         assert secret not in out.getvalue()
         assert secret not in report.read_text()
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("source", ["worker", "mcp-server"])
+def test_a_secret_printed_by_a_spawned_process_fails_the_scan(
+    source: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    logs, secrets = tmp_path / "logs", tmp_path / "secrets.txt"
+    logs.mkdir()
+    collector = Collector(secrets)  # a private one: the canary must not reach the session's file
+    monkeypatch.setattr(State, "collector", collector)
+    monkeypatch.setenv("LOG_LEAK_SCAN_DIR", str(logs))
+    environment = {"REDIS_PASSWORD": PASSWORD}
+    child = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import os, sys; print(os.environ['REDIS_PASSWORD'], file=sys.stderr)",
+        ],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    capture_process_output(source, child.stderr, environment)
+    collector.close()
+    code = log_leak_scan.main(
+        ["--secrets-file", str(secrets), "--expect", f"{source}.log", str(logs)]
+    )
+
+    output = capsys.readouterr().out
+    assert code == 1
+    assert f"{source}.log:1: secret [env:REDIS_PASSWORD]" in output
+    assert PASSWORD not in output

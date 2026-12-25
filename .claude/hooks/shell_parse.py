@@ -13,7 +13,9 @@ import shlex
 
 SEPARATORS = {"&&", "||", ";", "|", "|&", "&", "(", ")", ";;", "&;"}
 WRAPPERS = {"sudo", "command", "builtin", "exec", "nohup", "time", "nice", "env", "xargs",
-            "stdbuf", "timeout", "caffeinate"}
+            "stdbuf", "timeout", "caffeinate", "coproc", "function"}
+# Reserved words that may be followed by a command: `if aws ...`, `then rm ...`, `{ git ...; }`.
+KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "{", "!"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # Groups: 1 quote, 2 delimiter, 3 rest of the opening line, 4 body.
@@ -63,13 +65,21 @@ def candidate_argvs(argv: list[str]) -> list[list[str]]:
     after a wrapper is tried. This is linear and errs towards more checks.
     """
     args = list(argv)
-    while args and ASSIGNMENT.match(args[0]):
-        args.pop(0)
-    if not args:
-        return []
-    if os.path.basename(args[0]) not in WRAPPERS:
-        return [args]
     found: list[list[str]] = []
+    while args:
+        if ASSIGNMENT.match(args[0]):
+            args.pop(0)
+        elif args[0] in KEYWORDS:
+            found.append(list(args))  # still checked as written: stripping never removes a check
+            args.pop(0)
+        elif args[1:2] == ["()"]:  # `name() { command; }`
+            del args[:2]
+        else:
+            break
+    if not args:
+        return found
+    if os.path.basename(args[0]) not in WRAPPERS:
+        return [*found, args]
     for index in range(1, len(args)):
         token = args[index]
         following = args[index + 1] if index + 1 < len(args) else None
