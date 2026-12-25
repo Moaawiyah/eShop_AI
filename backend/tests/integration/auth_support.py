@@ -65,6 +65,7 @@ async def running_app(
     transport = httpx.ASGITransport(app=app, client=(client_ip or random_ip(), 4321))
     async with CsrfClient(transport=transport, base_url=base_url) as client:
         yield app, client
+    await app.state.security_audit.flush()  # no lifespan here, so no writer task
     await app.state.database.dispose()
     await app.state.redis.close()
 

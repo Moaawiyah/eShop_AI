@@ -7,6 +7,8 @@ must end in `_test`, so these tests can never touch development data.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import os
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from pathlib import Path
@@ -25,6 +27,8 @@ from app.database.engine import Database
 from app.database.redis import RedisStore
 from app.database.urls import connect_args, migration_url
 from app.model_registry import metadata
+from tests.integration.database_cleanup import empty_tables
+from tests.integration.security_audit_support import clear_audit_budgets
 
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 REQUIRED = os.environ.get("REQUIRE_DATABASE_TESTS") == "1"
@@ -101,13 +105,18 @@ def require_database(migration_engine: Engine) -> None:
     """Every integration test skips (or fails in CI) when PostgreSQL is unreachable."""
 
 
+@pytest.fixture(autouse=True)
+def fresh_security_audit_budgets(database_settings: Settings) -> None:
+    """The hourly flood bounds of security audit entries must not depend on earlier tests."""
+    with contextlib.suppress(RedisConnectionError):  # tests needing Redis use `live_redis`
+        asyncio.run(clear_audit_budgets(database_settings, "eshop:rl:secaudit-*"))
+
+
 @pytest.fixture
 def clean_tables(migrated: Engine, database_settings: Settings) -> Engine:
     """Empty every application table in the `_test` database before a test."""
     assert database_settings.postgres_db.endswith("_test")
-    tables = ", ".join(table.name for table in metadata.sorted_tables)
-    with migrated.begin() as conn:
-        conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+    empty_tables(migrated, (table.name for table in metadata.sorted_tables))
     return migrated
 
 

@@ -119,8 +119,13 @@ async def test_history_cannot_be_updated_or_deleted(
             assert error.value.orig.sqlstate == "42501", statement  # insufficient_privilege
     finally:
         app_engine.dispose()
-    # The trigger also stops the table owner (the migration role), UPDATE and DELETE alike.
-    for statement in ("UPDATE audit_events SET action = 'tampered'", "DELETE FROM audit_events"):
+    # The triggers also stop the table owner (the migration role), TRUNCATE included.
+    for statement in (
+        "UPDATE audit_events SET action = 'tampered'",
+        "DELETE FROM audit_events",
+        "TRUNCATE audit_events",
+        "TRUNCATE users CASCADE",
+    ):
         with clean_tables.begin() as conn, pytest.raises(DBAPIError) as error:
             conn.execute(text(statement))
         assert error.value.orig is not None

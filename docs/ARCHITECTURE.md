@@ -717,7 +717,9 @@ module from depending on `imports` or `notifications`; only the composition root
 - No network I/O inside a database transaction. The in-process payment
   simulator is the only exception because it performs no I/O.
 - Audit events are written in the same transaction as the change they
-  describe. Side effects outside the database (notifications, external
+  describe. Security events have no change to join: selected ones are written
+  by one writer task from a bounded in-process queue, each in its own
+  transaction (SECURITY 7.3). Side effects outside the database (notifications, external
   calls) are scheduled as jobs after commit.
 
 ### 3.8 Error Handling
@@ -1381,8 +1383,10 @@ are code-level too.
   `(target_type, target_id)`. `actor_id` is NULL for system actors (`actor_label` such as
   `system:cli`); it has no ON DELETE action, so users with history are never deleted.
 - **Append-only:** `UPDATE`, `DELETE` and `TRUNCATE` are revoked from the application role,
-  and the trigger `audit_events_append_only` raises on `UPDATE` or `DELETE` for every role.
-  The migration role (owner) keeps `TRUNCATE` so test databases can be emptied.
+  the trigger `audit_events_append_only` raises on `UPDATE` or `DELETE` for every role, and
+  `audit_events_no_truncate` (migration `0025`) on `TRUNCATE`, cascades included. Only the
+  owner can switch a trigger off; the test cleanup does that inside one transaction, on a
+  `*_test` database only.
 - The last-administrator rule uses a transaction-scoped advisory lock
   (`pg_advisory_xact_lock`) taken before the check, so concurrent revokes and disables
   serialize.

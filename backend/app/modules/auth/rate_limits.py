@@ -26,9 +26,11 @@ from fastapi import Depends, Request
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
+from app.core.security_events import account_ref, security_event
 from app.modules.auth.dependencies import RequireSignedIn
 from app.platform.rate_limit import RateRule
 from app.platform.rate_limit_http import (
+    RateLimitedError,
     enforce,
     enforce_together,
     get_limiter,
@@ -43,12 +45,16 @@ SignInCharges = list[tuple[RateRule, str]]
 async def enforce_sign_in_limits(request: Request, email: str) -> SignInCharges:
     """Charge one attempt; raises 429 when limited. Pass the result to `refund_sign_in`."""
     rules, network = get_rules(request), visitor_network(request)
-    return await charge_client_then_account(
-        request,
-        [(rules.signin_ip, network), (rules.signin_pair, f"{network}|{email}")],
-        [(rules.signin_account, email), (rules.signin_account_hourly, email)],
-        route="/auth/sign-in",
-    )
+    try:
+        return await charge_client_then_account(
+            request,
+            [(rules.signin_ip, network), (rules.signin_pair, f"{network}|{email}")],
+            [(rules.signin_account, email), (rules.signin_account_hourly, email)],
+            route="/auth/sign-in",
+        )
+    except RateLimitedError:
+        security_event("sign_in_locked", account=account_ref(email), account_email=email)
+        raise
 
 
 async def charge_client_then_account(
@@ -106,12 +112,17 @@ async def limit_password_change(request: Request, current: RequireSignedIn) -> N
 async def enforce_mfa_limits(request: Request, user_id: int | None) -> SignInCharges:
     """Charge one MFA attempt per client network and, when a challenge exists, per user."""
     rules = get_rules(request)
-    return await charge_client_then_account(
-        request,
-        [(rules.mfa_ip, visitor_network(request))],
-        [(rules.mfa_user, f"user:{user_id}")] if user_id is not None else [],
-        route="/auth/mfa/verify",
-    )
+    try:
+        return await charge_client_then_account(
+            request,
+            [(rules.mfa_ip, visitor_network(request))],
+            [(rules.mfa_user, f"user:{user_id}")] if user_id is not None else [],
+            route="/auth/mfa/verify",
+        )
+    except RateLimitedError:
+        if user_id is not None:  # a second factor is pending or being proved for this account
+            security_event("sign_in_locked", user_id=user_id, step="mfa")
+        raise
 
 
 async def limit_session_write(request: Request, current: RequireSignedIn) -> None:

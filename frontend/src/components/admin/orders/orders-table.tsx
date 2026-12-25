@@ -44,9 +44,9 @@ export function OrdersTable({
             <td className="px-4 py-3 break-words">
               {order.customer ? (
                 <>
-                  {order.customer.display_name}
+                  {order.customer.masked_name}
                   <span className="block text-xs text-muted-foreground">
-                    {order.customer.email}
+                    {order.customer.masked_email}
                   </span>
                 </>
               ) : (

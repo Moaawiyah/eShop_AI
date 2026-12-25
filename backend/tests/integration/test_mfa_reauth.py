@@ -19,6 +19,7 @@ from tests.integration.mfa_support import (
     start_sign_in,
     with_mfa_key,
 )
+from tests.integration.security_audit_support import flush_audit
 
 pytestmark = pytest.mark.anyio
 EXPIRED = "reauthentication_required"
@@ -142,9 +143,11 @@ async def test_disabling_mfa_needs_recent_check_password_and_a_current_code(
         assert (await admin.post(f"{MFA}/disable", json=body)).status_code == 204
         assert (await admin.get(MFA)).json()["enabled"] is False
         assert count(clean_tables, "SELECT count(*) FROM mfa_recovery_codes") == 0
+        await flush_audit(app)
         with clean_tables.connect() as conn:
             actions = conn.execute(text("SELECT action FROM audit_events")).scalars().all()
-        assert sorted(actions) == ["mfa.disable", "mfa.enroll"]
+        refused = ["auth.mfa_failed", "auth.reauthentication_failed"]  # the refused attempts
+        assert sorted(actions) == [*refused, "mfa.disable", "mfa.enroll"]
         async with fresh_client(app) as client:  # sign-in no longer asks for a code
             assert (await start_sign_in(client)).json()["mfa_required"] is False
         again = await admin.post(f"{MFA}/disable", json=body)

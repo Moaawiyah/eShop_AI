@@ -231,7 +231,7 @@ fine-grained roles Catalog Manager, Order Manager and DevOps Operator (SHOP-049)
 |---|---|---|
 | `roles.manage` | Administrator | `GET /admin/users`, `GET /admin/users/by-email`, `PUT` and `DELETE /admin/users/{id}/roles/{role}` |
 | `audit.read` | Administrator | `GET /admin/audit` (all entries) |
-| `audit.read_own` | Catalog Manager, Order Manager | `GET /admin/audit`, forced to `actor_id` = the caller; any `actor_id` they send is ignored |
+| `audit.read_own` | Catalog Manager, Order Manager | `GET /admin/audit`, forced to `actor_id` = the caller; any `actor_id` they send is ignored; security actions are left out (section 7.3) |
 | `catalog.read` | Administrator, Catalog Manager, Order Manager | `GET /admin/products`, `GET /admin/products/{id}` (exact stock), `GET /admin/categories`, `GET /admin/brands` (SHOP-042) |
 | `catalog.write` | Administrator, Catalog Manager | `POST /admin/products`, `PATCH /admin/products/{id}`, `POST /admin/products/{id}/status`, `POST /admin/categories`, `PATCH /admin/categories/{id}`, `POST /admin/categories/{id}/move`, `/archive`, `/restore`, `PUT /admin/categories/{id}/attributes` (SHOP-042); one audit entry each (`product.*`, `category.*`) |
 | `inventory.read` | Administrator, Catalog Manager, Order Manager | `GET /admin/inventory`, `GET /admin/inventory/movements`, `GET /admin/inventory/{id}/movements` (exact quantities: back office only) |
@@ -377,11 +377,13 @@ command writes an audit entry with the actor `system:cli`. Both refuse
 - **Same transaction:** `audit.record(session, actor, ...)` never commits; the
   business change and its audit row commit or roll back together. A successful
   back-office write creates exactly one entry (a repeated idempotent grant, which
-  changes nothing, creates none); failed or refused writes create none and are
-  logged as security events instead.
+  changes nothing, creates none); failed or refused writes create no write entry.
+  Refusals that are security events are recorded as described below.
 - **Append-only in the database:** UPDATE, DELETE and TRUNCATE are revoked from the
-  application role (migration 0010) and a trigger rejects UPDATE and DELETE for
-  every role, the table owner included. No API route updates or deletes entries.
+  application role (migration 0010) and triggers reject UPDATE, DELETE and (migration
+  0025, cascades included) TRUNCATE for every role, the table owner included. The owner
+  can still switch a trigger off or drop it; the application role cannot. No API route
+  updates or deletes entries.
   A user with audit history cannot be deleted (no `ON DELETE` action on `actor_id`).
 - **No secrets:** field names are checked against the shared redaction denylist
   (passwords and hashes, tokens, session and CSRF values, TOTP secrets, recovery
@@ -393,12 +395,85 @@ command writes an audit entry with the actor `system:cli`. Both refuse
   sends a minimal valid write to every admin write route (discovered from the application; a
   route without a case fails) and asserts exactly one audit row with the registered action, the
   actor and the target, and no secret, email or personal data; refused writes (401, 403, missing
-  CSRF) and rejected ones (422) leave no row. Background jobs are requested, never run.
+  CSRF) and rejected ones (422) leave no write entry. Background jobs are requested, never run.
+
+**Security events in the audit log (FR-PLAT-011, NFR-SEC-019).** These events are
+searchable entries as well as log lines; all other security events stay in the logs only.
+
+| Action | Recorded for | Actor; target |
+|---|---|---|
+| `auth.sign_in_failed`, `auth.sign_in_locked` | every account: staff, customer and unknown (wrong password, disabled account; 429 at sign-in or second factor) | `system:security`; user ID, or `unknown` |
+| `auth.mfa_failed` | wrong second-factor code at sign-in, enrollment, disable or recovery codes (only staff can have MFA) | the signed-in user, or `system:security` during sign-in; user ID |
+| `auth.reauthentication_failed` | any signed-in account, customers included | that user; user ID |
+| `access.denied` | any signed-in account refused a back-office or staff route, and staff without MFA where it is required | that user; route template |
+| `role.change_refused`, `customer.access_refused` | refused role changes; refused reads and writes of an account | the caller; user ID |
+| `ai.tool_denied` | a denied tool call in an HTTP request | `system:security`; tool name |
+
+- An entry holds user IDs, a route template or tool name, short fixed reasons and the
+  correlation ID: no email, address, password, code, token or session ID. An account that does
+  not exist is `unknown`, never the typed address or anything derived from it.
+- **Queued, then written by one task** (`app/api/security_audit.py`). After the response, the
+  request appends a small record to an in-memory queue, the same way for a staff, customer or
+  unknown account: no lookup, Redis call or write. One writer task per process writes what is
+  queued every 0.5 to 1.5 s (random), one entry at a time, in its own transaction, so it holds at
+  most one pooled connection and a refused request's rollback cannot remove an entry. Entries
+  appear, and carry a time, up to about that interval after the event. A write that fails or takes
+  over 2 s is dropped with a warning; it changes no decision.
+- **Timing (FR-AUTH-007):** the work that differs between kinds of account is not tied to the
+  request that caused it. It still runs in the same process, so very many samples could in
+  principle show load from it; nothing here claims constant time.
+- **Memory:** a record holds user IDs, the client network and, only for a sign-in refused by a
+  rate limit, the submitted email (the request never looked the account up). The email is never
+  logged or stored and leaves memory when the record is written or dropped.
+- **Hidden from `audit.read_own`:** these actions are returned to `audit.read` only. Otherwise
+  a refused read of a staff ID would appear in the caller's own entries and an unknown ID would
+  not, which reveals which hidden IDs are staff.
+- **Back-office writes do not use the queue:** their entry is in the write's own transaction, so
+  a full queue, a stopped writer or unavailable budgets change nothing for them, and a write whose
+  entry cannot be inserted is rolled back.
+- **Accepted limitation, MCP server and CLI:** AI tool denials there are security LOG events only
+  (on stderr, with a unique `event_id`, a `correlation_id` per tool call, the registered tool name
+  or `unknown`, and no argument, prompt or credential). The SDK's own log messages quote client input, so
+  the server replaces their text with `mcp_sdk_message`. Reason: the external MCP process has a
+  SELECT-only database role, and giving it write rights to record denials would weaken that
+  boundary. The shopping assistant calls only its five public tools, so a shopper cannot cause
+  `ai.tool_denied`. No management command calls AI tools.
+
+#### The security-audit queue
+
+- **Capacity, per backend process:** four lanes (known back-office session; refused sign-in;
+  sign-in failure matching no account; the rest), each 1,000 records with at most 100 of one
+  client network, so at most 4,000 records.
+- **Flood bound (hourly budgets):** per action and population (back-office, or customer and
+  anonymous), 20 entries per client network and 100 in all per one-hour window. The populations
+  never share a budget. The four `auth.*` actions and `access.denied` have both and the other
+  three actions one: at most 1,300 rows per window (up to 2,600 across a window boundary).
+  Account lookups for refused sign-ins and second factors are limited to 30 per network and minute.
+- **Redis dependency:** the budgets are in Redis. Without it nothing is written by the queue.
+  Redis restarts or evictions reset the counters.
+
+| An entry is lost when | Recovery |
+|---|---|
+| its lane, or its network's share, is full (warning `Security audit entry dropped: queue full`) | new entries are accepted as soon as the writer has emptied the queue |
+| the hourly budget is used up (warning `... suppressed: hourly budget used up`) | at the next one-hour window |
+| the process crashes or is killed (everything queued, silently) | none; the queue starts empty |
+| a shutdown cannot write the queue within 3 s (warning with the count) | none |
+| Redis is down (warning `... not written`) | writing resumes when Redis answers; nothing is replayed |
+| the database is down or a write takes over 2 s (warning `... not written`) | writing resumes when the database answers; a failed entry is not retried, queued ones wait |
+
+- **What remains:** the security log line of every event, written when it happens and before
+  anything is queued, so it is there in every case above (given `LOG_LEVEL` of `WARNING` or
+  lower). It carries the correlation ID; sign-in lines carry a keyed account reference, not the
+  user ID. Nothing rebuilds the table from the logs, and the logs, not the audit table, are the
+  complete record. A flood from ten or more networks within one writer interval can fill a lane
+  and so drop a staff account's failed or locked sign-in entry, because the request does not look
+  up whether an email belongs to staff.
 
 ### 7.4 Customer Management and Masking (SHOP-044)
 
 - **List (`GET /admin/customers`):** customer accounts only (users without a back-office
-  role). Personal fields are masked on the server inside the users module, before they reach
+  role). A back-office account does not exist for a caller without `roles.manage`: detail,
+  disable and enable answer 404 `customer_not_found`, as for an unknown ID. Personal fields are masked on the server inside the users module, before they reach
   the admin layer: the email keeps its first character and domain (`j***@example.test`), the
   display name keeps the first letter of each word (`A*** L***`); the mask length is fixed, so
   it never reveals the hidden length. The list response has no `email` or `display_name` field;
@@ -409,6 +484,27 @@ command writes an audit entry with the actor `system:cli`. Both refuse
   code and country; street lines and recipient names are never returned. Responses are
   `Cache-Control: no-store`. Emails are not written to logs or audit entries (the audit target is
   the user ID).
+- **Order list and detail (`orders.read`; status changes `orders.write`):** the account that placed
+  an order is returned masked (`masked_email`, `masked_name`; no `email` or `display_name` field),
+  for every order in the same way, staff or customer. The search takes an order number or a whole
+  email, never part of one; nothing in the response repeats the query and the access log records
+  route templates, not query strings. The detail holds only what handling the order needs:
+
+  | Field | Why it is there |
+  |---|---|
+  | `order_number`, `status`, `created_at` | identify and process the order |
+  | `customer.id` | opens the customer page (`customers.read`; 404 for a staff account) |
+  | `customer.masked_email`, `masked_name` | tell accounts apart without exposing them |
+  | `shipping_address` (recipient, street, city, region, postal code, country), `shipping_method` | ship the order |
+  | `items`, `subtotal_cents`, `shipping_cents`, `total_cents` | pick, pack and check the order |
+  | `payments` (outcome, amount, simulator reference, time) | confirm it is paid |
+  | `tracking_number`, `timeline`, `allowed_transitions` | follow and move the order |
+
+  It has no role, account state, authentication or other account data. The recipient and address
+  are shown in full, so a staff member's own order names that person. Roles with `customers.read`
+  (the order manager has it) still see a CUSTOMER's full email and name on the customer page. No
+  other back-office response lists orders: the dashboard and analytics are aggregates, the
+  customer detail gives only a count and a total, and there is no returns list or order export.
 - **Disable / enable (`customers.write`):** disabling sets `is_active = false` and increments
   `credential_version` in one transaction. That commit is authoritative: every request of a signed-in
   user, customer or staff, re-reads both (one indexed read), so the account is refused at its next
@@ -422,8 +518,9 @@ command writes an audit entry with the actor `system:cli`. Both refuse
   (`cannot_disable_self`, 409), and the last active administrator cannot be disabled
   (`last_administrator`, 409, serialized by the same advisory lock as role revocation). A
   back-office account can be disabled or enabled only by an actor who also holds `roles.manage`
-  (403 otherwise). Repeating the call is a no-op without a second audit entry. One audit entry
-  (`customer.disable`, `customer.enable`) per effective change; refusals record none.
+  (404 otherwise). Repeating the call is a no-op without a second audit entry. One audit entry
+  (`customer.disable`, `customer.enable`) per effective change; refusals record a
+  `customer.access_refused` security entry only.
 - **Order transitions (`orders.write`):** limited to `processing`, `shipped`, `delivered`,
   `cancelled`; every other target, or one the state machine refuses, is `invalid_transition`
   (409). The optional note is one line of plain text (max 200 characters, no control
@@ -478,6 +575,9 @@ docs-specific CSP allowing only `cdn.jsdelivr.net` scripts and styles, the
 FastAPI favicon host and inline code for that page. `Strict-Transport-Security:
 max-age=31536000; includeSubDomains` is sent only when `APP_ENV` is `staging` or
 `production`. Uvicorn's `server` header is disabled.
+
+**Image optimizer:** `next.config.ts` sets `images.unoptimized`, because no page uses the
+optimizer and `/_next/image` would otherwise accept requests from anyone.
 
 **Frontend (Next.js)**: the same static headers (`Referrer-Policy:
 strict-origin-when-cross-origin`) from `next.config.ts`, plus a per-request CSP set by
@@ -671,8 +771,22 @@ Implementation notes (SHOP-033):
   In the image (Node 26.13.1) 20 such sign-in bodies took the frontend from 151 to 569 MiB and it
   recovered. Compose limits the frontend to 768 MiB (100 parallel visitors need 379): more
   attacking connections could restart it, but not exhaust the host.
-  **Open:** while the chunks arrive, parsing them occupies Node. With 20 connections an ordinary
-  API request waited up to 28.7 s, until the attack ended; with 5, 3.6 to 6.3 s. A shared
+  **Fragmented bodies are refused:** when 1,000 consecutive chunks of an API body carry fewer
+  than 16,000 bytes, the proxy answers 400 `request_fragmented` with `Connection: close`
+  (`src/app/api/v1/[...path]/body.ts`). Ordinary slow clients, the 10 MiB import and response
+  streams are not affected by the rule. Measured on the production build (host, Node 26.0.0, heap
+  512 MB, 12 s of attackers that reconnect as soon as they are cut off, one ordinary API request
+  after the other):
+
+  | Slowest ordinary request | 5 connections | 20 connections |
+  |---|---|---|
+  | Without the rule | 10.2 s | 36.4 s |
+  | With the rule | 0.05 s | 0.19 s |
+
+  A client can stay under the rule by mixing in larger chunks or by opening new connections, and the rule cannot close a connection whose request the backend has
+  already answered without reading the body.
+  **Earlier, without this rule, in the image:** parsing the chunks occupied Node while they arrived. With 20 connections
+  an ordinary API request waited up to 28.7 s, until the attack ended; with 5, 3.6 to 6.3 s. A shared
   environment needs an edge proxy that buffers bodies and limits connections (M10).
 - **Stalled request bodies:** the frontend proxy streams bodies (it counts and merges small
   chunks, it does not collect) and gives an ordinary upstream call 10 s. The backend reads a
@@ -680,8 +794,8 @@ Implementation notes (SHOP-033):
   0.7 to 1.3 MiB each for 60 stalled sign-in bodies). Through the proxy it is released when the
   10 s call is abandoned; a client that reaches the backend directly holds it until it
   disconnects. Neither service limits the number of connections, and the backend does not limit
-  the read time (a shared environment needs an edge proxy for that). The import upload is not buffered: an unauthenticated one is refused without
-  its body being read, and 60 stalled 10 MiB uploads left the memory of both services flat.
+  the read time (a shared environment needs an edge proxy for that). The import upload is not
+  buffered: an unauthenticated one is refused without its body being read, and 60 stalled 10 MiB uploads left the memory of both services flat.
 - Redis memory: sessions, counters and assistant state share one Redis of 64 MB with
   `volatile-ttl` eviction. The anonymous session limit slows filling it (one address holds about
   1,800 idle guest sessions, one per 30-minute idle lifetime) but does not rule it out: a client
@@ -901,7 +1015,7 @@ must never be exposed to the public internet.
   allow-list and the caller's scope (a caller kind cannot hold a higher scope); outputs are
   sanitized, length-capped and re-validated; failures return fixed safe messages; each attempt
   is audited without arguments; the `ai_tool_denied` event carries only the assistant, the
-  registered tool name (or `unregistered`), the reason and the caller kind.
+  registered tool name (or `unknown`), the reason and the caller kind.
 - Only the five public catalog tools exist; names with write, execution or stock words cannot
   be registered, and `inventory.get_stock_levels` and `ops.*` are not registered.
 - Tools never expose database credentials, raw SQL, shell access or write
@@ -967,7 +1081,8 @@ secrets with a cryptographically secure generator, for example
   (references do not correlate across restarts).
 - Logged security events: sign-in failures, lockouts, CSRF failures,
   authorization denials, role changes, account disabling, import of
-  rejected files, AI tool denials and budget exhaustion (NFR-SEC-019).
+  rejected files, AI tool denials and budget exhaustion (NFR-SEC-019). Selected ones
+  are also audit entries (section 7.3).
 - Audit events record actor, action, target, time and changed fields,
   excluding secrets (FR-ADM-010).
 - Background jobs (SHOP-052, ADR-0016): payloads reference records by ID and

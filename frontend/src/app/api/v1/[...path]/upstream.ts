@@ -99,6 +99,21 @@ export function tooLarge(): Response {
   );
 }
 
+/**
+ * A body in abnormally many tiny chunks. `Connection: close` makes Node drop the connection
+ * after the answer, so it stops parsing the rest.
+ */
+export function tooFragmented(): Response {
+  const response = problem(
+    400,
+    "Bad Request",
+    "request_fragmented",
+    "The request body was sent in too many small pieces.",
+  );
+  response.headers.set("Connection", "close");
+  return response;
+}
+
 export function badGateway(): Response {
   return problem(
     502,

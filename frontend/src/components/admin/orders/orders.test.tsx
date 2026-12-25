@@ -26,7 +26,11 @@ const summary: AdminOrderSummary = {
   total_cents: 12345,
   item_count: 2,
   tracking_number: null,
-  customer: { id: 5, email: "ada@example.test", display_name: "Ada <b>L</b>" },
+  customer: {
+    id: 5,
+    masked_email: "a***@example.test",
+    masked_name: "A*** <b>L***",
+  },
 };
 const pagination = { page: 1, page_size: 20, total_items: 1, total_pages: 2 };
 
@@ -93,7 +97,8 @@ describe("OrdersView", () => {
       />,
     );
     expect(screen.getByText("$123.45")).toBeInTheDocument();
-    expect(screen.getByText("Ada <b>L</b>")).toBeInTheDocument();
+    expect(screen.getByText("A*** <b>L***")).toBeInTheDocument();
+    expect(screen.getByText("a***@example.test")).toBeInTheDocument();
     expect(document.querySelector("b")).toBeNull();
     expect(screen.getByRole("link", { name: "ES-ABC123" })).toHaveAttribute(
       "href",

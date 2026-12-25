@@ -10,6 +10,7 @@ from app.core.permissions import Role
 from app.core.settings import Settings
 from tests.integration.admin_support import count
 from tests.integration.conftest import run_alembic
+from tests.integration.database_cleanup import empty_tables
 from tests.integration.test_migrations import app_role_can, current_revision, table_names
 
 
@@ -124,8 +125,10 @@ def test_downgrade_and_upgrade_restore_the_protection(
     with migrated.begin() as conn, pytest.raises(DBAPIError) as error:  # trigger, even for owner
         conn.execute(text("UPDATE audit_events SET action = 'b'"))
     assert "append-only" in str(error.value.orig)
-    with migrated.begin() as conn:
-        conn.execute(text("TRUNCATE audit_events"))  # the owner may empty a test database
+    with migrated.begin() as conn, pytest.raises(DBAPIError) as error:  # the owner too
+        conn.execute(text("TRUNCATE audit_events"))
+    assert "append-only" in str(error.value.orig)
+    empty_tables(migrated, ["audit_events"])  # only by switching the trigger off, explicitly
 
 
 def test_downgrade_of_the_role_extension_refuses_while_new_roles_are_held(
