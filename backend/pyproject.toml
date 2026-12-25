@@ -519,3 +519,183 @@ name = "Application code never imports httpx, langsmith or the LangGraph SDK"
 type = "forbidden"
 source_modules = ["app"]
 forbidden_modules = ["httpx", "langsmith", "langgraph_sdk"]
+
+# ARCHITECTURE 3.3, column "Calls modules": one contract per module that forbids every module it
+# may not call. The table is the source; `tests/unit/test_import_contracts.py` checks that the
+# contracts cover each disallowed pair and pins every contract in this file. Indirect imports
+# are allowed here (A may call B which calls C); the contracts above restrict them further and
+# keep allowed calls on public interfaces.
+[[tool.importlinter.contracts]]
+name = "admin calls only its listed modules (ARCHITECTURE 3.3)"
+type = "forbidden"
+source_modules = ["app.modules.admin"]
+forbidden_modules = [
+    "app.modules.ai",
+    "app.modules.cart",
+    "app.modules.imports",
+    "app.modules.notifications",
+    "app.modules.payments",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "ai calls only its listed modules (ARCHITECTURE 3.3)"
+type = "forbidden"
+source_modules = ["app.modules.ai"]
+forbidden_modules = [
+    "app.modules.admin",
+    "app.modules.cart",
+    "app.modules.imports",
+    "app.modules.notifications",
+    "app.modules.orders",
+    "app.modules.payments",
+    "app.modules.users",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "auth calls only its listed modules (ARCHITECTURE 3.3)"
+type = "forbidden"
+source_modules = ["app.modules.auth"]
+forbidden_modules = [
+    "app.modules.admin",
+    "app.modules.ai",
+    "app.modules.cart",
+    "app.modules.catalog",
+    "app.modules.imports",
+    "app.modules.inventory",
+    "app.modules.notifications",
+    "app.modules.orders",
+    "app.modules.payments",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "cart calls only its listed modules (ARCHITECTURE 3.3)"
+type = "forbidden"
+source_modules = ["app.modules.cart"]
+forbidden_modules = [
+    "app.modules.admin",
+    "app.modules.ai",
+    "app.modules.imports",
+    "app.modules.notifications",
+    "app.modules.orders",
+    "app.modules.payments",
+    "app.modules.users",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "catalog calls only its listed modules (ARCHITECTURE 3.3)"
+type = "forbidden"
+source_modules = ["app.modules.catalog"]
+forbidden_modules = [
+    "app.modules.admin",
+    "app.modules.ai",
+    "app.modules.auth",
+    "app.modules.cart",
+    "app.modules.imports",
+    "app.modules.notifications",
+    "app.modules.orders",
+    "app.modules.payments",
+    "app.modules.users",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "imports calls only its listed modules (ARCHITECTURE 3.3)"
+type = "forbidden"
+source_modules = ["app.modules.imports"]
+forbidden_modules = [
+    "app.modules.ai",
+    "app.modules.cart",
+    "app.modules.inventory",
+    "app.modules.notifications",
+    "app.modules.orders",
+    "app.modules.payments",
+    "app.modules.users",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "inventory calls only its listed modules (ARCHITECTURE 3.3)"
+type = "forbidden"
+source_modules = ["app.modules.inventory"]
+forbidden_modules = [
+    "app.modules.admin",
+    "app.modules.ai",
+    "app.modules.auth",
+    "app.modules.cart",
+    "app.modules.catalog",
+    "app.modules.imports",
+    "app.modules.notifications",
+    "app.modules.orders",
+    "app.modules.payments",
+    "app.modules.users",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "notifications calls only its listed modules (ARCHITECTURE 3.3)"
+type = "forbidden"
+source_modules = ["app.modules.notifications"]
+forbidden_modules = [
+    "app.modules.admin",
+    "app.modules.ai",
+    "app.modules.cart",
+    "app.modules.catalog",
+    "app.modules.imports",
+    "app.modules.inventory",
+    "app.modules.orders",
+    "app.modules.payments",
+    "app.modules.users",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "orders calls only its listed modules (ARCHITECTURE 3.3)"
+type = "forbidden"
+source_modules = ["app.modules.orders"]
+forbidden_modules = [
+    "app.modules.admin",
+    "app.modules.ai",
+    "app.modules.imports",
+    "app.modules.notifications",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "payments calls only its listed modules (ARCHITECTURE 3.3)"
+type = "forbidden"
+source_modules = ["app.modules.payments"]
+forbidden_modules = [
+    "app.modules.admin",
+    "app.modules.ai",
+    "app.modules.auth",
+    "app.modules.cart",
+    "app.modules.catalog",
+    "app.modules.imports",
+    "app.modules.inventory",
+    "app.modules.notifications",
+    "app.modules.orders",
+    "app.modules.users",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "users calls only its listed modules (ARCHITECTURE 3.3)"
+type = "forbidden"
+source_modules = ["app.modules.users"]
+forbidden_modules = [
+    "app.modules.admin",
+    "app.modules.ai",
+    "app.modules.auth",
+    "app.modules.cart",
+    "app.modules.catalog",
+    "app.modules.imports",
+    "app.modules.inventory",
+    "app.modules.notifications",
+    "app.modules.orders",
+    "app.modules.payments",
+]
+allow_indirect_imports = true

@@ -989,6 +989,10 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
 | Local Kubernetes | `kind create cluster`, Helm and Argo CD steps defined in M8 | M8 |
 
+A new module, or a new call between modules, needs the "Calls modules" column of ARCHITECTURE 3.3,
+the module's contract in `backend/pyproject.toml` and the digest in
+`tests/unit/test_import_contracts.py` changed together; the test names what is missing.
+
 ## 10. Testing, Linting and Type Checking
 
 - Rules: `.claude/rules/testing.md`, `.claude/rules/backend.md`,
