@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { forCustomer } from "@/components/account/staff-account-notice";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { WishlistView } from "@/components/wishlist/wishlist-view";
 import { requireCustomer } from "@/lib/auth/require-customer";
@@ -10,7 +11,11 @@ export const metadata: Metadata = { title: "Your wishlist" };
 
 async function WishlistContent() {
   await requireCustomer("/account/wishlist");
-  return <WishlistView initial={(await fetchWishlist()).items} />;
+  return forCustomer(
+    fetchWishlist,
+    ({ items }) => <WishlistView initial={items} />,
+    { standalone: true },
+  );
 }
 
 export default function WishlistPage() {
