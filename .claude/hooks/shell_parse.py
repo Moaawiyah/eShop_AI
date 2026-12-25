@@ -15,6 +15,11 @@ SEPARATORS = {"&&", "||", ";", "|", "|&", "&", "(", ")", ";;", "&;"}
 WRAPPERS = {"sudo", "command", "builtin", "exec", "nohup", "time", "nice", "env", "xargs",
             "stdbuf", "timeout", "caffeinate"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+# Reserved words that may be followed by a command: `if aws ...`, `then rm ...`, `{ git ...; }`.
+KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "{", "!"}
+NAMING = {"coproc", "function"}  # followed by a name and then commands: every position is tried
+# A run the tokenizer keeps as one token, such as `);` or `&&(`, may end one command and start another.
+PUNCTUATION = re.compile(r"[<>]*[;&|()][;&|()<>]*")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # Groups: 1 quote, 2 delimiter, 3 rest of the opening line, 4 body.
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n(.*?)\n\s*\2[ \t]*(?=\n|$)", re.S)
@@ -81,6 +86,32 @@ def candidate_argvs(argv: list[str]) -> list[list[str]]:
     return found
 
 
+def extra_argvs(argv: list[str]) -> list[list[str]]:
+    """Commands behind a shell keyword, a function header or a run of punctuation.
+
+    These are checked *in addition* to ``candidate_argvs``, so a wrong guess (a quoted `'()'` read as
+    a function header) can only add a check. Callers ignore `cd` from them for the same reason: a
+    guessed directory change could let a later relative deletion pass.
+    """
+    starts = [argv] + [argv[i + 1:] for i, token in enumerate(argv) if PUNCTUATION.fullmatch(token)]
+    found: list[list[str]] = []
+    for start in starts:
+        args = list(start)
+        while args:
+            if ASSIGNMENT.match(args[0]) or args[0] in KEYWORDS:
+                del args[0]
+            elif args[1:2] == ["()"]:  # `name() { command; }`
+                del args[:2]
+            else:
+                break
+        if args != argv:
+            found += candidate_argvs(args)
+        if args and args[0] in NAMING:
+            for index in range(1, len(args)):
+                found += extra_argvs(args[index:]) or candidate_argvs(args[index:])
+    return found
+
+
 def shell_scripts(argv: list[str]) -> tuple[list[str], bool]:
     """Scripts a shell invocation runs, and whether it reads commands from stdin.
 
@@ -100,7 +131,8 @@ def shell_heredoc_bodies(text: str) -> list[str]:
     for match in HEREDOC.finditer(text):
         line = text[text.rfind("\n", 0, match.start()) + 1:match.start()]
         commands = split_commands(line) or [[]]
-        if any(os.path.basename(c[0]) in SHELLS for c in candidate_argvs(commands[-1])):
+        candidates = candidate_argvs(commands[-1]) + extra_argvs(commands[-1])
+        if any(os.path.basename(c[0]) in SHELLS for c in candidates):
             bodies.append(match.group(4))
     return bodies
 

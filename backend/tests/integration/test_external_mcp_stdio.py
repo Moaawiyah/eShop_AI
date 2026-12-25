@@ -32,6 +32,7 @@ from tests.integration.test_ai_catalog_tools import (
     STOCK,
     assert_no_stock,
 )
+from tests.log_leak_capture import capture_process_output
 
 pytestmark = pytest.mark.anyio
 BACKEND = Path(__file__).resolve().parents[2]
@@ -95,13 +96,16 @@ async def stdio_session(
     params = StdioServerParameters(
         command=sys.executable, args=["-m", "app.mcp_server"], env=env, cwd=BACKEND
     )
-    with log.open("w") as errlog:
-        async with (
-            stdio_client(params, errlog=errlog) as (read, write),
-            ClientSession(read, write) as client,
-        ):
-            await client.initialize()
-            yield client
+    try:
+        with log.open("w") as errlog:
+            async with (
+                stdio_client(params, errlog=errlog) as (read, write),
+                ClientSession(read, write) as client,
+            ):
+                await client.initialize()
+                yield client
+    finally:  # AC-036: the server's log is scanned, also when the test failed
+        capture_process_output("mcp-server", log, env)
 
 
 @pytest.fixture

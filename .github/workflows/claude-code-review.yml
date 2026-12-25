@@ -38,13 +38,28 @@ jobs:
           # The action configures its own git authentication (src/github/operations/git-config.ts).
           persist-credentials: false
 
+      # SHOP-082: the plugin runs beside CLAUDE_CODE_OAUTH_TOKEN, so its source is fixed to one commit.
+      # A marketplace given as a URL follows the default branch, and Anthropic's marketplaces point at
+      # plugin sources on `main`; this one-entry marketplace names the reviewed commit. Dependabot does
+      # not update it: change PLUGIN_SHA by hand after reading the diff of plugins/code-review.
+      - name: Write the pinned plugin marketplace
+        env:
+          PLUGIN_SHA: c9308d8f85c0dd11919e9c9620743e5246980241
+        run: |
+          mkdir -p "$RUNNER_TEMP/pinned-plugins/.claude-plugin"
+          jq -n --arg sha "$PLUGIN_SHA" '{name: "eshop-pinned", owner: {name: "eShop_AI"}, plugins: [{
+            name: "code-review", description: "Pull request review",
+            source: {source: "git-subdir", url: "https://github.com/anthropics/claude-plugins-official.git",
+                     path: "plugins/code-review", sha: $sha}}]}' \
+            > "$RUNNER_TEMP/pinned-plugins/.claude-plugin/marketplace.json"
+
       - name: Run Claude Code Review
         id: claude-review
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          plugin_marketplaces: 'https://github.com/anthropics/claude-code.git'
-          plugins: 'code-review@claude-code-plugins'
+          plugin_marketplaces: ${{ runner.temp }}/pinned-plugins
+          plugins: 'code-review@eshop-pinned'
           prompt: '/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}'
           claude_args: '--allowedTools "mcp__github_inline_comment__create_inline_comment"'
           # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
