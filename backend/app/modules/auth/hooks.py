@@ -2,6 +2,7 @@
 
 A hook receives the signed-in user's ID and the `id_hash` of the guest session that was
 replaced. The composition root registers hooks (for example the cart merge, SHOP-036).
+A hook may open its own database session: the request holds no connection while hooks run.
 """
 
 from __future__ import annotations

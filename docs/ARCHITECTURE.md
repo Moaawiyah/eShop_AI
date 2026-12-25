@@ -721,6 +721,12 @@ one fails the build until the test is changed too.
 - One asynchronous database session per request or job.
 - The service method implementing a use case owns the transaction
   boundary; nested service calls share the same session.
+- A request or job never waits for a second pooled connection while it holds one: with
+  `DATABASE_POOL_SIZE` + `DATABASE_MAX_OVERFLOW` (5 + 5) such callers, each would wait for the
+  others until the pool timeout. Work that needs its own session (the sign-in hooks, such as
+  the guest-cart merge, whose failure must not affect the sign-in) starts only after the
+  request's session has released its connection. `tests/integration/test_connection_pool.py`
+  checks this.
 - No network I/O inside a database transaction. The in-process payment
   simulator is the only exception because it performs no I/O.
 - Audit events are written in the same transaction as the change they
