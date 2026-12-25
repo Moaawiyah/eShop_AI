@@ -22,6 +22,8 @@ const CODE_MESSAGES: Readonly<Record<string, string>> = {
   address_not_found: "That address no longer exists.",
   order_not_found: "That order could not be found.",
   invalid_transition: "This order can no longer be cancelled.",
+  back_office_account:
+    "This is a staff account. To shop, sign out and use a customer account.",
 };
 
 export function commerceMessage(error: unknown): string | null {
