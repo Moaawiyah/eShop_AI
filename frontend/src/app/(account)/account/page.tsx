@@ -4,9 +4,12 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
 import { ProfileForm } from "@/components/account/profile-form";
+import { StaffAccountNotice } from "@/components/account/staff-account-notice";
 import { ChangePasswordForm } from "@/components/auth/change-password-form";
 import { SessionManager } from "@/components/auth/session-manager";
 import { FormSkeleton } from "@/components/forms/form-skeleton";
+import { isStaff } from "@/lib/admin/permissions";
+import type { SessionUser } from "@/lib/api/models";
 import { getSession } from "@/lib/auth/session";
 
 export const metadata: Metadata = { title: "Your account" };
@@ -21,14 +24,9 @@ const LINKS = [
   { href: "/account/wishlist", label: "Wishlist", hint: "Products you saved" },
 ] as const;
 
-async function AccountContent() {
-  const session = await getSession();
-  if (!session.authenticated || !session.user) {
-    redirect("/sign-in?next=/account");
-  }
+function ShopperSections({ user }: { user: SessionUser }) {
   return (
     <>
-      <h1 className="text-title font-semibold">Your account</h1>
       <nav aria-label="Account sections" className="mt-6">
         <ul className="grid gap-3 sm:grid-cols-3">
           {LINKS.map(({ href, label, hint }) => (
@@ -53,13 +51,33 @@ async function AccountContent() {
         <p className="mt-3 text-sm text-muted-foreground">
           Email:{" "}
           <span className="font-medium break-all text-foreground">
-            {session.user.email}
+            {user.email}
           </span>
         </p>
         <div className="mt-4">
-          <ProfileForm displayName={session.user.display_name} />
+          <ProfileForm displayName={user.display_name} />
         </div>
       </section>
+    </>
+  );
+}
+
+async function AccountContent() {
+  const session = await getSession();
+  if (!session.authenticated || !session.user) {
+    redirect("/sign-in?next=/account");
+  }
+  return (
+    <>
+      <h1 className="text-title font-semibold">Your account</h1>
+      {isStaff(session) ? (
+        // The server refuses shopping and profile features to these accounts.
+        <div className="mt-6">
+          <StaffAccountNotice />
+        </div>
+      ) : (
+        <ShopperSections user={session.user} />
+      )}
       <section
         aria-labelledby="password-heading"
         className="mt-10 border-t pt-8"

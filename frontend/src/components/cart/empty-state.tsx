@@ -9,15 +9,17 @@ export function EmptyState({
   children,
   actionHref = "/",
   actionLabel = "Continue shopping",
+  headingLevel: Heading = "h2",
 }: {
   title: string;
   children: ReactNode;
   actionHref?: string;
   actionLabel?: string;
+  headingLevel?: "h1" | "h2";
 }) {
   return (
     <div className="rounded-2xl border border-dashed bg-card px-6 py-12 text-center">
-      <h2 className="text-lg font-semibold">{title}</h2>
+      <Heading className="text-lg font-semibold">{title}</Heading>
       <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
         {children}
       </p>
