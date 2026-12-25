@@ -22,13 +22,13 @@ _CUE = (
     r"|skip|hate|dislike|other than|anything but|apart from|aside from|besides|instead of"
     r"|leave out|leaving out|leave off|rule out|ruling out|done with|tired of|sick of|enough of"
     r"|stay away from|steer clear of|forget|ditch|drop|remove|can't stand|don't|do not|aren't"
-    r"|isn't|rather not|pass on|passing on|i'm over|i am over)"
+    r"|isn't|dont|rather not|pass on|passing on|i'm over|i am over)"
 )
 # words that may stand between a negation and the brand it rules out
 _BETWEEN = (
     r"(?:like|want|wanted|buy|get|have|having|show|see|consider|me|a|an|the|any|anything|one|ones"
     r"|made|from|by|of|brand|brands|products?|stuff|interested|in|into|keen|on|fan of|a fan"
-    r"|trust|really"
+    r"|trust|really|include|including"
     r"|that|those|another|more|or|nor|and|either)"
 )
 NEGATED_AFTER = re.compile(

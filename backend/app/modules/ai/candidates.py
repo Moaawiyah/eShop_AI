@@ -5,16 +5,16 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from app.integrations.mcp import ToolError, ToolFailedError
+from app.integrations.mcp import ToolFailedError
 from app.modules.ai import requirements, resolve
 from app.modules.ai.errors import AssistantDegraded
+from app.modules.ai.gateway import GENERIC_FAILURE
 from app.modules.ai.intent import AttributeConstraint
 from app.modules.ai.ranking import RankPrefs, eligible, rank
 from app.modules.ai.tools.schemas import AttributeFilterInput, ProductCard, SearchProductsOutput
 from app.modules.ai.turn import TurnDeps, TurnState
 
 MAX_QUERY_WORDS = 4
-GENERIC_FAILURE = "tool_failed"  # the registry's code for an unexpected handler error
 WORDS = re.compile(r"[a-z][a-z0-9-]{2,}")
 MAX_SPEC_CHECKS = 12  # candidates whose specs are read (at most three comparison calls)
 SPEC_CHUNK = 4
@@ -55,11 +55,9 @@ async def _page(
             sort=None if query else ("price_asc" if state.get("prefer_low_price") else "rating"),
             page=page,
         )
-    except ToolFailedError as error:
+    except ToolFailedError as error:  # the gateway abandons the turn on any other failed call
         if error.code == GENERIC_FAILURE:
             raise AssistantDegraded("provider_unavailable", "catalog_unavailable") from None
-        return None
-    except ToolError:
         return None
 
 

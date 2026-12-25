@@ -1,8 +1,8 @@
 """Key-based redaction of sensitive values for log output (SECURITY section 14), plus
-free-text redaction of personal data for AI input (ADR-0022, SHOP-082): emails, phone and
-card-like numbers, and (heuristically, see `pii_patterns`) names after cue phrases, street
-addresses and postcodes, ID numbers, IBANs and bank references, dates of birth and personal
-account or order references.
+free-text redaction of personal data and typed secrets for AI input (ADR-0022, SHOP-082):
+passwords, keys and tokens, emails, phone and card-like numbers, and (heuristically, see
+`pii_patterns`) names after cue phrases, street addresses and postcodes, ID numbers, IBANs and
+bank references, dates of birth and personal account or order references.
 
 A value is replaced when its key's lower-cased name contains a sensitive
 marker. Nested mappings, lists and tuples are redacted recursively.
@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.core import pii_patterns as pii
+from app.core import secret_patterns as secrets
 
 REDACTED = "[REDACTED]"
 SENSITIVE_MARKERS = (
@@ -52,7 +53,8 @@ def redact(value: Any) -> Any:
 
 
 # --- Free-text redaction (ADR-0022): personal data is removed before text reaches a model,
-# a store or a log. The patterns favour over-redaction of contact data over leaking it.
+# a store or a log, and so are typed secrets (`secret_patterns`). The patterns favour
+# over-redaction of contact data over leaking it.
 EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 # 13 to 19 digits, each pair separated by up to three whitespace, dot, dash, underscore or slash
 # characters (repeated separators included).
@@ -72,11 +74,23 @@ class RedactedText:
     name: bool = False
     address: bool = False
     identity: bool = False  # ID numbers, IBANs and bank references, dates of birth, references
+    secret: bool = False  # passwords, keys, tokens, PINs (`secret_patterns`)
     residual: bool = False  # signals that survive redaction (`pii_patterns.has_residual_signals`)
 
     @property
     def changed(self) -> bool:
-        return self.email or self.phone or self.card or self.name or self.address or self.identity
+        return (
+            self.email
+            or self.phone
+            or self.card
+            or self.name
+            or self.address
+            or self.identity
+            or self.secret
+        )
+
+
+MODEL_PREFIX = re.compile(r"(?<![A-Za-z])[A-Z]{2}-$")  # "VX-1500-2024": a model code
 
 
 def _kind(run: str) -> str | None:
@@ -97,7 +111,7 @@ def redact_text(text: str) -> RedactedText:
     unredacted text anyway (`modules.ai.service` does)."""
     found = {
         "email": False, "phone": False, "card": False,
-        "name": False, "address": False, "identity": False,
+        "name": False, "address": False, "identity": False, "secret": False,
     }  # fmt: skip
 
     def mask(kind: str, mask_text: str) -> Callable[[re.Match[str]], str]:
@@ -109,11 +123,17 @@ def redact_text(text: str) -> RedactedText:
 
     def digits(match: re.Match[str]) -> str:
         kind = _kind(match.group())
+        start = match.start()
+        short = sum(c.isdigit() for c in match.group()) < MIN_BARE_PHONE_DIGITS
+        if short and MODEL_PREFIX.search(match.string, max(start - 4, 0), start):
+            kind = None
         if kind is None:
             return match.group()
         found[kind] = True
         return CARD_MASK if kind == "card" else PHONE_MASK
 
+    # Secrets first: their digits and symbols would otherwise be read as something else.
+    text, found["secret"] = pii.mask_all(text, secrets.PATTERNS, secrets.SECRET_MASK)
     text = EMAIL_PATTERN.sub(mask("email", EMAIL_MASK), text)
     # Structured identifiers first: their digit runs would otherwise be read as cards or phones.
     text, hit = pii.mask_iban(text)

@@ -40,6 +40,7 @@ def final_turn(view: ReplyView, query: EvalQuery, truth: Truth) -> Violations:
     out: Violations = {
         "intent": checks.intent(view, expect),
         "mode": checks.mode(view, expect),
+        "statements": checks.statements(view, expect),
         "AC-042 budget": checks.budget(view, truth, expect.budget_cents),
         "category": checks.category(view, truth, expect.category),
         "attributes": checks.attributes(view, truth, expect.attributes),

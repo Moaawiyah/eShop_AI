@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from app.modules.ai.attributes import AttributeInfo
 from app.modules.catalog import CatalogService
+from app.modules.catalog.errors import CategoryNotFoundError
 from app.modules.catalog.listing import ProductListing
 from app.modules.catalog.params import ProductListParams
 
@@ -21,7 +22,7 @@ class CatalogFacts:
                 params = ProductListParams(category=category_slug, page_size=1)
                 facets = (await self._listing.run(params)).facets
                 values = {a.key: tuple(v.value for v in a.values) for a in facets.attributes}
-        except Exception:  # unknown category: no attribute filter applies
+        except CategoryNotFoundError:  # no attribute filter applies; other errors surface
             return []
         return [
             AttributeInfo(

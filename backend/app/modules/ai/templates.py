@@ -115,6 +115,46 @@ NOT_ENOUGH_TO_COMPARE = (
 )
 
 
+def compare_limit(most: int) -> str:
+    return f"I can compare up to {most} products at a time."
+
+
+def product_not_found(phrase: str) -> str:
+    """`phrase` is the shopper's own words: redacted, plain word characters, length-capped."""
+    return (
+        f'I could not find an available product called "{phrase}" in this catalog, so it is not '
+        "compared."
+    )
+
+
+def ambiguous_product(phrase: str, names: Sequence[str]) -> str:
+    """`names` are catalog product names."""
+    return (
+        f'More than one product matches "{phrase}" ({"; ".join(names[:3])}), so I did not pick '
+        "one. Use the full name."
+    )
+
+
+def product_unavailable(name: str) -> str:
+    return f'"{name}" is no longer available, so it is not compared.'
+
+
+def out_of_stock(name: str) -> str:
+    return f"{name} is currently out of stock."
+
+
+def nothing_to_compare(found: Sequence[str], *, reported: bool) -> str:
+    """Fewer than two products remain; `reported` says a notice explains why."""
+    if len(found) == 1:
+        return (
+            f"I only found {found[0]}, so there is nothing to compare it with: I need at least two "
+            "products."
+        )
+    if reported:
+        return "There is nothing to compare: I need two products that I can find in this catalog."
+    return NOT_ENOUGH_TO_COMPARE
+
+
 def plural(count: int, singular: str, plural_form: str | None = None) -> str:
     """English noun agreement: only a count of exactly one takes the singular."""
     return singular if count == 1 else plural_form or f"{singular}s"

@@ -32,9 +32,11 @@ class CatalogNames:
 
 async def guard(state: TurnState, deps: TurnDeps) -> TurnState:
     """Deterministic refusal before any model call (account, order, payment, admin, stock
-    counts, instruction override, off-topic, card numbers)."""
+    counts, instruction override, off-topic, card numbers, typed secrets)."""
     if state.get("card_detected"):
         return {"refusal": RefusalReason.CARD_NUMBER}
+    if state.get("secret_detected"):
+        return {"refusal": RefusalReason.SECRET}
     if state.get("private_detected"):  # strict privacy: nothing reaches a model
         return {"refusal": RefusalReason.PRIVATE_DETAILS}
     return {"refusal": classify(state["text"])}

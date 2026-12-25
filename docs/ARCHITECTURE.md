@@ -1770,6 +1770,18 @@ flowchart TD
   note that the brand has not been left out. "Other brands" clears the wanted
   brand and "a different brand" also rules it out; brand names are never read as specification values,
   except as the maker of a part ("a Vexel processor").
+- Honest failures (audit remediation, findings m6-05, V3-new-01, arch-05): a catalog call that times
+  out, is invalid or fails for any reason other than "no such product or category" abandons the turn
+  (`ToolGateway`, `timeout` or `provider_unavailable`, error class `catalog_timeout` or
+  `catalog_unavailable`); the keyword fallback then says that the search failed, never that nothing
+  matches, and says that filters were not applied when it does find something. A failed attribute
+  lookup for an unknown category means no filter; any other error there fails the turn and is logged.
+- Comparisons (`compare_names.py`, `nodes_compare.py`): a product is compared only when every word
+  of its name fits a search result (product-type and talk-about-the-comparison words may be extra).
+  A name that is not found (archived and draft products included), or that fits several products, is
+  named in the notice and nothing takes its place; what remains is compared, and with fewer than two
+  the reply says there is nothing to compare. A shown product that has since left the catalog is
+  named, and an out-of-stock one is flagged.
 - Catalog data comes only from registry tool calls (`list_categories`, `search_products`,
   `compare_products`) under a `TurnCounter`; ranking is code (`ranking.py`): budget and attributes
   are hard filters (also a minimum price and excluded brands; "cheapest" orders by price first), out-of-stock products are never recommended, ties break by rating, count, price
@@ -1781,7 +1793,7 @@ flowchart TD
   replaced by a template. Reasons are validated per product with template fallback.
 - State: Redis `eshop:ai:conv:<HMAC-SHA256(session:id)>` (keyed by `AI_KEY_SALT`), redacted text only, last `AI_HISTORY_TURNS`
   exchanges, a `version` bumped by every write (parallel turns are merged, see below), idle TTL 30 min and absolute 24 h (injected clock), reset endpoint, erased on sign-out
-  and when a guest session is replaced at sign-in (other revocations expire by TTL). Redis down or failing in `admit`: keyword fallback with at most one catalog search and no provider call, bounded per process by `DegradedGuard` (below).
+  and when a guest session is replaced at sign-in (other revocations expire by TTL). Redis partly failing (in `admit`): keyword fallback with at most one catalog search and no provider call, bounded per process by `DegradedGuard` (below). A full Redis outage never reaches the assistant: the session and CSRF checks come first and answer `503` with `Retry-After` (12.5).
 - Degradation (`mode=keyword_fallback`, `fallback_reason`, notice): flag off (`ai_disabled`),
   provider denied or down (`provider_unavailable`), Gatekeeper token or spend budget (`budget_exhausted`),
   provider or whole-turn timeout (`timeout`; whole turn is four times `AI_REQUEST_TIMEOUT_SECONDS`),
@@ -1869,7 +1881,7 @@ flowchart TD
   it still keeps losing does the turn answer `409 conversation_busy` (client resends). Choice: merge rather than reject up
   front, because the shopper keeps both answers, no per-conversation lock (with a TTL to expire) is needed and the API shape is unchanged. A conversation
   reset or expired while a turn runs is not resurrected.
-- Degraded mode (Redis down, SHOP-082): `DegradedGuard` (`modules/ai/degraded.py`, one per process in `AssistantComponents`)
+- Degraded mode (Redis partly failing, SHOP-082): `DegradedGuard` (`modules/ai/degraded.py`, one per process in `AssistantComponents`)
   lets at most `AI_DEGRADED_MAX_CONCURRENCY` keyword searches run at once (a semaphore that is never waited on) and spends one
   token of a bucket (`AI_DEGRADED_RATE_PER_SECOND`, burst `AI_DEGRADED_BURST`) per search, and gives each client network (IPv6 /64, IPv4 address; at most 10,000 tracked) `AI_DEGRADED_PER_IP_PER_MINUTE` searches a minute in process (`429 rate_limited`, `Retry-After: 30`), because the shared limiters are down; anything above either bound is refused at once with
   `503 assistant_busy` (`Retry-After: 2`; a stream gets its fixed `assistant_error` event). Database load is at most
@@ -1886,7 +1898,11 @@ flowchart TD
   bank references, dates of birth and personal order or account references, tested in both directions
   against product language. `AI_PRIVACY_STRICT` adds the residual check: a message that still carries
   signals (an unmasked cue, a handle, a long bare number, two capitalised non-product words) is refused by the
-  guard node before any model call and stored as "[message withheld]". The heuristics are limited (SECURITY 11).
+  guard node before any model call and stored as "[message withheld]". Typed secrets
+  (`core/secret_patterns.py`: a value after a password, passcode, PIN, CVV, key or token cue, and known
+  key shapes) are masked before anything else and the turn is refused before any model call. Every
+  refused message, whatever the reason, is stored as "[message withheld]", so it is never replayed to a
+  provider. The heuristics are limited (SECURITY 11).
 - Test seams: `app.state.tool_audit` (one shared `ToolAuditLog`, `.records` and `.denied`),
   `app.modules.ai.prompts.SYSTEM_PROMPT` and `CANARY` (also `app.state.assistant.canary`), the LLM read per
   request from `app.state.integrations.llm`, and `app.state.assistant_observer` (a callable receiving the
@@ -2322,7 +2338,7 @@ The complete threat model is maintained in [SECURITY.md](SECURITY.md)
 | Failure | Behaviour |
 |---|---|
 | PostgreSQL unavailable | Readiness fails; API returns a 503 problem with `Retry-After`; no partial writes |
-| Redis unavailable | Readiness stays up (Redis is a non-critical check, logged); public catalog reads continue; sign-in and registration rate limiting fails closed (503), catalog rate limiting fails open with an alert; session-dependent requests return 503 with `Retry-After` (sessions are in Redis, ADR-0012) |
+| Redis unavailable | Readiness stays up (Redis is a non-critical check, logged); public catalog reads continue; the assistant answers 503 with `Retry-After` like every unsafe request (no keyword fallback, since the session comes first); sign-in and registration rate limiting fails closed (503), catalog rate limiting fails open with an alert; session-dependent requests return 503 with `Retry-After` (sessions are in Redis, ADR-0012) |
 | LLM provider unavailable or budget exhausted | Assistant returns a fallback message; keyword search remains available |
 | Redis partially failing (assistant) | Assistant message limits and stream slots fail open to the keyword fallback (no LLM call, at most one catalog search), bounded per process (`AI_DEGRADED_*`: excess gets a fast 503 `assistant_busy`); the Gatekeeper fails closed, so no provider spend is possible |
 | External data source failing | Bounded retries, then dead-letter; circuit breaker (ADV); catalog unaffected |

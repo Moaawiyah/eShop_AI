@@ -3,8 +3,9 @@
 Order of checks for a message: configured length (422), the per-session rate limit (429 with
 `Retry-After`), the feature flag (off: keyword fallback, never 503), the conversation (404 when
 unknown, expired or another session's), then the graph. Any failure of the AI path (provider
-denied or down, timeout, invalid output after the retry, tool-call cap, Redis down) ends in the
-keyword fallback with a notice; the storefront never depends on this endpoint.
+denied or down, timeout, invalid output after the retry, tool-call cap, a failed catalog call,
+Redis partly failing) ends in the keyword fallback with a notice; the storefront never depends on
+this endpoint. (With Redis fully down the session check already answered 503.)
 """
 
 from __future__ import annotations
@@ -329,6 +330,7 @@ class AssistantService:
                     {
                         "text": text.text,
                         "card_detected": text.card,
+                        "secret_detected": text.secret,
                         "private_detected": self._withheld(text),
                         "conversation": conversation,
                         "budget_hint": admitted.budget_hint,
@@ -367,11 +369,13 @@ class AssistantService:
         state: TurnState,
     ) -> None:
         """Store the redacted exchange and what follow-ups refer to, merged into the latest
-        stored state so a parallel turn's exchange is kept (SHOP-082). Card-like input is never
-        stored (the message is replaced by a placeholder). `ConversationBusyError` (409) when
+        stored state so a parallel turn's exchange is kept (SHOP-082). A refused message and one
+        with a card number or a secret are never stored (a placeholder takes their place), so
+        they are never replayed to a provider. `ConversationBusyError` (409) when
         the merge keeps losing races; a store failure only loses history, never the reply."""
         conversation_id, text = admitted.conversation_id, admitted.text
-        withheld = text.card or self._withheld(text)
+        sensitive = text.card or text.secret or self._withheld(text)
+        withheld = sensitive or reply.mode == "refusal"
         user = "[message withheld]" if withheld else text.text[:MAX_STORED_TEXT]
         shown = [
             ShownRef(product_id=p.product_id, slug=p.slug, name=p.name, price_cents=p.price_cents)
@@ -419,7 +423,7 @@ class AssistantService:
             model=self._llm.model,
             conversation_id=admitted.conversation_id,
             provider_ms=runner.provider_ms if runner else 0,
-            error_class=error_class,
+            error_class=error_class or (tools.failure if tools else None),
             outcome=outcome,
             streamed=streamed,
         )

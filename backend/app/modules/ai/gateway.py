@@ -15,7 +15,9 @@ from app.integrations.mcp import (
     ToolCallLimitError,
     ToolDeniedError,
     ToolError,
+    ToolFailedError,
     ToolRegistry,
+    ToolTimeoutError,
     TurnCounter,
 )
 from app.modules.ai.attributes import AttributeInfo
@@ -28,6 +30,10 @@ from app.modules.ai.tools.schemas import (
     ProductDetailOutput,
     SearchProductsOutput,
 )
+
+# The registry's code for an unexpected handler error. A `ToolFailedError` with another code is
+# the catalog's answer ("no such product"); every other tool error is a failed call.
+GENERIC_FAILURE = "tool_failed"
 
 
 class CatalogReference(Protocol):
@@ -45,6 +51,7 @@ class CatalogReference(Protocol):
 class ToolGateway:
     def __init__(self, registry: ToolRegistry, caller: Caller, turn: TurnCounter) -> None:
         self._registry, self._caller, self._turn = registry, caller, turn
+        self.failure: str | None = None  # the label of a failed catalog call in this turn
 
     @property
     def calls(self) -> int:
@@ -66,6 +73,14 @@ class ToolGateway:
             raise AssistantDegraded("budget_exhausted", "tool_call_limit") from None
         except ToolDeniedError:
             raise AssistantDegraded("provider_unavailable", "tool_denied") from None
+        except ToolTimeoutError:
+            self.failure = "catalog_timeout"
+            raise AssistantDegraded("timeout", self.failure) from None
+        except ToolError as error:
+            if isinstance(error, ToolFailedError) and error.code != GENERIC_FAILURE:
+                raise
+            self.failure = "catalog_unavailable"
+            raise AssistantDegraded("provider_unavailable", self.failure) from None
 
     async def categories(self) -> ListCategoriesOutput:
         out: ListCategoriesOutput = await self._call("list_categories", {})
@@ -103,7 +118,8 @@ class ToolGateway:
 
     async def specs(self, slugs: list[str]) -> dict[str, dict[str, bool | float | str]]:
         """Specification values by product slug and attribute key (up to four products per
-        call, through the comparison tool); empty when the catalog cannot answer."""
+        call, through the comparison tool); empty when a product is not there. A failed call
+        abandons the turn: it says nothing about the products."""
         if len(slugs) == 1:  # a comparison needs two products: read the one product instead
             try:
                 detail: ProductDetailOutput = await self._call("get_product", {"slug": slugs[0]})
@@ -121,7 +137,8 @@ class ToolGateway:
         return table
 
     async def compare(self, slugs: list[str]) -> CompareProductsOutput | None:
-        """None when a slug is unknown or inactive (a safe, expected tool failure)."""
+        """None when a slug is unknown or inactive (a safe, expected tool failure); any other
+        failure abandons the turn."""
         try:
             out: CompareProductsOutput = await self._call("compare_products", {"slugs": slugs})
         except ToolError:
