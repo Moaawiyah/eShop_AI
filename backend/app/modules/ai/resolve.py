@@ -11,6 +11,7 @@ from functools import lru_cache
 from itertools import islice
 
 from app.modules.ai.intent import AttributeConstraint
+from app.modules.ai.negation import Polarity, polarity
 from app.modules.ai.state import ShownRef
 from app.modules.ai.wording import prepare
 from app.modules.catalog import search_glossary
@@ -59,7 +60,9 @@ def attribute_hints(text: str) -> list[AttributeConstraint]:
 
 
 def wants_cheaper(text: str) -> bool:
-    return CHEAPER.search(text) is not None
+    """A request for cheaper ones; "nothing cheaper" or an unclear negation is not one."""
+    lowered = text.lower()
+    return any(polarity(lowered, m.start())[0] is Polarity.PLAIN for m in CHEAPER.finditer(lowered))
 
 
 def raise_minimum(text: str, previous: Iterable[AttributeConstraint]) -> list[AttributeConstraint]:

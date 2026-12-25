@@ -1,9 +1,10 @@
 """The price limits the shopper wrote, in integer cents.
 
 A limit is read from an amount with a money marker ("$", "dollars", "grand") or next to a budget
-word. A number before a physical unit is a quantity, never money. When the message is clearly
-about money but no amount can be read safely, `problem` says why: the assistant then asks instead
-of recommending.
+word or comparative; a negation reverses the comparative (`negation`). A number before a physical
+unit is a quantity, never money. When the message is clearly about money but no limit can be read
+safely (an unreadable amount, an unclear negation), `problem` says why: the assistant then asks
+instead of recommending.
 """
 
 from __future__ import annotations
@@ -12,56 +13,25 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-from app.modules.ai.intent import MAX_BUDGET_CENTS
+from app.modules.ai.amounts import UNIT_AFTER, Amount, amounts_in
+from app.modules.ai.negation import Polarity, polarity
+from app.modules.ai.price_cues import (
+    CLAUSE_END,
+    COMPARATIVE,
+    MAX_AFTER,
+    MAX_BEFORE,
+    MEANS_AFTER,
+    MEANS_BEFORE,
+    MIN_AFTER,
+    MIN_BEFORE,
+    REJECTED_AFTER,
+    SPEC_BEFORE,
+)
 from app.modules.ai.wording import mask, prepare
 
 Problem = Literal["currency", "amount"]
 
-PHYSICAL_UNITS = (
-    r"(?:gb|tb|mb|kb|hz|khz|mhz|ghz|mt/s|mb/s|mbps|mp|mah|wh|ms|dpi|ppi|kg|kgs|g|kilos?|lb|lbs"
-    r"|oz|pounds?|cm|mm|m|km|in|inch|inches|ft|feet|hours?|hrs?|h|mins?|minutes?|seconds?|secs?|w"
-    r"|watts?|v|volts?|a|amps?|fps|nits|cores?|threads?|ports?|nodes?|years?|days?|weeks?|months?"
-    r"|people|persons?|stars?|%|\")"
-)
-UNIT_AFTER = re.compile(rf"[ -]?{PHYSICAL_UNITS}(?![a-z0-9])")
-AMOUNT = re.compile(
-    r"(?<![a-z0-9.,])(?P<pre>(?:us ?)?\$ ?|usd ?)?(?P<num>\d[\d.,]{0,14}(?<![.,]))"
-    r"(?P<scale> ?k\b| ?grand\b)?(?P<post> ?(?:dollars?|bucks|usd)\b|\$)?(?![a-z0-9])"
-)
-NUMBER_FORMAT = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?")
 FOREIGN = re.compile(r"[€£¥₹]|\b(?:euros?|eur|gbp|sterling|quid|yen|rupees?|chf|cad|aud)\b")
-_ARTICLE = r"(?: ?[:=]| (?:is|of|about|around|roughly|like|only|just|a|an|the|my|to))*"
-# cue directly before an amount
-NEGATED = (
-    r"(?:no|not|never|nothing|without|won't|can't|cannot|don't|shouldn't|mustn't)(?: \w+){0,3}?"
-    r" (?:over|above|more than|higher than|exceed(?:ing)?|beyond|past)"
-)
-MAX_BEFORE = re.compile(
-    rf"\b(?:{NEGATED}|under|below|less than|cheaper than|lower than|less expensive than|up to"
-    r"|upto|max|maximum|within|budget|limit|ceiling|cap|at most|around|about|roughly|spend|afford"
-    r"|stretch to|go up to|go to|top out at"
-    rf"|pay|no more than){_ARTICLE} ?$"
-)
-MIN_BEFORE = re.compile(
-    r"\b(?:(?:no|not|nothing)(?: \w+)?? (?:under|below|less than|cheaper than)"
-    r"|at least|over|above|more than|from|starting at|starting from|min|minimum|no less than"
-    rf"|not less than|pricier than|more expensive than){_ARTICLE} ?$"
-)
-MAX_AFTER = re.compile(
-    r" ?,? ?(?:(?:or (?:less|under|below|cheaper|lower))|max(?:imum)?|tops|at (?:the )?most"
-    r"|budget|limit|to spend|to work with"
-    r"|is (?:my|the) (?:absolute )?(?:budget|limit|max(?:imum)?|ceiling|cap|most))\b"
-)
-MIN_AFTER = re.compile(r" ?(?:(?:or|and) (?:more|up|above|over|higher)\b|\+|minimum\b|at least\b)")
-# A bare number is read as money only when nothing follows it that it could be counting.
-CLAUSE_END = re.compile(r" ?(?:$|[.,;!?|]|(?:but|and|please|only|total|or so)\b)")
-FOR_BEFORE = re.compile(r"\bfor (?:about |around )?$")
-# a number right after one of these counts that property: "dpi over 10000", "refresh of at least"
-SPEC_BEFORE = re.compile(
-    r"\b(?:ram|memory|storage|ssd|capacity|battery|mah|screen|display|refresh(?: rate)?|dpi"
-    r"|sensitivity|speed|brightness|resolution|rpm)(?: of| is| ?:)?"
-    r"(?: (?:at least|over|above|more than|min(?:imum)?(?: of)?|from))? ?$"
-)
 ONLY_A_NUMBER = re.compile(r"\W*(?:(?:about|around|maybe|say) )?[\d,]+(?:\.\d\d)?\W*")
 NOT_A_PRICE = frozenset({720, 1080, 1440, 2160, *range(2020, 2036)})  # resolutions, years
 MIN_BARE_CENTS = 10_000
@@ -85,45 +55,107 @@ class Budget:
     spans: tuple[tuple[int, int], ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
-class _Amount:
-    match: re.Match[str]
-    cents: int
-    marked: bool  # carries a currency marker or "grand"
-
-
-def _amounts(text: str) -> tuple[list[_Amount], bool]:
-    """Readable amounts, and whether a money amount could not be read."""
-    found: list[_Amount] = []
-    unreadable = False
-    for match in AMOUNT.finditer(text):
-        scale = (match["scale"] or "").strip()
-        marked = bool(match["pre"] or match["post"]) or scale == "grand"
-        if not marked and UNIT_AFTER.match(text, match.end()):
-            continue
-        raw = match["num"]
-        if not NUMBER_FORMAT.fullmatch(raw) or re.match(r" \d{3}\b", text[match.end("num") :]):
-            unreadable = (
-                unreadable or marked or bool(MAX_BEFORE.search(text[: match.start()][-40:]))
-            )
-            continue
-        dollars, _, fraction = raw.replace(",", "").partition(".")
-        cents = int(dollars) * 100 + int(fraction.ljust(2, "0")[:2] or 0)
-        cents *= 1000 if scale else 1
-        if not 0 < cents <= MAX_BUDGET_CENTS:
-            unreadable = unreadable or marked
-            continue
-        found.append(_Amount(match, cents, marked))
-    return found, unreadable
-
-
-def _cue_span(text: str, amount: _Amount, cue: re.Pattern[str]) -> tuple[int, int] | None:
+def _cue_span(text: str, amount: Amount, cue: re.Pattern[str]) -> tuple[int, int] | None:
     start = max(0, amount.match.start() - 48)
     found = cue.search(text[start : amount.match.start()])
     return (start + found.start(), amount.match.end()) if found else None
 
 
-def _bare_price(text: str, amount: _Amount) -> bool:
+@dataclass(frozen=True, slots=True)
+class _Reading:
+    """What one amount says: an upper or lower limit, or something only the shopper can settle."""
+
+    side: Literal["max", "min", "unclear"]
+    span: tuple[int, int]
+    tier: int = 0  # of an upper limit: a lower tier wins
+
+
+def _comparative(text: str, amount: Amount) -> _Reading | None:
+    """A comparative directly before the amount, reversed by a negation."""
+    start = max(0, amount.match.start() - 48)
+    found = COMPARATIVE.search(text[start : amount.match.start()])
+    if found is None:
+        return None
+    cue, end = start + found.start(), amount.match.end()
+    tone, begins = polarity(text, cue)
+    span = (min(begins, cue), end)
+    if found["symbol"] and not amount.marked and amount.cents < MIN_BARE_CENTS:
+        return None  # "i <3 laptops"
+    counted = found["symbol"] or tone is not Polarity.PLAIN
+    if counted and not amount.marked and SPEC_BEFORE.search(text[: span[0]]):
+        return None  # "refresh not above 144", "dpi > 16000"
+    if tone is Polarity.UNCLEAR or REJECTED_AFTER.match(text, end):
+        return _Reading("unclear", span)
+    upward = bool(found["up"] or found["gt"])
+    lower = upward != (tone is Polarity.NEGATED)
+    if not lower:
+        return _Reading("max", span, 0 if amount.marked else 2)
+    if amount.marked or _bare_price(text, amount):
+        return _Reading("min", span)
+    return None  # "over 8 of them" counts other things
+
+
+def _cue_word(text: str, amount: Amount) -> _Reading | None:
+    """A budget word before the amount ("at least", "up to") or after it ("or less")."""
+    end, tier = amount.match.end(), 0 if amount.marked else 2
+    above, below = _cue_span(text, amount, MIN_BEFORE), _cue_span(text, amount, MAX_BEFORE)
+    after_min, after_max = MIN_AFTER.match(text, end), MAX_AFTER.match(text, end)
+    if below and (not above or below[0] <= above[0]):
+        return _Reading("max", (below[0], after_max.end() if after_max else end), tier)
+    if above or after_min:
+        cue = above[0] if above else amount.match.start()
+        if polarity(text, cue)[0] is not Polarity.PLAIN:  # "not at least", "no $900 or more"
+            return _Reading("unclear", (cue, end))
+        usable = amount.marked or _bare_price(text, amount)  # "at least 8" counts other things
+        return _Reading("min", (cue, end)) if usable else None
+    if after_max:
+        if polarity(text, amount.match.start())[0] is not Polarity.PLAIN:
+            return _Reading("unclear", (amount.match.start(), after_max.end()))
+        return _Reading("max", (amount.match.start(), after_max.end()), tier)
+    return None
+
+
+def _means(text: str, amount: Amount) -> _Reading | None:
+    """A marked amount, "a laptop for 1500", "I have 900", or a number answering the question."""
+    if amount.marked:
+        return _Reading("max", amount.match.span(), 1)
+    if amount.cents < MIN_BARE_CENTS or amount.cents // 100 in NOT_A_PRICE:
+        return None
+    cue = MEANS_BEFORE.search(text[: amount.match.start()])
+    if cue is None and not ONLY_A_NUMBER.fullmatch(text):
+        return None
+    end = amount.match.end()
+    mid_with = cue is not None and cue["with"] is not None and cue.start() > 0
+    if mid_with and CLAUSE_END.match(text, end):  # "a monitor with 144": money or a property?
+        return _Reading("unclear", amount.match.span())
+    if _bare_price(text, amount) or (cue and MEANS_AFTER.match(text, end)):
+        return _Reading("max", amount.match.span(), 2)
+    if cue and cue["have"]:  # their money or a number of things: ask
+        return _Reading("unclear", amount.match.span())
+    return None
+
+
+def _range(
+    text: str, amount: Amount, following: Amount | None
+) -> tuple[int, int, tuple[int, int], bool] | None:
+    """(low, high, span, unclear) when the two amounts are the ends of one range."""
+    lead = _cue_span(text, amount, RANGE_LEAD)
+    end = amount.match.end()
+    if (
+        following is None
+        or not RANGE_JOIN.fullmatch(text[end : following.match.start()])
+        or not (amount.marked or following.marked or lead)
+    ):
+        return None
+    low, high = sorted((amount.cents, following.cents))
+    if following.match["scale"] and not amount.match["scale"] and amount.cents < 10_000:
+        low, high = amount.cents * 1000, following.cents  # "1 to 2 grand"
+    start = lead[0] if lead else amount.match.start()
+    unclear = polarity(text, start)[0] is not Polarity.PLAIN
+    return low, high, (start, following.match.end()), unclear
+
+
+def _bare_price(text: str, amount: Amount) -> bool:
     """An unmarked number large enough to be a price, with nothing after it to count."""
     return (
         amount.cents >= MIN_BARE_CENTS
@@ -136,67 +168,45 @@ def read_budget(text: str) -> Budget:
     """`text` is the shopper's message, raw or already prepared (preparing is idempotent)."""
     text = prepare(text)
     if (foreign := FOREIGN.search(text)) and re.search(r"\d", text):
-        written = [m.match.span() for m in _amounts(text)[0]]
+        written = [m.match.span() for m in amounts_in(text)[0]]
         return Budget(problem="currency", spans=(*written, foreign.span()))
-    amounts, unreadable = _amounts(text)
-    highs: list[tuple[int, int]] = []  # (tier, cents); lower tier wins, first of a tier wins
-    lows: list[tuple[int, int]] = []
-    spans: list[tuple[int, int]] = []
+    amounts, unreadable = amounts_in(text)
+    readings: list[tuple[int, _Reading]] = []  # (cents, what it says)
     skip = False
     for index, amount in enumerate(amounts):
         if skip:
             skip = False
             continue
-        end = amount.match.end()
-        if RELATIVE.match(text, end) and amount.marked:  # "$100 more": relative to what?
+        if RELATIVE.match(text, amount.match.end()) and amount.marked:  # "$100 more"
             unreadable = True
             continue
         following = amounts[index + 1] if index + 1 < len(amounts) else None
-        lead = _cue_span(text, amount, RANGE_LEAD)
-        if (
-            following is not None
-            and RANGE_JOIN.fullmatch(text[end : following.match.start()])
-            and (amount.marked or following.marked or lead)
-        ):
-            low, high = sorted((amount.cents, following.cents))
-            if following.match["scale"] and not amount.match["scale"] and amount.cents < 10_000:
-                low, high = amount.cents * 1000, following.cents  # "1 to 2 grand"
-            lows.append((0, low))
-            highs.append((0, high))
-            spans.append((lead[0] if lead else amount.match.start(), following.match.end()))
+        if found := _range(text, amount, following):
+            low, high, span, unclear = found
+            if unclear:
+                readings.append((low, _Reading("unclear", span)))
+            else:
+                readings += [(low, _Reading("min", span)), (high, _Reading("max", span))]
             skip = True
             continue
-        above, below = _cue_span(text, amount, MIN_BEFORE), _cue_span(text, amount, MAX_BEFORE)
-        after_min, after_max = MIN_AFTER.match(text, end), MAX_AFTER.match(text, end)
-        if below and (not above or below[0] <= above[0]):  # "no more than" beats "more than"
-            highs.append((0 if amount.marked else 2, amount.cents))
-            spans.append((below[0], after_max.end() if after_max else end))
-        elif above or after_min:
-            if amount.marked or _bare_price(text, amount):  # "at least 8" counts other things
-                lows.append((0, amount.cents))
-                spans.append((above[0] if above else amount.match.start(), end))
-        elif after_max:
-            highs.append((0 if amount.marked else 2, amount.cents))
-            spans.append((amount.match.start(), after_max.end()))
-        elif amount.marked:
-            highs.append((1, amount.cents))
-            spans.append(amount.match.span())
-        elif (  # "a laptop for 1500", or a number alone answering "what is your budget?"
-            _bare_price(text, amount)
-            and amount.cents // 100 not in NOT_A_PRICE
-            and (FOR_BEFORE.search(text[: amount.match.start()]) or ONLY_A_NUMBER.fullmatch(text))
-        ):
-            highs.append((2, amount.cents))
-            spans.append(amount.match.span())
-    maximum = min(highs, key=lambda h: h[0])[1] if highs else None
-    minimum = lows[0][1] if lows else None
+        reading = _comparative(text, amount)
+        if reading is None and not COMPARATIVE.search(text[: amount.match.start()][-48:]):
+            reading = _cue_word(text, amount) or _means(text, amount)
+        if reading is not None:
+            readings.append((amount.cents, reading))
+    spans = tuple(dict.fromkeys(r.span for _, r in readings))
+    if any(r.side == "unclear" for _, r in readings):  # never keep half of what was meant
+        return Budget(problem="amount", spans=spans)
+    highs = sorted(((r.tier, c) for c, r in readings if r.side == "max"), key=lambda h: h[0])
+    maximum = highs[0][1] if highs else None
+    minimum = next((c for c, r in readings if r.side == "min"), None)
     problem: Problem | None = None
     if maximum is None and minimum is None:
         vague = VAGUE.search(text)
         money = MONEY_WORD.search(text)
         if unreadable or (vague and not UNIT_AFTER.match(text, vague.end())) or money:
             problem = "amount"
-    return Budget(maximum, minimum, problem, tuple(spans))
+    return Budget(maximum, minimum, problem, spans)
 
 
 def without_budget(text: str, budget: Budget) -> str:
