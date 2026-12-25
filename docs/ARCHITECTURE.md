@@ -1777,17 +1777,30 @@ flowchart TD
   matches, and says that filters were not applied when it does find something. A failed attribute
   lookup for an unknown category means no filter; any other error there fails the turn and is logged.
 - Comparisons (`compare_names.py`, `compare_index.py`, `compare_match.py`, `nodes_compare.py`): the
-  names of the active products (`CatalogReference.product_names`, public data) are looked for among
-  the words of the message, so talk around them is ignored. A product is taken when the words fit
-  only it, or its full name is written; each is then confirmed with `search_products`. "Could not
-  find" is said only of words that look like a product name (a number, brand or catalog series, or
-  capitals where a product is named; archived and draft products included). Words that fit several
-  products, or one product only in part, are asked about. Nothing is ever replaced by another
-  product; with fewer than two the reply says there is nothing to compare. A shown product that has
-  left the catalog is named, and an out-of-stock one is flagged. **Limits of reading names:** it is
-  a heuristic. A missing product written in lower case with no number, brand or series gets no
-  notice; unrelated capitalised or numbered words can still be reported as not found ("Sent from my
-  iPhone"); a misspelled name is asked about or reported as not found, never corrected.
+  names of the active products (`CatalogReference.product_names`, public data, cleaned with the tool
+  sanitizer) are looked for among the words of the message, so talk around them and mail signatures
+  ("Sent from my iPhone") are ignored. A product is taken when the words fit only it, or its full name
+  is written; each is then confirmed with `search_products`. **The reply names the compared products
+  by their full catalog names.** Unmatched items of a list, and unmatched words attached to a matched
+  name, are quoted neutrally ("I was not sure what you meant by ..."). "Could not find" is said only
+  of a whole unmatched item that looks like a product name (a number, brand or catalog series, or
+  capitals where a product is named; archived and draft products included). A word that asks for
+  another product (another model number, or another name's word such as "NVMe" for a SATA drive) and
+  words that fit several products are asked about, and that product is not compared. With fewer than
+  two the reply says there is nothing to compare. A shown product that has left the catalog is named,
+  and an out-of-stock one is flagged.
+  **Cost:** the name index is built once per process for each state of the catalog. Each comparison
+  asks the database for a digest of the active names and brands, so a change is seen at once (the first
+  comparison after a change waits for the rebuild, about a quarter of a second at 20,000 products). Index
+  building and name reading run off the event loop. Repeated words are read once, at most 12 stretches
+  of at most 24 words are matched and 8 mentions reported, and the reply says when something was left
+  unread. Above 20,000 active products (`MAX_NAMES`) the index is incomplete and no product is
+  reported as not found.
+  **Limits of reading names:** it is a heuristic. A word it does not know that stands next to a name
+  is compared past and quoted ("carbon", but also "thanx"), so a near name can still be compared, with
+  the word named. A missing product that is not part of a list and is written in lower case with no
+  number, brand or series gets no notice; an unrelated capitalised phrase can still be quoted or
+  reported as not found; a misspelled name is asked about or reported as not found, not corrected.
 - A message with only a price or filler ("under $1,200") searches nothing: the assistant asks what
   kind of product, and keeps the budget for the next message.
 - Catalog data comes only from registry tool calls (`list_categories`, `search_products`,

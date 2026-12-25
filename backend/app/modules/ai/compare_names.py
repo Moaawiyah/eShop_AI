@@ -4,7 +4,7 @@ can never be one. `compare_match` finds the catalog's names among them."""
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.modules.ai import leftovers
 from app.modules.ai.fallback import PRODUCT_NOUNS
@@ -27,7 +27,18 @@ _SLOT = re.compile(
     r"(?i)(?:(?<![\w-])(?:vs\.?|versus|and|with|against|or|to|than|between|compare)"
     r"|[,/&|+])$"
 )
-NOISE = re.compile(r"\[[a-z ]{1,12}\]|(?i:https?://|www\.)\S{0,200}")
+_DEVICE = (
+    r"(?:samsung |apple |google )?(?:iphone|ipad|galaxy(?: [a-z0-9]{1,6})?|pixel(?: \d{1,2})?"
+    r"|phone|mobile(?: device)?|tablet|android(?: phone| device)?|macbook|blackberry|huawei"
+    r"|windows(?: phone)?)"
+)
+_SIGNATURE = (  # added by a mail or phone app: its words are not products
+    rf"sent (?:from|via) (?:(?:my )?{_DEVICE}|mail for windows(?: 10)?|outlook(?: for [a-z]+)?)"
+    r"|get outlook for [a-z]{1,10}|sent with [a-z ]{1,30}(?:mail|email)"
+    r"|(?:kind|best|warm) regards[^.!?]{0,40}|regards,[^.!?]{0,40}"
+)
+_LINKS = frozenset(["vs", "vs.", "versus", "and", "with", "against", "or", "to", "than", *",/&|+"])
+NOISE = re.compile(rf"\[[a-z ]{{1,12}}\]|(?i:https?://|www\.)\S{{0,200}}|(?i:\b(?:{_SIGNATURE})\b)")
 WORD = re.compile(r"[A-Za-z0-9][\w.'-]*")
 EDGE = frozenset(
     "the a an please pls thanks thank cheers my your our me of is are how does do can could you "  # noqa: SIM905
@@ -43,7 +54,7 @@ TALK = frozenset(  # about the comparison itself, never part of what tells two p
     "louder sharper mate similar else has have each side head differ main unsure choose decide "
     "pick explain detail details worth opinion advise student there hey yo thx ty lol cool great "
     "perfect alright okay ok now next quick question hmm actually wanna let asap today tonight "
-    "instead quickly real".split()
+    "instead quickly real while briefly overall warranty".split()
 )
 SPACED_SIZE = re.compile(r"(?i)(?<![\w.])(\d[\d.]{0,8}) ?(gb|tb)\b")
 
@@ -79,6 +90,7 @@ class Part:
     words: tuple[Word, ...]
     slot: bool  # stands where a product to compare is named
     comma: bool  # and only punctuation says so
+    joined: bool  # the next item of a list, after the stretch before it
 
 
 def _words(text: str, initial: bool) -> tuple[Word, ...]:
@@ -93,16 +105,23 @@ def _words(text: str, initial: bool) -> tuple[Word, ...]:
 def parts(message: str) -> list[Part]:
     """The stretches of the message between delimiters, in order."""
     text = NOISE.sub(" , ", message.replace("\u2019", "'"))
+    text = text.replace("(", " ").replace(")", " ")  # "Aero 14 (2024)" is one item
     text = SPACED_SIZE.sub(r"\1\2", text)  # "500 GB" is one word
     found: list[Part] = []
     start, before = 0, ""
+    between: list[str] = []  # the delimiters since the last stretch that had words
     for match in [*SPLIT.finditer(text), None]:
         end = match.start() if match else len(text)
         lead = text[:start].rstrip()
         words = _words(text[start:end], not lead or lead[-1] in ".!?")
         if words:
             slot = not before or _SLOT.search(before) is not None
-            found.append(Part(words, slot, before == ","))
+            joined = bool(found and between) and all(d in _LINKS for d in between)
+            found.append(Part(words, slot, before == ",", joined))
+            between = []
+        if match and match.group().lower() == "compare":  # what stands before is a lead-in
+            found = [replace(part, slot=False) for part in found]
         if match:
+            between.append(match.group().lower())
             start, before = match.end(), match.group()
     return found

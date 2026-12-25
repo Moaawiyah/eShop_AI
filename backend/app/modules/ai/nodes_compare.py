@@ -6,11 +6,12 @@ fits several products or is no longer available is said so, and what remains is 
 
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import dataclass, field
 
 from app.modules.ai import resolve, templates
-from app.modules.ai.compare_index import NameIndex
+from app.modules.ai.compare_index import name_index
 from app.modules.ai.compare_match import Kind, Mention, read
 from app.modules.ai.gateway import ProductName
 from app.modules.ai.state import ShownRef
@@ -37,6 +38,8 @@ def _referenced(text: str, shown: list[ShownRef], named: int) -> list[ShownRef]:
 
 def _notice(mention: Mention) -> str:
     names = [p.name for p in mention.products]
+    if mention.kind is Kind.UNPLACED:
+        return templates.unplaced_words(mention.label)
     if mention.kind is Kind.MISSING:
         return templates.product_not_found(mention.label)
     if mention.kind is Kind.SEVERAL:
@@ -56,7 +59,10 @@ async def _confirm(product: ProductName, picked: Picked, deps: TurnDeps) -> None
 
 
 async def _pick(text: str, state: TurnState, deps: TurnDeps) -> Picked:
-    mentions = read(text, NameIndex(await deps.reference.product_names()))
+    reference = deps.reference
+    index = await name_index(await reference.names_version(), reference.product_names)
+    reading = await asyncio.to_thread(read, text, index)  # CPU work, off the event loop
+    mentions = reading.mentions
     named = [m for m in mentions if m.kind is Kind.FOUND]
     picked = Picked()
     for ref in _referenced(text, state["conversation"].shown, len(named)):
@@ -65,12 +71,10 @@ async def _pick(text: str, state: TurnState, deps: TurnDeps) -> Picked:
         picked.notices.append(templates.compare_limit(MAX_COMPARE))
     for mention in named[:MAX_COMPARE]:
         await _confirm(mention.products[0], picked, deps)
-    enough = len(picked.products) >= 2  # then doubts about other words are not worth a note
-    picked.notices += [
-        _notice(m)
-        for m in mentions
-        if m.kind is not Kind.FOUND and (m.kind is Kind.MISSING or m.significant or not enough)
-    ][:MAX_COMPARE]
+    doubts = [_notice(m) for m in mentions if m.kind is not Kind.FOUND]
+    picked.notices += doubts[:MAX_COMPARE]
+    if reading.left_out or len(doubts) > MAX_COMPARE:
+        picked.notices.append(templates.names_left_out())
     return picked
 
 

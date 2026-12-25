@@ -21,6 +21,11 @@ from app.modules.ai.leftovers import USES
 
 MAX_LABEL = 60
 MAX_MENTIONS = 8
+MAX_PARTS = 12  # stretches of words matched against the catalog
+MAX_WORDS = 24  # of one stretch
+MAX_ITEM_WORDS = 6  # a longer unmatched stretch of a list is a sentence, not an item
+_FILLER = frozenset({"n", "u"})  # "can u compare X n Y"
+_LETTERED = re.compile(r"(\d+)[a-z]{1,2}")  # "14s"
 _QUANTITY = re.compile(r"\d+(?:gb|tb|hz|w|inch|in)")  # a wish about a spec, not a name
 
 
@@ -29,6 +34,7 @@ class Kind(StrEnum):
     SEVERAL = "several"  # the words fit more than one product
     UNSURE = "unsure"  # a product is close, but other words may name a different one
     MISSING = "missing"
+    UNPLACED = "unplaced"  # words of the request that no product could be given to
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,7 +42,6 @@ class Mention:
     kind: Kind
     label: str  # the shopper's words
     products: tuple[ProductName, ...] = ()
-    significant: bool = True  # worth reporting even when two products are already named
 
 
 def _titled(words: Sequence[Word], at: int) -> bool:
@@ -57,7 +62,7 @@ def _core(part: Part, index: NameIndex) -> tuple[int, int]:
         for i, w in enumerate(part.words)
         if w.digit
         or index.names(w)
-        or (index.has(w, index.vocabulary) and w.low not in EDGE | TALK | USES)
+        or (index.has(w) and w.low not in EDGE | TALK | USES)
         or (w.capital and not w.ordinary)
         or _titled(part.words, i)
     ]
@@ -87,17 +92,22 @@ def _looks_like_a_name(core: Sequence[Word], part: Part, index: NameIndex) -> bo
     return titled or (not part.comma and any(w.capital and not w.ordinary for w in core))
 
 
-def _mention(part: Part, index: NameIndex) -> list[Mention]:
+def _candidate(part: Part, index: NameIndex) -> tuple[int, int] | None:
+    """The span of a stretch that is worth matching against the catalog, or None."""
     start, end = _core(part, index)
     core = part.words[start:end]
     refused = start > 0 and part.words[start - 1].low in ("no", "not")  # "no Apple please"
     if refused or all(_QUANTITY.fullmatch(w.low) or w.low in ("ram", "storage") for w in core):
-        return []
+        return None
     plain = all(w.generic or w.low in EDGE | TALK | USES for w in core)
     if not core or (plain and not any(w.capital for w in core)):
-        return []
-    label = " ".join(w.text for w in core)[:MAX_LABEL]
-    significant = any(w.digit or w.capital or index.brand(w) for w in core)
+        return None
+    return start, end
+
+
+def _mention(part: Part, index: NameIndex, start: int, end: int) -> list[Mention]:
+    core = part.words[start:end]
+    label = _label(core)
     found = index.fitting(core)
     if len(found) == 1:
         product = found[0]
@@ -106,26 +116,127 @@ def _mention(part: Part, index: NameIndex) -> list[Mention]:
         if stray and not maker and not stray[0].generic:  # "zorblatt aero"
             wider = f"{stray[0].text} {label}"
             return [Mention(Kind.UNSURE, wider, (product,))]
-        return [Mention(Kind.FOUND, label, (product,))]
+        return _matched(part, index, start, end, [(label, product)])
     if found:
         meaningful = part.slot or any(index.names(w) for w in core)
-        return [Mention(Kind.SEVERAL, label, tuple(found), significant)] if meaningful else []
+        return [Mention(Kind.SEVERAL, label, tuple(found))] if meaningful else []
     written = index.contained(core)
     if written:
-        return [Mention(Kind.FOUND, p.name, (p,)) for p in written]
+        return _matched(part, index, start, end, [(p.name, p) for p in written])
+    bare = [_without_letters(w) for w in core]
+    if bare != list(core) and len(close := index.fitting(bare)) == 1:  # "Aero 14s"
+        return [Mention(Kind.UNSURE, label, (close[0],))]
     if _looks_like_a_name(core, part, index):
         return [Mention(Kind.MISSING, label)]
-    if len(core) == 1 and core[0].digit and len(core[0].low) > 1:  # "Strider 15 and 17"
-        return [Mention(Kind.UNSURE, label, significant=False)]
     return []
 
 
-def read(message: str, index: NameIndex) -> list[Mention]:
-    """What the message names, in the order written (at most `MAX_MENTIONS`)."""
+def _label(words: Sequence[Word]) -> str:
+    return " ".join(w.text for w in words)[:MAX_LABEL]
+
+
+def _without_letters(word: Word) -> Word:
+    number = _LETTERED.fullmatch(word.low)
+    return Word(number[1], number[1], word.capital) if number else word
+
+
+def _unclear(word: Word) -> bool:
+    return not word.ordinary and word.low not in _FILLER
+
+
+def _matched(
+    part: Part, index: NameIndex, start: int, end: int, named: list[tuple[str, ProductName]]
+) -> list[Mention]:
+    """The named products, and the words attached to them that their names do not hold. A word
+    that asks for a different product turns the match into a question."""
+    words, products = part.words, [p for _, p in named]
+
+    def odd(at: int) -> bool:
+        word = words[at]
+        if not _unclear(word) or index.held(word, products):
+            return False
+        return not word.generic or index.variant(word, follows=False)  # "NVMe" of a SATA drive
+
+    inside = [i for i in range(start, end) if odd(i)]
+    firsts: list[int] = list(inside)
+    beyond: list[int] = []
+    for step, at in ((1, end), (-1, start - 1)):  # the run right after and right before
+        head = True
+        while 0 <= at < len(words) and _unclear(words[at]) and not index.held(words[at], products):
+            if odd(at):
+                (firsts if head else beyond).append(at)
+                head = False
+            at += step
+    extra_at = sorted({*firsts, *beyond})
+    if not extra_at:
+        return [Mention(Kind.FOUND, label, (p,)) for label, p in named]
+    if len(named) == 1 and any(index.variant(words[i], follows=i >= end) for i in firsts):
+        product = named[0][1]
+        asked = _label(words[min(start, *extra_at) : max(end - 1, *extra_at) + 1])
+        return [Mention(Kind.UNSURE, asked, (product,))]
+    return [
+        *(Mention(Kind.FOUND, label, (p,)) for label, p in named),
+        Mention(Kind.UNPLACED, _label([words[i] for i in extra_at])),
+    ]
+
+
+def _item(part: Part) -> str | None:
+    """What an unmatched item of a list says, or None for talk, a refusal or a quantity."""
+    words = list(part.words)
+    if any(w.low in ("no", "not") or _QUANTITY.fullmatch(w.low) for w in words):
+        return None
+    while words and not _unclear(words[0]):
+        del words[0]
+    while words and not _unclear(words[-1]):
+        del words[-1]
+    if len(words) > MAX_ITEM_WORDS or all(w.generic or not _unclear(w) for w in words):
+        return None
+    return _label(words)
+
+
+@dataclass(frozen=True, slots=True)
+class Reading:
+    mentions: list[Mention]
+    left_out: bool = False  # part of the message was not read, and the shopper is told
+
+
+def _key(part: Part) -> tuple[tuple[str, ...], bool, bool]:
+    return tuple(w.text for w in part.words), part.slot, part.comma
+
+
+def read(message: str, index: NameIndex) -> Reading:
+    """What the message names, in the order written. The work is bounded: repeated stretches are
+    read once, at most `MAX_PARTS` are matched and `MAX_MENTIONS` reported."""
     found: dict[str, Mention] = {}
-    for part in compare_names.parts(message):
-        for mention in _mention(part, index):
-            found.setdefault(mention.label.lower(), mention)
-        if len(found) >= MAX_MENTIONS:
-            break
-    return list(found.values())[:MAX_MENTIONS]
+    matches: dict[tuple[tuple[str, ...], bool, bool], list[Mention]] = {}
+    parts = compare_names.parts(message)
+    matched, left_out = 0, False
+    lists: list[list[Part]] = []  # stretches joined by "and", a comma, "vs" ...
+    for part in parts:
+        if part.joined and lists:
+            lists[-1].append(part)
+        else:
+            lists.append([part])
+    for part in parts:
+        key = _key(part)
+        if key not in matches:
+            matches[key] = []
+            span = _candidate(part, index)
+            if span is not None and matched == MAX_PARTS:
+                left_out = True
+            elif span is not None:
+                matched += 1
+                start, end = span
+                left_out = left_out or end - start > MAX_WORDS
+                matches[key] = _mention(part, index, start, min(end, start + MAX_WORDS))
+        for mention in matches[key]:
+            if index.complete or mention.kind is not Kind.MISSING:
+                found.setdefault(mention.label.lower(), mention)
+    for items in lists:
+        if len(items) < 2 or not any(matches.get(_key(p)) for p in items):
+            continue
+        for item in (_item(p) for p in items if not matches.get(_key(p))):
+            if item:
+                found.setdefault(item.lower(), Mention(Kind.UNPLACED, item))
+    left_out = left_out or len(found) > MAX_MENTIONS
+    return Reading(list(found.values())[:MAX_MENTIONS], left_out)

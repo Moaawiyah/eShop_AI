@@ -4,7 +4,9 @@ not by a list of sentences. And shopping text that uses the same words is left a
 from __future__ import annotations
 
 import itertools
+import string
 import time
+from random import Random
 
 import pytest
 
@@ -128,10 +130,108 @@ def test_a_model_code_stays_readable(text: str) -> None:
     "unit",
     ["my ", "pin, it is ", "pw ", "a_", "PASSWORD_", "secret_x", "pwd is now ", "use a as my ",
      "password for x ", "passphrase: ", "my pass ", "token ", "AUTHORIZATION: ", "sk-aaaa-",
-     "call DE-", "our a b ", "x_token_", "="],
+     "call DE-", "our a b ", "x_token_", "=",
+     "eyJ-", "sk-proj-", "sk-proj_", "bearer ", "my pin, ", "\"pwd\":", "my passwords are a ",
+     "ghp_", "1 is the pin "],
 )  # fmt: skip
 def test_masking_stays_linear_on_4000_hostile_characters(unit: str) -> None:
     text = (unit * 4000)[:4000]
     started = time.perf_counter()
     redact_text(text)
     assert time.perf_counter() - started < 0.5
+
+
+ALNUM = string.ascii_letters + string.digits
+BASE64URL = ALNUM + "-_"
+HEADS = {  # prefix, alphabet, shortest and longest body
+    "sk-proj": ("sk-" + "proj-", BASE64URL, 40, 200),
+    "sk-ant": ("sk-" + "ant-api03-", BASE64URL, 40, 120),
+    "sk-svcacct": ("sk-" + "svcacct-", BASE64URL, 40, 200),
+    "sk-admin": ("sk-" + "admin-", BASE64URL, 40, 120),
+    "sk-live": ("sk_" + "live_", ALNUM, 24, 100),
+    "rk-test": ("rk_" + "test_", ALNUM, 24, 100),
+    "sk-bare": ("sk" + "-", ALNUM, 32, 48),
+    "ghp": ("ghp" + "_", ALNUM, 36, 36),
+    "github_pat": ("github_" + "pat_", ALNUM + "_", 60, 82),
+    "glpat": ("glpat" + "-", BASE64URL, 20, 40),
+    "xoxb": ("xoxb" + "-", ALNUM + "-", 24, 70),
+    "AIza": ("AI" + "za", BASE64URL, 35, 35),
+    "bearer": ("Bearer ", BASE64URL, 20, 200),
+}
+AROUND = ["{}", "my key is {} thanks", "api key: {}", "laptop, {}.", "KEY={}", 'token "{}"']
+
+
+def fragments_left(secret_parts: list[str], text: str) -> bool:
+    masked = redact_text(text).text
+    return any(
+        part[i : i + 6] in masked for part in secret_parts for i in range(max(len(part) - 5, 1))
+    )
+
+
+def body(random: Random, alphabet: str, shortest: int, longest: int) -> str:
+    return "".join(random.choices(alphabet, k=random.randint(shortest, longest)))
+
+
+@pytest.mark.parametrize("shape", HEADS)
+def test_no_fragment_of_a_generated_key_is_left(shape: str) -> None:
+    head, alphabet, shortest, longest = HEADS[shape]
+    random = Random(f"keys-{shape}")  # noqa: S311 - a fixed seed for reproducible data
+    leaked_keys = []
+    for n in range(600):
+        secret = body(random, alphabet, shortest, longest)
+        text = AROUND[n % len(AROUND)].format(head + secret)
+        if fragments_left([secret], text):
+            leaked_keys.append(text)
+    assert leaked_keys == []
+
+
+def test_no_fragment_of_a_generated_jwt_or_cloud_key_is_left() -> None:
+    random = Random("keys-jwt")  # noqa: S311 - a fixed seed for reproducible data
+    leaked_keys = []
+    for n in range(600):
+        parts = [
+            "eyJ" + body(random, BASE64URL, 10, 40),
+            body(random, BASE64URL, 3, 200),
+            body(random, BASE64URL, 0 if n % 7 == 0 else 20, 90),
+        ]
+        cloud = "AK" + "IA" + body(random, string.ascii_uppercase + string.digits, 16, 16)
+        for secrets_in, typed in (([p for p in parts if p], ".".join(parts)), ([cloud[4:]], cloud)):
+            if fragments_left(secrets_in, AROUND[n % len(AROUND)].format(typed)):
+                leaked_keys.append(typed)
+    assert leaked_keys == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "my wifi key is {v}", "PIN # 4821", "pin#4821", "pin no. 4821", "my pin, 4821",
+        "my pin will be 4821", "my pin would be 4821", "my pin is actually 4821",
+        "PIN \u2013 4821", "PIN \u2014 4821", "4821 is the pin", "psw: {v}",
+        '"password": "{v}"', '{{"pin": "4821"}}', '{{"api_key":"{v}"}}', "my access code is 4821",
+        "auth code: 902144", "sms code 493021", "door code is 4821", "wpa key: {v}",
+        "my passwords are {v} and {w}", "my passrwd is {v}", "my passwrd is {v}",
+        "my pasword is {v}", "{v} is the password", "the password is {h}",
+        "my password, {v}", "password {v}", "my wifi key is {h}",
+    ],
+)  # fmt: skip
+def test_the_second_review_wordings(text: str) -> None:
+    secrets_in = {"v": MIXED, "w": DASHED, "h": HORSE}
+    typed = text.format(**secrets_in)
+    masked = redact_text(typed).text
+    present = [s for s in (*secrets_in.values(), "4821", "902144", "493021") if s in typed]
+    assert present, typed
+    assert [s for s in present if s in masked] == [], masked
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "pin 1151", "24 pin", "pin 1080", "a 1440 pin count", "key lock for a laptop",
+        "a door code lock", "smart lock with access code entry", "SMS code support 2 SIM",
+        "1151 is the pin count of that socket", "my passwords are not working",
+        "the password is optional on this model", "a network key feature",
+        "PIN no. of pins: 24", "pin - 1151 socket", "a wifi key finder under $20",
+    ],
+)  # fmt: skip
+def test_more_shopping_text_is_left_as_typed(text: str) -> None:
+    assert redact_text(text).text == text

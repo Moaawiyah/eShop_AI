@@ -68,7 +68,7 @@ CARD = " ".join(("4111", "1111", "1111", "1111"))
         (f"laptop please, the wifi pwd={BANG}", BANG),
         (f"my card is {CARD}", CARD),
         (f"my passcode is: {LOWER}", LOWER),
-        ("my pin is: 4821, need a laptop", "my pin is: 4821"),
+        ("my pin is: 73918264, need a laptop", "73918264"),
         (f"pw {MIXED} laptop", MIXED),
         (f"laptop for DB_PASSWORD={MIXED}", MIXED),
         # refused, though no pattern knows the value: the message is withheld all the same

@@ -307,3 +307,48 @@ async def test_talk_around_two_names_changes_nothing(
     body = await reply_to(database_settings, message)
     assert sorted(compared(body)) == ["lumora-aero", "vexel-strider"]
     assert "could not find" not in said(body)
+
+
+async def test_names_that_were_not_read_are_said_to_be_left_out(
+    database_settings: Settings,
+) -> None:
+    many = ", ".join(f"Zorblatt {n}00x" for n in range(20))
+    body = await reply_to(database_settings, f"compare vexel strider, lumora aero, {many}")
+    assert "did not read every name" in said(body)
+
+
+async def test_a_mail_signature_is_not_reported_as_a_missing_product(
+    database_settings: Settings,
+) -> None:
+    body = await reply_to(
+        database_settings, "compare vexel strider and lumora aero. Sent from my iPhone"
+    )
+    assert sorted(compared(body)) == ["lumora-aero", "vexel-strider"]
+    assert "could not find" not in said(body)
+
+
+async def test_the_names_are_read_again_when_the_catalog_changes(
+    database_settings: Settings, session: AsyncSession
+) -> None:
+    async with assistant_app(database_settings) as (_, client, _llm):
+        first = (await ask(client, "compare vexel strider and lumora aero")).json()
+        await session.execute(
+            update(Product).where(Product.slug == "lumora-aero").values(name="Lumora Halcyon")
+        )
+        await session.commit()
+        second = (await ask(client, "compare vexel strider and lumora halcyon")).json()
+    assert sorted(compared(first)) == ["lumora-aero", "vexel-strider"]
+    assert "could not find" not in said(second)
+    assert sorted(compared(second)) == ["lumora-aero", "vexel-strider"]
+
+
+async def test_the_reply_names_what_was_compared_and_what_was_not_understood(
+    database_settings: Settings,
+) -> None:
+    body = await reply_to(database_settings, "compare vexel strider, steam deck and lumora aero")
+    assert sorted(compared(body)) == ["lumora-aero", "vexel-strider"]
+    assert "Vexel Strider" in body["message"]
+    assert "Lumora Aero" in body["message"]
+    assert '"steam deck"' in said(body)
+    near = await reply_to(database_settings, "compare vexel strider and lumora aero carbon")
+    assert '"carbon"' in said(near)

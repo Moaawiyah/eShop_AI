@@ -123,6 +123,15 @@ def compare_limit(most: int) -> str:
     return f"I can compare up to {most} products at a time."
 
 
+def names_left_out() -> str:
+    return "I did not read every name in your message. Name up to four products to compare."
+
+
+def unplaced_words(phrase: str) -> str:
+    """`phrase` is the shopper's own words, as in `product_not_found`. Claims nothing."""
+    return f'I was not sure what you meant by "{phrase}".'
+
+
 def product_not_found(phrase: str) -> str:
     """`phrase` is the shopper's own words: redacted, plain word characters, length-capped."""
     return (
@@ -197,8 +206,9 @@ def recommendation_text(
 
 def comparison_text(result: CompareProductsOutput) -> str:
     differing = sum(1 for row in result.rows if row.differs)
+    names = [p.name for p in result.products]
     return (
-        f"Here is a side-by-side comparison of {len(result.products)} products. "
+        f"I compared {', '.join(names[:-1])} and {names[-1]} side by side. "
         f"{differing} of {len(result.rows)} specifications differ."
     )
 

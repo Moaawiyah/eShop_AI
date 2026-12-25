@@ -37,8 +37,12 @@ class CatalogFacts:
             for a in detail.attributes
         ]
 
-    async def product_names(self) -> list[ProductName]:
-        return [ProductName(*row) for row in await self._catalog.active_names()]
+    async def names_version(self) -> str:
+        return await self._catalog.active_names_version()
+
+    async def product_names(self) -> tuple[list[ProductName], bool]:
+        rows, complete = await self._catalog.active_names()
+        return [ProductName(*row) for row in rows], complete
 
     async def brands(self) -> list[tuple[str, str]]:
         facets = (await self._listing.run(ProductListParams(page_size=1))).facets

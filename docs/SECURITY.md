@@ -797,7 +797,7 @@ evidence runs on the mock provider; no real provider has been enabled or called.
 | Hallucinated prices, availability or products (FR-AI-004, 005) | Cards, prices and availability categories re-read from live tool results; model prose with amounts, quantities, URLs or foreign names is replaced | Implemented (SHOP-067) |
 | Personal data or secrets sent to a model or logged (T-11) | Input redaction (contact data, cued names, addresses, IDs, IBANs, dates of birth, references; heuristic); strict mode drops messages with residual signals and is required for a real provider; no identity, session, cart or order data in prompts; content-free telemetry allow-list; keys are `SecretStr` | Implemented (SHOP-065, SHOP-067, SHOP-070, SHOP-082); limits in 11.3 |
 | Cost abuse, token or spend exhaustion (T-12) | Atomic Gatekeeper reservations (request, turn, session, address, day), real-provider budgets default 0, optional monthly cap, mock default; conservative token estimate; HMAC identity keys | Implemented (SHOP-054, SHOP-065, PR #107, PR #111, SHOP-082) |
-| Denial of service through the assistant (T-18) | Message, tool-call, timeout, turn-deadline, rate and stream-concurrency limits; stream lifetime; bounded keyword fallback while Redis partly fails (503 when it is down) | Implemented (SHOP-067, SHOP-071, SHOP-082) |
+| Denial of service through the assistant (T-18) | Message, tool-call, timeout, turn-deadline, rate and stream-concurrency limits; bounded reading of product names in comparisons, off the event loop, over at most 20,000 catalog names; stream lifetime; bounded keyword fallback while Redis partly fails (503 when it is down) | Implemented (SHOP-067, SHOP-071, SHOP-082) |
 | Streaming as a bypass or leak | Validate-then-stream, same admission and budgets as the plain route; see the table in section 11 | Implemented (SHOP-071) |
 | External MCP client misuse (T-10) | Off by default, development only, stdio only, token launch gate, public scope, fixed allow-list, rate limit | Implemented (SHOP-073) |
 | Semantic retrieval and embeddings | No embeddings or vector store are used | Deferred (ADR-0023, Accepted: defer) |
@@ -816,20 +816,22 @@ evidence runs on the mock provider; no real provider has been enabled or called.
   references. Card-like input is refused and never stored. Product language ("16 GB", "27 inch",
   "WH-1000XM5", prices, "for Mac Pro users") is left alone: both directions are tested.
 - Secrets typed as free text (finding m6-06): the value after a password, passcode, PIN, card security
-  code, API key, token or recovery code cue (with or without "is", "'s", ":", "=", "->"), a value
-  "used as" or called "my password", a secret environment variable, and known key shapes (`sk-`,
-  `ghp_`, `AKIA`, JWT, bearer and basic authorization, credentials in a URL, private key blocks)
-  become `[secret]` before anything else, and the turn is refused without a model call. **Every
-  refused message is stored only as "[message withheld]"**, so it is not kept or replayed even when
-  no pattern recognised the value. Message text is never logged. With the assistant switched off or
-  Redis partly failing, a message with a masked secret or card gets the refusal: nothing is searched
-  and no search link carries the text (the browser still holds what was typed).
-  **Heuristic limits, these pass the masks:** a value with no cue and no known shape; a value before
-  its cue without "my" or a digit ("hunter2 is the password"); letters only without "my", ":" or "="
-  ("password hunter"); a comma as the only link ("my password, hunter2"); a PIN spelled out in words;
-  other languages; look-alike or accented letters in the cue; other descriptions ("the code to my
-  account is 4821", "my login details bob / hunter2"). A real provider needs this reviewed first.
-  Some shopping text is masked although it is no secret (for example a film number after "secret:").
+  code, API key, token, access or recovery code cue (with or without "is", "will be", ":", "#", "=",
+  a dash or a quoted JSON key), a value "used as" or called "my password" or "the password", a secret
+  environment variable, and known key shapes (`sk-`, including `sk-proj-` and `sk-ant-` keys that hold
+  "-" and "_", `ghp_`, `github_pat_`, `glpat-`, `xox`, `AKIA`, `AIza`, JWT, bearer and basic
+  authorization, credentials in a URL, private key blocks) become `[secret]` before anything else, and
+  the turn is refused without a model call. A known key is masked whole. **Every refused message is
+  stored only as "[message withheld]"**, so it is not kept or replayed even when no pattern recognised
+  the value. Message text is never logged. With the assistant switched off or Redis partly failing, a
+  message with a masked secret or card gets the refusal: nothing is searched and no search link carries
+  the text (the browser still holds what was typed).
+  **Heuristic limits, these pass the masks:** a value with no cue and no known shape; letters only
+  without "my", "the", ":" or "=" ("password hunter"); a PIN spelled out in words; other languages;
+  look-alike or accented letters in the cue; other descriptions ("the code to my account is 4821",
+  "my login details bob / hunter2"); a bare `sk-` key whose body is broken up by "-" or "_" into runs
+  shorter than 16. A real provider needs this reviewed first. Some shopping text is masked although
+  it is no secret (for example a film number after "secret:").
 - `AI_PRIVACY_STRICT=true` (required by start-up for `LLM_PROVIDER=anthropic`) refuses, before any model
   call, a message that still shows personal-data signals after redaction (a cue phrase whose value was not
   masked, an `@handle`, a bare number of six or more digits that is not an amount, two capitalised words that

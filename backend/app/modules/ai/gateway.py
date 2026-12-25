@@ -49,8 +49,12 @@ class CatalogReference(Protocol):
 
     async def attributes(self, category_slug: str) -> Sequence[AttributeInfo]: ...
 
-    async def product_names(self) -> Sequence[ProductName]:
-        """Every active product, to find the ones a comparison names."""
+    async def names_version(self) -> str:
+        """Changes whenever an active product or its name or brand does."""
+        ...
+
+    async def product_names(self) -> tuple[Sequence[ProductName], bool]:
+        """The active products, to find the ones a comparison names, and whether these are all."""
         ...
 
     async def brands(self) -> Sequence[tuple[str, str]]:
