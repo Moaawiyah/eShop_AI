@@ -1,6 +1,6 @@
-"""Back-office order API models (FR-ADM-008). The LIST carries the customer's email and name
-masked (FR-ADM-009); the detail shows them in full to `orders.read`. No card, CVV or bank field
-exists (FR-PAY-003). Requests forbid unknown fields."""
+"""Back-office order API models (FR-ADM-008). The account's email and name are masked in the list
+and the detail (FR-ADM-009, SECURITY 7.4); fulfilment uses the shipping address. No card, CVV or
+bank field exists (FR-PAY-003). Requests forbid unknown fields."""
 
 from __future__ import annotations
 
@@ -40,12 +40,8 @@ class TransitionRequest(Model):
 
 
 class AdminOrderCustomer(Model):
-    id: int
-    email: str
-    display_name: str
+    """The account that placed the order; `id` opens its customer page."""
 
-
-class AdminOrderListCustomer(Model):
     id: int
     masked_email: str = Field(description="e.g. `j***@example.test`.")
     masked_name: str = Field(description="e.g. `A*** L***`.")
@@ -58,7 +54,7 @@ class AdminOrderSummary(Model):
     total_cents: int
     item_count: int
     tracking_number: str | None
-    customer: AdminOrderListCustomer | None = Field(
+    customer: AdminOrderCustomer | None = Field(
         description="Masked. None only if the account is gone."
     )
 
@@ -79,7 +75,7 @@ class AdminOrderDetail(Model):
     order_number: str
     status: OrderStatusValue
     created_at: datetime
-    customer: AdminOrderCustomer | None
+    customer: AdminOrderCustomer | None = Field(description="Masked, as in the list.")
     items: list[OrderItemResponse]
     subtotal_cents: int
     shipping_cents: int

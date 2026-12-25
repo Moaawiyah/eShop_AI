@@ -2339,7 +2339,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Order detail with payments, timeline and tracking (permission `orders.read`)",
+        "summary": "Order detail with payments, timeline and tracking; account email and name masked (permission `orders.read`)",
         "operationId": "admin_orders_get",
         "parameters": [
           {
@@ -6565,23 +6565,26 @@
             "type": "integer",
             "title": "Id"
           },
-          "email": {
+          "masked_email": {
             "type": "string",
-            "title": "Email"
+            "title": "Masked Email",
+            "description": "e.g. `j***@example.test`."
           },
-          "display_name": {
+          "masked_name": {
             "type": "string",
-            "title": "Display Name"
+            "title": "Masked Name",
+            "description": "e.g. `A*** L***`."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "id",
-          "email",
-          "display_name"
+          "masked_email",
+          "masked_name"
         ],
-        "title": "AdminOrderCustomer"
+        "title": "AdminOrderCustomer",
+        "description": "The account that placed the order; `id` opens its customer page."
       },
       "AdminOrderDetail": {
         "properties": {
@@ -6616,7 +6619,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Masked, as in the list."
           },
           "items": {
             "items": {
@@ -6712,32 +6716,6 @@
         ],
         "title": "AdminOrderDetail"
       },
-      "AdminOrderListCustomer": {
-        "properties": {
-          "id": {
-            "type": "integer",
-            "title": "Id"
-          },
-          "masked_email": {
-            "type": "string",
-            "title": "Masked Email",
-            "description": "e.g. `j***@example.test`."
-          },
-          "masked_name": {
-            "type": "string",
-            "title": "Masked Name",
-            "description": "e.g. `A*** L***`."
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "id",
-          "masked_email",
-          "masked_name"
-        ],
-        "title": "AdminOrderListCustomer"
-      },
       "AdminOrderListResponse": {
         "properties": {
           "items": {
@@ -6806,7 +6784,7 @@
           "customer": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/AdminOrderListCustomer"
+                "$ref": "#/components/schemas/AdminOrderCustomer"
               },
               {
                 "type": "null"

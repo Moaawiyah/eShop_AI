@@ -20,7 +20,6 @@ from app.modules.orders.admin_repository import AdminOrdersRepository, OrderFilt
 from app.modules.orders.admin_schemas import (
     AdminOrderCustomer,
     AdminOrderDetail,
-    AdminOrderListCustomer,
     AdminOrderListResponse,
     AdminOrderSummary,
     PaymentAttemptResponse,
@@ -60,20 +59,14 @@ class OrderChange:
     after: OrderStatus
 
 
-def _list_customer(user: UserAccount | None) -> AdminOrderListCustomer | None:
+def _customer(user: UserAccount | None) -> AdminOrderCustomer | None:
     if user is None:
         return None
-    return AdminOrderListCustomer(
+    return AdminOrderCustomer(
         id=user.id,
         masked_email=mask_email(user.email),
         masked_name=mask_name(user.display_name),
     )
-
-
-def _customer(user: UserAccount | None) -> AdminOrderCustomer | None:
-    if user is None:
-        return None
-    return AdminOrderCustomer(id=user.id, email=user.email, display_name=user.display_name)
 
 
 class OrdersAdminService:
@@ -106,7 +99,7 @@ class OrdersAdminService:
                 total_cents=o.total_cents,
                 item_count=sum(i.quantity for i in items[o.id]),
                 tracking_number=o.tracking_number,
-                customer=_list_customer(users.get(o.user_id)),
+                customer=_customer(users.get(o.user_id)),
             )
             for o in orders
         ]

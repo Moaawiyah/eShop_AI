@@ -428,30 +428,46 @@ searchable entries as well as log lines; all other security events stay in the l
 - **Hidden from `audit.read_own`:** these actions are returned to `audit.read` only. Otherwise
   a refused read of a staff ID would appear in the caller's own entries and an unknown ID would
   not, which reveals which hidden IDs are staff.
-- **Flood bound:** per action and population (back-office, or customer and anonymous), 20 entries
-  per client network and 100 in all per one-hour window. The two populations never share a
-  budget, so customer and anonymous noise cannot use up the entries of staff events. The four
-  `auth.*` actions and `access.denied` have both populations and the other three actions one: at
-  most 1,300 rows per window (up to 2,600 across a window boundary). Beyond that an event is only
-  logged. Account lookups for refused sign-ins and second factors are limited to 30 per network
-  and minute. The counters are in Redis; without Redis nothing is written.
-- **Queue bound:** four lanes (known back-office session; refused sign-in; sign-in failure
-  matching no account; the rest), each 1,000 records with at most 100 of one client network, so
-  at most 4,000 records per process.
-- **Limits:** the logs, not the audit table, are the complete record.
-  - Entries are lost when the process crashes or is killed (everything still queued), when a
-    shutdown cannot write the queue within 3 s, and when a lane or a network's share of it is
-    full. The request does not know whether an email belongs to staff, so a staff account's
-    failed or locked sign-in shares a lane with other accounts' and can be dropped if a flood from
-    ten or more networks fills that lane within one writer interval. The
-    security log line is written when the event happens, before anything is queued, so it is there
-    even then.
-  - A client that holds several networks can use up the budget of one action and population (for
-    the staff one, only by failing or locking staff accounts) and so keep later entries of it out
-    of the table for up to an hour. Redis restarts or evictions reset the counters.
-  - **AI tool denials in the MCP server and the CLI stay in the logs only:** those processes have
-    a read-only database role or none, so they cannot write the audit table. The shopping
-    assistant calls only its five public tools, so a shopper cannot cause `ai.tool_denied`.
+- **Back-office writes do not use the queue:** their entry is in the write's own transaction, so
+  a full queue, a stopped writer or unavailable budgets change nothing for them, and a write whose
+  entry cannot be inserted is rolled back.
+- **Accepted limitation, MCP server and CLI:** AI tool denials there are security LOG events only
+  (on stderr, with a unique `event_id`, a `correlation_id` per tool call, the registered tool name
+  or `unknown`, and no argument, prompt or credential). The SDK's own log messages quote client input, so
+  the server replaces their text with `mcp_sdk_message`. Reason: the external MCP process has a
+  SELECT-only database role, and giving it write rights to record denials would weaken that
+  boundary. The shopping assistant calls only its five public tools, so a shopper cannot cause
+  `ai.tool_denied`. No management command calls AI tools.
+
+#### The security-audit queue
+
+- **Capacity, per backend process:** four lanes (known back-office session; refused sign-in;
+  sign-in failure matching no account; the rest), each 1,000 records with at most 100 of one
+  client network, so at most 4,000 records.
+- **Flood bound (hourly budgets):** per action and population (back-office, or customer and
+  anonymous), 20 entries per client network and 100 in all per one-hour window. The populations
+  never share a budget. The four `auth.*` actions and `access.denied` have both and the other
+  three actions one: at most 1,300 rows per window (up to 2,600 across a window boundary).
+  Account lookups for refused sign-ins and second factors are limited to 30 per network and minute.
+- **Redis dependency:** the budgets are in Redis. Without it nothing is written by the queue.
+  Redis restarts or evictions reset the counters.
+
+| An entry is lost when | Recovery |
+|---|---|
+| its lane, or its network's share, is full (warning `Security audit entry dropped: queue full`) | new entries are accepted as soon as the writer has emptied the queue |
+| the hourly budget is used up (warning `... suppressed: hourly budget used up`) | at the next one-hour window |
+| the process crashes or is killed (everything queued, silently) | none; the queue starts empty |
+| a shutdown cannot write the queue within 3 s (warning with the count) | none |
+| Redis is down (warning `... not written`) | writing resumes when Redis answers; nothing is replayed |
+| the database is down or a write takes over 2 s (warning `... not written`) | writing resumes when the database answers; a failed entry is not retried, queued ones wait |
+
+- **What remains:** the security log line of every event, written when it happens and before
+  anything is queued, so it is there in every case above (given `LOG_LEVEL` of `WARNING` or
+  lower). It carries the correlation ID; sign-in lines carry a keyed account reference, not the
+  user ID. Nothing rebuilds the table from the logs, and the logs, not the audit table, are the
+  complete record. A flood from ten or more networks within one writer interval can fill a lane
+  and so drop a staff account's failed or locked sign-in entry, because the request does not look
+  up whether an email belongs to staff.
 
 ### 7.4 Customer Management and Masking (SHOP-044)
 
@@ -468,16 +484,27 @@ searchable entries as well as log lines; all other security events stay in the l
   code and country; street lines and recipient names are never returned. Responses are
   `Cache-Control: no-store`. Emails are not written to logs or audit entries (the audit target is
   the user ID).
-- **Order list and detail (`orders.read`):** `GET /admin/orders` masks the customer email and name
-  of every order the same way (`masked_email`, `masked_name`; no `email` or `display_name` field).
-  The search takes an order number or a whole email, never part of one, so an address cannot be
-  guessed letter by letter; nothing in the response repeats the query and the access log records
-  route templates, not query strings. The order detail (and the response to a status change) shows
-  the account's full email and name and the shipping address to every role with `orders.read`,
-  whether the account is a customer or staff, so such a role can read a staff account's name and
-  email there although `/admin/users` and the customer pages are closed to it. No other
-  back-office response lists orders: the dashboard and analytics are aggregates, the customer
-  detail gives only a count and a total, and there is no returns list or order export.
+- **Order list and detail (`orders.read`; status changes `orders.write`):** the account that placed
+  an order is returned masked (`masked_email`, `masked_name`; no `email` or `display_name` field),
+  for every order in the same way, staff or customer. The search takes an order number or a whole
+  email, never part of one; nothing in the response repeats the query and the access log records
+  route templates, not query strings. The detail holds only what handling the order needs:
+
+  | Field | Why it is there |
+  |---|---|
+  | `order_number`, `status`, `created_at` | identify and process the order |
+  | `customer.id` | opens the customer page (`customers.read`; 404 for a staff account) |
+  | `customer.masked_email`, `masked_name` | tell accounts apart without exposing them |
+  | `shipping_address` (recipient, street, city, region, postal code, country), `shipping_method` | ship the order |
+  | `items`, `subtotal_cents`, `shipping_cents`, `total_cents` | pick, pack and check the order |
+  | `payments` (outcome, amount, simulator reference, time) | confirm it is paid |
+  | `tracking_number`, `timeline`, `allowed_transitions` | follow and move the order |
+
+  It has no role, account state, authentication or other account data. The recipient and address
+  are shown in full, so a staff member's own order names that person. Roles with `customers.read`
+  (the order manager has it) still see a CUSTOMER's full email and name on the customer page. No
+  other back-office response lists orders: the dashboard and analytics are aggregates, the
+  customer detail gives only a count and a total, and there is no returns list or order export.
 - **Disable / enable (`customers.write`):** disabling sets `is_active = false` and increments
   `credential_version` in one transaction. That commit is authoritative: every request of a signed-in
   user, customer or staff, re-reads both (one indexed read), so the account is refused at its next
@@ -971,7 +998,7 @@ must never be exposed to the public internet.
   allow-list and the caller's scope (a caller kind cannot hold a higher scope); outputs are
   sanitized, length-capped and re-validated; failures return fixed safe messages; each attempt
   is audited without arguments; the `ai_tool_denied` event carries only the assistant, the
-  registered tool name (or `unregistered`), the reason and the caller kind.
+  registered tool name (or `unknown`), the reason and the caller kind.
 - Only the five public catalog tools exist; names with write, execution or stock words cannot
   be registered, and `inventory.get_stock_levels` and `ops.*` are not registered.
 - Tools never expose database credentials, raw SQL, shell access or write

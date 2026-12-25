@@ -44,9 +44,9 @@ export function AdminOrderDetailView({
                 href={`/admin/customers/${order.customer.id}`}
                 className="text-primary underline underline-offset-4"
               >
-                {order.customer.display_name}
+                {order.customer.masked_name}
               </Link>{" "}
-              ({order.customer.email})
+              ({order.customer.masked_email})
             </>
           ) : (
             "a removed account"

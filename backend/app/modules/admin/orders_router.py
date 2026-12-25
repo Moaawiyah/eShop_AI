@@ -80,7 +80,8 @@ async def list_orders(
 @router.get(
     "/{order_number}",
     operation_id="admin_orders_get",
-    summary="Order detail with payments, timeline and tracking (permission `orders.read`)",
+    summary="Order detail with payments, timeline and tracking; account email and name masked "
+    "(permission `orders.read`)",
     response_model=AdminOrderDetail,
     responses={code: PROBLEMS[code] for code in (401, 403, 404, 422)},
 )

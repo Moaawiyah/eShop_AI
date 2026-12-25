@@ -75,7 +75,7 @@ async def test_detail_shows_items_payment_attempts_timeline_and_tracking(
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
         body = response.json()
-        assert body["customer"]["email"] == "ada@example.com"
+        assert body["customer"]["masked_email"] == "a***@example.com"
         assert body["items"][0]["quantity"] == 2
         assert body["shipping_address"]["city"] == "Springfield"
         assert [p["outcome"] for p in body["payments"]] == ["approved"]

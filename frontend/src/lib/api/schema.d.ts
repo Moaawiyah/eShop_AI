@@ -713,7 +713,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Order detail with payments, timeline and tracking (permission `orders.read`) */
+        /** Order detail with payments, timeline and tracking; account email and name masked (permission `orders.read`) */
         get: operations["admin_orders_get"];
         put?: never;
         post?: never;
@@ -1760,14 +1760,23 @@ export interface components {
             /** Items */
             items: components["schemas"]["AdminCategory"][];
         };
-        /** AdminOrderCustomer */
+        /**
+         * AdminOrderCustomer
+         * @description The account that placed the order; `id` opens its customer page.
+         */
         AdminOrderCustomer: {
             /** Id */
             id: number;
-            /** Email */
-            email: string;
-            /** Display Name */
-            display_name: string;
+            /**
+             * Masked Email
+             * @description e.g. `j***@example.test`.
+             */
+            masked_email: string;
+            /**
+             * Masked Name
+             * @description e.g. `A*** L***`.
+             */
+            masked_name: string;
         };
         /** AdminOrderDetail */
         AdminOrderDetail: {
@@ -1783,6 +1792,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** @description Masked, as in the list. */
             customer: components["schemas"]["AdminOrderCustomer"] | null;
             /** Items */
             items: components["schemas"]["OrderItemResponse"][];
@@ -1809,21 +1819,6 @@ export interface components {
              * @description Statuses an administrator may move the order to now.
              */
             allowed_transitions: ("pending_payment" | "paid" | "payment_failed" | "processing" | "shipped" | "delivered" | "cancelled" | "refunded")[];
-        };
-        /** AdminOrderListCustomer */
-        AdminOrderListCustomer: {
-            /** Id */
-            id: number;
-            /**
-             * Masked Email
-             * @description e.g. `j***@example.test`.
-             */
-            masked_email: string;
-            /**
-             * Masked Name
-             * @description e.g. `A*** L***`.
-             */
-            masked_name: string;
         };
         /** AdminOrderListResponse */
         AdminOrderListResponse: {
@@ -1852,7 +1847,7 @@ export interface components {
             /** Tracking Number */
             tracking_number: string | null;
             /** @description Masked. None only if the account is gone. */
-            customer: components["schemas"]["AdminOrderListCustomer"] | null;
+            customer: components["schemas"]["AdminOrderCustomer"] | null;
         };
         /** AdminPage */
         AdminPage: {

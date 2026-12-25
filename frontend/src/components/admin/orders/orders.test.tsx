@@ -42,7 +42,7 @@ const order: AdminOrderDetail = {
   order_number: "ES-ABC123",
   status: "paid",
   created_at: "2026-12-01T10:00:00Z",
-  customer: { id: 5, email: "ada@example.test", display_name: "Ada <b>L</b>" },
+  customer: summary.customer,
   items: [
     {
       sku: "CAB-1",

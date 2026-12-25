@@ -1,4 +1,4 @@
-"""Staff order lists show masked data (m4-02, FR-ADM-009); detail and search are unchanged."""
+"""Staff order lists and details mask the account (m4-02); search by whole email is unchanged."""
 
 from __future__ import annotations
 
@@ -114,8 +114,15 @@ async def test_customers_and_anonymous_get_nothing(
     assert "ada@" not in anonymous.text + refused.text
 
 
+DETAIL_FIELDS = {
+    "order_number", "status", "created_at", "customer", "items", "subtotal_cents",
+    "shipping_cents", "total_cents", "shipping_method", "shipping_address", "tracking_number",
+    "payments", "timeline", "allowed_transitions",
+}  # fmt: skip
+
+
 @pytest.mark.parametrize("staff_role", [None, "administrator"])
-async def test_every_account_is_masked_in_the_list_and_whole_in_detail_and_search(
+async def test_every_account_is_masked_the_same_and_fulfilment_data_stays(
     database_settings: Settings, clean_tables: Engine, seed: Seed, staff_role: str | None
 ) -> None:
     number = await place_paid(database_settings, seed.cheap, BOSS, 1)
@@ -135,17 +142,37 @@ async def test_every_account_is_masked_in_the_list_and_whole_in_detail_and_searc
         )
     assert listed == found
     assert [o["order_number"] for o in found] == [number]
-    assert listed[0]["customer"] == {
+    masked = {
         "id": user_id_of(clean_tables, BOSS),
         "masked_email": "b***@example.com",
         "masked_name": "G*** H***",
     }
+    assert listed[0]["customer"] == masked
     for response in (detail, moved):
         assert response.status_code == 200
-        customer = response.json()["customer"]
-        assert (customer["email"], customer["display_name"]) == (BOSS, "Grace Hopper")
-        address = response.json()["shipping_address"]
+        body = response.json()
+        assert set(body) == DETAIL_FIELDS
+        assert body["customer"] == masked
+        assert not [s for s in (BOSS, "Grace", "Hopper") if s in response.text]
+        address = body["shipping_address"]
         assert (address["full_name"], address["line1"]) == ("Ada Lovelace", "1 Example Street")
+
+
+@pytest.mark.parametrize("role", list(Role))
+async def test_the_detail_and_transition_per_role(
+    database_settings: Settings, clean_tables: Engine, seed: Seed, role: Role
+) -> None:
+    number = await place_paid(database_settings, seed.cheap, "ada@example.com", 1)
+    async with signed_in(database_settings, clean_tables, MANAGER, role=role.value) as (_, c, _):
+        detail = await c.get(f"{ORDERS_URL}/{number}")
+        moved = await c.post(f"{ORDERS_URL}/{number}/transitions", json={"status": "processing"})
+    needed = (Permission.ORDERS_READ, Permission.ORDERS_WRITE)
+    for response, permission in zip((detail, moved), needed, strict=True):
+        allowed = permission in ROLE_PERMISSIONS[role]
+        assert response.status_code == (200 if allowed else 403)
+        assert "ada@example.com" not in response.text
+        if allowed:
+            assert response.json()["customer"]["masked_email"] == "a***@example.com"
 
 
 async def test_the_customers_own_pages_keep_the_full_address(
