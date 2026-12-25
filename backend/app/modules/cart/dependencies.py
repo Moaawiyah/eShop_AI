@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 
 from fastapi import Depends, Request, Response
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.core.shipping import ShippingRates
 from app.database.session import SessionDep
@@ -37,7 +39,13 @@ def _rates(request: Request) -> ShippingRates:
 
 def get_cart_service(request: Request, session: SessionDep, auth: Components) -> CartService:
     async def guest_is_live(id_hash: str) -> bool:
-        return await auth.sessions.peek(id_hash) is not None
+        # Asked while the cart lock and its database connection are held, so the wait is one
+        # socket timeout in total, without the retry. Late means 503 and nothing written.
+        try:
+            async with asyncio.timeout(request.app.state.settings.redis_timeout_seconds):
+                return await auth.sessions.peek(id_hash) is not None
+        except TimeoutError as error:
+            raise RedisTimeoutError("Session check timed out") from error
 
     return CartService(
         session,

@@ -2,8 +2,9 @@
 
 Cards come from the catalog's keyword search on the shopper's text (the same data and
 grounding as the assistant: live prices and availability, nothing from a model). Used when
-the flag is off, the provider is disabled or denied, Redis is down, a call times out or the
-model's output stays invalid after the retry. Storefront browsing never depends on it.
+the flag is off, the provider is disabled or denied, Redis partly fails, a call times out or the
+model's output stays invalid after the retry. Storefront browsing never depends on it. A failed
+search is reported as failed, never as "nothing matches".
 """
 
 from __future__ import annotations
@@ -12,7 +13,8 @@ import logging
 import re
 
 from app.integrations.mcp import ToolError
-from app.modules.ai import resolve
+from app.modules.ai import resolve, templates
+from app.modules.ai.errors import AssistantDegraded
 from app.modules.ai.gateway import ToolGateway
 from app.modules.ai.reply import product_views
 from app.modules.ai.schemas import MAX_PRODUCTS, AssistantProduct, FallbackReason
@@ -44,6 +46,15 @@ MESSAGE_WITH_RESULTS = "Here are the best keyword matches from the catalog for y
 MESSAGE_WITHOUT_RESULTS = (
     "I could not find matching products by keyword. Try different words or browse the categories."
 )
+MESSAGE_SEARCH_FAILED = (  # a failed search says nothing about what the catalog holds
+    "The catalog search failed just now, so I cannot say whether anything matches. "
+    "Please try again in a moment."
+)
+NOTICE_SEARCH_FAILED = "Nothing about your request was checked against the catalog."
+NOTICE_UNFILTERED = (
+    "The assistant could not finish its catalog search. Showing keyword search results instead; "
+    "your price limits and filters were not applied."
+)
 MESSAGE_TRY_AGAIN = (  # the turn's tool-call cap is spent: no further search is allowed
     "I could not finish a search for your message this time. Please try again in a moment."
 )
@@ -71,7 +82,8 @@ async def keyword_fallback(
 
     `tools` carries the turn's counter, so the cap `AI_MAX_TOOL_CALLS_PER_TURN` holds across the
     graph and this fallback (ADR-0022 decision 4): at most `min(max_searches, remaining)`
-    searches, none when the graph spent the cap (a fixed "try again" reply then)."""
+    searches, none when the graph spent the cap (a fixed "try again" reply then). When a search
+    of this turn failed and nothing was found, the reply says so and never "no match"."""
     products: list[AssistantProduct] = []
     queries = keyword_queries(text)
     allowed = min(max_searches, tools.remaining)
@@ -81,11 +93,16 @@ async def keyword_fallback(
         try:
             result = await tools.search(query=query, page_size=MAX_PRODUCTS)
         except Exception as error:  # the fallback must always answer
-            if not isinstance(error, ToolError):
+            if not isinstance(error, ToolError | AssistantDegraded):
                 logger.warning("Keyword fallback search failed (%s)", type(error).__name__)
             break
         products = product_views(result.items)
         if products:
             break
-    message = MESSAGE_WITH_RESULTS if products else MESSAGE_WITHOUT_RESULTS
+    if tools.failure is not None:
+        if products:
+            return MESSAGE_WITH_RESULTS, products, NOTICE_UNFILTERED
+        return MESSAGE_SEARCH_FAILED, products, NOTICE_SEARCH_FAILED
+    empty = MESSAGE_WITHOUT_RESULTS if queries else templates.ASK_KIND  # nothing was searched
+    message = MESSAGE_WITH_RESULTS if products else empty
     return message, products, NOTICES[reason]

@@ -321,7 +321,8 @@ by the Gatekeeper; `AI_KEY_SALT` (secret, at least 32 random bytes) keys every i
 in Redis with HMAC-SHA256; `AI_PRIVACY_STRICT` (false; a real provider needs it true) refuses a message that
 still has personal-data signals after redaction before any model call; `AI_DEGRADED_MAX_CONCURRENCY` (4),
 `AI_DEGRADED_RATE_PER_SECOND` (10), `AI_DEGRADED_BURST` (20) and `AI_DEGRADED_PER_IP_PER_MINUTE` (12; per client /64 or IPv4 address and process, `429` above it) bound the keyword fallback per process while
-Redis is down (excess: a fast `503 assistant_busy`). Two messages sent at once in one conversation are both kept
+Redis partly fails (excess: a fast `503 assistant_busy`; with Redis fully down the assistant answers `503`,
+because sessions need it). Two messages sent at once in one conversation are both kept
 (optimistic `WATCH`/`MULTI` merge); if parallel turns keep colliding the later one gets `409 conversation_busy`
 and the client sends it again. **`AI_KEY_SALT` is required** when `FEATURE_AI_ASSISTANT=true` outside tests and
 always in staging and production (start-up refuses to run without it); with the assistant off in development an
@@ -987,6 +988,10 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | End-to-end tests | `npm test` in `tests/e2e/` against a running stack (section 10.4; ADR-0013) | **Available now** (storefront, account, cart, wishlist, simulated checkout, orders and the back office) |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
 | Local Kubernetes | `kind create cluster`, Helm and Argo CD steps defined in M8 | M8 |
+
+A new module, or a new call between modules, needs the "Calls modules" column of ARCHITECTURE 3.3,
+the module's contract in `backend/pyproject.toml` and the digest in
+`tests/unit/test_import_contracts.py` changed together; the test names what is missing.
 
 ## 10. Testing, Linting and Type Checking
 

@@ -28,6 +28,7 @@ from app.modules.catalog.models import (
 from app.modules.inventory import Availability, availability_rows
 
 MAX_REVIEWS = 20
+NAME_BATCH = 1_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +124,34 @@ class CatalogRepository:
         query = summary_select().where(Product.slug == slug)
         row = (await self._session.execute(query)).first()
         return ProductRow(*row) if row else None
+
+    async def active_names_version(self) -> str:
+        """A digest, computed by the database, of everything `active_names` returns."""
+        text = func.concat_ws("|", Product.slug, Product.name, Brand.name)
+        query = (
+            select(func.count(), func.sum(func.hashtextextended(text, Product.id)))
+            .select_from(Product)
+            .join(Brand, Brand.id == Product.brand_id)
+            .where(Product.status == ProductStatus.ACTIVE.value)
+        )
+        count, digest = (await self._session.execute(query)).one()
+        return f"{count}:{digest}"
+
+    async def active_names(self, limit: int) -> list[tuple[str, str, str]]:
+        """(slug, name, brand name) of active products, in a stable order. Read in batches,
+        so that a large catalog does not hold the event loop."""
+        query = (
+            select(Product.slug, Product.name, Brand.name)
+            .join(Brand, Brand.id == Product.brand_id)
+            .where(Product.status == ProductStatus.ACTIVE.value)
+            .order_by(Product.id)
+            .limit(limit)
+        )
+        rows: list[tuple[str, str, str]] = []
+        result = await self._session.stream(query.execution_options(yield_per=NAME_BATCH))
+        async for batch in result.partitions():
+            rows += [(slug, name, brand) for slug, name, brand in batch]
+        return rows
 
     async def primary_images(self, product_ids: Sequence[int]) -> dict[int, ProductImage]:
         rows = await self._session.scalars(

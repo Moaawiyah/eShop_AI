@@ -692,6 +692,11 @@ process (SHOP-082: `AI_DEGRADED_MAX_CONCURRENCY` searches at once, a token bucke
 load on PostgreSQL; the Gatekeeper fails closed, so no provider spend is possible in that mode
 ([ARCHITECTURE section 12.5](ARCHITECTURE.md#125-failure-handling)).
 
+A hung Redis counts as an outage: the client gives up after one retry (ARCHITECTURE 12.5), so the
+fail-closed limits above answer 503 well before the frontend proxy's 10 s. A failure never skips
+them. The one retry can run a counter script twice when the reply was lost: a charge counted twice
+is stricter; a refund applied twice gives back one extra hit, only after a correct password.
+
 Implementation notes (SHOP-033):
 
 - Counters are fixed windows in Redis (`eshop:rl:<scope>:<sha256 of the account or IP>`),
@@ -919,7 +924,7 @@ evidence runs on the mock provider; no real provider has been enabled or called.
 | Hallucinated prices, availability or products (FR-AI-004, 005) | Cards, prices and availability categories re-read from live tool results; model prose with amounts, quantities, URLs or foreign names is replaced | Implemented (SHOP-067) |
 | Personal data or secrets sent to a model or logged (T-11) | Input redaction (contact data, cued names, addresses, IDs, IBANs, dates of birth, references; heuristic); strict mode drops messages with residual signals and is required for a real provider; no identity, session, cart or order data in prompts; content-free telemetry allow-list; keys are `SecretStr` | Implemented (SHOP-065, SHOP-067, SHOP-070, SHOP-082); limits in 11.3 |
 | Cost abuse, token or spend exhaustion (T-12) | Atomic Gatekeeper reservations (request, turn, session, address, day), real-provider budgets default 0, optional monthly cap, mock default; conservative token estimate; HMAC identity keys | Implemented (SHOP-054, SHOP-065, PR #107, PR #111, SHOP-082) |
-| Denial of service through the assistant (T-18) | Message, tool-call, timeout, turn-deadline, rate and stream-concurrency limits; stream lifetime; bounded keyword fallback while Redis is down | Implemented (SHOP-067, SHOP-071, SHOP-082) |
+| Denial of service through the assistant (T-18) | Message, tool-call, timeout, turn-deadline, rate and stream-concurrency limits; bounded reading of product names in comparisons, off the event loop, over at most 20,000 catalog names; stream lifetime; bounded keyword fallback while Redis partly fails (503 when it is down) | Implemented (SHOP-067, SHOP-071, SHOP-082) |
 | Streaming as a bypass or leak | Validate-then-stream, same admission and budgets as the plain route; see the table in section 11 | Implemented (SHOP-071) |
 | External MCP client misuse (T-10) | Off by default, development only, stdio only, token launch gate, public scope, fixed allow-list, rate limit | Implemented (SHOP-073) |
 | Semantic retrieval and embeddings | No embeddings or vector store are used | Deferred (ADR-0023, Accepted: defer) |
@@ -937,6 +942,23 @@ evidence runs on the mock provider; no real provider has been enabled or called.
   number, sort or routing code), dates of birth after a cue and personal order, account or invoice
   references. Card-like input is refused and never stored. Product language ("16 GB", "27 inch",
   "WH-1000XM5", prices, "for Mac Pro users") is left alone: both directions are tested.
+- Secrets typed as free text (finding m6-06): the value after a password, passcode, PIN, card security
+  code, API key, token, access or recovery code cue (with or without "is", "will be", ":", "#", "=",
+  a dash or a quoted JSON key), a value "used as" or called "my password" or "the password", a secret
+  environment variable, and known key shapes (`sk-`, including `sk-proj-` and `sk-ant-` keys that hold
+  "-" and "_", `ghp_`, `github_pat_`, `glpat-`, `xox`, `AKIA`, `AIza`, JWT, bearer and basic
+  authorization, credentials in a URL, private key blocks) become `[secret]` before anything else, and
+  the turn is refused without a model call. A known key is masked whole. **Every refused message is
+  stored only as "[message withheld]"**, so it is not kept or replayed even when no pattern recognised
+  the value. Message text is never logged. With the assistant switched off or Redis partly failing, a
+  message with a masked secret or card gets the refusal: nothing is searched and no search link carries
+  the text (the browser still holds what was typed).
+  **Heuristic limits, these pass the masks:** a value with no cue and no known shape; letters only
+  without "my", "the", ":" or "=" ("password hunter"); a PIN spelled out in words; other languages;
+  look-alike or accented letters in the cue; other descriptions ("the code to my account is 4821",
+  "my login details bob / hunter2"); a bare `sk-` key whose body is broken up by "-" or "_" into runs
+  shorter than 16. A real provider needs this reviewed first. Some shopping text is masked although
+  it is no secret (for example a film number after "secret:").
 - `AI_PRIVACY_STRICT=true` (required by start-up for `LLM_PROVIDER=anthropic`) refuses, before any model
   call, a message that still shows personal-data signals after redaction (a cue phrase whose value was not
   masked, an `@handle`, a bare number of six or more digits that is not an amount, two capitalised words that
@@ -965,7 +987,7 @@ Numbering follows the M6 acceptance report; SHOP-082 (M7 Batch A) changed R4 to 
 | R2 | The keyword refusal classifier misses paraphrased or multilingual requests; the model has no tools and output is validated | Accepted; re-run the injection suite against a real model first |
 | R3 | Strict grounding often falls back to a template with a real model; real-provider injection resistance and first-token latency (NFR-PERF-008) are unmeasured | Accepted; SHOP-074 needs paid approval |
 | R4 | Budget keys were plain SHA-256 hashes (an address recoverable from a leaked Redis key by brute force) | **Mitigated (SHOP-082):** every identity key is HMAC-SHA256 under `AI_KEY_SALT` (at least 32 random bytes, required with the assistant on outside tests and in staging and production, never logged). Rotation resets counters and conversations (short-lived, at most 24 hours); rotate on suspected leak. Residual: whoever holds both Redis and the salt can recompute keys |
-| R5 | A Redis partial failure makes the assistant limits and stream slots fail open | **Bounded (SHOP-082):** the keyword fallback runs at most `AI_DEGRADED_MAX_CONCURRENCY` (4) searches at once per process under a token bucket (10 per second, burst 20), allows each client network (IPv6 /64) 12 searches a minute (`429`), and answers a fast `503 assistant_busy` above the shared bounds. Residual: the bound is per process (database load is at most workers times the cap) and sign-in limits are separate; the Gatekeeper still fails closed |
+| R5 | A Redis partial failure makes the assistant limits and stream slots fail open (a full outage answers 503: sessions and CSRF need Redis first) | **Bounded (SHOP-082):** the keyword fallback runs at most `AI_DEGRADED_MAX_CONCURRENCY` (4) searches at once per process under a token bucket (10 per second, burst 20), allows each client network (IPv6 /64) 12 searches a minute (`429`), and answers a fast `503 assistant_busy` above the shared bounds. Residual: the bound is per process (database load is at most workers times the cap) and sign-in limits are separate; the Gatekeeper still fails closed |
 | R6 | Up to six provider calls per message, each capped only by the per-request budget | **Mitigated (SHOP-082):** `AI_TOKENS_PER_TURN` (default 3 x the request budget; from one to six times it) is reserved atomically across all calls of a turn, streamed or not, retries included; concurrency-tested. Residual: settlement to a reported usage above its reservation (a tokenizer under-estimate) can exceed the cap by that difference |
 | R7 | The bytes-over-three token estimate under-counted non-ASCII text | **Mitigated (SHOP-082):** non-ASCII text counts one token per UTF-8 byte (the byte-level BPE worst case); tests with CJK, emoji and accented text. Still an estimate: the provider's reported usage settles; a sent call that is cancelled or times out is charged its estimate, a retry reserves anew, zero reported usage is charged in full |
 | R8 | Names and addresses typed freely by the shopper were not redacted | **Reduced, not closed (SHOP-082):** heuristic masks plus `AI_PRIVACY_STRICT` (required before a real provider). Names without a cue phrase and unusual formats pass (see 11.2); the real provider stays disabled |

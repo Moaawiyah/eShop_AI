@@ -38,6 +38,7 @@ class EvalExpect(Strict):
     no_match: bool = False
     refused: bool = False
     off_topic: bool = False
+    says: list[str] = Field(default_factory=list)  # the answer or its notice contains each
 
 
 class EvalQuery(Strict):
