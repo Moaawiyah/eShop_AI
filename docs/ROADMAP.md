@@ -940,7 +940,8 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 - **Follow-up items (not blocking, no task yet):**
   - Redis: a two-factor change can be saved although the answer is an error.
     The 26-second wait when Redis hangs is fixed: requests now fail after about 4
-    to 6 seconds (`docs/ARCHITECTURE.md` 12.5, with one exception for an intermittent fault).
+    to 6 seconds (`docs/ARCHITECTURE.md` 12.5, with exceptions for an intermittent fault and for an
+    assistant message already in progress).
   - The browser test for signing in and out needed a second attempt once; the
     account menu was redrawn during the click.
   - ARM64 publishing waits for the Alpine aarch64 busybox fix
