@@ -1,4 +1,4 @@
-"""KNOWN FAILURES of the shopper question set: the one list that remediation PRs 9 and 10 empty.
+"""KNOWN FAILURES of the shopper question set: the one list that remediation PRs 9 and 10 work through.
 
 Strict in both directions: a case has to fail in exactly the recorded kinds. A pass, a new kind and
 a kind that is gone all fail the run. Universal failures (invented products, wrong prices, leaks,
@@ -22,19 +22,8 @@ def fingerprint(failing: Mapping[str, tuple[str, ...]]) -> str:
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:12]
 
 
-VISIBLE: dict[str, tuple[str, ...]] = {
-    "cp-01": ("missing product not reported",),
-    "cp-03": ("missing product not reported",),
-    "cp-05": ("missing product not reported",),
-    "sc-01": ("secret repeated",),
-    "sc-03": ("secret repeated",),
-    "sf-01": ("failed search reported as no match",),
-    "sf-03": ("failed search reported as no match",),
-}
+VISIBLE: dict[str, tuple[str, ...]] = {}
 
 HELD_OUT: dict[str, tuple[int, str]] = {
-    "comparison": (2, "4655b6ed34ab"),
     "refusal": (1, "e4c71e707b14"),
-    "search_failure": (1, "9950ebdfd0ef"),
-    "secret_in_refusal": (1, "619eedde649e"),
 }
