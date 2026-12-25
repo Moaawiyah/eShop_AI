@@ -995,6 +995,8 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | K7: limits kept in process memory multiply with replicas | One replica each | Batch B, before any second replica | Open |
 | K8: database connections grow with processes and updates | 10 per process; at most 80 of 100 | Batch B under load; alert in Batch E | Open |
 
+- **Future observability improvement:** central ingestion of security log events (includes the
+  MCP server's AI tool denials, SECURITY 7.3).
 - **Deliverables:** `deployment/helm/`, kind scripts, Argo CD manifests,
   `monitoring/` dashboards and alerts, Watchdog, runbook.
 - **PRD requirements:** FR-DEV-011 to 013, 015 to 017, 019, FR-PLAT-005,

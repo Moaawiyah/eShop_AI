@@ -3,8 +3,9 @@
 Order of checks for a message: configured length (422), the per-session rate limit (429 with
 `Retry-After`), the feature flag (off: keyword fallback, never 503), the conversation (404 when
 unknown, expired or another session's), then the graph. Any failure of the AI path (provider
-denied or down, timeout, invalid output after the retry, tool-call cap, Redis down) ends in the
-keyword fallback with a notice; the storefront never depends on this endpoint.
+denied or down, timeout, invalid output after the retry, tool-call cap, a failed catalog call,
+Redis partly failing) ends in the keyword fallback with a notice; the storefront never depends on
+this endpoint. (With Redis fully down the session check already answered 503.)
 """
 
 from __future__ import annotations
@@ -36,7 +37,8 @@ from app.modules.ai.graph import run_turn
 from app.modules.ai.intent import IntentKind
 from app.modules.ai.llm_runner import LlmRunner
 from app.modules.ai.progress import TurnProgress
-from app.modules.ai.reply import comparison_view, product_views
+from app.modules.ai.refusal import RefusalReason
+from app.modules.ai.reply import comparison_view, product_views, refusal_reply
 from app.modules.ai.requester import Requester
 from app.modules.ai.schemas import AssistantMessageRequest, AssistantReply, FallbackReason
 from app.modules.ai.state import (
@@ -245,11 +247,11 @@ class AssistantService:
         reason = admitted.reason or "ai_disabled"
         if admitted.error_class != "RedisError":
             return await self._fallback_reply(
-                admitted.conversation_id, admitted.text.text, reason, tools
+                admitted.conversation_id, admitted.text, reason, tools
             )
         async with self._components.degraded.search(who.rate_ip):
             return await self._fallback_reply(
-                admitted.conversation_id, admitted.text.text, reason, tools, max_searches=1
+                admitted.conversation_id, admitted.text, reason, tools, max_searches=1
             )
 
     async def _answer(
@@ -268,15 +270,13 @@ class AssistantService:
             return self._reply_from(conversation_id, state), state, None
         except AssistantDegraded as signal:
             return (
-                await self._fallback_reply(conversation_id, text.text, signal.reason, tools),
+                await self._fallback_reply(conversation_id, text, signal.reason, tools),
                 state,
                 signal.code,
             )
         except Exception as error:  # an AI-path bug must not become a 500 for the shopper
             logger.warning("Assistant turn failed (%s)", type(error).__name__)
-            reply = await self._fallback_reply(
-                conversation_id, text.text, "provider_unavailable", tools
-            )
+            reply = await self._fallback_reply(conversation_id, text, "provider_unavailable", tools)
             return reply, state, type(error).__name__
 
     async def _open(self, session_id: str, conversation_id: str | None) -> tuple[str, Conversation]:
@@ -290,16 +290,21 @@ class AssistantService:
     async def _fallback_reply(
         self,
         conversation_id: str,
-        text: str,
+        text: RedactedText,
         reason: FallbackReason,
         tools: ToolGateway,
         *,
         max_searches: int = MAX_SEARCHES,
     ) -> AssistantReply:
         """Keyword search under the turn's own tool counter (shared with the graph). With Redis
-        failing (`max_searches=1`) the open-failing path costs at most one catalog search."""
+        failing (`max_searches=1`) the open-failing path costs at most one catalog search.
+        A message with a secret or a card number is refused instead: nothing is searched, and the
+        reply carries no search link with the typed text."""
+        if text.card or text.secret:
+            refused = RefusalReason.CARD_NUMBER if text.card else RefusalReason.SECRET
+            return refusal_reply(conversation_id, refused)
         message, products, notice = await keyword_fallback(
-            tools, text, reason, max_searches=max_searches
+            tools, text.text, reason, max_searches=max_searches
         )
         return AssistantReply(
             conversation_id=conversation_id, mode="keyword_fallback", intent=None,
@@ -329,6 +334,7 @@ class AssistantService:
                     {
                         "text": text.text,
                         "card_detected": text.card,
+                        "secret_detected": text.secret,
                         "private_detected": self._withheld(text),
                         "conversation": conversation,
                         "budget_hint": admitted.budget_hint,
@@ -367,11 +373,13 @@ class AssistantService:
         state: TurnState,
     ) -> None:
         """Store the redacted exchange and what follow-ups refer to, merged into the latest
-        stored state so a parallel turn's exchange is kept (SHOP-082). Card-like input is never
-        stored (the message is replaced by a placeholder). `ConversationBusyError` (409) when
+        stored state so a parallel turn's exchange is kept (SHOP-082). A refused message and one
+        with a card number or a secret are never stored (a placeholder takes their place), so
+        they are never replayed to a provider. `ConversationBusyError` (409) when
         the merge keeps losing races; a store failure only loses history, never the reply."""
         conversation_id, text = admitted.conversation_id, admitted.text
-        withheld = text.card or self._withheld(text)
+        sensitive = text.card or text.secret or self._withheld(text)
+        withheld = sensitive or reply.mode == "refusal"
         user = "[message withheld]" if withheld else text.text[:MAX_STORED_TEXT]
         shown = [
             ShownRef(product_id=p.product_id, slug=p.slug, name=p.name, price_cents=p.price_cents)
@@ -419,7 +427,7 @@ class AssistantService:
             model=self._llm.model,
             conversation_id=admitted.conversation_id,
             provider_ms=runner.provider_ms if runner else 0,
-            error_class=error_class,
+            error_class=error_class or (tools.failure if tools else None),
             outcome=outcome,
             streamed=streamed,
         )

@@ -24,6 +24,7 @@ from tests.api.test_admin_guards import SAFE_METHODS, admin_routes
 from tests.integration.admin_support import signed_in
 from tests.integration.audit_sweep_cases import CASES, NO_INPUT, UNAUDITED, Case, Env
 from tests.integration.auth_support import GOOD_PASSWORD, running_app
+from tests.integration.security_audit_support import write_rows
 
 pytestmark = pytest.mark.anyio
 STAFF = "staff@example.com"
@@ -148,7 +149,9 @@ async def test_refused_writes_leave_no_audit_entry(
         for method, path in urls:
             refusals.append((method, path, (await admin.request(method, fill(path))).status_code))
     assert all(status in (401, 403) for *_, status in refusals), refusals
-    assert audit_rows(clean_tables) == []
+    assert write_rows(clean_tables) == []
+    # the only entries are the refusals themselves (FR-PLAT-011)
+    assert {row["action"] for row in audit_rows(clean_tables)} == {"access.denied"}
 
 
 def fill(path: str) -> str:
