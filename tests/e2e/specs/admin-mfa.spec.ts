@@ -11,6 +11,9 @@ import { ANONYMOUS, signInViaApi } from "../support/api";
 import { expect, test } from "../support/fixtures";
 import { serverStep, totpAtStep } from "../support/totp";
 
+// The setup key and recovery codes are on screen: no picture of them is ever saved.
+test.use({ screenshot: "off" });
+
 const CODE_FIELD = "Authentication or recovery code";
 
 test("an administrator enrolls two-factor authentication and then signs in with a code", async ({

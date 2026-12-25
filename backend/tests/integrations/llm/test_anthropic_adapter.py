@@ -220,7 +220,10 @@ async def test_a_redirect_is_never_followed() -> None:
     assert len(wire.requests) == 1
 
 
-@pytest.mark.parametrize("value", ["X-Proxy: 1", "Authorization: Bearer stolen"])
+# Explicit ids: a header value in a test name reads like a logged token to the log leak scan.
+@pytest.mark.parametrize(
+    "value", ["X-Proxy: 1", "Authorization: Bearer stolen"], ids=["proxy", "authorization"]
+)
 def test_custom_headers_environment_makes_the_adapter_refuse_to_start(value: str) -> None:
     wire = Wire(reply_with("messages_success.json"))
     with pytest.raises(LlmConfigurationError, match="ANTHROPIC_CUSTOM_HEADERS") as raised:

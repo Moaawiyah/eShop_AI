@@ -17,10 +17,10 @@ flowchart LR
     chg --> shards["Backend tests<br/>4 shards + PostgreSQL + Redis"]
     shards --> cov["Backend coverage<br/>combine + 80% gate per<br/>critical module"]
     chg --> ai["AI evaluation suites"]
-    chg --> fe["Frontend lint, types,<br/>tests, build"]
+    chg --> fe["Frontend lint, types,<br/>tests, build, leak scan"]
     chg --> api["API types drift"]
     chg --> e2e["End-to-end<br/>5 jobs by project,<br/>buildx GHA cache"]
-    repo["Repository<br/>docs, Compose, script tests"]
+    repo["Repository<br/>docs, Compose, script tests, leak scan"]
     lint & cov & ai & fe & api & e2e & repo & chg --> cires{{"CI result<br/>(required, fails closed)"}}
   end
 
@@ -48,4 +48,5 @@ Reading guide
 - `CI result` and `Security result` fail on any failure, cancellation or unexpected skip.
 - The image that is published is the archive that was scanned (image ID checked), per architecture.
 - Publishing needs a successful `CI result`, `Security result` and `Gitleaks` of the exact commit on `main`.
+- Every test job ends with the log leakage scan (AC-036), which fails on a finding or on missing evidence.
 - `released-images.yml` rescans the published release images every week.
