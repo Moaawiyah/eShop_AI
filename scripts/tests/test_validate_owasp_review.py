@@ -88,6 +88,12 @@ class OwaspReviewTests(MutationCase):
         self.mutate("docs/SECURITY.md", "| LLM (LLM01 to LLM10) |", "| Models |")
         self.assert_reported("no row 'LLM (LLM01 to LLM10)'")
 
+    def test_summary_row_with_a_missing_cell(self) -> None:
+        text = (self.root / "docs/SECURITY.md").read_text(encoding="utf-8")
+        row = next(line for line in text.splitlines() if line.startswith("| LLM (LLM01 to LLM10) |"))
+        self.mutate("docs/SECURITY.md", row, row.rsplit("|", 2)[0] + "|")
+        self.assert_reported("LLM (LLM01 to LLM10) has 2 results instead of 3")
+
     def test_overall_counts_must_match(self) -> None:
         self.mutate(REVIEW, "Web: 1 Met, 9 Partly met", "Web: 2 Met, 8 Partly met")
         self.assert_reported("'Overall result' must say")

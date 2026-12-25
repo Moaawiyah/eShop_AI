@@ -88,6 +88,10 @@ def _check_summary(ctx: Context, results: dict[str, dict[str, list[str]]]) -> No
         if name not in summary:
             ctx.report.error("owasp", f"summary in {SECURITY}: no row {name!r}")
             continue
+        if len(summary[name]) != len(RESULTS):
+            ctx.report.error("owasp", f"summary in {SECURITY}: {name} has {len(summary[name])} "
+                             f"results instead of {len(RESULTS)}")
+            continue
         for result, cell in zip(RESULTS, summary[name]):
             stated = sorted(i.strip() for i in cell.split(",") if i.strip().lower() != "none")
             if stated != sorted(by_result[result]):
