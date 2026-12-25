@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { forCustomer } from "@/components/account/staff-account-notice";
 import { AddressManager } from "@/components/account/address-manager";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { requireCustomer } from "@/lib/auth/require-customer";
@@ -10,7 +11,9 @@ export const metadata: Metadata = { title: "Your addresses" };
 
 async function AddressesContent() {
   await requireCustomer("/account/addresses");
-  return <AddressManager initial={(await fetchAddresses()).items} />;
+  return forCustomer(fetchAddresses, ({ items }) => (
+    <AddressManager initial={items} />
+  ));
 }
 
 export default function AddressesPage() {
