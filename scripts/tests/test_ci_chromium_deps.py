@@ -12,7 +12,7 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "ci_chromium_deps.sh"
 NPX = '#!/bin/sh\necho "$*" >> "$STUB/calls"\n[ "$2" != install-deps ] || [ "$REPAIRS" != yes ] || : > "$STUB/installed"\n'
-LDD = '#!/bin/sh\nif [ "$MISSING" = yes ] && [ ! -f "$STUB/installed" ]; then echo "  libnss3.so => not found"; fi\n'
+LDD = '#!/bin/sh\n[ "$MISSING" != broken ] || exit 1\nif [ "$MISSING" = yes ] && [ ! -f "$STUB/installed" ]; then echo "  libnss3.so => not found"; fi\n'
 TIMEOUT = '#!/bin/sh\nshift\nexec "$@"\n'
 
 
@@ -45,6 +45,9 @@ class ChromiumDependencyTests(unittest.TestCase):
     def test_a_library_still_missing_or_no_browser_fails(self) -> None:
         self.assertNotEqual(self.run_script(missing="yes")[0], 0)
         self.assertNotEqual(self.run_script(browser=False)[0], 0)
+
+    def test_a_failing_ldd_fails(self) -> None:
+        self.assertNotEqual(self.run_script(missing="broken")[0], 0)
 
 
 if __name__ == "__main__":

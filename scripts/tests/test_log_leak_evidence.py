@@ -40,6 +40,7 @@ def scan_targets() -> dict[str, list[str]]:
     """Log directory of every CI scan step -> its expected sources."""
     targets: dict[str, list[str]] = {}
     for directory, sources in SCAN_CALL.findall(CI):
+        sources = sources.split(" --secrets-file ")[0]
         if sources == "${{ matrix.sources }}":
             targets.update({name: spec[0] for name, spec in shards().items()})
         else:
@@ -79,6 +80,7 @@ class ScanEvidenceTests(unittest.TestCase):
         self.assertEqual(targets["frontend"], ["vitest.log", "build.log"])
         self.assertEqual(targets["scripts"], ["unittest.log"])
         self.assertIn("playwright.log", targets["e2e-${{ matrix.id }}"])
+        self.assertIn("browser-console.log", targets["e2e-${{ matrix.id }}"])
         for name, sources in targets.items():
             for source in sources:
                 if source == "pytest-console.log" or source.endswith(("vitest.log", "playwright.log")):
@@ -110,7 +112,11 @@ class ScanEvidenceTests(unittest.TestCase):
             body = path.read_text().split("\nservices:\n", 1)[1]
             body = re.split(r"\n(?=[a-z])", body, maxsplit=1)[0]
             services |= set(re.findall(r"^  ([a-z][a-z0-9-]*):", body, re.M))
-        expected = set(scan_targets()["e2e-${{ matrix.id }}"]) - {"playwright.log"}
+        sources = scan_targets()["e2e-${{ matrix.id }}"]
+        self.assertIn("E2E_BROWSER_LOG: ${{ runner.temp }}/log-scan/e2e-${{ matrix.id }}/browser-console.log", CI)
+        expected = set(sources) - {"playwright.log", "browser-console.log", "seed.log"}
+        self.assertIn('/e2e-${{ matrix.id }}/seed.log"', CI)
+        self.assertIn('--secrets "$RUNNER_TEMP/log-scan-secrets/e2e-${{ matrix.id }}-env.txt"', CI)
         self.assertEqual(expected, {f"{name}.log" for name in services})
 
     def test_a_canary_in_each_source_is_found(self) -> None:
@@ -127,7 +133,7 @@ class ScanEvidenceTests(unittest.TestCase):
     def test_each_missing_or_blank_source_fails(self) -> None:
         for target, sources in scan_targets().items():
             for source in sources:
-                for content in (None, "", " \n\n"):
+                for content in (None, "", " \n\n", "\0\0\0\n\0"):
                     with self.subTest(target=target, source=source, content=content):
                         self.fill(sources)
                         if content is None:
@@ -150,6 +156,25 @@ class ScanEvidenceTests(unittest.TestCase):
             code, output = scan(self.logs, [], secret)
             self.assertEqual(code, 2, secret)
             self.assertIn("no secret values", output)
+
+    def test_every_secrets_file_must_hold_values(self) -> None:
+        self.fill(["app.log"])
+        suite, extra = self.logs.parent / "suite.txt", self.logs.parent / "env.txt"
+        extra.write_text(f"env\t{CANARY}\n")
+        for content, expected in (("", 2), ("x\tshort\n", 2), (f"s\t{canary('suite')}\n", 0)):
+            suite.write_text(content)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = log_leak_scan.main(
+                    ["--secrets-file", str(suite), "--secrets-file", str(extra), str(self.logs)]
+                )
+            self.assertEqual(code, expected, content)
+
+    def test_an_env_file_records_its_secret_values_only(self) -> None:
+        env, out = self.logs.parent / "stack.env", self.logs.parent / "values.txt"
+        env.write_text(f"# PASSWORD=comment\nMFA_ENCRYPTION_KEY={CANARY}\nAPP_ENV=development\nAI_KEY_SALT=\n")
+        self.assertEqual(log_leak_run.main(["--env-file", str(env), "--secrets", str(out)]), 0)
+        self.assertEqual(out.read_text(), f"MFA_ENCRYPTION_KEY\t{CANARY}\n")
 
 
 class CapturedRunTests(unittest.TestCase):

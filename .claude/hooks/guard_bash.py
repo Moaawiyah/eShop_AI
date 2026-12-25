@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bash_checks import CHECKS, Verdict  # noqa: E402
 from hook_lib import decide, project_dir, read_event  # noqa: E402
 from shell_parse import (SHELLS, candidate_argvs, command_substitutions,  # noqa: E402
-                         shell_heredoc_bodies, shell_scripts, split_commands)
+                         extra_argvs, shell_heredoc_bodies, shell_scripts, split_commands)
 
 MAX_DEPTH = 3
 STDIN_SHELL = ("ask", "A shell reading commands from stdin cannot be checked; approval required.")
@@ -36,10 +36,12 @@ def evaluate(command: str, cwd: str, project: str, depth: int = 0) -> Verdict | 
     verdicts: list[Verdict] = []
     nested = shell_heredoc_bodies(command) + command_substitutions(command)
     for raw in commands:
-        for argv in candidate_argvs(raw):
+        guesses = extra_argvs(raw)
+        for index, argv in enumerate(candidate_argvs(raw) + guesses):
             program = os.path.basename(argv[0])
             if program == "cd" and len(argv) > 1:
-                cwd = os.path.normpath(os.path.join(cwd, os.path.expanduser(argv[1])))
+                if index < len(candidate_argvs(raw)):  # a guessed `cd` never moves the check
+                    cwd = os.path.normpath(os.path.join(cwd, os.path.expanduser(argv[1])))
                 continue
             if program == "eval":
                 nested.append(" ".join(argv[1:]))

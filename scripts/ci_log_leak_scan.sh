@@ -6,6 +6,7 @@
 #   scripts/ci_log_leak_scan.sh <log-dir> <secrets-file> <report.json> <source>...
 #
 # Each <source> is a file under <log-dir> that must exist and hold text (scanner --expect).
+# `--secrets-file <file>` among them adds a further file; every secrets file must hold values.
 #
 # Exit status is the scanner's: 0 clean, 1 findings, 2 input error or missing evidence. Findings
 # print file, line and a masked match only; the report holds no secret values. A missing secrets
@@ -22,7 +23,17 @@ report="${3:?report path}"
 shift 3
 [ "$#" -gt 0 ] || { echo "ci_log_leak_scan: name the expected log sources" >&2; exit 2; }
 expect=()
-for source in "$@"; do expect+=(--expect "$source"); done
+extra=()
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --secrets-file ]; then
+    extra+=(--secrets-file "${2:?--secrets-file needs a path}")
+    shift 2
+  else
+    expect+=(--expect "$1")
+    shift
+  fi
+done
+[ "${#expect[@]}" -gt 0 ] || { echo "ci_log_leak_scan: name the expected log sources" >&2; exit 2; }
 
 [ -d "$logs" ] || { echo "ci_log_leak_scan: no log directory (the log capture did not run)" >&2; exit 2; }
 [ -s "$secrets" ] || { echo "ci_log_leak_scan: no secrets file or it is empty (the capture did not run)" >&2; exit 2; }
@@ -40,5 +51,5 @@ if [ -z "$gitleaks" ]; then
 fi
 
 python3 "$repo/scripts/log_leak_scan.py" \
-  --secrets-file "$secrets" --report "$report" "${expect[@]}" \
+  --secrets-file "$secrets" --report "$report" "${expect[@]}" ${extra[@]+"${extra[@]}"} \
   --gitleaks "$gitleaks" --gitleaks-config "$repo/.gitleaks.toml" "$logs"

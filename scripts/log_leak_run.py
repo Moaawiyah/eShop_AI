@@ -2,6 +2,9 @@
 """Run a command and keep its console output for the log leakage scan (SHOP-082; AC-036).
 
     python3 scripts/log_leak_run.py --log DIR/vitest.log [--secrets FILE] -- command args...
+    python3 scripts/log_leak_run.py --secrets FILE --env-file stack.env
+
+The second form runs nothing: it records the secret-named values of an env file.
 
 stdout and stderr are shown as they arrive and appended to `--log`; the exit status is the
 command's. With `--secrets`, the values the scan searches for are appended to that private file
@@ -20,7 +23,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-SECRET_NAME = re.compile(r"PASSWORD|PASSPHRASE|SECRET|TOKEN|SALT|CREDENTIAL|API_?KEY|PRIVATE_?KEY")
+SECRET_NAME = re.compile(
+    r"PASSWORD|PASSPHRASE|SECRET|TOKEN|SALT|CREDENTIAL|API_?KEY|PRIVATE_?KEY|ENCRYPTION_KEY"
+)
 CANARY_NAMES = ("PASSWORD", "TOKEN", "SESSION")
 
 
@@ -40,10 +45,20 @@ def secret_environment(environment: dict[str, str]) -> dict[str, str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--log", required=True, type=Path)
+    parser.add_argument("--log", type=Path)
     parser.add_argument("--secrets", type=Path)
-    parser.add_argument("command", nargs="+")
+    parser.add_argument("--env-file", type=Path)
+    parser.add_argument("command", nargs="*")
     args = parser.parse_args(argv)
+    if args.env_file:
+        if not args.secrets or args.command:
+            parser.error("--env-file takes --secrets and no command")
+        lines = args.env_file.read_text(encoding="utf-8").splitlines()
+        values = dict(line.split("=", 1) for line in lines if "=" in line and line[0] != "#")
+        record(args.secrets, secret_environment(values))
+        return 0
+    if not args.log or not args.command:
+        parser.error("--log and a command are required")
     environment = dict(os.environ)
     if args.secrets:
         canaries = {

@@ -971,7 +971,11 @@ secrets with a cryptographically secure generator, for example
   own `JsonFormatter` (`backend/tests/log_leak_capture.py`, active only with `LOG_LEAK_SCAN_DIR`) and the
   pytest console output; the spawned worker (`worker.log`) and MCP server (`mcp-server.log`) in the shards
   that start them; the frontend unit test and build output; the script test output; and, per end-to-end
-  job, `docker compose logs` of every service of the stack and the Playwright output. Secrets searched for:
+  job, `docker compose logs` of every service of the stack, the data load (`seed.log`), the Playwright output
+  and what the browser writes (`browser-console.log`: console messages of every level with their argument
+  values, uncaught page errors, failed and error requests; `tests/e2e/support/browser-log.ts`, an automatic
+  fixture of the shared `test`, which every spec must use; `scripts/e2e_capture_check.py` plants a canary
+  through each channel in CI and requires the scan to find all three). Secrets searched for:
   values captured at run time (everything `secrets.token_urlsafe`/`token_hex` returns, sensitive keys of
   HTTP request and response bodies, cookies and auth headers seen by the test clients, secret settings
   and subprocess environment values, the per-process prompt canary, the e2e suite's passwords, e-mails,
@@ -979,18 +983,31 @@ secrets with a cryptographically secure generator, for example
   auth paths (`tests/integration/test_log_leak_canaries.py`). The frontend and script suites create no
   real secrets, so `scripts/log_leak_run.py` gives each run random canaries in `LOG_LEAK_CANARY_*`
   variables and also searches for the values of secret-named environment variables: an environment dump
-  fails the scan. Secrets files are private (mode 0600) and never uploaded. Scanner:
+  fails the scan. The end-to-end env values go into a second secrets file, so that the suite's own file must
+  still show recorded values. Secrets files are private (mode 0600) and never uploaded. Scanner:
   `scripts/log_leak_scan.py` (standard library only) looks for every value (also JSON-escaped and
   URL-encoded), for sensitive keys followed by an unredacted value, bearer and basic tokens, session
   cookies, private keys and 32+ character tokens next to sensitive key names, and runs Gitleaks over the
-  same files. **Missing evidence fails the step:** a missing or blank source, nothing to scan, or no usable
-  secret value to search for. A finding shows file, line, detector and match length only (never the
+  same files. In the test runner output (`pytest-console.log`, `unittest.log`) the pattern detectors first
+  remove the exact test identifiers defined in the repository's test sources, which read like a key followed
+  by a token; the value search sees the whole line and parameter values stay scanned
+  (`scripts/log_leak_test_names.py`). In `playwright.log` they also skip a printed source frame whose code is
+  exactly the numbered line of the named file in `tests/e2e` (`scripts/log_leak_frames.py`).
+  **End-to-end artifacts:** the repository is public, so CI records no trace, video, HTML report or page
+  snapshot (they hold cookies, CSRF tokens and passwords), uploads only failure screenshots, and publishes
+  screenshots, logs and the full test output only after a clean scan; while the suite runs, the job log shows
+  progress and totals only. Local runs keep traces and the report. A bracketed value is read next to the
+  name's key words only when it holds a run of 32 or more letters and digits. **Missing evidence fails the step:** a missing, blank or NUL-only
+  source, nothing to scan, or a secrets file without a usable value. A truncated file cannot be told apart
+  from a complete one and is not detected. A finding shows file, line, detector and match length only (never the
   value); logs are uploaded only when the scan is clean, otherwise only the masked report. Tests plant a
   canary in each source named in `ci.yml` and remove or blank each one
   (`scripts/tests/test_log_leak_evidence.py`, `test_log_leak_scan.py`,
   `backend/tests/unit/test_log_leak_scan_negative.py`). Limits: values shorter than 8 characters or with
-  fewer than 4 distinct characters are not searched for (the pattern detectors still apply); the browser
-  console and processes that other spawned processes start are not captured; a secret the suites never use
+  fewer than 4 distinct characters are not searched for (the pattern detectors still apply); processes that
+  other spawned processes start are not captured; browser request and response bodies and headers are not in
+  the browser log; screenshots cannot be
+  scanned (password fields are masked and the two-factor specs take none); a secret the suites never use
   cannot be found by its value. Finding in SHOP-082: the HTTP client libraries (`httpx2`, `httpcore2`) log
   every request URL, query string included, at INFO; they are now pinned to WARNING in `configure_logging`
   (regression test in `tests/unit/test_log_config.py`).
@@ -1101,7 +1118,9 @@ for that job. Controlled failing pull requests for every blocking category are l
   plugin sources on a branch, so the workflow writes its own one-entry marketplace naming the
   `claude-plugins-official` commit (`PLUGIN_SHA`) of the `code-review` plugin; a test rejects a marketplace
   given as a URL. Dependabot does not update this pin: review the diff of `plugins/code-review` and change the
-  SHA by hand. The action's own pinned SHA remains covered by Dependabot.
+  SHA by hand. The action's own pinned SHA remains covered by Dependabot. Both Claude workflows are currently
+  switched off manually on GitHub (2026-12-25), so no run has proven this step: check it on the first run
+  after they are enabled.
 
 ### 15.5 Image publishing (SHOP-080, ADR-0025)
 

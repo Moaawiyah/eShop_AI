@@ -1141,11 +1141,14 @@ python3 ../scripts/log_leak_scan.py --secrets-file "$LOG_LEAK_SECRETS_FILE" --re
 ```
 
 Frontend and script output are captured with `scripts/log_leak_run.py --log <dir>/vitest.log --secrets
-<file> -- npm test` (from `frontend/`, adjust the script path). CI runs the script tests without `-v`,
-because verbose test names look like a key followed by a token. For the end-to-end stack, `export
-E2E_SECRETS_FILE=/tmp/leak/e2e-secrets.txt` before `npm test` in `tests/e2e/`, then save each service's
+<file> -- npm test` (from `frontend/`, adjust the script path). `python3 scripts/e2e_capture_check.py`
+proves the browser capture without a stack (needs `npm ci` and Chromium in `tests/e2e/`). For the end-to-end
+stack, `export E2E_SECRETS_FILE=/tmp/leak/e2e-secrets.txt E2E_BROWSER_LOG=/tmp/leak/e2e/browser-console.log`
+before `npm test` in `tests/e2e/` (CI runs keep no trace, video or HTML report; to debug a CI failure,
+reproduce it locally without `CI` set), then save each service's
 `docker compose logs --no-color --no-log-prefix <service>` into a directory and scan it with
-`--secrets-file "$E2E_SECRETS_FILE"` and one `--expect` per service. Exit status: 0 clean, 1 findings,
+`--secrets-file "$E2E_SECRETS_FILE"`, a second file written by `scripts/log_leak_run.py --env-file
+<stack env file> --secrets <file>`, and one `--expect` per source. Exit status: 0 clean, 1 findings,
 2 input error or missing evidence. Output never shows the secret. Unit tests:
 `python3 -m unittest discover -s scripts/tests`.
 

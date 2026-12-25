@@ -13,10 +13,13 @@ import shlex
 
 SEPARATORS = {"&&", "||", ";", "|", "|&", "&", "(", ")", ";;", "&;"}
 WRAPPERS = {"sudo", "command", "builtin", "exec", "nohup", "time", "nice", "env", "xargs",
-            "stdbuf", "timeout", "caffeinate", "coproc", "function"}
+            "stdbuf", "timeout", "caffeinate"}
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 # Reserved words that may be followed by a command: `if aws ...`, `then rm ...`, `{ git ...; }`.
 KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "{", "!"}
-SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+NAMING = {"coproc", "function"}  # followed by a name and then commands: every position is tried
+# A run the tokenizer keeps as one token, such as `);` or `&&(`, may end one command and start another.
+PUNCTUATION = re.compile(r"[<>]*[;&|()][;&|()<>]*")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # Groups: 1 quote, 2 delimiter, 3 rest of the opening line, 4 body.
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n(.*?)\n\s*\2[ \t]*(?=\n|$)", re.S)
@@ -65,21 +68,13 @@ def candidate_argvs(argv: list[str]) -> list[list[str]]:
     after a wrapper is tried. This is linear and errs towards more checks.
     """
     args = list(argv)
-    found: list[list[str]] = []
-    while args:
-        if ASSIGNMENT.match(args[0]):
-            args.pop(0)
-        elif args[0] in KEYWORDS:
-            found.append(list(args))  # still checked as written: stripping never removes a check
-            args.pop(0)
-        elif args[1:2] == ["()"]:  # `name() { command; }`
-            del args[:2]
-        else:
-            break
+    while args and ASSIGNMENT.match(args[0]):
+        args.pop(0)
     if not args:
-        return found
+        return []
     if os.path.basename(args[0]) not in WRAPPERS:
-        return [*found, args]
+        return [args]
+    found: list[list[str]] = []
     for index in range(1, len(args)):
         token = args[index]
         following = args[index + 1] if index + 1 < len(args) else None
@@ -88,6 +83,32 @@ def candidate_argvs(argv: list[str]) -> list[list[str]]:
             found.append(split)
         elif not token.startswith("-") and not ASSIGNMENT.match(token):
             found.append(args[index:])
+    return found
+
+
+def extra_argvs(argv: list[str]) -> list[list[str]]:
+    """Commands behind a shell keyword, a function header or a run of punctuation.
+
+    These are checked *in addition* to ``candidate_argvs``, so a wrong guess (a quoted `'()'` read as
+    a function header) can only add a check. Callers ignore `cd` from them for the same reason: a
+    guessed directory change could let a later relative deletion pass.
+    """
+    starts = [argv] + [argv[i + 1:] for i, token in enumerate(argv) if PUNCTUATION.fullmatch(token)]
+    found: list[list[str]] = []
+    for start in starts:
+        args = list(start)
+        while args:
+            if ASSIGNMENT.match(args[0]) or args[0] in KEYWORDS:
+                del args[0]
+            elif args[1:2] == ["()"]:  # `name() { command; }`
+                del args[:2]
+            else:
+                break
+        if args != argv:
+            found += candidate_argvs(args)
+        if args and args[0] in NAMING:
+            for index in range(1, len(args)):
+                found += extra_argvs(args[index:]) or candidate_argvs(args[index:])
     return found
 
 
@@ -110,7 +131,8 @@ def shell_heredoc_bodies(text: str) -> list[str]:
     for match in HEREDOC.finditer(text):
         line = text[text.rfind("\n", 0, match.start()) + 1:match.start()]
         commands = split_commands(line) or [[]]
-        if any(os.path.basename(c[0]) in SHELLS for c in candidate_argvs(commands[-1])):
+        candidates = candidate_argvs(commands[-1]) + extra_argvs(commands[-1])
+        if any(os.path.basename(c[0]) in SHELLS for c in candidates):
             bodies.append(match.group(4))
     return bodies
 

@@ -13,11 +13,13 @@ apt_limit="${CHROMIUM_DEPS_TIMEOUT_SECONDS:-300}"
 npx playwright install chromium # downloads nothing when the browser cache already has this version
 
 missing_libraries() {
-  local found=0 binary
+  local found=0 binary libraries
   while IFS= read -r binary; do
     found=1
     # As Playwright's own host check does: libraries shipped next to the binary count as present.
-    LD_LIBRARY_PATH="$(dirname "$binary")" ldd "$binary" | awk '/not found/ { print $1 }'
+    libraries="$(LD_LIBRARY_PATH="$(dirname "$binary")" ldd "$binary")" ||
+      { echo "ci_chromium_deps: ldd failed on $binary" >&2; return 1; }
+    awk '/not found/ { print $1 }' <<<"$libraries"
   done < <(find "$browsers" -type f \( -name chrome -o -name chrome-headless-shell -o -name headless_shell \))
   [ "$found" -eq 1 ] || { echo "ci_chromium_deps: no Chromium binary under $browsers" >&2; return 1; }
 }
