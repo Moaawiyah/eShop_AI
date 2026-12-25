@@ -2,6 +2,7 @@ import { test as base, expect, type Page } from "@playwright/test";
 
 import { ANONYMOUS, registerViaApi, signInViaApi } from "./api";
 import { discoverCatalog, type CatalogFacts } from "./catalog";
+import { captureBrowserOutput } from "./browser-log";
 import { newCustomer, type Customer } from "./env";
 import { hydrateOnNavigation } from "./hydration";
 import { recordCookies } from "./leak-capture";
@@ -12,9 +13,23 @@ type Fixtures = {
   /** A page whose context is signed in as `customer`. */
   signedInPage: Page;
 };
-type WorkerFixtures = { catalog: CatalogFacts };
+type WorkerFixtures = { catalog: CatalogFacts; browserLog: void };
 
+/**
+ * Every spec imports this `test` (or the administrator one built on it), never Playwright's own: the
+ * automatic fixtures record what the log leakage scan needs (scripts/tests/test_e2e_capture.py).
+ */
 export const test = base.extend<Fixtures, WorkerFixtures>({
+  // Auto fixture (SHOP-082): console, page errors and failed requests of every browser context.
+  browserLog: [
+    async ({ browser }, use, workerInfo) => {
+      const run = `${workerInfo.project.name} worker ${workerInfo.workerIndex}`;
+      const capture = captureBrowserOutput(browser, run);
+      await use();
+      await capture.finish();
+    },
+    { scope: "worker", auto: true },
+  ],
   // Auto fixture (SHOP-082): the session cookies of every browser context are scanned for in the logs.
   context: async ({ context }, use) => {
     await use(context);

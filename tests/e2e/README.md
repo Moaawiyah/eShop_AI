@@ -22,7 +22,15 @@ BASE_URL=http://127.0.0.1:3000 npm test
 | `compose.e2e.yaml` | Raises the registration, search and password reset limits; caps the back-off at 60 s; enables notifications and the Mailpit catcher for `password-reset` (needs `NOTIFICATION_ENCRYPTION_KEY` and `AI_KEY_SALT` in the env file, see below) |
 
 `support/commerce.ts` (API shoppers, cart and order helpers) and `support/checkout-ui.ts` (checkout form
-helpers) serve the commerce specs. They use only the eight cheapest in-stock products (random per test; re-seed a long-lived stack); `concurrency` creates its own low-stock product (an administrator receives exactly the low-stock threshold)
+helpers) serve the commerce specs.
+
+**CI artifacts (AC-036).** With `CI` set there is no trace, video, HTML report or page snapshot; a failed
+job uploads screenshots and prints the full output only after a clean leak scan. A spec that shows a secret
+on screen sets `test.use({ screenshot: "off" })`. Without `CI`, traces and the report are kept.
+
+**Take `test` from `support/fixtures` (or `support/admin-fixtures`), never from `@playwright/test`.** Its
+automatic fixtures record what the log leakage scan needs, including the browser's console, page errors and
+failed requests (`E2E_BROWSER_LOG`, AC-036); `scripts/tests/test_e2e_capture.py` fails otherwise. They use only the eight cheapest in-stock products (random per test; re-seed a long-lived stack); `concurrency` creates its own low-stock product (an administrator receives exactly the low-stock threshold)
 and archives it afterwards, so it never skips and never depends on seeded stock.
 
 **Skips (SHOP-078).** CI fails on any skipped test that is not in `skip-allowlist.json` (project, title and

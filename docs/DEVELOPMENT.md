@@ -424,7 +424,7 @@ git ls-files .env.example                 # must list the file
 SHOP-022, SHOP-030).** `compose.yaml`
 (repository root) runs:
 
-- `postgres` (`postgres:18.7-trixie`, port 5432): data in the named volume
+- `postgres` (`postgres:18.7-trixie`, pinned by digest in `compose.yaml`, port 5432): data in the named volume
   `postgres-data`. On the first start, `deployment/docker/postgres/initdb/`
   creates the migration and application roles and the databases `eshop`,
   `eshop_test` and `eshop_perf` (section 8). It receives only the database
@@ -432,7 +432,7 @@ SHOP-022, SHOP-030).** `compose.yaml`
 - `migrate`: a one-shot container from the backend image that runs
   `alembic upgrade head` as the migration role after PostgreSQL is healthy,
   then exits with code 0. The backend starts only after it succeeded.
-- `redis` (`redis:8.12.1-trixie`, port 6379): sessions and rate-limit
+- `redis` (`redis:8.12.1-trixie`, pinned by digest in `compose.yaml`, port 6379): sessions and rate-limit
   counters (ADR-0012). `deployment/docker/redis/start-redis.sh` writes an ACL
   file to tmpfs at start-up: the default user is disabled and `REDIS_USER`
   may only use keys under `eshop:`, without administrative or dangerous
@@ -1085,7 +1085,8 @@ Actions (`.github/dependabot.yml`); review them like any other change.
 - The backend is checked by three job kinds that run in parallel where possible (SHOP-063 closeout):
   `Backend lint and types` (Ruff, format check, mypy with a cached `.mypy_cache`, import contracts; no
   database), four `Backend tests (...)` shards and `Backend coverage`. Each shard starts its own
-  PostgreSQL 18 service container and ACL-protected Redis, creates the roles and `eshop_test` with the same
+  PostgreSQL 18 and ACL-protected Redis (`scripts/ci_start_services.sh`, images and digests read from
+  `compose.yaml`), creates the roles and `eshop_test` with the same
   SQL files as Compose and runs its slice with `REQUIRE_DATABASE_TESTS=1` and branch coverage
   (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration i-z`). The slices
   are listed in the `matrix` of `ci.yml` and are separate databases, so the TRUNCATE-based isolation of the
@@ -1112,33 +1113,44 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   `tests/e2e/playwright.config.ts` is not scheduled. Each job builds the Compose images through
   `docker/bake-action` with the GitHub Actions layer cache (written by one job), starts the stack with
   throwaway random passwords, seeds the demo catalog, runs its projects, uploads the HTML report and traces
-  on failure and always runs `docker compose down -v` (CI only). Timeout 15 minutes per job (the slowest job takes about 6 minutes; the single job needed 14 before the split).
+  on failure and always runs `docker compose down -v` (CI only). Chromium is installed by
+  `scripts/ci_chromium_deps.sh`: the runner image already has the libraries it links, so apt (slow mirrors
+  once used up the job limit on extra fonts) runs only when `ldd` reports one missing, for at most 300 s. Timeout 15 minutes per job (the slowest job takes about 6 minutes; the single job needed 14 before the split).
 - Timeouts keep typical durations at or below about 60% of the limit: lint and types 10 minutes, each test
   shard 12, coverage 8, Frontend 10, End-to-end 15 (per job). The CI target for the backend is under 8 minutes of
   wall-clock time; dependency caches are used for uv, npm and mypy.
-- SHOP-082 adds a `Log leakage scan (AC-036)` step to each backend shard, `AI evaluation suites` and
-  `End-to-end`: it runs after failed tests too (never when cancelled), fails on any finding, and uploads the
+- SHOP-082 adds a `Log leakage scan (AC-036)` step to each backend shard, `AI evaluation suites`,
+  `Frontend`, `Repository` and `End-to-end`: it runs after failed tests too (never when cancelled), fails on any finding, and uploads the
   scanned logs only when clean (the masked report always); see section 10.3.1.
 - Reproduce a failure locally with the matching command in section 10.1.
 
 ### 10.3.1 Log leakage scan (SHOP-082, AC-036)
 
-CI scans the logs of every backend shard, the AI suites and the end-to-end stack for secrets
-(docs/SECURITY.md section 14). To run it locally (from `backend/`, with PostgreSQL and Redis configured as
-in section 10.1; the scan directory and secrets file are outside the repository and the secrets file
-holds real test values, so keep it private and delete it yourself when done):
+CI scans the logs and console output of every test job for secrets (sources and rules:
+docs/SECURITY.md section 14). Missing evidence fails: each expected source is named after the report
+path, and there must be at least one secret value to search for. To run it locally (from `backend/`, with
+PostgreSQL and Redis configured as in section 10.1; use directories outside the repository, and keep the
+secrets file private and delete it when done):
 
 ```bash
 export LOG_LEAK_SCAN_DIR=/tmp/leak/logs LOG_LEAK_SECRETS_FILE=/tmp/leak/secrets.txt
-uv run pytest tests            # or ../tests/ai -m ai_eval; the capture also covers tests/ai
-python3 ../scripts/log_leak_scan.py --secrets-file "$LOG_LEAK_SECRETS_FILE" --report /tmp/leak/report.json "$LOG_LEAK_SCAN_DIR"
-# optional: scripts/ci_log_leak_scan.sh <logs> <secrets> <report> also runs the pinned Gitleaks (Linux x64)
+mkdir -p "$LOG_LEAK_SCAN_DIR"
+uv run pytest tests 2>&1 | tee "$LOG_LEAK_SCAN_DIR/pytest-console.log"   # or ../tests/ai -m ai_eval
+python3 ../scripts/log_leak_scan.py --secrets-file "$LOG_LEAK_SECRETS_FILE" --report /tmp/leak/report.json \
+  --expect pytest.log --expect pytest-console.log --expect worker.log --expect mcp-server.log "$LOG_LEAK_SCAN_DIR"
+# optional: scripts/ci_log_leak_scan.sh <logs> <secrets> <report> <source>... also runs the pinned Gitleaks (Linux x64)
 ```
 
-For the end-to-end stack, `export E2E_SECRETS_FILE=/tmp/leak/e2e-secrets.txt` before `npm test` in
-`tests/e2e/`, then save each service's `docker compose logs --no-color --no-log-prefix <service>` into a
-directory and scan it with `--secrets-file "$E2E_SECRETS_FILE"` as above. The exit status is 1 on any
-finding; output shows file, line, detector and match length, never the secret. Unit tests:
+Frontend and script output are captured with `scripts/log_leak_run.py --log <dir>/vitest.log --secrets
+<file> -- npm test` (from `frontend/`, adjust the script path). `python3 scripts/e2e_capture_check.py`
+proves the browser capture without a stack (needs `npm ci` and Chromium in `tests/e2e/`). For the end-to-end
+stack, `export E2E_SECRETS_FILE=/tmp/leak/e2e-secrets.txt E2E_BROWSER_LOG=/tmp/leak/e2e/browser-console.log`
+before `npm test` in `tests/e2e/` (CI runs keep no trace, video or HTML report; to debug a CI failure,
+reproduce it locally without `CI` set), then save each service's
+`docker compose logs --no-color --no-log-prefix <service>` into a directory and scan it with
+`--secrets-file "$E2E_SECRETS_FILE"`, a second file written by `scripts/log_leak_run.py --env-file
+<stack env file> --secrets <file>`, and one `--expect` per source. Exit status: 0 clean, 1 findings,
+2 input error or missing evidence. Output never shows the secret. Unit tests:
 `python3 -m unittest discover -s scripts/tests`.
 
 ### 10.3.2 Coverage gate, caching and image publishing (SHOP-080)
