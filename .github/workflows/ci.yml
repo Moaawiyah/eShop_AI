@@ -140,6 +140,8 @@ jobs:
         # (`AI evaluation suites`) and its own pass/fail result.
         # SHOP-080 balance (junit times of 5 main runs, suite seconds): heavy-data 142 + 102 for
         # test_search_synonyms, a-h 244, unit-api-search 242, i-z 280 - 102; all four end near 245 s.
+        # The assistant files (about half of a-h, 8 s of catalog setup per test) are a shard of their
+        # own: with them a-h reached the 12-minute limit after all its tests had passed.
         include:
           - name: imports-perf and seeding
             id: heavy-data
@@ -154,7 +156,12 @@ jobs:
           - name: integration a-h
             id: int-a-h
             sources: pytest.log pytest-console.log mcp-server.log
-            args: tests/integration --ignore-glob='*/test_[i-z]*.py'
+            args: >-
+              tests/integration --ignore-glob='*/test_[i-z]*.py' --ignore-glob='*/test_assistant*.py'
+          - name: integration assistant
+            id: int-assistant
+            sources: pytest.log pytest-console.log
+            args: tests/integration/test_assistant*.py
           - name: integration i-z
             id: int-i-z
             sources: pytest.log pytest-console.log worker.log
