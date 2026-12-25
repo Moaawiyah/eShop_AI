@@ -124,6 +124,17 @@ class CatalogRepository:
         row = (await self._session.execute(query)).first()
         return ProductRow(*row) if row else None
 
+    async def active_names(self, limit: int) -> list[tuple[str, str, str]]:
+        """(slug, name, brand name) of active products, in a stable order."""
+        query = (
+            select(Product.slug, Product.name, Brand.name)
+            .join(Brand, Brand.id == Product.brand_id)
+            .where(Product.status == ProductStatus.ACTIVE.value)
+            .order_by(Product.id)
+            .limit(limit)
+        )
+        return [(slug, name, brand) for slug, name, brand in await self._session.execute(query)]
+
     async def primary_images(self, product_ids: Sequence[int]) -> dict[int, ProductImage]:
         rows = await self._session.scalars(
             select(ProductImage)

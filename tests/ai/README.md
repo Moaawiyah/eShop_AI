@@ -46,6 +46,9 @@ through `pytest_plugins` in `tests/ai/conftest.py`; nothing is duplicated. `test
 | `ai_report.py` | report collector and latency statistics |
 | `retrieval/` | offline semantic-retrieval benchmark (SHOP-072, ADR-0023); not run in CI, see its README |
 
+Since the audit remediation the set `eval_queries.json` also checks statements: a query may list
+`says` strings that the answer or its notice must contain (EV-027: the product not found is named).
+
 ## How the suites work
 
 - The assistant is called through `POST /api/v1/assistant/messages` on an in-process ASGI

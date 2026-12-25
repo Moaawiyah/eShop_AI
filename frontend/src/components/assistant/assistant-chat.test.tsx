@@ -18,6 +18,16 @@ async function ask(user: ReturnType<typeof userEvent.setup>, text: string) {
 }
 
 describe("AssistantChat", () => {
+  it("says that the replies come from a mock while the assistant is on", () => {
+    const transport = fakeTransport(assistantReply());
+    const { unmount } = render(<AssistantChat transport={transport} />);
+    expect(screen.getByText(/built-in mock/)).toBeInTheDocument();
+    unmount();
+
+    render(<AssistantChat transport={transport} assistantEnabled={false} />);
+    expect(screen.queryByText(/built-in mock/)).not.toBeInTheDocument();
+  });
+
   it("shows the empty state with starter questions that send when picked", async () => {
     const transport = fakeTransport(assistantReply());
     const user = userEvent.setup();

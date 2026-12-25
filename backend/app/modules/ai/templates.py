@@ -22,6 +22,10 @@ ASK_BUDGET = (
     "I could not read your budget, so I have not recommended anything yet. What is the most you "
     "want to spend, in US dollars?"
 )
+ASK_KIND = (  # nothing to search for is not "no match"
+    "What kind of product are you looking for, for example a laptop, a monitor or headphones? "
+    "I have not searched the catalog yet."
+)
 ASK_CURRENCY = (
     "This store prices everything in US dollars, so I have not applied your budget. What is your "
     "budget in US dollars?"
@@ -113,6 +117,56 @@ NOT_ENOUGH_TO_COMPARE = (
     "I need at least two products to compare. Name them, or ask me to compare the products I "
     "just showed."
 )
+
+
+def compare_limit(most: int) -> str:
+    return f"I can compare up to {most} products at a time."
+
+
+def product_not_found(phrase: str) -> str:
+    """`phrase` is the shopper's own words: redacted, plain word characters, length-capped."""
+    return (
+        f'I could not find an available product called "{phrase}" in this catalog, so it is not '
+        "compared."
+    )
+
+
+def ambiguous_product(phrase: str, names: Sequence[str]) -> str:
+    """`names` are catalog product names."""
+    return (
+        f'More than one product matches "{phrase}" ({"; ".join(names[:3])}), so I did not pick '
+        "one. Use the full name."
+    )
+
+
+def unsure_product(phrase: str, names: Sequence[str]) -> str:
+    """Asks instead of guessing; `phrase` as above, `names` are catalog product names."""
+    if not names:
+        return f'I am not sure which product "{phrase}" means. Use the full name.'
+    return (
+        f'I am not sure which product "{phrase}" means, so I did not add it. Did you mean '
+        f"{names[0]}?"
+    )
+
+
+def product_unavailable(name: str) -> str:
+    return f'"{name}" is no longer available, so it is not compared.'
+
+
+def out_of_stock(name: str) -> str:
+    return f"{name} is currently out of stock."
+
+
+def nothing_to_compare(found: Sequence[str], *, reported: bool) -> str:
+    """Fewer than two products remain; `reported` says a notice explains why."""
+    if len(found) == 1:
+        return (
+            f"I only found {found[0]}, so there is nothing to compare it with: I need at least two "
+            "products."
+        )
+    if reported:
+        return "There is nothing to compare: I need two products that I can find in this catalog."
+    return NOT_ENOUGH_TO_COMPARE
 
 
 def plural(count: int, singular: str, plural_form: str | None = None) -> str:

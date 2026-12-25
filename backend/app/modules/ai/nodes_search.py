@@ -7,7 +7,7 @@ import re
 from app.modules.ai import followup, leftovers, requirements, resolve, templates
 from app.modules.ai.brands import read_brands
 from app.modules.ai.budget import read_budget
-from app.modules.ai.candidates import apply_post_filters, find_candidates
+from app.modules.ai.candidates import apply_post_filters, find_candidates, nothing_to_search
 from app.modules.ai.ranking import RankPrefs, name_slug, rank
 from app.modules.ai.turn import TurnDeps, TurnState
 from app.modules.ai.wording import mask, prepare
@@ -119,7 +119,8 @@ async def search(state: TurnState, deps: TurnDeps) -> TurnState:
         "post_filters": resolved.post,
         "unapplied": [*unapplied, *state.get("unknown_brands", [])],
         "notices": notices,
-        "question": conflicts(state, resolved),
+        "question": conflicts(state, resolved)
+        or (templates.ASK_KIND if category is None and nothing_to_search(state) else None),
         "candidates": {},
     }
     if update["question"] is not None:  # ask first: nothing is searched or recommended
