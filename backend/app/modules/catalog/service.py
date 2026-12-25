@@ -24,6 +24,8 @@ from app.modules.catalog.schemas import (
     Specification,
 )
 
+MAX_NAMES = 20_000
+
 
 class CatalogService:
     def __init__(self, session: AsyncSession) -> None:
@@ -79,6 +81,15 @@ class CatalogService:
             images=[presenters.image(i) for i in images],
             reviews=[presenters.review(r) for r in await self._repository.reviews(product.id)],
         )
+
+    async def active_names_version(self) -> str:
+        return await self._repository.active_names_version()
+
+    async def active_names(self) -> tuple[list[tuple[str, str, str]], bool]:
+        """(slug, name, brand) of the active products (public data), bounded, and whether
+        that is all of them."""
+        rows = await self._repository.active_names(MAX_NAMES + 1)
+        return rows[:MAX_NAMES], len(rows) <= MAX_NAMES
 
     async def compare(self, slugs: Sequence[str]) -> ProductComparison:
         """Aligned specification rows for one to four distinct active products.

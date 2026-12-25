@@ -321,7 +321,8 @@ by the Gatekeeper; `AI_KEY_SALT` (secret, at least 32 random bytes) keys every i
 in Redis with HMAC-SHA256; `AI_PRIVACY_STRICT` (false; a real provider needs it true) refuses a message that
 still has personal-data signals after redaction before any model call; `AI_DEGRADED_MAX_CONCURRENCY` (4),
 `AI_DEGRADED_RATE_PER_SECOND` (10), `AI_DEGRADED_BURST` (20) and `AI_DEGRADED_PER_IP_PER_MINUTE` (12; per client /64 or IPv4 address and process, `429` above it) bound the keyword fallback per process while
-Redis is down (excess: a fast `503 assistant_busy`). Two messages sent at once in one conversation are both kept
+Redis partly fails (excess: a fast `503 assistant_busy`; with Redis fully down the assistant answers `503`,
+because sessions need it). Two messages sent at once in one conversation are both kept
 (optimistic `WATCH`/`MULTI` merge); if parallel turns keep colliding the later one gets `409 conversation_busy`
 and the client sends it again. **`AI_KEY_SALT` is required** when `FEATURE_AI_ASSISTANT=true` outside tests and
 always in staging and production (start-up refuses to run without it); with the assistant off in development an
@@ -1087,11 +1088,11 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   tab. Rerun a failed job with *Re-run failed jobs*, or push a new commit.
 - The backend is checked by three job kinds that run in parallel where possible (SHOP-063 closeout):
   `Backend lint and types` (Ruff, format check, mypy with a cached `.mypy_cache`, import contracts; no
-  database), four `Backend tests (...)` shards and `Backend coverage`. Each shard starts its own
+  database), five `Backend tests (...)` shards and `Backend coverage`. Each shard starts its own
   PostgreSQL 18 and ACL-protected Redis (`scripts/ci_start_services.sh`, images and digests read from
   `compose.yaml`), creates the roles and `eshop_test` with the same
   SQL files as Compose and runs its slice with `REQUIRE_DATABASE_TESTS=1` and branch coverage
-  (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration i-z`). The slices
+  (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration assistant`; `integration i-z`). The slices
   are listed in the `matrix` of `ci.yml` and are separate databases, so the TRUNCATE-based isolation of the
   integration tests is unaffected. `Backend coverage` downloads the per-shard coverage data and JUnit files,
   fails unless the number of tests that ran equals `pytest --collect-only` with none skipped or failed,

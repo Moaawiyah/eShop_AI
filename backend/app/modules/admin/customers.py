@@ -4,8 +4,9 @@ Disabling or enabling locks the user row, writes the change and ONE audit entry 
 transaction. That commit ends the account's access: every request re-reads the account state and
 the credential version (advanced by every change). Deleting the user's Redis sessions afterwards is
 cleanup and may fail without weakening the change. Refusals and no-ops (already in that state)
-record nothing. Back-office accounts can be targeted too, but only by an actor holding
-`roles.manage`, and the last active administrator can never be disabled.
+record no write entry (refusals are security events). Back-office accounts are targets only for an
+actor holding `roles.manage`; for anyone else they are unknown (404) on every path. The last active
+administrator can never be disabled.
 """
 
 from __future__ import annotations
@@ -33,7 +34,6 @@ from app.modules.admin.errors import (
 from app.modules.admin.schemas import AdminPagination
 from app.modules.admin.session_cleanup import delete_ended_sessions
 from app.modules.auth.authorization import Actor
-from app.modules.auth.errors import PermissionDeniedError
 from app.modules.auth.sessions import SessionStore
 from app.modules.orders.admin_service import OrdersAdminService
 from app.modules.users import (
@@ -64,9 +64,14 @@ class CustomerAdministration:
         rows, total = await self._customers.page(normalized, page_size, (page - 1) * page_size)
         return _page(rows, total, page, page_size)
 
-    async def detail(self, user_id: int) -> CustomerDetailResponse:
+    async def detail(self, actor: Actor, user_id: int) -> CustomerDetailResponse:
         record = await self._customers.get(user_id)
         if record is None:
+            raise CustomerNotFoundError
+        if record.is_staff and Permission.ROLES_MANAGE not in actor.permissions:
+            security_event(
+                "customer_change_refused", actor_id=actor.user_id, user_id=user_id, reason="staff"
+            )
             raise CustomerNotFoundError
         stats = await OrdersAdminService(self._session).customer_stats([user_id])
         count, spent = stats.get(user_id, (0, 0))
@@ -95,23 +100,27 @@ class CustomerAdministration:
 
     async def disable(self, actor: Actor, user_id: int) -> CustomerDetailResponse:
         if user_id == actor.user_id:
-            security_event("customer_change_refused", actor_id=actor.user_id, reason="self")
+            security_event(
+                "customer_change_refused", actor_id=actor.user_id, user_id=user_id, reason="self"
+            )
             raise CannotDisableSelfError
         await self._set_active(actor, user_id, active=False)
         await delete_ended_sessions(self._sessions, actor_id=actor.user_id, user_id=user_id)
-        return await self.detail(user_id)
+        return await self.detail(actor, user_id)
 
     async def enable(self, actor: Actor, user_id: int) -> CustomerDetailResponse:
         await self._set_active(actor, user_id, active=True)
-        return await self.detail(user_id)
+        return await self.detail(actor, user_id)
 
     async def _set_active(self, actor: Actor, user_id: int, *, active: bool) -> None:
         if await self._customers.get(user_id) is None:
             raise CustomerNotFoundError
         roles = await self._users.roles.roles_of(user_id)
         if roles and Permission.ROLES_MANAGE not in actor.permissions:
-            security_event("customer_change_refused", actor_id=actor.user_id, reason="staff")
-            raise PermissionDeniedError
+            security_event(
+                "customer_change_refused", actor_id=actor.user_id, user_id=user_id, reason="staff"
+            )
+            raise CustomerNotFoundError  # the same answer as for an unknown account
         if not active and Role.ADMINISTRATOR in roles:
             await self._users.roles.lock_administrators()  # serializes concurrent disables
             if (
@@ -120,7 +129,10 @@ class CustomerAdministration:
             ):
                 await self._session.rollback()
                 security_event(
-                    "customer_change_refused", actor_id=actor.user_id, reason="last_admin"
+                    "customer_change_refused",
+                    actor_id=actor.user_id,
+                    user_id=user_id,
+                    reason="last_admin",
                 )
                 raise LastAdministratorError
         current = await self._customers.get(user_id, lock=True)  # row lock: a stable before-state

@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import time
+import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from pydantic import BaseModel, ValidationError
 
+from app.core.context import get_request_id, reset_request_id, set_request_id
 from app.core.security_events import security_event
 from app.integrations.mcp.audit import AuditRecord, Outcome, ToolAuditLog
 from app.integrations.mcp.caller import Caller
@@ -34,7 +36,7 @@ from app.integrations.mcp.errors import (
 from app.integrations.mcp.limits import check_size, clean_value
 from app.integrations.mcp.spec import ToolSpec
 
-UNREGISTERED = "unregistered"
+UNREGISTERED = "unknown"  # never the name a client typed
 
 
 class CallBudget(Protocol):
@@ -100,6 +102,23 @@ class ToolRegistry:
         *,
         turn: CallBudget | None = None,
     ) -> ToolResult:
+        """Outside an HTTP request each call gets its own correlation ID (NFR-SEC-019)."""
+        if get_request_id() is not None:
+            return await self._call(assistant, caller, name, arguments, turn)
+        token = set_request_id(uuid.uuid4().hex)
+        try:
+            return await self._call(assistant, caller, name, arguments, turn)
+        finally:
+            reset_request_id(token)
+
+    async def _call(
+        self,
+        assistant: str,
+        caller: Caller,
+        name: str,
+        arguments: Mapping[str, Any],
+        turn: CallBudget | None,
+    ) -> ToolResult:
         spec = self._tools.get(name) if isinstance(name, str) else None
         label = spec.name if spec else UNREGISTERED
         kind = caller.kind if isinstance(caller, Caller) else None
@@ -112,6 +131,7 @@ class ToolRegistry:
             if isinstance(error, ToolDeniedError):
                 security_event(
                     "ai_tool_denied",
+                    event_id=uuid.uuid4().hex,
                     assistant=assistant[:60],
                     tool=label,
                     reason=error.reason,

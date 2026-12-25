@@ -113,11 +113,13 @@ class AuthService:
         stored = user.password_hash if user else self._passwords.dummy_hash
         verified = await self._passwords.verify(stored, password)
         if user is None or not verified or not user.is_active:
-            security_event("sign_in_failed", account=account_ref(email))
+            security_event(
+                "sign_in_failed", account=account_ref(email), account_id=user.id if user else None
+            )
             raise InvalidCredentialsError
         latest = await self._users.get_by_id(user.id)
         if latest is None or latest.password_hash != user.password_hash:
-            security_event("sign_in_failed", account=account_ref(email))
+            security_event("sign_in_failed", account=account_ref(email), account_id=user.id)
             raise InvalidCredentialsError
         if self._passwords.needs_rehash(user.password_hash):
             await self._users.update_password_hash(  # only if unchanged since verification

@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   // Scaffold defaults for this Next.js release; kept as generated.
+  // No page uses the image optimizer (every <Image> is `unoptimized`), so the publicly
+  // reachable `/_next/image` endpoint is switched off.
+  images: { unoptimized: true },
   cacheComponents: true,
   partialPrefetching: true,
   // Bounds the in-memory cache of each frontend instance, which also holds the `"use cache"`

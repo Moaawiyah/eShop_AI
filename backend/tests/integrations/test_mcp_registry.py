@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import io
+import json
 import logging
 
 import pytest
 
+from app.core.context import get_request_id
+from app.core.logging import JsonFormatter
 from app.integrations.mcp import (
     Caller,
     CallerKind,
@@ -80,7 +84,7 @@ async def test_denial_emits_the_security_event_and_is_audited(
     events = [r for r in caplog.records if getattr(r, "security_event", "") == "ai_tool_denied"]
     assert [(r.tool, r.reason) for r in events] == [
         ("hidden_echo", "not_allow_listed"),
-        ("unregistered", "unknown_tool"),
+        ("unknown", "unknown_tool"),
     ]
     assert "secret-argument" not in caplog.text
     assert "forged" not in caplog.text
@@ -264,3 +268,23 @@ def test_input_models_must_forbid_extra_fields_and_tools_are_read_only() -> None
             output_model=EchoOutput,
             handler=boom,
         )
+
+
+async def test_outside_a_request_each_denial_has_its_own_event_and_correlation_id() -> None:
+    """What any use of the registry without an HTTP request gets."""
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter())
+    security = logging.getLogger("app.security")
+    security.addHandler(handler)
+    try:
+        for _attempt in range(2):
+            with pytest.raises(UnknownToolError):
+                await registry().call(ASSISTANT, ANON, "canary-name", {"text": "canary-argument"})
+    finally:
+        security.removeHandler(handler)
+    events = [json.loads(line) for line in stream.getvalue().splitlines()]
+    assert get_request_id() is None
+    assert len({e["event_id"] for e in events}) == 2
+    assert len({e["correlation_id"] for e in events} - {None}) == 2
+    assert "canary" not in stream.getvalue()

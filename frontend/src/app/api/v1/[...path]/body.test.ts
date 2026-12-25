@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { MAX_BODY_BYTES, MAX_UPLOAD_BYTES } from "./body";
+import { FRAGMENT_RUN_CHUNKS, MAX_BODY_BYTES, MAX_UPLOAD_BYTES } from "./body";
 import { POST } from "./route";
 
 /** A real backend on a real socket: streaming cannot be judged against a mocked `fetch`. */
@@ -170,8 +170,8 @@ describe("proxy streaming", () => {
     let sent = 0;
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
-        if (sent === 200_000) return controller.close();
-        controller.enqueue(new Uint8Array([sent++ % 251]));
+        if (sent === 12_500) return controller.close();
+        controller.enqueue(new Uint8Array(16).fill(sent++ % 251));
       },
     });
     expect((await send(["cart"], body)).status).toBe(201);
@@ -197,16 +197,42 @@ describe("proxy streaming", () => {
     expect(Buffer.concat(received).equals(Buffer.concat(parts))).toBe(true);
   });
 
-  it("forwards very many tiny chunks whole", async () => {
-    const { over } = reading();
-    let left = 20_000;
-    const body = new ReadableStream<Uint8Array>({
+  /** A body of `count` chunks of `size` bytes each, after an optional large first chunk. */
+  function chunked(count: number, size: number, first = 0) {
+    let left = count;
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        if (first) controller.enqueue(new Uint8Array(first));
+      },
       pull(controller) {
         if (left-- === 0) return controller.close();
-        controller.enqueue(new Uint8Array(1));
+        controller.enqueue(new Uint8Array(size));
       },
     });
-    expect((await send(["cart"], body)).status).toBe(201);
-    expect((await over).bytes).toBe(20_000);
+  }
+
+  it("forwards a short body in tiny chunks whole", async () => {
+    const { over } = reading();
+    const count = FRAGMENT_RUN_CHUNKS - 1;
+    expect((await send(["cart"], chunked(count, 1))).status).toBe(201);
+    expect((await over).bytes).toBe(count);
+  });
+
+  it.each([
+    ["from the start", 0],
+    ["after a large first chunk", 500_000],
+  ])("refuses very many tiny chunks %s and closes", async (_, first) => {
+    reading();
+    const response = await send(["cart"], chunked(20_000, 1, first));
+    expect(response.status).toBe(400);
+    expect(response.headers.get("connection")).toBe("close");
+    expect(await response.json()).toMatchObject({ code: "request_fragmented" });
+  });
+
+  it("forwards a 10 MiB upload in ordinary chunks", async () => {
+    const { over } = reading();
+    const body = chunked(MAX_UPLOAD_BYTES / 1024, 1024);
+    expect((await send(UPLOAD, body)).status).toBe(201);
+    expect((await over).bytes).toBe(MAX_UPLOAD_BYTES);
   });
 });

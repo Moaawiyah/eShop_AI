@@ -14,6 +14,7 @@ from app.modules.catalog.demo_data import load_demo_dataset
 from app.modules.catalog.models import Category, Product, ProductReview
 from app.modules.catalog.seeding import CatalogSeeder, SeedSummary
 from app.modules.inventory import Availability, InventoryService
+from tests.integration.database_cleanup import empty_tables
 
 TABLES = (
     "categories",
@@ -95,9 +96,7 @@ async def test_seeding_twice_yields_identical_data(session: AsyncSession) -> Non
 async def test_fresh_reseed_matches_first_run(session: AsyncSession, clean_tables: Engine) -> None:
     await seed(session)
     first = await snapshot(session)
-    tables = ", ".join(table.name for table in metadata.sorted_tables)
-    with clean_tables.begin() as conn:
-        conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+    empty_tables(clean_tables, (table.name for table in metadata.sorted_tables))
     await seed(session)
     assert without_stock_times(await snapshot(session)) == without_stock_times(first)
 

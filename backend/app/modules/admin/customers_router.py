@@ -62,8 +62,8 @@ async def list_customers(
     response_model=CustomerDetailResponse,
     responses={code: PROBLEMS[code] for code in (401, 403, 404, 422)},
 )
-async def get_customer(_: Reader, user_id: UserId, service: Service) -> CustomerDetailResponse:
-    return await service.detail(user_id)
+async def get_customer(actor: Reader, user_id: UserId, service: Service) -> CustomerDetailResponse:
+    return await service.detail(actor, user_id)
 
 
 @router.post(

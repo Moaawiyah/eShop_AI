@@ -938,8 +938,9 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
   2026-12-19.** This also closes the conditional acceptances of M5 and M7. M7
   is complete.
 - **Follow-up items (not blocking, no task yet):**
-  - Redis: a two-factor change can be saved although the answer is an error;
-    when Redis hangs, requests take about 26 seconds to fail.
+  - Redis: a two-factor change can be saved although the answer is an error.
+    The 26-second wait when Redis hangs is fixed: requests now fail after about 4
+    to 6 seconds (`docs/ARCHITECTURE.md` 12.5).
   - The browser test for signing in and out needed a second attempt once; the
     account menu was redrawn during the click.
   - ARM64 publishing waits for the Alpine aarch64 busybox fix
@@ -995,6 +996,8 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | K7: limits kept in process memory multiply with replicas | One replica each | Batch B, before any second replica | Open |
 | K8: database connections grow with processes and updates | 10 per process; at most 80 of 100 | Batch B under load; alert in Batch E | Open |
 
+- **Future observability improvement:** central ingestion of security log events (includes the
+  MCP server's AI tool denials, SECURITY 7.3).
 - **Deliverables:** `deployment/helm/`, kind scripts, Argo CD manifests,
   `monitoring/` dashboards and alerts, Watchdog, runbook.
 - **PRD requirements:** FR-DEV-011 to 013, 015 to 017, 019, FR-PLAT-005,
