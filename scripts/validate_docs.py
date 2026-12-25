@@ -3,8 +3,8 @@
 
 Read-only and standard library only. Checks PRD identifiers, roadmap tasks and
 dependencies, delivery tiers, traceability, architecture dependency rules,
-ADRs, cross-references, links, rule frontmatter, JSON configuration,
-.env.example placeholders and machine-specific paths.
+ADRs, the OWASP review, cross-references, links, rule frontmatter, JSON
+configuration, .env.example placeholders and machine-specific paths.
 
 Usage (from any directory):
     python3 scripts/validate_docs.py [--root PATH] [--strict] [--quiet]

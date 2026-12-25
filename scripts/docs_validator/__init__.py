@@ -5,7 +5,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from . import architecture_adrs, claude_config, jira_backlog, prd_roadmap, repository, tiers
+from . import (
+    architecture_adrs,
+    claude_config,
+    jira_backlog,
+    owasp_review,
+    prd_roadmap,
+    repository,
+    tiers,
+)
 from .core import Context, ParseError, Report
 
 Check = Callable[[Context], None]
@@ -22,6 +30,7 @@ CHECKS: tuple[tuple[str, Check], ...] = (
     ("Tier 1 estimate", tiers.check_tier1_estimate),
     ("architecture dependencies", architecture_adrs.check_dependency_rules),
     ("ADRs", architecture_adrs.check_adrs),
+    ("OWASP review", owasp_review.check_owasp_review),
     ("cross-references", repository.check_references),
     ("Markdown links", repository.check_links),
     ("rule frontmatter", repository.check_rule_frontmatter),
