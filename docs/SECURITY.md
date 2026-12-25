@@ -398,8 +398,9 @@ command writes an audit entry with the actor `system:cli`. Both refuse
   CSRF) and rejected ones (422) leave no write entry. Background jobs are requested, never run.
 
 **Security events in the audit log (FR-PLAT-011, NFR-SEC-019).** These events are
-searchable entries as well as log lines. All other security events stay in the logs only (among them
-password changes and resets, CSRF and Origin failures, rate limits, session revocations and AI canary leaks),
+searchable entries as well as log lines. Back-office writes have
+their own entries. The other security events stay in the logs only (among them
+password changes and resets, CSRF and Origin failures, rate limits, most session revocations and AI canary leaks),
 so **FR-PLAT-011 is partly met**.
 
 | Action | Recorded for | Actor; target |
@@ -695,7 +696,8 @@ load on PostgreSQL; the Gatekeeper fails closed, so no provider spend is possibl
 A hung Redis counts as an outage: the client gives up after one retry (ARCHITECTURE 12.5), so the
 fail-closed limits above answer 503 well before the frontend proxy's 10 s. A failure never skips
 them. The one retry can run a counter script twice when the reply was lost: a charge counted twice
-is stricter; a refund applied twice gives back one extra hit, only after a correct password.
+is stricter; a refund applied twice gives back one extra hit, only after a correct password; a settled AI token or spending budget
+(`platform/gatekeeper/budget.py`) can end too low or too high by one correction.
 
 Implementation notes (SHOP-033):
 

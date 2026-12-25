@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import unittest
 
-from test_validate_docs import MutationCase
+from test_validate_docs import MutationCase, run_all
 
 REVIEW = "docs/evaluations/owasp-review-2026-12.md"
 LINK = "(evaluations/owasp-review-2026-12.md)"
@@ -63,6 +63,34 @@ class OwaspReviewTests(MutationCase):
         self.set_cell("LLM02", OPEN, "none")
         self.assert_reported("A05: 'Met' but it lists open items")
         self.assert_reported("LLM02: 'Partly met' but it lists no open item")
+
+    def test_none_is_read_in_any_case(self) -> None:
+        self.set_cell("A05", OPEN, "None")
+        self.set_cell("LLM02", OPEN, "NONE")
+        self.assertFalse([e for e in run_all(self.root).errors if " A05: " in e])
+        self.assert_reported("LLM02: 'Partly met' but it lists no open item")
+
+    def test_a_dash_is_not_an_answer(self) -> None:
+        self.set_cell("A01", OPEN, "-")
+        self.set_cell("LLM08", ACCEPTED, "\u2014")
+        self.assert_reported("A01: empty cell 'Open items'")
+        self.assert_reported("LLM08: empty cell 'Accepted items'")
+
+    def test_not_applicable_has_no_open_items(self) -> None:
+        self.set_cell("LLM08", OPEN, "Low: something")
+        self.assert_reported("LLM08: 'Not applicable' but it lists open items")
+
+    def test_summary_in_the_security_document_must_match(self) -> None:
+        self.mutate("docs/SECURITY.md", "| A05 | A01, A02, ", "| A05, A02 | A01, ")
+        self.assert_reported("summary in docs/SECURITY.md: Web (A01 to A10), Met: A02, A05")
+
+    def test_summary_row_must_exist(self) -> None:
+        self.mutate("docs/SECURITY.md", "| LLM (LLM01 to LLM10) |", "| Models |")
+        self.assert_reported("no row 'LLM (LLM01 to LLM10)'")
+
+    def test_overall_counts_must_match(self) -> None:
+        self.mutate(REVIEW, "Web: 1 Met, 9 Partly met", "Web: 2 Met, 8 Partly met")
+        self.assert_reported("'Overall result' must say")
 
     def test_row_with_a_missing_cell(self) -> None:
         row = self.row("A04")
