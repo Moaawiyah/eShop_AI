@@ -179,6 +179,13 @@ class UnittestGateTests(Base):
         self.assertEqual(code, 1)
         self.assertIn("needs jq", out)
 
+    def test_the_final_result_line_counts_not_the_output_of_a_test(self) -> None:
+        log = self.write("u.txt", "unittest skipped=0\nOK\n\nRan 1 test in 0.1s\n\nOK (skipped=2)\n")
+        self.assertEqual(self.run_main("unittest", str(log))[0], 1)
+        log = self.write("u.txt", "unittest skipped=3\n\nRan 1 test in 0.1s\n\nOK\n")
+        self.assertEqual(self.run_main("unittest", str(log))[0], 0)
+        self.assertEqual(self.run_main("unittest", str(self.write("u.txt", "Ran 1 test in 0.1s\n")))[0], 2)
+
     def test_log_without_a_result_is_an_error(self) -> None:
         self.assertEqual(self.run_main("unittest", str(self.write("u.txt", "crash\n")))[0], 2)
 

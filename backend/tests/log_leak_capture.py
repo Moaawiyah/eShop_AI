@@ -11,6 +11,8 @@ docs/DEVELOPMENT.md). When set:
   and `token_hex` (session IDs, CSRF and reset tokens), sensitive keys of HTTP request and
   response bodies, cookies and auth headers seen through httpx (every test client), and
   secret settings values;
+* output of the processes the tests spawn (worker, MCP server) is appended to `<dir>/<source>.log`
+  by the tests that own them (`capture_process_output`), with the secrets of their environment;
 * `scripts/log_leak_scan.py` then scans the log for those values and for generic patterns.
 
 Each log line carries `t`, an index into `<secrets file>.tests` (test node IDs), so a finding
@@ -25,7 +27,7 @@ import os
 import secrets
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any
@@ -112,6 +114,20 @@ class State:
     formatter: IndexedJsonFormatter = IndexedJsonFormatter("eshop-backend-tests")
     tests: list[str] = []  # noqa: RUF012 - module-level singleton state
     restore: list[Callable[[], None]] = []  # noqa: RUF012
+
+
+def capture_process_output(
+    source: str, output: str | Path, env: Mapping[str, str] | None = None
+) -> None:
+    """Keep what a spawned process wrote, and the secrets it was started with, for the scan."""
+    directory = os.environ.get("LOG_LEAK_SCAN_DIR")
+    if not directory or State.collector is None:
+        return
+    for name, value in (env or {}).items():
+        if is_sensitive(name):
+            State.collector.add(value, f"env:{name}")
+    with (Path(directory) / f"{source}.log").open("a", encoding="utf-8") as handle:
+        handle.write(output.read_text(errors="replace") if isinstance(output, Path) else output)
 
 
 def _body_json(content: bytes | None) -> Any:

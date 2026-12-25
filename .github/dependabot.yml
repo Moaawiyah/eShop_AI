@@ -60,6 +60,19 @@ updates:
       - dependency-name: node
         update-types: ["version-update:semver-major"]
 
+  # Third-party images of the local and CI stack (compose.yaml: tag and digest). CI reads the
+  # PostgreSQL and Redis references from the same file (scripts/ci_start_services.sh).
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      compose-minor-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

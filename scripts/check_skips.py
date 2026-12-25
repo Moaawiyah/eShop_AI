@@ -124,9 +124,11 @@ def check_junit(reports: list[Path]) -> int:
 def check_unittest(log: Path) -> int:
     text = log.read_text(encoding="utf-8")
     skips = re.findall(r"^(.*) \.\.\. skipped (.*)$", text, flags=re.MULTILINE)
-    counted = re.search(r"skipped=(\d+)", text)
+    # The runner's own result line, the last one: tests print "skipped=..." lines of their own.
+    results = re.findall(r"^(?:OK|FAILED|NO TESTS RAN)(?: \(([^)]*)\))?$", text, flags=re.MULTILINE)
+    counted = re.search(r"skipped=(\d+)", results[-1]) if results else None
     ran = re.findall(r"^Ran (\d+) tests?", text, flags=re.MULTILINE)
-    if not ran:
+    if not ran or not results:
         print("::error::no unittest result found in the log")
         return 2
     if int(ran[-1]) == 0:

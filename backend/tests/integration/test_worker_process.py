@@ -21,6 +21,7 @@ from app.platform.jobs import JobQueue, JobStatus
 from app.worker import main, run_worker
 from app.worker_health import scheduler_heartbeat_path
 from tests.integration.jobs_support import FakeClock, Harness
+from tests.log_leak_capture import capture_process_output
 
 pytestmark = pytest.mark.anyio
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -112,14 +113,16 @@ def test_sigterm_stops_the_worker_process_cleanly(
     beat_file = tmp_path / "heartbeat"
     # Regression: a bare `python -m app.worker` must know every table (jobs reference users).
     queued = asyncio.run(_enqueue_cleanup(database_settings))
-    process = subprocess.Popen(
-        [sys.executable, "-m", "app.worker"],
-        cwd=BACKEND_DIR,
-        env=_environment(beat_file, database_settings),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
+    environment = _environment(beat_file, database_settings)
+    log = tmp_path / "worker.log"  # a file, not a pipe: kept for the scan even when a step fails
+    with log.open("w") as handle:
+        process = subprocess.Popen(
+            [sys.executable, "-m", "app.worker"],
+            cwd=BACKEND_DIR,
+            env=environment,
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+        )
     try:
         deadline = time.monotonic() + 30
         while not beat_file.exists() and time.monotonic() < deadline:
@@ -132,16 +135,22 @@ def test_sigterm_stops_the_worker_process_cleanly(
         health = subprocess.run(
             [sys.executable, "-m", "app.worker", "--healthcheck"],
             cwd=BACKEND_DIR,
-            env=_environment(beat_file, database_settings),
+            env=environment,
+            capture_output=True,
+            text=True,
             check=False,
         )
+        capture_process_output("worker", health.stdout + health.stderr)
         assert health.returncode == 0
         assert asyncio.run(_wait_succeeded(database_settings, queued)), "job was not processed"
         process.send_signal(signal.SIGTERM)
-        output, _ = process.communicate(timeout=20)
+        process.wait(timeout=20)
     finally:
         if process.poll() is None:
             process.kill()
+            process.wait()
+        output = log.read_text()
+        capture_process_output("worker", output, environment)  # AC-036
     assert process.returncode == 0
     assert "Worker shut down" in output
     assert "Traceback" not in output
