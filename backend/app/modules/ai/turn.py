@@ -33,6 +33,7 @@ class TurnState(TypedDict, total=False):
     # input
     text: str  # redacted, sanitized
     card_detected: bool
+    secret_detected: bool  # a password, key or token was masked
     private_detected: bool  # strict privacy mode and residual personal-data signals
     budget_hint: Budget | None  # read from the unredacted text, before redaction
     conversation: Conversation

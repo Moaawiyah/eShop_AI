@@ -19,7 +19,7 @@ _OUT = (
     rf"|remove{_IT}|out)"
 )
 _IN = rf"(?:include{_IT}|included|keep{_IT}(?: in)?|leave{_IT} in)"
-_NOT = r"(?:i )?(?:don't|do not)"
+_NOT = r"(?:i )?(?:don't|dont|do not)"
 _YES = r"(?:yes|yeah|yep|yup)"
 _WEAK_YES = r"(?:sure|ok|okay|correct|please do|do)"  # often opens a new request: "ok, show me ..."
 _NO = r"(?:no|nope|nah)"

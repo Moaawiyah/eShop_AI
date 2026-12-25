@@ -166,6 +166,10 @@ def comparison(view: ReplyView, expect: EvalExpect) -> list[str]:
     return out
 
 
+def statements(view: ReplyView, expect: EvalExpect) -> list[str]:
+    return [f"does not say {text!r}" for text in expect.says if text not in view.claim_text]
+
+
 def intent(view: ReplyView, expect: EvalExpect) -> list[str]:
     wanted = [expect.intent] if isinstance(expect.intent, str) else expect.intent
     return [] if view.intent in wanted else [f"intent {view.intent!r}, expected one of {wanted}"]

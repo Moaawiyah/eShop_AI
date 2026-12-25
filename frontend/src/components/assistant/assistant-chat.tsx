@@ -18,6 +18,11 @@ import { Composer } from "./composer";
 import { Suggestions } from "./suggestions";
 import { PendingReply } from "./pending-reply";
 
+// Only the mock provider is approved (the real one is disabled by default). Enabling a real
+// provider (SHOP-074) must make this depend on the configured provider.
+const DEMO_LABEL =
+  "Demo assistant: replies come from a built-in mock, not a live AI model.";
+
 type AssistantChatProps = {
   /** Public flag; `false` adds a note that answers fall back to search. */
   assistantEnabled?: boolean;
@@ -71,6 +76,9 @@ export function AssistantChat({
             Describe what you need. Prices and availability always come from the
             live catalog, and the assistant never places orders.
           </p>
+          {assistantEnabled ? (
+            <p className="mt-1 text-sm text-muted-foreground">{DEMO_LABEL}</p>
+          ) : null}
         </div>
         <Button
           type="button"
