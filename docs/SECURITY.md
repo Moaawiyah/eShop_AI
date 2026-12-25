@@ -1401,8 +1401,9 @@ development and test keep staff MFA optional.
 ### 20.1 OWASP review (SHOP-082, NFR-SEC-020)
 
 The full review, with controls, tests, open and accepted items per category, is in
-[OWASP review 2026-12](evaluations/owasp-review-2026-12.md). It covers commit `ec05d2a` (2026-12-25) against the
-OWASP Top 10:2025 and the OWASP Top 10 for LLM Applications 2025.
+[OWASP review 2026-12](evaluations/owasp-review-2026-12.md). It covers commit `b5b21c4` (2026-12-25) against the
+OWASP Top 10:2025 and the OWASP Top 10 for LLM Applications 2025 (a 2026 edition of the LLM list exists and is
+not covered).
 
 | List | Met | Partly met | Not applicable |
 |---|---|---|---|
