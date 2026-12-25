@@ -19,6 +19,7 @@ before they reach Redis.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Annotated
 
@@ -68,12 +69,15 @@ async def charge_client_then_account(
 
 async def refund_sign_in(request: Request, charges: SignInCharges) -> None:
     """A successful sign-in does not count. Best effort: a Redis failure here only means
-    the success is counted like a failure."""
+    the success is counted like a failure. It runs after the other work of the sign-in, so it
+    gets one socket timeout in all: the request stays below the proxy limit even when Redis
+    stopped answering just before (the session cleanup may already have waited twice that)."""
     limiter = get_limiter(request)
     try:
-        for rule, identifier in charges:
-            await limiter.refund(rule, identifier)
-    except (RedisConnectionError, RedisTimeoutError):
+        async with asyncio.timeout(request.app.state.settings.redis_timeout_seconds):
+            for rule, identifier in charges:
+                await limiter.refund(rule, identifier)
+    except (RedisConnectionError, RedisTimeoutError, TimeoutError):
         logger.warning("Sign-in rate limit refund skipped: Redis unavailable")
 
 

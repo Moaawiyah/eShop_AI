@@ -2,6 +2,14 @@
 
 Every key lives under `KEY_PREFIX`; the Redis ACL only allows that prefix.
 Creating the client does not connect.
+
+Every Redis client of the application (API, worker, command line) is this one, so this is the
+one place for the failure policy. Each attempt is limited by `redis_timeout_seconds` and there is
+ONE retry: a dropped connection or a single lost reply is survived, and a server that hangs fails
+a call after two timeouts plus the backoff (4.25 s by default; three timeouts when new connections
+are not even accepted). The library default (10 retries) took about 26 s, past the 10 s limit of
+the frontend proxy. `health_check_interval` stays off: its PING has retries of its own, which
+multiply that bound, and the retry already replaces a dead connection.
 """
 
 from __future__ import annotations
@@ -10,6 +18,8 @@ import asyncio
 import logging
 
 from redis.asyncio import Redis
+from redis.asyncio.retry import Retry
+from redis.backoff import ConstantBackoff
 
 from app.core.settings import Settings
 
@@ -17,6 +27,8 @@ logger = logging.getLogger(__name__)
 
 KEY_PREFIX = "eshop:"
 PING_TIMEOUT_SECONDS = 2.0
+RETRIES = 1
+RETRY_BACKOFF_SECONDS = 0.25
 
 
 def redis_key(*parts: str) -> str:
@@ -35,7 +47,7 @@ class RedisStore:
             password=password or None,
             socket_timeout=settings.redis_timeout_seconds,
             socket_connect_timeout=settings.redis_timeout_seconds,
-            health_check_interval=30,
+            retry=Retry(ConstantBackoff(RETRY_BACKOFF_SECONDS), RETRIES),
         )
 
     async def ping(self) -> bool:

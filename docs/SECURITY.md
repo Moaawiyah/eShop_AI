@@ -584,6 +584,11 @@ process (SHOP-082: `AI_DEGRADED_MAX_CONCURRENCY` searches at once, a token bucke
 load on PostgreSQL; the Gatekeeper fails closed, so no provider spend is possible in that mode
 ([ARCHITECTURE section 12.5](ARCHITECTURE.md#125-failure-handling)).
 
+A hung Redis counts as an outage: the client gives up after one retry (ARCHITECTURE 12.5), so the
+fail-closed limits above answer 503 well before the frontend proxy's 10 s. A failure never skips
+them. The one retry can run a counter script twice when the reply was lost: a charge counted twice
+is stricter; a refund applied twice gives back one extra hit, only after a correct password.
+
 Implementation notes (SHOP-033):
 
 - Counters are fixed windows in Redis (`eshop:rl:<scope>:<sha256 of the account or IP>`),

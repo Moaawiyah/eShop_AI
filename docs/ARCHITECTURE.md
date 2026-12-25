@@ -628,6 +628,13 @@ keep `imports` on the public catalog interface (and admin's audit constants) and
 module from depending on `imports` or `notifications`; only the composition root (`app.api.router`,
 `app.handlers`, `app.model_registry`) wires it. Import execution uses `platform` jobs.
 
+The "Calls modules" column is the allow-table of the import rules. For each module one contract in
+`backend/pyproject.toml` forbids every module the column does not name (indirect imports through
+an allowed module are fine; narrower contracts keep allowed calls on public interfaces).
+`backend/tests/unit/test_import_contracts.py` reads this table, fails when a disallowed pair has no
+whole-package contract without exceptions, and pins every contract so that removing or changing
+one fails the build until the test is changed too.
+
 ### 3.4 API Boundaries
 
 - Each module exposes a **public service interface** (its `service.py`
@@ -2323,6 +2330,7 @@ The complete threat model is maintained in [SECURITY.md](SECURITY.md)
 |---|---|
 | PostgreSQL unavailable | Readiness fails; API returns a 503 problem with `Retry-After`; no partial writes |
 | Redis unavailable | Readiness stays up (Redis is a non-critical check, logged); public catalog reads continue; sign-in and registration rate limiting fails closed (503), catalog rate limiting fails open with an alert; session-dependent requests return 503 with `Retry-After` (sessions are in Redis, ADR-0012) |
+| Redis hanging (accepts, never answers) | Every client (`database/redis.py`) has one retry after 0.25 s and a `REDIS_TIMEOUT_SECONDS` (2 s) limit per attempt, so a call fails after about 4.3 s (6.3 s if new connections are not accepted either, or Redis stops inside a watched transaction) and the rows above apply below the frontend's 10 s limit: search and media answer 200, sign-in, registration, cart and checkout answer 503 with `Retry-After`. Best-effort calls after that do not add up: the sign-in rate limit refund and the session check under the guest cart lock each get 2 s in all. A dropped connection or one lost reply is survived; a longer refusal of connections now fails instead of being waited out |
 | LLM provider unavailable or budget exhausted | Assistant returns a fallback message; keyword search remains available |
 | Redis partially failing (assistant) | Assistant message limits and stream slots fail open to the keyword fallback (no LLM call, at most one catalog search), bounded per process (`AI_DEGRADED_*`: excess gets a fast 503 `assistant_busy`); the Gatekeeper fails closed, so no provider spend is possible |
 | External data source failing | Bounded retries, then dead-letter; circuit breaker (ADV); catalog unaffected |
