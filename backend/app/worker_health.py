@@ -1,9 +1,10 @@
 """Worker health rule (SHOP-075/076): one implementation behind both health checks.
 
 The worker keeps two heartbeat files that must both be fresh: the *claim* heartbeat (touched by the
-job loop after each iteration and, for a long job, by the lease keep-alive) and the *scheduler*
+job loop after each iteration and, for up to an hour, while a job runs) and the *scheduler*
 heartbeat (touched after each successful schedule tick). A hung or dead scheduler therefore turns
-the worker unhealthy even while jobs are processed, and a long job does not.
+the worker unhealthy even while jobs are processed, and a long job does not. A blocked process or
+a job that never ends does (app/platform/jobs/keepalive.py).
 
 This module imports only the standard library and one constant of `app.core`, so
 `python -m app.worker_health` (the Compose healthcheck) starts in about 0.1 s;

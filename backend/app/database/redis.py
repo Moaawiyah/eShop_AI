@@ -26,7 +26,7 @@ from app.core.settings import Settings
 logger = logging.getLogger(__name__)
 
 KEY_PREFIX = "eshop:"
-PING_TIMEOUT_SECONDS = 2.0
+PING_TIMEOUT_SECONDS = 0.7  # below the readiness limit (app/core/readiness.py)
 RETRIES = 1
 RETRY_BACKOFF_SECONDS = 0.25
 

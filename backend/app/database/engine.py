@@ -18,7 +18,7 @@ from app.database.urls import application_url, connect_args
 
 logger = logging.getLogger(__name__)
 
-PING_TIMEOUT_SECONDS = 2.0
+PING_TIMEOUT_SECONDS = 0.7  # below the readiness limit (app/core/readiness.py)
 
 
 class Database:
@@ -39,7 +39,10 @@ class Database:
         return self.sessions()
 
     async def ping(self) -> bool:
-        """True when `SELECT 1` succeeds within the timeout; never raises."""
+        """True when `SELECT 1` succeeds within the timeout; never raises.
+
+        Against a server that stopped answering, the False can come about 10 s later: the driver
+        first tries to cancel the query and to close the connection. Readiness does not wait."""
         try:
             async with asyncio.timeout(PING_TIMEOUT_SECONDS), self.engine.connect() as conn:
                 await conn.execute(text("SELECT 1"))
