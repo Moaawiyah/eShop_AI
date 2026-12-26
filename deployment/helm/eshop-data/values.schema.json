@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Values of eshop-data",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "images",
+    "postgres",
+    "resources"
+  ],
+  "properties": {
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "postgres",
+        "redis",
+        "mailpit"
+      ],
+      "properties": {
+        "postgres": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9./-]*:v?[0-9]+\\.[0-9]+[A-Za-z0-9._-]*$"
+        },
+        "redis": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9./-]*:v?[0-9]+\\.[0-9]+[A-Za-z0-9._-]*$"
+        },
+        "mailpit": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9./-]*:v?[0-9]+\\.[0-9]+[A-Za-z0-9._-]*$"
+        }
+      }
+    },
+    "postgres": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "storage"
+      ],
+      "properties": {
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "size",
+            "storageClassName"
+          ],
+          "properties": {
+            "size": {
+              "$ref": "#/$defs/storage"
+            },
+            "storageClassName": {
+              "$ref": "#/$defs/storageClass"
+            }
+          }
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "postgres",
+        "redis",
+        "mailpit"
+      ],
+      "properties": {
+        "postgres": {
+          "$ref": "#/$defs/resources"
+        },
+        "redis": {
+          "$ref": "#/$defs/resources"
+        },
+        "mailpit": {
+          "$ref": "#/$defs/resources"
+        }
+      }
+    },
+    "global": {
+      "type": "object",
+      "maxProperties": 0
+    }
+  },
+  "$defs": {
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requests",
+        "limits"
+      ],
+      "properties": {
+        "requests": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "properties": {
+            "cpu": {
+              "$ref": "#/$defs/cpu"
+            },
+            "memory": {
+              "$ref": "#/$defs/memory"
+            }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "properties": {
+            "cpu": {
+              "$ref": "#/$defs/cpu"
+            },
+            "memory": {
+              "$ref": "#/$defs/memory"
+            }
+          }
+        }
+      }
+    },
+    "cpu": {
+      "type": "string",
+      "pattern": "^([1-9][0-9]{0,3}m|[1-9])$"
+    },
+    "memory": {
+      "type": "string",
+      "pattern": "^([1-9][0-9]{1,3}Mi|1Gi)$"
+    },
+    "storage": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,2}Gi$"
+    },
+    "storageClass": {
+      "type": "string",
+      "pattern": "^([a-z0-9]([a-z0-9.-]*[a-z0-9])?)?$"
+    }
+  }
+}

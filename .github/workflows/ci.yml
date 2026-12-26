@@ -840,6 +840,40 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # SHOP-086: lint, render, validate against the pinned Kubernetes version, the project's rules with their
+  # negative tests, and Trivy. No cluster. Always runs: the charts also depend on compose.yaml, the database
+  # scripts and .env.example. kubeconform and Trivy are containers pinned by digest (scripts/check_charts.sh).
+  charts:
+    name: Helm charts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install Helm (version and checksum from deployment/kubernetes/versions.env)
+        run: |
+          set -euo pipefail
+          source deployment/kubernetes/versions.env
+          archive="helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          curl -sSfL --retry 3 --proto '=https' -o "$RUNNER_TEMP/$archive" "https://get.helm.sh/${archive}"
+          echo "${HELM_SHA256_linux_amd64}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/helm"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/helm" --strip-components=1 linux-amd64/helm
+          echo "$RUNNER_TEMP/helm" >> "$GITHUB_PATH"
+      - name: Check the charts
+        run: scripts/check_charts.sh "$RUNNER_TEMP/charts"
+      - name: Summary
+        if: always()
+        run: cat "$RUNNER_TEMP/charts/trivy/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+
   ci-result:
     name: CI result
     needs:
@@ -852,6 +886,7 @@ jobs:
       - api-types
       - e2e
       - repository
+      - charts
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -864,8 +899,8 @@ jobs:
         # Only "success" passes. "skipped" passes in exactly one case: a pull request whose `changes`
         # job succeeded and reported exactly "false" for the job's area (an empty or missing output is
         # not "false"). Push, manual and scheduled runs run every job, so any skip there fails, as do
-        # a failed `changes` job, a failure, a cancellation and an unexpected skip. `changes` and
-        # `repository` always run and must succeed.
+        # a failed `changes` job, a failure, a cancellation and an unexpected skip. `changes`,
+        # `repository` and `charts` always run and must succeed.
         run: |
           printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           if ! printf '%s' "$NEEDS" | jq -e --arg event "$EVENT" '
@@ -875,7 +910,7 @@ jobs:
             def ok($j; $areas): passed($j)
               or ($event == "pull_request" and $n[$j].result == "skipped" and passed("changes")
                   and ($areas | all(. as $a | unchanged($a))));
-            passed("changes") and passed("repository")
+            passed("changes") and passed("repository") and passed("charts")
               and ok("backend-lint"; ["backend"]) and ok("backend-tests"; ["backend"])
               and ok("backend-coverage"; ["backend"]) and ok("ai-evals"; ["backend"])
               and ok("frontend"; ["frontend"]) and ok("api-types"; ["backend", "frontend"])

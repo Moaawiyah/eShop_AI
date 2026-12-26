@@ -1,0 +1,100 @@
+{{- $ctx := dict "root" . "component" "postgres" -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+data:
+  # The scripts that Compose and CI use (deployment/docker/postgres): same roles, same rights.
+  10-eshop.sh: |- {{- required "files/postgres is missing" (.Files.Get "files/postgres/initdb/10-eshop.sh") | nindent 4 }}
+  {{- range $path, $_ := .Files.Glob "files/postgres/sql/*.sql" }}
+  {{ base $path }}: |- {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
+---
+# An empty file that nobody may execute, mounted over `gosu`. The image uses that helper only to change from
+# root to `postgres`; this pod never starts as root. The upstream build has known findings in its Go library.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-no-gosu
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+data: {gosu: ""}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+spec:
+  selector: {{- include "eshop.selector" $ctx | nindent 4 }}
+  ports: [{port: 5432, targetPort: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: {{- include "eshop.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "eshop.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "eshop.podSecurity" (dict "uid" 999 "fsGroup" true) | nindent 6 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: postgres
+          image: {{ .Values.images.postgres | quote }}
+          imagePullPolicy: Never
+          {{- include "eshop.containerSecurity" . | nindent 10 }}
+          env:
+            - {name: POSTGRES_USER, value: postgres}
+            - {name: POSTGRES_DB, value: postgres}
+            - {name: POSTGRES_APP_DB, value: eshop}
+            - {name: POSTGRES_APP_USER, value: eshop_app}
+            - {name: POSTGRES_MIGRATION_USER, value: eshop_migrator}
+          # Passwords only. PostgreSQL reads them when it creates its volume; later: DEVELOPMENT 7.4, rotation.
+          envFrom: [{secretRef: {name: postgres-secrets}}]
+          ports: [{name: postgres, containerPort: 5432}]
+          # TCP: the temporary server during initialization listens on the socket only.
+          startupProbe:
+            exec: {command: [pg_isready, --host=127.0.0.1, --port=5432, --quiet]}
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            exec: {command: [pg_isready, --host=127.0.0.1, --port=5432, --quiet]}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec: {command: [pg_isready, --host=127.0.0.1, --port=5432, --quiet]}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources: {{- toYaml .Values.resources.postgres | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql}
+            - {name: run, mountPath: /var/run/postgresql}
+            - {name: shm, mountPath: /dev/shm}
+            - {name: tmp, mountPath: /tmp}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d/10-eshop.sh, subPath: 10-eshop.sh, readOnly: true}
+            - {name: init, mountPath: /opt/eshop/sql, readOnly: true}
+            - {name: no-gosu, mountPath: /usr/local/bin/gosu, subPath: gosu, readOnly: true}
+      volumes:
+        - {name: run, emptyDir: {medium: Memory, sizeLimit: 8Mi}}
+        - {name: shm, emptyDir: {medium: Memory, sizeLimit: 128Mi}}  # parallel queries; as in Compose
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+        - {name: init, configMap: {name: postgres-init}}
+        - {name: no-gosu, configMap: {name: postgres-no-gosu, defaultMode: 0444}}
+  volumeClaimTemplates:
+    # Kubernetes keeps this volume when the chart is removed; deleting the cluster deletes it.
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.postgres.storage.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources: {requests: {storage: {{ .Values.postgres.storage.size | quote }}}}

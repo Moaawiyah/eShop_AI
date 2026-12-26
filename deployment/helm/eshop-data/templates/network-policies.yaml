@@ -1,0 +1,31 @@
+{{- /* Who may reach the data services (ADR-0027). Both directions of a connection are written here, next to
+       the service it leads to, so the migration of `eshop-app` finds its rules before that chart exists.
+       A new client (for example the Watchdog, SHOP-090) is one line. */ -}}
+{{- $connections := list
+  (dict "from" "backend" "to" "postgres" "port" 5432)
+  (dict "from" "worker" "to" "postgres" "port" 5432)
+  (dict "from" "migrate" "to" "postgres" "port" 5432)
+  (dict "from" "backend" "to" "redis" "port" 6379)
+  (dict "from" "worker" "to" "redis" "port" 6379)
+  (dict "from" "worker" "to" "mailpit" "port" 1025)
+-}}
+{{ include "eshop.defaultDeny" . }}
+---
+# Every pod may ask the cluster DNS, and only that.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: all-to-dns
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+{{- range $connections }}
+---
+{{ include "eshop.connection" . }}
+{{- end }}

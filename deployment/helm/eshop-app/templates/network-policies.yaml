@@ -1,0 +1,19 @@
+{{- /* The connections of the storefront (ADR-0027). Those to the data services and the DNS are in `eshop-data`. */ -}}
+{{ include "eshop.defaultDeny" . }}
+---
+# Risk K3: the backend trusts the forwarded address of its callers, so nobody but the frontend may call it.
+# Another `to: backend` connection is a security change.
+{{ include "eshop.connection" (dict "from" "frontend" "to" "backend" "port" 8000) }}
+---
+# Visitors come from outside the cluster; pods are refused.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: outside-to-frontend-in
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: frontend}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [{{ .Values.network.podCidr | quote }}]}}]
+      ports: [{port: 3000, protocol: TCP}]

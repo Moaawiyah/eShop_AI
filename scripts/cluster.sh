@@ -28,6 +28,9 @@ Usage: scripts/cluster.sh COMMAND [OPTIONS]
                       Helm from their official releases into ~/.local/bin after a checksum check
   up                  create the cluster, or start and check the existing one
   images              build, scan and load the images of the checked-out commit (nothing is published)
+  secrets [--rotate postgres|redis|keys]
+                      create the namespace and the missing Secrets of the application from random values;
+                      existing values are kept. --rotate sets new ones for a group and restarts its users
   status              node, pods, memory in use
   proofs [ARGS]       run the Batch A proofs in throwaway namespaces (scripts/cluster_proofs)
   down [--yes]        delete the cluster and its data (asks first)
@@ -202,10 +205,10 @@ images() {
     fi
     load "$ref"
   done
-  for ref in "$POSTGRES_IMAGE" "$REDIS_IMAGE"; do
+  for ref in "$POSTGRES_IMAGE" "$REDIS_IMAGE" "$MAILPIT_IMAGE"; do
     docker image inspect "$ref" >/dev/null 2>&1 || docker pull --quiet --platform "linux/$arch" "$ref" >/dev/null
     docker tag "$ref" "eshop-local/${ref%@*}"
-    out="$STATE/scan-${ref%%:*}"
+    out="$STATE/scan-$(basename "${ref%%:*}")"
     # Upstream images, the same versions as in Compose. The project's gate doesn't cover them, so this only reports.
     scan "eshop-local/${ref%@*}" "$out" || true
     say "Upstream image ${ref%@*}: $(read_scan count "$out") findings with a fix (reported, not a gate)"
@@ -227,6 +230,10 @@ case "$COMMAND" in
   tools) case "${1:-}" in "") ;; --install) install_tools ;; *) die "unknown option: $1" ;; esac; check_tools ;;
   up) [[ $# -eq 0 ]] || die "unknown option: $1"; up ;;
   images) [[ $# -eq 0 ]] || die "unknown option: $1"; images ;;
+  secrets) need_cluster
+           kube apply -f "$K8S/namespace.yaml" >/dev/null
+           say "Secrets of the application (values are never shown)"
+           python3 "$ROOT/scripts/cluster_secrets.py" --context "kind-$NAME" "$@" ;;
   status) status ;;
   proofs) need_cluster; check_tools
           PYTHONPATH="$ROOT/scripts" exec python3 -m cluster_proofs --cluster "$NAME" --port "$PORT" --state "$STATE" "$@" ;;

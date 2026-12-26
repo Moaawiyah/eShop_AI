@@ -1,0 +1,14 @@
+# The local kind cluster (scripts/cluster.sh). Only image.tag is missing here. Another ESHOP_CLUSTER_PORT needs
+# a matching --set publicOrigin.
+publicOrigin: http://127.0.0.1:30080
+image:
+  registry: eshop-local
+network:
+  podCidr: 10.244.0.0/16  # podSubnet in deployment/kubernetes/kind-cluster.yaml
+frontend:
+  service:
+    type: NodePort
+    nodePort: 30080       # containerPort in deployment/kubernetes/kind-cluster.yaml
+features:
+  assistant: true
+  notifications: true

@@ -1,0 +1,25 @@
+# Data services of the local cluster (SHOP-086, ADR-0027). Install before `eshop-app`, in the same namespace.
+# Passwords are never values: scripts/cluster.sh secrets creates the Secrets `postgres-secrets` and
+# `redis-secrets`. Replicas, users and security settings are fixed in the templates on purpose.
+
+# Loaded into the node by scripts/cluster.sh images. The digests are in deployment/kubernetes/versions.env.
+images:
+  postgres: eshop-local/postgres:18.7-trixie
+  redis: eshop-local/redis:8.12.1-trixie
+  mailpit: eshop-local/axllent/mailpit:v1.35.1
+
+postgres:
+  storage:
+    size: 2Gi
+    storageClassName: ""  # empty: the default class of the cluster
+
+resources:
+  postgres:
+    requests: {cpu: 100m, memory: 192Mi}
+    limits: {cpu: "2", memory: 512Mi}
+  redis:
+    requests: {cpu: 50m, memory: 32Mi}
+    limits: {cpu: 500m, memory: 128Mi}
+  mailpit:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {cpu: 250m, memory: 96Mi}

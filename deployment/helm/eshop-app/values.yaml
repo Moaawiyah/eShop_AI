@@ -1,0 +1,52 @@
+# The application (SHOP-086, ADR-0027). These defaults fit no environment on their own: the empty values must
+# be set, and values.schema.json refuses the chart without them. Local cluster: values-local.yaml.
+#
+# There is no value for a secret: each workload reads the Secret `<workload>-secrets`, created by
+# scripts/cluster.sh secrets. There is no value for replicas either (one each, risk K7), nor for users,
+# capabilities or probes: a change to those is a reviewed change to the templates.
+
+environment: development  # APP_ENV: development, staging or production (the last two need an https origin)
+publicOrigin: ""          # what the browser shows, for example https://shop.example.test; no path
+
+image:
+  registry: ""            # images are <registry>/backend:<tag> and <registry>/frontend:<tag>
+  tag: ""                 # the commit, 12 or 40 characters; set it with --set-string, it may be all digits
+  pullPolicy: Never       # Never or IfNotPresent
+
+network:
+  # Address range of the pods. The backend believes X-Forwarded-For from it, which is safe only because the
+  # network rules let nobody but the frontend reach the backend (risk K3).
+  podCidr: ""
+
+frontend:
+  service:
+    type: ClusterIP       # or NodePort, with nodePort
+    nodePort: null
+
+# Where the data services answer; the defaults are the Services of `eshop-data`.
+hosts:
+  postgres: postgres
+  redis: redis
+  mailpit: mailpit
+
+features:
+  assistant: false        # with the mock provider only: no network, no key, no cost
+  notifications: false    # mail to the local catcher
+
+media:                    # product images: the worker writes, the backend only reads
+  size: 1Gi
+  storageClassName: ""    # empty: the default class of the cluster
+
+resources:
+  migrate:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: "1", memory: 384Mi}
+  backend:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "2", memory: 512Mi}
+  worker:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {cpu: "1", memory: 448Mi}
+  frontend:               # the limit of compose.yaml: twice the peak of 100 parallel visitors
+    requests: {cpu: 100m, memory: 192Mi}
+    limits: {cpu: "2", memory: 768Mi}

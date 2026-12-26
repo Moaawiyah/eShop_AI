@@ -21,7 +21,8 @@ flowchart LR
     chg --> api["API types drift"]
     chg --> e2e["End-to-end<br/>5 jobs by project,<br/>buildx GHA cache"]
     repo["Repository<br/>docs, Compose, script tests, leak scan"]
-    lint & cov & ai & fe & api & e2e & repo & chg --> cires{{"CI result<br/>(required, fails closed)"}}
+    charts["Helm charts<br/>lint, render, Kubernetes schemas,<br/>project rules, Trivy"]
+    lint & cov & ai & fe & api & e2e & repo & charts & chg --> cires{{"CI result<br/>(required, fails closed)"}}
   end
 
   subgraph sec["security.yml (contents: read)"]
@@ -49,4 +50,5 @@ Reading guide
 - The image that is published is the archive that was scanned (image ID checked), per architecture.
 - Publishing needs a successful `CI result`, `Security result` and `Gitleaks` of the exact commit on `main`.
 - Every test job ends with the log leakage scan (AC-036), which fails on a finding or on missing evidence.
+- `Helm charts` always runs and needs no cluster; it also checks that broken charts are refused (SHOP-086).
 - `released-images.yml` rescans the published release images every week.

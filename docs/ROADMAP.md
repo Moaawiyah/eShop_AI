@@ -978,7 +978,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | Batch | Tasks | Content | Status |
 |---|---|---|---|
 | A | SHOP-084, SHOP-085 | ADR-0027, ADR-0028, pinned tools, cluster scripts and proofs | SHOP-084 done; SHOP-085 implemented, 84 of 84 checks passed ([report](evaluations/cluster-batch-a-2026-12.md)); owner's acceptance pending |
-| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | Planned |
+| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | In progress: written and checked without a cluster; the run in the cluster is open |
 | C | SHOP-087 | Argo CD | Planned |
 | D | SHOP-088 | Metrics and traces | Planned |
 | E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | Planned |
@@ -988,14 +988,14 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 
 | Risk | Handling (ADR-0027) | Proof | Status |
 |---|---|---|---|
-| K1: variables that Kubernetes injects for Services stop the application | `enableServiceLinks: false` on every pod | Batch A in the cluster; Batch B chart test | Proven in Batch A; open for the charts |
+| K1: variables that Kubernetes injects for Services stop the application | `enableServiceLinks: false` on every pod | Batch A in the cluster; Batch B chart test | Proven in Batch A; checked for the charts in CI, run in the cluster open |
 | K2: the published images do not run natively on the development computer | Local ARM64 build, loaded by script, never pulled | Batch A | Closed for local use in Batch A; publishing ARM64 stays deferred (ADR-0025) |
-| K3: client addresses can be forged, because the pod range is trusted | Default-deny policies; only the frontend reaches the backend | Batch A; Batch B for the charts | Proven in Batch A; open for the charts |
-| K4: `runAsNonRoot` needs numeric users, and PostgreSQL must start without root | Users 1000, 10001 and 999; `restricted` level | Batch A; Batch B for the charts | Proven in Batch A; open for the charts |
-| K5: product images are shared between worker and backend | One volume: the worker writes, the backend only reads | Batch B | Open |
-| K6: migrations may run late or twice | Separate data chart; one Job before each sync; a lock if needed | Batch B | Open |
-| K7: limits kept in process memory multiply with replicas | One replica each | Batch B, before any second replica | Open |
-| K8: database connections grow with processes and updates | 10 per process; at most 80 of 100 | Batch B under load; alert in Batch E | Open |
+| K3: client addresses can be forged, because the pod range is trusted | Default-deny policies; only the frontend reaches the backend | Batch A; Batch B for the charts | Proven in Batch A; rules of the charts compared with ADR-0027 in CI, run in the cluster open |
+| K4: `runAsNonRoot` needs numeric users, and PostgreSQL must start without root | Users 1000, 10001 and 999; `restricted` level | Batch A; Batch B for the charts | Proven in Batch A; checked for the charts in CI, run in the cluster open |
+| K5: product images are shared between worker and backend | One volume: the worker writes, the backend only reads | Batch B | Checked for the charts in CI, run in the cluster open |
+| K6: migrations may run late or twice | Separate data chart; one Job before each sync; a lock if needed | Batch B | Hook checked in CI; order, failure and the lock in the cluster open |
+| K7: limits kept in process memory multiply with replicas | One replica each | Batch B, before any second replica | Fixed in the charts and checked in CI |
+| K8: database connections grow with processes and updates | 10 per process; at most 80 of 100 | Batch B under load; alert in Batch E | At most 31 by the settings, checked in CI; measurement under load open |
 
 - **Future observability improvement:** central ingestion of security log events (includes the
   MCP server's AI tool denials, SECURITY 7.3).

@@ -1,0 +1,42 @@
+{{- $ctx := dict "root" . "component" "worker" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}  # never two at once, also not during an update
+  selector:
+    matchLabels: {{- include "eshop.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "eshop.labels" $ctx | nindent 8 }}
+      annotations: {checksum/config: {{ include "eshop.appConfig" . | sha256sum }}}
+    spec:
+      {{- include "eshop.podSecurity" (dict "uid" 10001 "fsGroup" true) | nindent 6 }}
+      # 20 s for the running job, which otherwise returns to the queue, and a margin.
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: worker
+          image: {{ printf "%s/backend:%s" .Values.image.registry .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [python, -m, app.worker]
+          {{- include "eshop.containerSecurity" . | nindent 10 }}
+          envFrom:
+            - {configMapRef: {name: app-config}}
+            - {secretRef: {name: worker-secrets}}
+          startupProbe:
+            exec: {command: [python, -m, app.worker_health]}
+            periodSeconds: 3
+            timeoutSeconds: 10
+            failureThreshold: 40
+          readinessProbe: {exec: {command: [python, -m, app.worker_health]}, periodSeconds: 15, timeoutSeconds: 10}
+          livenessProbe: {exec: {command: [python, -m, app.worker_health]}, periodSeconds: 15, timeoutSeconds: 10}
+          resources: {{- toYaml .Values.resources.worker | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}  # also the files that show that the worker is alive
+            - {name: media, mountPath: /var/media}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+        - {name: media, persistentVolumeClaim: {claimName: media}}

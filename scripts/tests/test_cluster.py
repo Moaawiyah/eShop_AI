@@ -60,17 +60,19 @@ class PinTests(unittest.TestCase):
             self.assertRegex(pins[f"{tool}_VERSION"], r"^v\d+\.\d+\.\d+$")
             for platform in PLATFORMS:
                 self.assertRegex(pins[f"{tool}_SHA256_{platform}"], r"^[0-9a-f]{64}$")
-        for image in ("NODE_IMAGE", "POSTGRES_IMAGE", "REDIS_IMAGE"):
-            self.assertRegex(pins[image], r"^[a-z/]+:[\w.-]+@sha256:[0-9a-f]{64}$")
+        for image in ("NODE_IMAGE", "POSTGRES_IMAGE", "REDIS_IMAGE", "MAILPIT_IMAGE", "KUBECONFORM_IMAGE"):
+            self.assertRegex(pins[image], r"^[a-z./]+:[\w.-]+@sha256:[0-9a-f]{64}$")
         self.assertIn(f":{pins['KUBERNETES_VERSION']}@", pins["NODE_IMAGE"])
+        self.assertRegex(pins["KUBERNETES_SCHEMAS_COMMIT"], r"^[0-9a-f]{40}$")
 
     def test_data_images_have_the_versions_of_compose(self) -> None:
         compose = (REPO / "compose.yaml").read_text(encoding="utf-8")
         manifests = (PROOFS / "data.yaml").read_text(encoding="utf-8")
         for key in ("POSTGRES_IMAGE", "REDIS_IMAGE"):
-            tag = versions()[key].split("@")[0]
-            self.assertIn(f"image: {tag}\n", compose)
-            self.assertIn(f"image: eshop-local/{tag}\n", manifests)
+            image = versions()[key]
+            self.assertIn(f"image: {image}\n", compose)  # tag and digest
+            self.assertIn(f"image: eshop-local/{image.split('@')[0]}\n", manifests)
+        self.assertIn(f"image: {versions()['MAILPIT_IMAGE']}\n", compose)
 
 
 class ScanTests(unittest.TestCase):
@@ -101,6 +103,12 @@ class ManifestTests(unittest.TestCase):
         pod_range = re.search(r"podSubnet: (\S+)", text)
         assert pod_range
         self.assertIn(f"FORWARDED_ALLOW_IPS, value: {pod_range[1]}}}", (PROOFS / "app.yaml").read_text(encoding="utf-8"))
+
+    def test_the_application_namespace_refuses_unsafe_pods(self) -> None:
+        text = (K8S / "namespace.yaml").read_text(encoding="utf-8")
+        minor = versions()["KUBERNETES_VERSION"].rsplit(".", 1)[0]
+        self.assertIn("pod-security.kubernetes.io/enforce: restricted\n", text)
+        self.assertIn(f"pod-security.kubernetes.io/enforce-version: {minor}\n", text)
 
     def test_every_pod_is_locked_down(self) -> None:
         pods = [(name, text) for name, text in documents() if "containers:" in text]
@@ -185,7 +193,7 @@ class ScriptTests(unittest.TestCase):
 
     def test_a_cluster_of_someone_else_or_another_definition_is_left_alone(self) -> None:
         for mark, expected in (("", "not created by this script"), (OTHER, "another folder (/elsewhere)")):
-            for command in (("up",), ("images",), ("status",), ("proofs",), ("down", "--yes")):
+            for command in (("up",), ("images",), ("status",), ("secrets",), ("proofs",), ("down", "--yes")):
                 code, output = self.run_script(*command, STUB_CLUSTER="abc\n", STUB_MARK=mark)
                 self.assertEqual((code, expected in output), (1, True), (command, output))
         self.assertEqual(self.deletions(), [])

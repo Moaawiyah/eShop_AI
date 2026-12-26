@@ -620,14 +620,15 @@ Notes:
 ### 7.4 Local Kubernetes cluster (SHOP-085)
 
 One kind cluster with one node ([ADR-0027](adr/0027-local-kubernetes-topology.md)). It runs beside the Compose
-stacks and never touches them. The Helm charts follow in SHOP-086, so today the cluster runs the **proofs** of
-Batch A, not yet a storefront to work with. Results: [cluster-batch-a-2026-12.md](evaluations/cluster-batch-a-2026-12.md).
+stacks and never touches them. So far it has run only the **proofs** of Batch A. The Helm charts (below) are written
+and checked without a cluster; their first run in the cluster is still open. Results of Batch A: [cluster-batch-a-2026-12.md](evaluations/cluster-batch-a-2026-12.md).
 
 | Command | What it does |
 |---|---|
 | `scripts/cluster.sh tools [--install]` | Checks kind, Helm and `kubectl` against `deployment/kubernetes/versions.env`. `--install` downloads kind and Helm from their official releases into `~/.local/bin` after a checksum check |
 | `scripts/cluster.sh up` | Creates the cluster (about 30 s). If it exists, starts it when stopped and changes nothing else |
-| `scripts/cluster.sh images` | Builds both images for this computer from the checked-out commit, scans them, loads them and the pinned PostgreSQL and Redis images. Nothing is published |
+| `scripts/cluster.sh images` | Builds both images for this computer from the checked-out commit, scans them, loads them and the pinned PostgreSQL, Redis and Mailpit images. Nothing is published |
+| `scripts/cluster.sh secrets [--rotate GROUP]` | Creates the namespace `eshop` and the Secrets of the application (below) |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
 | `scripts/cluster.sh proofs` | Runs all Batch A checks in two throwaway namespaces and deletes them (about 2 minutes). `--keep` leaves them running, `--lifecycle` tests creating and deleting instead |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
@@ -641,7 +642,7 @@ First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down
   that was created from the same checkout. A second worktree needs its own `ESHOP_CLUSTER_NAME` and `ESHOP_CLUSTER_PORT`.
   After an interrupted `up`, run `down`, then `up`. The storefront port (30080) and the Kubernetes API listen on `127.0.0.1` only.
 - **Images:** the tag is the commit, so commit changes in `backend/` and `frontend/` first. The ARM64 frontend image is
-  expected to show CVE-2026-124747; it may run here and must not be published. Any other finding stops the load. The official PostgreSQL and Redis images are
+  expected to show CVE-2026-124747; it may run here and must not be published. Any other finding stops the load. The official PostgreSQL, Redis and Mailpit images are
   the versions Compose uses. They are scanned too, but their findings are only reported, because no gate covers them.
 - **Updating a version:** change it in `versions.env` with its checksum or digest, then `down`, `up`, `images`, `proofs`.
 
@@ -661,6 +662,63 @@ Every other setting they enforce is configured in the cluster as well: `proofs` 
 
 Unchanged: sign-in and permissions, required two-factor sign-in for staff, CSRF and `Origin` checks, rate limits, the
 trusted-proxy rule, log pseudonyms, and one Secret per component.
+
+#### Helm charts (SHOP-086)
+
+> Checked statically (`scripts/check_charts.sh`). **Not yet installed in a cluster**; the commands below are the plan
+> for that run. The frontend image must contain the `/healthz` route, or its pod never becomes ready.
+
+Two charts in `deployment/helm/`, both in the namespace `eshop`. `eshop-data` holds PostgreSQL, Redis, Mailpit and
+the network rules that lead to them; `eshop-app` holds the migration, backend, worker, frontend and the volume for
+product images. `eshop-data` comes first, because the migration needs a database and its network rule.
+
+```bash
+export KUBECONFIG=.cluster/eshop/kubeconfig
+scripts/cluster.sh secrets
+helm upgrade --install eshop-data deployment/helm/eshop-data --namespace eshop --wait
+helm upgrade --install eshop-app deployment/helm/eshop-app --namespace eshop --wait --timeout 10m \
+  --values deployment/helm/eshop-app/values-local.yaml --set-string image.tag="$(cat .cluster/eshop/image-tag)"
+kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://127.0.0.1:8025
+```
+
+- **Values:** `values-local.yaml` holds everything that belongs to the kind cluster. `values.yaml` has no usable default
+  for the image, the public address and the pod range, and `values.schema.json` refuses unknown names, tags that are not
+  a commit, plain HTTP in staging and production, and missing limits. Replicas, users and security settings are fixed in
+  the templates.
+- **Migration:** a Job runs before every install and upgrade. If it fails, the old version keeps running, and
+  `kubectl -n eshop logs job/migrate` shows why. A rollback does not undo migrations, and an older image cannot migrate
+  a database that is already newer than itself.
+- **Removing:** `helm uninstall` keeps the database and product image volumes. `scripts/cluster.sh down` deletes them.
+- **Checks:** `scripts/check_charts.sh` needs the pinned Helm and Docker, takes about 40 s and also runs in CI. It lints,
+  renders, validates against the pinned Kubernetes version (kubeconform), applies the project's rules
+  (`scripts/chart_checks/`, tests in `tests/charts/`) and scans the result with Trivy. Every rule has a test that breaks
+  the chart and expects a refusal.
+- **Adding a workload:** one template file, one entry per connection in the list of the chart it leads to, its Secret in
+  `scripts/cluster_secrets.py`, and its user and connections in `scripts/chart_checks/`.
+
+#### Secrets of the cluster (SHOP-092)
+
+`scripts/cluster.sh secrets` creates random values, one Secret per workload. It never shows a value and keeps existing
+ones, so it can be repeated. A lost Secret gets shared values back from the others.
+
+| Secret | Holds |
+|---|---|
+| `postgres-secrets` | Superuser, application and migration password (to create the roles) |
+| `redis-secrets` | Redis password |
+| `migrate-secrets` | Migration password; no other application workload has it |
+| `backend-secrets` | Application and Redis password, keys for log pseudonyms, notifications, MFA and the assistant |
+| `worker-secrets` | Application and Redis password, keys for log pseudonyms and notifications |
+
+The frontend and Mailpit have none. Rotation, which restarts the workloads that use the values:
+
+| Command | Effect |
+|---|---|
+| `secrets --rotate postgres` | New passwords in the database first, then in the Secrets. Also repairs lost or different passwords |
+| `secrets --rotate redis` | Redis restarts, so everybody is signed out and limits start again |
+| `secrets --rotate keys` | New keys. Old MFA and notification keys stay behind the new one, so existing data remains readable. Log references and assistant conversations start again |
+
+If a rotation stops halfway, run it again. Values that were exposed: recreate the cluster (`down`, `up`), which also
+drops the old MFA and notification keys.
 
 ### 7.1 Planned Local Ports (Approved in SHOP-006)
 
@@ -1033,7 +1091,8 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Seed demo data | `uv run python -m app.seed demo` (`backend/`; Compose: `docker compose run --rm backend python -m app.seed demo`) | **Available now** |
 | End-to-end tests | `npm test` in `tests/e2e/` against a running stack (section 10.4; ADR-0013) | **Available now** (storefront, account, cart, wishlist, simulated checkout, orders and the back office) |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
-| Local Kubernetes | `scripts/cluster.sh up`, `images`, `proofs`, `down` (section 7.4) | **Available now** (proofs only; Helm and Argo CD later in M8) |
+| Local Kubernetes | `scripts/cluster.sh up`, `images`, `proofs`, `down` (section 7.4) | **Available now** (proofs only; Argo CD later in M8) |
+| Helm chart checks | `scripts/check_charts.sh` (section 7.4; no cluster needed) | **Available now** (installing the charts is not yet proven) |
 
 A new module, or a new call between modules, needs the "Calls modules" column of ARCHITECTURE 3.3,
 the module's contract in `backend/pyproject.toml` and the digest in

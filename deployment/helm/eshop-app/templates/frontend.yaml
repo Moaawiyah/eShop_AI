@@ -1,0 +1,63 @@
+{{- $ctx := dict "root" . "component" "frontend" -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+spec:
+  type: {{ .Values.frontend.service.type }}
+  {{- if eq .Values.frontend.service.type "NodePort" }}
+  externalTrafficPolicy: Local  # keeps the visitor's address, which the network rule and the limits need
+  {{- end }}
+  selector: {{- include "eshop.selector" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+      {{- with .Values.frontend.service.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
+  selector:
+    matchLabels: {{- include "eshop.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "eshop.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "eshop.podSecurity" (dict "uid" 1000) | nindent 6 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: frontend
+          image: {{ printf "%s/frontend:%s" .Values.image.registry .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "eshop.containerSecurity" . | nindent 10 }}
+          # No Secret and no backend setting: only where the backend is.
+          env:
+            - {name: BACKEND_INTERNAL_URL, value: "http://backend:8000"}
+            - {name: TRUSTED_PROXY_ADDRESSES, value: ""}
+          ports: [{name: http, containerPort: 3000}]
+          lifecycle: {preStop: {sleep: {seconds: 5}}}
+          # Through the backend, once, at start: the policy agent drops the first packets of a new pod, and
+          # visitors would wait for the retries (Batch A). Later a backend failure must not stop the storefront.
+          startupProbe:
+            httpGet: {path: /api/v1/config/public-flags, port: 3000}
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 90
+          readinessProbe: {httpGet: {path: /healthz, port: 3000}, periodSeconds: 5, timeoutSeconds: 3}
+          livenessProbe: {httpGet: {path: /healthz, port: 3000}, periodSeconds: 10, timeoutSeconds: 3}
+          resources: {{- toYaml .Values.resources.frontend | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: cache, mountPath: /app/.next/cache}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+        - {name: cache, emptyDir: {sizeLimit: 128Mi}}

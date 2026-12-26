@@ -1,0 +1,41 @@
+{{- /* One migration before each install and upgrade (risk K6). Argo CD runs the same hook as `PreSync`. If it
+       fails, nothing else of the release is changed: the old version keeps running. The Job stays for its logs
+       until the next one replaces it. Hooks run before ConfigMaps exist, so its settings are written here.
+       A rollback with Helm does not run it and does not undo migrations (FR-DEV-018). */ -}}
+{{- $ctx := dict "root" . "component" "migrate" -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 2
+  # Waits up to 60 s for PostgreSQL and up to 120 s for another migration, then has time for its own work.
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels: {{- include "eshop.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "eshop.podSecurity" (dict "uid" 10001) | nindent 6 }}
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: migrate
+          image: {{ printf "%s/backend:%s" .Values.image.registry .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [alembic, upgrade, head]
+          {{- include "eshop.containerSecurity" . | nindent 10 }}
+          env:
+            - {name: APP_ENV, value: {{ .Values.environment }}}
+            - {name: POSTGRES_HOST, value: {{ .Values.hosts.postgres | quote }}}
+            - {name: POSTGRES_PORT, value: "5432"}
+            - {name: POSTGRES_DB, value: eshop}
+            - {name: POSTGRES_MIGRATION_USER, value: eshop_migrator}
+          # The only workload with the migration role.
+          envFrom: [{secretRef: {name: migrate-secrets}}]
+          resources: {{- toYaml .Values.resources.migrate | nindent 12 }}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {sizeLimit: 64Mi}}]

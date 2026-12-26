@@ -13,8 +13,8 @@
 > **Implementation status (2026-12-18, M7):** the modular monolith, the frontend, the worker, the
 > internal SDK, the Gatekeeper, the assistant (deterministic mock provider) and the local Docker
 > Compose stack are implemented; sections 2.5a, 10.4, 10.5 and 10.6 describe what runs today.
-> M8 has started: a local kind cluster with proofs exists (SHOP-085, ADR-0027). Helm, Argo CD, the
-> observability stack, AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
+> M8 has started: a local kind cluster with proofs exists (SHOP-085, ADR-0027), and the Helm charts are written
+> but have not run in a cluster yet (SHOP-086, section 10.5a). Argo CD, the observability stack, AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
 > and are referenced by ID rather than repeated here.
 
 ## Status Legend
@@ -273,7 +273,8 @@ flowchart LR
 
 What `scripts/up.sh --seed` starts today (Docker Compose project `eshop`, ports bound to `127.0.0.1`,
 hardened images: non-root, read-only root file system, all capabilities dropped). Nothing here is
-deployed to a cloud account. The local kind cluster (ADR-0027) runs only proofs so far; Helm, observability and AWS are planned.
+deployed to a cloud account. The local kind cluster (ADR-0027) runs only proofs so far; the Helm charts have not run in it yet, and observability
+and AWS are planned.
 
 ```mermaid
 flowchart LR
@@ -2214,7 +2215,7 @@ Design: streaming reports a turn; it does not change it.
 | Container registry | Local images | GHCR images published on version tags, M7 (ADR-0025, implemented; amd64 only for now); ECR or alternative, M9 | Approved |
 | Terraform | Offline `fmt`/`validate`, M9 | Approved foundation, M9; environments, M10 | Approved tool; resources need approval |
 | Kubernetes | kind, M8 ([ADR-0027](adr/0027-local-kubernetes-topology.md)) | Cloud only if UD-01 selects Kubernetes | Approved (local) |
-| Helm | Charts, M8 | Per-environment values, M10 | Approved |
+| Helm | Charts, M8 (SHOP-086: written and checked in CI, not yet run in the cluster) | Per-environment values, M10 | Approved |
 | Argo CD | kind, M8 | Cloud only if Kubernetes-based | Approved (local) |
 | Monitoring and alerts | Health checks, M1 | Prometheus, Grafana, Alertmanager, M8 ([ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
 | Logging | Structured JSON with correlation IDs, M1 | `kubectl logs` in M8, no aggregation (ADR-0028); CloudWatch Logs, M10 | Approved |
@@ -2274,6 +2275,31 @@ generates the git-ignored env file with throwaway secrets when none exists.
 Nothing here reaches a cloud account; the same images are the ones Kubernetes (M8) and the cloud (M9/M10) will
 promote by digest (section 10.3).
 
+### 10.5a Helm Charts (SHOP-086)
+
+**Status:** written and checked without a cluster (`scripts/check_charts.sh`, also in CI). The first installation in
+kind is still open. Use: `docs/DEVELOPMENT.md` section 7.4.
+
+| Chart | Content |
+|---|---|
+| `eshop-data` | PostgreSQL (StatefulSet, volume), Redis, Mailpit, and both directions of every network rule that leads to them and to the DNS |
+| `eshop-app` | Migration Job, backend, worker, frontend, settings, the product image volume, and the rules visitor to frontend and frontend to backend |
+
+- **Order:** the migration is a Helm hook before install and upgrade, which Argo CD runs before each sync. At that moment
+  the rest of `eshop-app` does not exist, so its network rule is part of `eshop-data` and its settings are in the Job.
+- **Network rules** are a list of connections in one template per chart. Each chart closes the namespace by itself, so
+  `eshop-app` without `eshop-data` can reach nothing.
+- **Settings:** `app-config` for backend and worker, `backend-config` only for the backend; a change replaces the pods.
+  Secrets are created outside the charts (`docs/SECURITY.md` section 16).
+- **Product images:** one volume, written by the worker and mounted read-only in the backend. This works on one node;
+  several nodes need shared or object storage first.
+- **Database connections:** 5 to 10 per process. The most at one time is 31: 20 for the backend during an update, 10 for
+  the worker, 1 for the migration (limit 80 of 100).
+- **Memory:** requests 832 MiB and limits 2,464 MiB for the running pods. The migration adds a limit of 384 MiB before
+  an update, and a second backend and frontend pod add 1,280 MiB during it.
+- **Shared files:** `deployment/helm/shared/` and the database start scripts are used through symbolic links, so there
+  is one copy of each. All links stay inside the repository.
+
 ### 10.6 CI/CD Pipeline (SHOP-080)
 
 Diagram: [CICD_PIPELINE.md](CICD_PIPELINE.md). Decision: [ADR-0025](adr/0025-container-registry-and-image-publishing.md).
@@ -2281,7 +2307,7 @@ Diagram: [CICD_PIPELINE.md](CICD_PIPELINE.md). Decision: [ADR-0025](adr/0025-con
 | Stage | Workflow | Behaviour |
 |---|---|---|
 | Change detection | `ci.yml` `changes` | Path filter on pull requests; push, manual and scheduled runs run every job |
-| Verify | `ci.yml` | Lint, types and import contracts; four backend shards with PostgreSQL and Redis; combined coverage with an 80% gate per critical module (`scripts/coverage_gate.py`); AI evaluation; frontend; API drift; end-to-end split over four jobs; repository checks |
+| Verify | `ci.yml` | Lint, types and import contracts; four backend shards with PostgreSQL and Redis; combined coverage with an 80% gate per critical module (`scripts/coverage_gate.py`); AI evaluation; frontend; API drift; end-to-end split over four jobs; repository checks; Helm charts (always, section 10.5a) |
 | Gate | `CI result`, `Security result`, `Gitleaks` | Required checks; both aggregators fail closed (only success, or a PR skip proven unnecessary) |
 | Scan | `security.yml`, `image-security.yml` | Secrets, dependencies, Trivy config and images (CRITICAL, fixable HIGH), CycloneDX SBOM |
 | Build once | `image-security.yml` | One build per image and architecture, layer cache in the GitHub Actions cache, archive exported |

@@ -16,8 +16,8 @@ observability, AWS and agentic AI. It runs **locally** in Docker with one comman
 > `ghcr.io/moaawiyah/eshop-ai-backend` and `ghcr.io/moaawiyah/eshop-ai-frontend`; arm64 publishing is deferred
 > until Alpine ships the aarch64 busybox fix for CVE-2026-124747. Deferred: SHOP-009, SHOP-060,
 > SHOP-072, SHOP-074 (needs paid API approval) and SHOP-125. **M8 has started:** a local
-> Kubernetes cluster with proofs exists ([guide](docs/DEVELOPMENT.md), section 7.4). **Planned, not built:** Helm,
-> Argo CD, the observability stack, AWS staging and the DevOps AI assistant.
+> Kubernetes cluster with proofs exists ([guide](docs/DEVELOPMENT.md), section 7.4), and the Helm charts are written
+> but not yet run in it. **Planned, not built:** Argo CD, the observability stack, AWS staging and the DevOps AI assistant.
 
 ## Screenshots
 
@@ -54,9 +54,10 @@ pictures show the design on `main` (SHOP-127), which is newer than `v0.2.1`. Ful
   publishing workflow that runs only on version tags.
 
 - Local Kubernetes: one scripted kind cluster with pinned tools, and automated proofs for network policies, rootless
-  PostgreSQL, secret isolation and memory. The application is not yet deployed there for daily use (SHOP-086).
+  PostgreSQL, secret isolation and memory. Helm charts and a script for their secrets, checked in CI; the application
+  has not been installed with them yet (SHOP-086, SHOP-092).
 
-**Planned** (not implemented): Helm and Argo CD; Prometheus, Grafana and OpenTelemetry; Terraform and
+**Planned** (not implemented): Argo CD; Prometheus, Grafana and OpenTelemetry; Terraform and
 cost-approved AWS staging; DevOps AI assistant; semantic retrieval (deferred, ADR-0023); a real LLM provider
 (needs paid API approval).
 

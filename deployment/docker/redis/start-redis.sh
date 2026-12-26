@@ -10,7 +10,7 @@
 set -eu
 
 : "${REDIS_USER:?REDIS_USER must be set}"
-: "${REDIS_PASSWORD:?REDIS_PASSWORD must be set}"
+[ -n "${REDIS_PASSWORD-}" ] || { echo "REDIS_PASSWORD must be set" >&2; exit 1; }
 case "$REDIS_USER$REDIS_PASSWORD" in
   *[[:space:]]*) echo "REDIS_USER and REDIS_PASSWORD must not contain whitespace" >&2; exit 1 ;;
 esac
