@@ -7565,6 +7565,18 @@
             "title": "Budget Cents",
             "description": "The budget the assistant applied (USD cents), when one was understood."
           },
+          "min_budget_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Budget Cents",
+            "description": "The minimum price the assistant applied (USD cents), when one was understood."
+          },
           "suggestions": {
             "items": {
               "type": "string"
@@ -7585,6 +7597,7 @@
           "comparison",
           "fallback_reason",
           "budget_cents",
+          "min_budget_cents",
           "suggestions"
         ],
         "title": "AssistantReply"

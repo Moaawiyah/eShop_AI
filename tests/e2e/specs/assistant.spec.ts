@@ -250,6 +250,7 @@ test("with the assistant unavailable a keyword-search banner appears and browsin
         notice: "Showing keyword search instead of the assistant.",
         fallback_reason: "provider_unavailable",
         budget_cents: null,
+        min_budget_cents: null,
         suggestions: [],
       }),
     });

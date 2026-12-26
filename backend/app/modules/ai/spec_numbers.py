@@ -11,6 +11,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.modules.ai.attributes import AttributeInfo
+from app.modules.ai.negation import Polarity, polarity
+from app.modules.ai.price_cues import REJECTED_AFTER
 
 NUM = r"\d{1,3}(?:,\d{3})+|\d{1,6}(?:\.\d+)?"
 # schema unit (lowercase) -> (words the shopper may write, factor from that word to the unit)
@@ -42,8 +44,8 @@ STORAGE_NOUN = r"(?:ssd|storage|hdd|nvme|disk|drive|space)"
 _GAP = r"(?: (?:a|an|of|the))*[ -]?"
 BEFORE = re.compile(
     r"\b(?:(?P<lt>under|below|less than|lighter than|smaller than|shorter than)"
-    r"|(?P<le>no more than|not more than|up to|at most|max(?:imum)?(?: of)?|within)"
-    r"|(?P<ge>at least|no less than|min(?:imum)?(?: of)?|from|starting at)"
+    r"|(?P<le>up to|at most|max(?:imum)?(?: of)?|within)"
+    r"|(?P<ge>at least|min(?:imum)?(?: of)?|from|starting at)"
     r"|(?P<gt>over|above|more than|bigger than|larger than|longer than|faster than|higher than))"
     rf"{_GAP}$"
 )
@@ -55,6 +57,9 @@ AFTER = re.compile(
 EPSILON = 0.001  # "less than 10,000" excludes 10,000
 EXACT_UNITS = frozenset({"in"})  # "a 27 inch monitor" means 27, not "at least 27"
 MAXIMUM_BY_DEFAULT = frozenset({"kg"})  # "a 1.3 kg laptop" is a weight limit
+
+
+REVERSED = {"lt": "ge", "gt": "le"}  # "not under" is a minimum, "not over" a maximum
 
 
 # sizes said without "RAM" or "storage" for a product that has both
@@ -80,6 +85,13 @@ LIST_REACH = 60  # characters before a size that can belong to its list
 ALTERNATIVE_START = re.compile(rf"(?<![a-z0-9.,$])(?P<n>{NUM}) ?(?:or|/) ?$")
 RANGE_START = re.compile(rf"(?:\bbetween |\bfrom )?(?<![a-z0-9.,$])(?P<n>{NUM}) ?(?:-|to|and) ?$")
 NOUN_AFTER = re.compile(r"(?:[ -](?:screen|display|panel|battery(?: life)?|refresh rate)\b)*")
+
+
+# "8gb ram is not enough", "less than 16gb won't do": no bound may be read from these
+SIZE_REJECTED = re.compile(
+    r"[^.,;!?]{0,20}?\b(?:(?:is|are)(?:n't| not) (?:enough|ok)|not enough|too (?:little|small|low)"
+    r"|(?:won't|will not|wouldn't|doesn't|does not) (?:do|work|cut it))\b"
+)
 
 
 def _after_noun(text: str, end: int) -> int:
@@ -205,11 +217,22 @@ def bounds(info: AttributeInfo, text: str, schema: Sequence[AttributeInfo]) -> l
             continue
         before = BEFORE.search(text[max(0, match.start() - 24) : match.start()])
         after = AFTER.match(text, end)
+        cue = next((k for k, v in (before.groupdict() if before else {}).items() if v), None)
+        negated_size = not before and not after and info.unit == "GB"
+        if SIZE_REJECTED.match(text, end) or (
+            negated_size and polarity(text, match.start())[0] is not Polarity.PLAIN
+        ):
+            continue  # "I don't want 8gb ram": reported as not applied
         if before:
-            start = min(start, max(0, match.start() - 24) + before.start())
+            word = max(0, match.start() - 24) + before.start()
+            tone, negation = polarity(text, word)
+            start = min(start, word, negation)
+            if tone is Polarity.NEGATED:
+                cue = REVERSED.get(cue or "")
+            if tone is Polarity.UNCLEAR or cue is None or REJECTED_AFTER.match(text, end):
+                continue  # not applied, and reported as such: never the opposite bound
         if after:
             end = after.end()
-        cue = next((k for k, v in (before.groupdict() if before else {}).items() if v), None)
         cue = cue or ("ge" if after and after["ge"] else "le" if after else None)
         unit_name = (info.unit or "").lower()
         low, high = None, None

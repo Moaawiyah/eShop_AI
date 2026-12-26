@@ -49,6 +49,7 @@ export function assistantReply(
     notice: null,
     fallback_reason: null,
     budget_cents: null,
+    min_budget_cents: null,
     suggestions: [],
     ...overrides,
   };

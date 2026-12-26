@@ -74,7 +74,11 @@ def not_applied(
 def conflicts(state: TurnState, resolved: requirements.Resolved) -> str | None:
     """The question to ask when the request cannot be true or its budget cannot be read."""
     said = state.get("budget_hint")
+    if said is not None and said.ask_cents is not None:
+        return templates.ASK_DIRECTION_AGAIN if said.again else templates.ASK_DIRECTION
     if said is not None and said.problem is not None:
+        if said.again:
+            return templates.ASK_BUDGET_AGAIN
         return templates.ASK_CURRENCY if said.problem == "currency" else templates.ASK_BUDGET
     low, high = state.get("min_budget_cents"), state.get("budget_cents")
     if low is not None and high is not None and low > high:
@@ -94,7 +98,8 @@ async def search(state: TurnState, deps: TurnDeps) -> TurnState:
     prepared = prepare(state["text"])
     if category is None:
         category = resolve.infer_category(state["text"], state.get("categories", []))
-    text = mask(prepared, read_budget(prepared).spans)
+    hint = state.get("budget_hint")  # covers the whole of an answer to the price question
+    text = mask(prepared, [*read_budget(prepared).spans, *(hint.spans if hint else ())])
     names = state.get("brand_names", {})
     # a brand name is not also a specification ("Vexel laptop" is not "with a Vexel processor")
     text = mask(text, read_brands(text, list(names.items())).spans)
@@ -109,6 +114,14 @@ async def search(state: TurnState, deps: TurnDeps) -> TurnState:
         unapplied.append("more than five brands")
     if unanswered := state.get("unanswered_brands"):
         notices.append(templates.unanswered_brand_notice([names.get(b, b) for b in unanswered]))
+    notices += [
+        text
+        for key, text in (
+            ("kept_limit", templates.KEPT_LIMIT_NOTICE),
+            ("no_limit", templates.NO_LIMIT_NOTICE),
+        )
+        if state.get(key)
+    ]
     if (dropped_minimum := state.get("dropped_minimum")) is not None:
         notices.append(templates.dropped_minimum_notice(dropped_minimum))
     if (notice := requirements.notice_for(unapplied)) is not None:

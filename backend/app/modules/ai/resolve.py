@@ -10,7 +10,9 @@ from collections.abc import Collection, Iterable, Mapping
 from functools import lru_cache
 from itertools import islice
 
+from app.modules.ai import spec_numbers
 from app.modules.ai.intent import AttributeConstraint
+from app.modules.ai.negation import Polarity, polarity
 from app.modules.ai.state import ShownRef
 from app.modules.ai.wording import prepare
 from app.modules.catalog import search_glossary
@@ -51,7 +53,10 @@ def attribute_hints(text: str) -> list[AttributeConstraint]:
     hints: list[AttributeConstraint] = []
     normal = prepare(text)
     for pattern, key in ((RAM, "ram_gb"), (STORAGE, "storage_gb")):
-        if (found := pattern.search(normal)) is not None:
+        found = pattern.search(normal)
+        # a negated or unclear size is left to the specification bounds, which read the direction
+        plain = found is not None and polarity(normal, found.start())[0] is Polarity.PLAIN
+        if found and plain and not spec_numbers.SIZE_REJECTED.match(normal, found.end()):
             number, unit = [g for g in found.groups() if g is not None]
             size = float(number) * (1000 if unit == "tb" else 1)
             hints.append(AttributeConstraint(key=key, minimum=size))
@@ -59,7 +64,9 @@ def attribute_hints(text: str) -> list[AttributeConstraint]:
 
 
 def wants_cheaper(text: str) -> bool:
-    return CHEAPER.search(text) is not None
+    """A request for cheaper ones; "nothing cheaper" or an unclear negation is not one."""
+    lowered = text.lower()
+    return any(polarity(lowered, m.start())[0] is Polarity.PLAIN for m in CHEAPER.finditer(lowered))
 
 
 def raise_minimum(text: str, previous: Iterable[AttributeConstraint]) -> list[AttributeConstraint]:

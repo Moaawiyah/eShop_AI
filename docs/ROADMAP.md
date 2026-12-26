@@ -6,7 +6,7 @@
 | Version | 0.2 — Draft |
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-002, SHOP-003, SHOP-004, SHOP-006, SHOP-007, SHOP-008, SHOP-009, SHOP-124 |
-| Current milestone | M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release) |
+| Current milestone | M8 — Local Kubernetes, Helm, Argo CD, Monitoring and Watchdog (started 2026-12-19, paused for the M0 to M7 remediation; M0 to M7 accepted 2026-12-19) |
 | Last updated | 2026-12-19 |
 | Related | `docs/PRD.md` v0.3, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/rules/` |
 

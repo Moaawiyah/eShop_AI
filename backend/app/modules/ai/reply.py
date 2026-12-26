@@ -60,5 +60,5 @@ def refusal_reply(conversation_id: str, reason: RefusalReason) -> AssistantReply
     return AssistantReply(
         conversation_id=conversation_id, mode="refusal", intent="refuse",
         message=REFUSAL_TEXT[reason], products=[], comparison=None, notice=None,
-        fallback_reason=None, budget_cents=None, suggestions=[],
+        fallback_reason=None, budget_cents=None, min_budget_cents=None, suggestions=[],
     )  # fmt: skip

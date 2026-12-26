@@ -23,7 +23,7 @@ Every component and decision carries one of these statuses:
 
 | Status | Meaning |
 |---|---|
-| **Implemented** | Built and verified in the repository. *Nothing is implemented yet.* |
+| **Implemented** | Built and verified in the repository. |
 | **Approved** | Decided by the project owner or an accepted ADR; to be implemented as planned. |
 | **Proposed** | Recommended design; confirmed or adjusted in the task listed. |
 | **Deferred** | Intentionally undecided; resolved by the PRD unresolved decision (UD-nn) and task listed. |
@@ -1051,8 +1051,8 @@ with CloudFront, or hybrid) is **Deferred** (UD-02, SHOP-093).
 
 Status: PostgreSQL **Approved**
 ([ADR-0007](adr/0007-postgresql-primary-database.md)); the schema below is
-**Proposed** for later milestones; the catalog and inventory part is
-implemented (SHOP-024, section 7.1.1). Implemented in SHOP-023: async
+**implemented** (M2 to M5). The diagram is conceptual: there is no `roles` table
+(section 7.1.2) and sessions are held in Redis (ADR-0012). Implemented in SHOP-023: async
 engine (psycopg 3) and per-request sessions, Alembic with numbered
 revisions, separate migration and application roles, statement timeout and
 a database readiness check ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)).
@@ -1592,7 +1592,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | Idempotency | `Idempotency-Key` header required on `POST /api/v1/orders`; same key and payload returns the original order; same key with a different payload returns 409. |
 | OpenAPI | Served at `/api/v1/openapi.json`; interactive docs enabled locally and protected or disabled in shared environments. |
 
-**Representative endpoint groups** (Health, SHOP-013, Config, SHOP-016, catalog reads, SHOP-026, and search, SHOP-027, are implemented; the rest is planned):
+**Representative endpoint groups** (all implemented except the Operations group):
 
 | Group | Base path | Examples | Access |
 |---|---|---|---|
@@ -1605,8 +1605,8 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | Cart and wishlist (implemented, SHOP-036) | `/api/v1/cart`, `/api/v1/me/wishlist` | `GET /cart` (empty without a session or cart; never creates a session), `PUT /cart/items/{product_id}` `{quantity}` (sets the quantity; `409 insufficient_stock` without counts, `422 invalid_quantity` above `CART_MAX_QUANTITY_PER_ITEM`, `404` for inactive products), `DELETE /cart/items/{product_id}`, `POST /cart/acknowledge-changes`; wishlist: `GET /me/wishlist`, `PUT`/`DELETE /me/wishlist/{product_id}`, `POST /me/wishlist/{product_id}/move-to-cart`. Operation IDs `cart_*` and `wishlist_*`; responses carry per-line notices (`price_changed`, `availability_changed`, `unavailable`), `subtotal_cents`, `item_count` and `shipping_options` (`method`, `price_cents`, `total_cents` per shipping method, from the checkout's own rate function; send the chosen `total_cents` as `expected_total_cents`; empty for an empty cart); a wishlist holds at most `WISHLIST_MAX_ITEMS` products (`409 wishlist_full`), and `Cache-Control: no-store`. Clients never send prices (unknown fields are rejected). `product_id` is also part of the catalog product summary | Cart: guest or customer; wishlist: customer |
 | Orders | `/api/v1/orders` | `POST /orders` (implemented, SHOP-037, operation ID `orders_place`: header `Idempotency-Key` 16 to 64 characters of `A-Za-z0-9_-`; body `shipping_address`, `shipping_method` `standard\|express`, `payment_outcome` `approved\|declined\|processing_error`, `expected_total_cents`; `201` new order, also when the simulated payment failed (`status: payment_failed`), `200` for an identical repeated submission, `409` `cart_empty`, `cart_changed`, `out_of_stock` or `idempotency_key_reused`); implemented (SHOP-038): `address_id` (a saved address) instead of `shipping_address`, `GET /orders` (own orders, newest first; `page`, `page_size` up to 50; `orders_list`), `GET /orders/{order_number}` (`orders_get`: items, simulated tracking number and a `timeline` of recorded events plus projected, `simulated: true` steps; another customer's or an unknown number is `404 order_not_found`, never 403), `POST /orders/{order_number}/cancel` (`orders_cancel`: from `pending_payment`, `paid` or `processing`; paid and processing orders are restocked in the same transaction; otherwise `409 invalid_transition`) | Customer |
 | Assistant (implemented, SHOP-067, SHOP-071) | `/api/v1/assistant` | `POST /assistant/messages` (`assistant_send_message`), `POST /assistant/messages/stream` (`assistant_stream_message`; Server-Sent Events, only with `FEATURE_AI_ASSISTANT_STREAMING`), `DELETE /assistant/conversations/{id}` (`assistant_reset_conversation`) | Guest or customer, rate limited |
-| Admin | `/api/v1/admin` | `/products` (implemented, SHOP-042: `GET` list with `q`, `status`, `category_id`, `brand`, `page`, `page_size`; `GET /{id}` with exact stock; `POST`; `PATCH /{id}`; `POST /{id}/status`), `/categories` (implemented, SHOP-042: `GET` tree; `POST`; `PATCH /{id}`; `POST /{id}/move`, `/archive`, `/restore`; `PUT /{id}/attributes`), `/brands` (implemented, `GET`), `/inventory` (implemented, SHOP-043: `GET /inventory?q&status&page`, `GET /inventory/movements`, `GET /inventory/{product_id}/movements`, `POST /inventory/{product_id}/adjustments`, `PUT /inventory/{product_id}/low-stock-threshold`), `/orders` (implemented, SHOP-044), `/orders/{order_number}` (implemented), `/orders/{order_number}/transitions` (implemented, `POST`), `/customers` (implemented, masked list), `/customers/{user_id}` (implemented), `/customers/{user_id}/disable` and `/enable` (implemented, `POST`), `/imports` (implemented, SHOP-055: `POST /imports/dry-runs?filename&source` with the raw file as body (`text/csv` or `application/json`), `POST /imports` to confirm an upload, `GET /imports?status&source&page`, `GET /imports/{id}`, `GET /imports/{id}/errors`, `GET /imports/{id}/errors.csv`, `POST /imports/{id}/retry`; SHOP-061: `GET /imports/{id}/duplicates?status&page`, `POST /imports/{id}/duplicates/{candidate_id}/decision`, `POST /imports/{id}/retry-records`), `/price-sync` (implemented, SHOP-059: `GET /price-sync/runs`, `POST /price-sync/runs` (run now, 202, one run per window), `GET /price-sync/approvals?status&product_id&page`, `POST /price-sync/approvals/{id}/approve`, `POST /price-sync/approvals/{id}/reject`), `/jobs`, `/dead-letters`, `/audit` (implemented), `/users` and `/users/{id}/roles/{role}` (implemented), `/dashboard` (implemented, SHOP-045; section 8.1), `/analytics` (implemented, SHOP-050; section 8.2) | Back-office roles |
-| Operations (ADV, planned: M8, not implemented) | `/api/v1/ops` | `POST /ops/assistant/messages`, `GET /ops/incidents/{id}/draft` | DevOps operator |
+| Admin | `/api/v1/admin` | `/products` (implemented, SHOP-042: `GET` list with `q`, `status`, `category_id`, `brand`, `page`, `page_size`; `GET /{id}` with exact stock; `POST`; `PATCH /{id}`; `POST /{id}/status`), `/categories` (implemented, SHOP-042: `GET` tree; `POST`; `PATCH /{id}`; `POST /{id}/move`, `/archive`, `/restore`; `PUT /{id}/attributes`), `/brands` (implemented, `GET`), `/inventory` (implemented, SHOP-043: `GET /inventory?q&status&page`, `GET /inventory/movements`, `GET /inventory/{product_id}/movements`, `POST /inventory/{product_id}/adjustments`, `PUT /inventory/{product_id}/low-stock-threshold`), `/orders` (implemented, SHOP-044), `/orders/{order_number}` (implemented), `/orders/{order_number}/transitions` (implemented, `POST`), `/customers` (implemented, masked list), `/customers/{user_id}` (implemented), `/customers/{user_id}/disable` and `/enable` (implemented, `POST`), `/imports` (implemented, SHOP-055: `POST /imports/dry-runs?filename&source` with the raw file as body (`text/csv` or `application/json`), `POST /imports` to confirm an upload, `GET /imports?status&source&page`, `GET /imports/{id}`, `GET /imports/{id}/errors`, `GET /imports/{id}/errors.csv`, `POST /imports/{id}/retry`; SHOP-061: `GET /imports/{id}/duplicates?status&page`, `POST /imports/{id}/duplicates/{candidate_id}/decision`, `POST /imports/{id}/retry-records`), `/price-sync` (implemented, SHOP-059: `GET /price-sync/runs`, `POST /price-sync/runs` (run now, 202, one run per window), `GET /price-sync/approvals?status&product_id&page`, `POST /price-sync/approvals/{id}/approve`, `POST /price-sync/approvals/{id}/reject`), `/jobs` (dead letters: `GET /jobs/dead-letter`), `/audit` (implemented), `/users` and `/users/{id}/roles/{role}` (implemented), `/dashboard` (implemented, SHOP-045; section 8.1), `/analytics` (implemented, SHOP-050; section 8.2) | Back-office roles |
+| Operations (ADV, planned: M11, not implemented) | `/api/v1/ops` | `POST /ops/assistant/messages`, `GET /ops/incidents/{id}/draft` | DevOps operator |
 
 ### 8.1 Dashboard Metrics (SHOP-045, FR-ADM-012)
 
@@ -1764,6 +1764,35 @@ flowchart TD
   It never chooses tools, arguments or products. Budgets must be written by the shopper; brands must
   be named by the shopper; categories and attribute keys must exist; follow-ups ("cheaper", "more
   RAM", "compare the first two") use the stored state.
+- Price limits (SHOP-067; `budget.py`, `readings.py`, `negation.py`, `understood.py`), read by
+  code from the shopper's words. Every amount that can be a price (marked, or a bare number of 100
+  or more that no unit, specification, model name, year, resolution or number group explains) ends
+  in one of three ways: applied, asked about, or left out because it is an earlier or someone
+  else's price and another amount of the same message was applied.
+  - A maximum is applied by default. It is asked about only when its own clause carries evidence
+    against a wish: a past or owned price, someone else's, an opinion or rejection of that price
+    class, a lifted limit, a shown product named by its price, or an unclear negation.
+  - A minimum shows only dearer products when wrong, so outside one range expression it also needs
+    every clause to be made of words a plain request is made of (negation words aside), except a
+    clause about an earlier or someone else's price. Anything else is asked about.
+  - The question is "Should I look for products up to the amount you mentioned, from that amount,
+    or at any price?" (no amount, because of AC-041) and nothing is searched. It stays open: an unclear reply repeats it in a short form, a reply that
+    names another product shows results and says that no price limit is applied.
+  - With a limit already stored, a price in a remark that is not a wish keeps the limit and says
+    so, unless it may be a lower maximum: that is asked about, never dropped. A new minimum above a stored maximum is asked about unless the message replaces it
+    ("actually", "instead", "from now on"); a new maximum below a stored minimum replaces it.
+  - Two competing amounts ("200 or 300"), an unreadable amount or more than eight amounts are asked
+    about.
+  - Every reply reports the limits applied as data (`budget_cents`, `min_budget_cents`), and the UI
+    states them ("Budget: up to", "from", or a range). The reply text never repeats them: an amount
+    there must be a card price (AC-041).
+  - Specification bounds use the same negation rule. An unclear or rejected one ("8 GB is not
+    enough", "I don't want 8 GB") is **not asked about**: it is not applied, and the notice says
+    the requirement could not be applied.
+  - Rollback: the open question is stored as `asked_price_cents`, written only while a question is
+    open. Code from before the field cannot read such a record, deletes it and answers 404
+    `conversation_not_found`; the web client then starts a new conversation and says that the
+    earlier one expired. Conversations without an open question are unaffected.
 - Follow-ups (SHOP-069, `followup.py`): a message keeps the earlier category, budget, brands and
   specifications unless it changes them. Words that describe a part ("at least 16 GB RAM", "a 4K
   display", "more storage") never change the category. A message that asks for an unrelated product

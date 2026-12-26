@@ -171,6 +171,20 @@ describe("AssistantChat", () => {
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
   });
 
+  it.each([
+    [90000, null, "Budget: from $900.00"],
+    [50000, 90000, "Budget: $500.00 to $900.00"],
+    [null, 90000, "Budget: up to $900.00"],
+  ])("states the applied price limits (%s to %s)", async (min, max, label) => {
+    const transport = fakeTransport(
+      assistantReply({ min_budget_cents: min, budget_cents: max }),
+    );
+    const user = userEvent.setup();
+    render(<AssistantChat transport={transport} />);
+    await user.type(screen.getByRole("textbox"), "a laptop{Enter}");
+    expect(await screen.findByText(label)).toBeInTheDocument();
+  });
+
   it("shows the budget and a comparison table with differing rows marked", async () => {
     const transport = fakeTransport(
       assistantReply({

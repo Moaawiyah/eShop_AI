@@ -12,7 +12,7 @@
 M7 needs a registry for the backend and frontend images so releases (SHOP-083) can be pulled and the
 M8 Helm and Argo CD work can deploy immutable tags (ADR-0008, ARCHITECTURE section 10.3). The owner
 approved publishing only within a scope that incurs no charges. The repository is public (UD-11). The
-cloud container platform and Amazon ECR are deferred until the cost evaluation (ADR-0006, SHOP-088).
+cloud container platform and Amazon ECR are deferred until the cost evaluation (ADR-0006, SHOP-093).
 
 ## Decision
 
@@ -108,6 +108,6 @@ Status of the amendment: temporary, owner-approved.
 ## Reconsideration Conditions
 
 - GitHub starts billing public Container registry storage or bandwidth, or the repository becomes private.
-- The cloud cost evaluation (SHOP-088) selects an AWS container platform where Amazon ECR pull-through
+- The cloud cost evaluation (SHOP-093) selects an AWS container platform where Amazon ECR pull-through
   or replication is cheaper or required.
 - Registry-enforced tag immutability or signed images (cosign, attestations) become a requirement.

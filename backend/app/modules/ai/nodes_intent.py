@@ -7,9 +7,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
 from app.modules.ai import followup, prompts, resolve
+from app.modules.ai.answers import answered_side
 from app.modules.ai.brand_answer import Answer, read_answer
 from app.modules.ai.brands import Brands, read_brands
-from app.modules.ai.budget import Budget, read_budget
+from app.modules.ai.budget import Budget, Problem, read_budget
 from app.modules.ai.intent import Intent, IntentKind
 from app.modules.ai.refusal import RefusalReason, classify
 from app.modules.ai.state import Conversation, StoredIntent
@@ -20,6 +21,7 @@ ANY_PRICE = re.compile(
     r"\b(?:no (?:budget|price) ?(?:limit)?$|any (?:price|budget)|no budget limit|no price limit"
     r"|(?:price|budget) (?:does not|doesn't) matter)\b"
 )
+REPLACES = re.compile(r"\b(?:actually|instead|from now on|new budget|change)\b")
 MAX_BRAND_FILTER = 5  # the search tool's limit
 
 
@@ -45,17 +47,66 @@ async def guard(state: TurnState, deps: TurnDeps) -> TurnState:
 def _limits(
     said: Budget, previous: StoredIntent | None, text: str
 ) -> tuple[int | None, int | None]:
-    """(max, min): what this message says, else what the conversation already had. A new limit
-    that crosses the old opposite one replaces it."""
+    """(max, min): what this message says, else what the conversation already had. A new
+    maximum below the old minimum replaces it; a stored maximum is never dropped here."""
     maximum, minimum = said.max_cents, said.min_cents
-    if previous is None or ANY_PRICE.search(text):
+    if previous is None or _any_price(previous, text):
         return maximum, minimum
     old_max, old_min = previous.budget_cents, previous.min_budget_cents
-    if maximum is None and not (minimum is not None and old_max and old_max < minimum):
+    if maximum is None and not (_replaces(previous, text) and minimum and old_max
+                                and old_max < minimum):  # fmt: skip
         maximum = old_max
     if minimum is None and not (said.max_cents and old_min and old_min > said.max_cents):
         minimum = old_min
     return maximum, minimum
+
+
+def _any_price(previous: StoredIntent | None, text: str) -> bool:
+    open_question = previous is not None and previous.asked_price_cents is not None
+    return bool(ANY_PRICE.search(text)) or (open_question and answered_side(text) == "any")
+
+
+def _replaces(previous: StoredIntent | None, text: str) -> bool:
+    """Does the message say outright that the earlier limit is over?"""
+    asked = previous is not None and previous.asked_price_cents
+    return bool(REPLACES.search(text)) or bool(asked and answered_side(text))
+
+
+def _price_answer(said: Budget, previous: StoredIntent | None, text: str) -> Budget:
+    """This message read as the answer to "up to, from, or any price?"."""
+    asked = previous.asked_price_cents if previous else None
+    side = answered_side(text) if asked else None
+    if side not in ("max", "min"):
+        return said
+    whole = ((0, len(text)),)
+    return Budget(max_cents=asked if side == "max" else None,
+                  min_cents=asked if side == "min" else None, spans=whole)  # fmt: skip
+
+
+def _price_turn(
+    said: Budget, previous: StoredIntent | None, text: str, *, new_subject: bool
+) -> tuple[Budget, TurnState]:
+    """What the message's prices do to the conversation: kept, asked about, or left open."""
+    notes: TurnState = {}
+    if previous is None:
+        return said, notes
+    old_max, old_min = previous.budget_cents, previous.min_budget_cents
+    limited = old_max is not None or old_min is not None
+    # a doubtful amount below the stored maximum may be a tighter budget: ask, never drop it
+    tighter = said.doubted_cents is not None and not (old_max and said.doubted_cents >= old_max)
+    if said.unwished and limited and not tighter and not _replaces(previous, text):  # a complaint
+        return Budget(spans=said.spans), {"kept_limit": True}
+    crosses = said.max_cents is None and said.min_cents and old_max and old_max < said.min_cents
+    if crosses and not _replaces(previous, text):
+        return Budget(problem="direction", spans=said.spans, ask_cents=said.min_cents), notes
+    asked = previous.asked_price_cents
+    silent = said.problem is None and said.max_cents is None and said.min_cents is None
+    if asked is None or not silent or _any_price(previous, text):
+        return said, notes
+    if new_subject:  # results without a price question: say that no limit holds
+        return said, {} if limited else {"no_limit": True}
+    problem: Problem = "direction" if asked else "amount"
+    return Budget(problem=problem, ask_cents=asked or None, again=True), notes
 
 
 SAME_BRAND = re.compile(r"\bsame (?:brand|make|manufacturer)\b")
@@ -108,11 +159,11 @@ def merge_with_history(
       them; asking for an unrelated product type keeps only the budget and the brands."""
     catalog = catalog or CatalogNames()
     prepared = prepare(text)
-    spans = read_budget(prepared).spans
-    said = budget_hint or read_budget(prepared)
+    previous = conversation.last_intent
+    spans = _price_answer(read_budget(prepared), previous, prepared).spans
+    said = _price_answer(budget_hint or read_budget(prepared), previous, prepared)
     brands = read_brands(mask(prepared, spans), catalog.brands)
     masked = mask(prepared, [*spans, *brands.spans])
-    previous = conversation.last_intent
     named = followup.named_category(masked, catalog.categories, has_previous=previous is not None)
     before = previous.category if previous else None
     # budget and brands are the shopper's; category and specifications belong to the product
@@ -138,6 +189,10 @@ def merge_with_history(
             or old in resolve.lineage(category, catalog.parents)
         )
     )
+    new_subject = bool(
+        named or brands.include or brands.exclude or resolve.attribute_hints(prepared)
+    )
+    said, price_notes = _price_turn(said, previous, prepared, new_subject=new_subject)
     maximum, minimum = _limits(said, previous, prepared)
     dropped_minimum = None
     if unrelated and said.min_cents is None and minimum is not None:
@@ -163,6 +218,7 @@ def merge_with_history(
     if brands.any_brand or brands.other_brands:
         dropped = []
     return {
+        **price_notes,
         "dropped_brands": [b for b in dropped if b not in excluded],
         "intent": intent,
         "kind": intent.kind,

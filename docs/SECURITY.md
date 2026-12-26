@@ -66,7 +66,7 @@ Trust boundaries TB-1 to TB-7 are defined in
 | Search and catalog | `/api/v1/products`, `/search` | Injection, scraping, expensive queries | 8, 9 |
 | File imports | CSV and JSON upload | Oversized or malicious files, formula injection, stored XSS | 8 |
 | External product sources | Integration adapters | SSRF, malicious responses, quota exhaustion | 10 |
-| AI assistants | `/api/v1/assistant` (the DevOps `/api/v1/ops` surface is planned for M8, not implemented) | Prompt injection, data exfiltration, cost abuse | 11, 12 |
+| AI assistants | `/api/v1/assistant` (the DevOps `/api/v1/ops` surface is planned for M11, not implemented) | Prompt injection, data exfiltration, cost abuse | 11, 12 |
 | CI/CD | GitHub Actions | Secret leakage, poisoned dependencies or actions | 13, 14 |
 | Containers and clusters | Images, Compose, kind | Vulnerable bases, root containers, exposed ports | 15 |
 | Cloud account | AWS (deferred) | Over-privileged roles, public resources, cost abuse | 16 |
@@ -84,8 +84,8 @@ STRIDE summary per boundary; the condensed version is in
 | T-04 | Insecure direct object reference | TB-2 | Medium | High | `/me` endpoints, object-level checks, authorization sweep tests | Customer endpoints implemented (SHOP-031, SHOP-036 to SHOP-038: own-data queries, `404` for foreign orders and addresses, authorization sweep test that classifies every API operation); back-office RBAC implemented (SHOP-040): `require_permission` re-reads roles per request, admin route sweep (AC-019) |
 | T-05 | Client-side price or total tampering | TB-2 | Medium | Medium | Server-side totals in cents (FR-CART-004) | Cart implemented (SHOP-036: prices never accepted from clients, totals recomputed from catalog prices); checkout implemented (SHOP-037: the order total is recomputed from catalog prices and must equal the total the customer confirmed; `409 cart_changed` otherwise) |
 | T-06 | Overselling through concurrent checkouts | TB-3 | Medium | Medium | Single-transaction stock decrement with rows locked `FOR UPDATE` in ascending product order (FR-CHK-007) | Implemented, SHOP-037 (AC-015: 50 concurrent buyers, 10 units, 10 paid orders) |
-| T-07 | SQL injection | TB-3 | Low | High | SQLAlchemy parameterized queries only | Planned, SHOP-023 |
-| T-08 | Stored XSS through imported product data or reviews | TB-1, TB-4 | Medium | High | Validation, output encoding, no raw HTML | Planned, SHOP-026, SHOP-055 |
+| T-07 | SQL injection | TB-3 | Low | High | SQLAlchemy parameterized queries only | Implemented (SHOP-023) |
+| T-08 | Stored XSS through imported product data or reviews | TB-1, TB-4 | Medium | High | Validation, output encoding, no raw HTML | Implemented (SHOP-026, SHOP-055) |
 | T-09 | SSRF through external source URLs or image fetching | TB-4 | Low | High | Host allow-list, private range blocking (NFR-SEC-017) | SDK guard implemented (SHOP-053): https only, exact host allow-list (empty by default), public addresses only, connect pinned to the validated IP, per-hop redirect checks, response size cap, external calls denied by default; image fetching implemented (SHOP-062, off by default, worker-only): own host allow-list, SSRF-checked streamed fetch with 5 MB cap, magic-byte check, pixel cap, Pillow re-encode that strips EXIF/ICC/comments, content-hash server-generated keys, licence allow-list, read-only streamed and rate-limited `/api/v1/media` with `nosniff`; the external source response cap aborts the stream at the cap; concurrency slots are released by token (the caller's own slot); tested only against the local fixture server |
 | T-10 | Direct or indirect prompt injection | TB-5 | High | Medium | Instruction/data separation, tool allow-list, output validation | Tool authorization and output sanitizing implemented (SHOP-066). Assistant graph (SHOP-067): the model has no tool authority (structured `Intent` and `Explanation` only); user, product and tool text is sanitized and delimited as untrusted data; a canary in the system prompt is checked in every reply (`ai_canary_leak` event); model text with amounts, quantities, URLs, markup or foreign product names is regenerated once then templated; refusals are decided before any model call; tested with the compliant mock that obeys injections. Suites (SHOP-069, at least 20 injection cases) run in CI on the mock provider |
 | T-11 | Personal data or secrets sent to an LLM | TB-5 | Medium | High | No personal data in prompts; redaction for DevOps AI | LLM port and Anthropic adapter implemented (SHOP-065, adapter disabled by default): the key is a `SecretStr` passed explicitly (never read from the SDK environment fallbacks), never in logs, reprs or errors (redaction test), the adapter refuses to start when `ANTHROPIC_CUSTOM_HEADERS` is set, the SDK logger is pinned to WARNING because it logs request bodies at DEBUG, `base_url` is a constant on an SSRF-guarded transport with a response cap, and no tools, tool choice or prefill are ever sent; assistant input is redacted (emails, phone and card-like numbers; card-like input refused and never stored) before the model or the store sees it, prompts carry no account-derived identity, session, cart or order data and are never logged (SHOP-082: the redaction also masks, heuristically, names after cue phrases, street addresses and postcodes, national IDs, IBANs and bank references, dates of birth and personal order or account references; names without a cue phrase and unusual formats still pass, and `AI_PRIVACY_STRICT`, required before any real provider, refuses a message that still has personal-data signals before any model call), conversations are Redis-only with idle and absolute TTLs, bound to the session, erased on sign-out and when a guest session is replaced at sign-in, while other session revocations expire by TTL (SHOP-067); DevOps AI redaction M11 |
@@ -538,7 +538,7 @@ so **FR-PLAT-011 is partly met**.
 
 ## 8. Input Validation, Injection and XSS
 
-**Status: Planned** (SHOP-010 onwards).
+**Status: Implemented** (SHOP-010 onwards).
 
 | Area | Control |
 |---|---|
@@ -1165,7 +1165,7 @@ secrets with a cryptographically secure generator, for example
 
 | Control | Scope | Status |
 |---|---|---|
-| Lockfiles committed (`uv.lock`, `package-lock.json`); CI uses frozen installs (`uv sync --locked`, `npm ci`) | Backend, frontend | Planned, SHOP-010, SHOP-014 |
+| Lockfiles committed (`uv.lock`, `package-lock.json`); CI uses frozen installs (`uv sync --locked`, `npm ci`) | Backend, frontend | Implemented (SHOP-010, SHOP-014) |
 | Dependency justification (purpose, maintenance, license, alternatives) | Every new dependency | Rule in force (`.claude/rules/security.md`) |
 | **Gitleaks** secret scanning | Repository | Implemented (SHOP-018, SHOP-079): job "Gitleaks" (required check) scans the full checked-out history on every pull request, blocking, config `.gitleaks.toml`; job "Gitleaks (all refs)" scans every branch and tag (`--log-opts=--all`) on push to `main`, weekly and on manual runs. `--redact` everywhere, so findings never print the secret |
 | **Dependabot** version and security updates (pip/uv, npm, GitHub Actions, Docker) | Repository | Implemented (SHOP-018): `.github/dependabot.yml` (uv, npm, Docker, GitHub Actions; weekly, minor+patch grouped) |
