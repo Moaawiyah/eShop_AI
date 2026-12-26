@@ -21,7 +21,6 @@ spec:
   template:
     metadata:
       labels: {{- include "eshop.labels" $ctx | nindent 8 }}
-      annotations: {checksum/config: {{ printf "%s%s" (include "eshop.appConfig" .) (include "eshop.backendConfig" .) | sha256sum }}}
     spec:
       {{- include "eshop.podSecurity" (dict "uid" 10001 "fsGroup" true) | nindent 6 }}
       # 5 s before the stop signal, 20 s for open requests, 3 s for audit entries, and a margin.
@@ -29,20 +28,18 @@ spec:
       containers:
         - name: backend
           image: {{ printf "%s/backend:%s" .Values.image.registry .Values.image.tag | quote }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          imagePullPolicy: Never
           {{- include "eshop.containerSecurity" . | nindent 10 }}
-          envFrom:
-            - {configMapRef: {name: app-config}}
-            - {configMapRef: {name: backend-config}}
-            - {secretRef: {name: backend-secrets}}
+          env: {{- include "eshop.env" (list (include "eshop.appConfig" .) (include "eshop.backendConfig" .)) | nindent 12 }}
+          envFrom: [{secretRef: {name: backend-secrets}}]
           ports: [{name: http, containerPort: 8000}]
           # Keeps serving while the Service moves on to the new pod; otherwise an update answers 502.
           lifecycle: {preStop: {sleep: {seconds: 5}}}
           startupProbe: {httpGet: {path: /health/live, port: 8000}, periodSeconds: 2, timeoutSeconds: 3, failureThreshold: 60}
-          # Answers within about 1 s even when a dependency hangs, so 3 s never removes a working pod.
-          readinessProbe: {httpGet: {path: /health/ready, port: 8000}, periodSeconds: 5, timeoutSeconds: 3}
+          # Answers within about 1 s even when a dependency hangs. Three misses in a row take the pod out.
+          readinessProbe: {httpGet: {path: /health/ready, port: 8000}, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3}
           livenessProbe: {httpGet: {path: /health/live, port: 8000}, periodSeconds: 10, timeoutSeconds: 3}
-          resources: {{- toYaml .Values.resources.backend | nindent 12 }}
+          resources: {{- include "eshop.resources" (dict "component" "backend" "resources" .Values.resources.backend) | nindent 12 }}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
             - {name: media, mountPath: /var/media, readOnly: true}

@@ -93,7 +93,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: redis
-          image: eshop-local/redis:8.12.1-trixie
+          image: eshop-local/redis:8.12.2-trixie
           imagePullPolicy: Never
           command: [sh, /opt/eshop/redis/start-redis.sh]
           securityContext:

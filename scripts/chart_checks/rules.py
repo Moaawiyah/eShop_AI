@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .probes import probe_problems
 from .render import Document
 
 COMPONENT = "app.kubernetes.io/component"
@@ -18,6 +19,8 @@ VERSION_IMAGE = re.compile(r"[a-z0-9./-]+/(postgres|redis|mailpit):v?\d+\.\d+[\w
 SECRET_NAME = re.compile(r"PASSWORD|SECRET|TOKEN|SALT|CREDENTIAL|_KEY$|^KEY$", re.I)
 LOCKED = {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}}
 VOLUMES = {"emptyDir", "configMap", "persistentVolumeClaim"}
+POD_SETTINGS = {"containers", "volumes", "securityContext", "enableServiceLinks", "automountServiceAccountToken",
+                "terminationGracePeriodSeconds", "restartPolicy"}  # fmt: skip
 CONNECTION_LIMIT = 80
 
 
@@ -35,17 +38,17 @@ def pod_problems(name: str, workload: Document) -> list[str]:
         "wrong or missing numeric user": security.get("runAsUser") == USERS.get(name, -1),
         "may run as root": security.get("runAsNonRoot") is True and security.get("runAsGroup") not in (None, 0),
         "no RuntimeDefault seccomp": security.get("seccompProfile") == {"type": "RuntimeDefault"},
-        "uses a namespace of the host": not {"hostNetwork", "hostPID", "hostIPC"} & pod.keys(),
+        "pod setting is not allowed": pod.keys() <= POD_SETTINGS,  # hostNetwork, shareProcessNamespace, ...
         "volume type not allowed": all(volume.keys() - {"name"} <= VOLUMES for volume in pod.get("volumes", [])),
         "emptyDir without a size limit": all("sizeLimit" in v["emptyDir"] for v in pod.get("volumes", []) if "emptyDir" in v),
     }  # fmt: skip
     problems = [f"{name}: {text}" for text, passed in checks.items() if not passed]
     for container in pod["containers"] + pod.get("initContainers", []) + pod.get("ephemeralContainers", []):
-        problems += container_problems(name, container, probes=workload["kind"] != "Job")
+        problems += container_problems(name, container) + probe_problems(name, container)
     return problems
 
 
-def container_problems(name: str, container: dict[str, Any], *, probes: bool) -> list[str]:
+def container_problems(name: str, container: dict[str, Any]) -> list[str]:
     resources = container.get("resources", {})
     image = container["image"]
     sources = container.get("envFrom", [])
@@ -56,13 +59,17 @@ def container_problems(name: str, container: dict[str, Any], *, probes: bool) ->
         "image is not pinned to a commit or version": bool(COMMIT_IMAGE.fullmatch(image) or VERSION_IMAGE.fullmatch(image)),
         "image could be pulled": container.get("imagePullPolicy") == "Never",
         "requests or limits are missing": all({"cpu", "memory"} <= resources.get(k, {}).keys() for k in ("requests", "limits")),
-        "probe is missing": not probes or {"readinessProbe", "livenessProbe"} <= container.keys(),
+        "debug mode is on": settings(container).get("APP_DEBUG", "false") == "false",
         "port of the host": not any("hostPort" in port for port in container.get("ports", [])),
         "holds other Secrets than its own": held == SECRETS.get(name, set()),
         "takes single keys from a Secret": not any("secretKeyRef" in entry.get("valueFrom", {}) for entry in env),
         "secret written into the manifest": not any(looks_secret(e["name"], e.get("value", "")) for e in env),
     }  # fmt: skip
     return [f"{name}: {text}" for text, passed in checks.items() if not passed]
+
+
+def settings(container: dict[str, Any]) -> dict[str, str]:
+    return {entry["name"]: entry.get("value", "") for entry in container.get("env", [])}
 
 
 def looks_secret(name: str, value: str) -> bool:
@@ -100,6 +107,8 @@ def release_problems(documents: list[Document]) -> list[str]:
     if (hooks.get("helm.sh/hook"), hooks.get("helm.sh/hook-delete-policy")) != ("pre-install,pre-upgrade",
                                                                                 "before-hook-creation"):  # fmt: skip
         problems.append("migrate: does not run before each install and upgrade")
+    if not 0 < found["migrate"]["spec"].get("activeDeadlineSeconds", 0) <= 900:
+        problems.append("migrate: does not end by itself")
     if (total := connections(documents)) > CONNECTION_LIMIT:
         problems.append(f"{total} database connections are possible, {CONNECTION_LIMIT} allowed")
     return problems
@@ -107,14 +116,14 @@ def release_problems(documents: list[Document]) -> list[str]:
 
 def connections(documents: list[Document]) -> int:
     """Most connections at one time: old and new pods of an update together, and a migration."""
-    config = next(d["data"] for d in documents if d["metadata"]["name"] == "app-config")
-    per_process = int(config["DATABASE_POOL_SIZE"]) + int(config["DATABASE_MAX_OVERFLOW"])
-    processes = 0
-    for name in ("backend", "worker"):
+    total = 1
+    for name, readiness in (("backend", 1), ("worker", 0)):  # the readiness check may open its own connection
         spec = workloads(documents)[name]["spec"]
         surge = spec["strategy"].get("rollingUpdate", {}).get("maxSurge", 0 if spec["strategy"]["type"] == "Recreate" else 1)
-        processes += int(spec["replicas"]) + int(surge)
-    return per_process * processes + 1
+        config = settings(spec["template"]["spec"]["containers"][0])
+        per_process = int(config["DATABASE_POOL_SIZE"]) + int(config["DATABASE_MAX_OVERFLOW"]) + readiness
+        total += per_process * (int(spec["replicas"]) + int(surge))
+    return total
 
 
 def problems(data: list[Document], app: list[Document]) -> list[str]:

@@ -1,80 +1,64 @@
-"""Which connections the NetworkPolicies allow, worked out from the rules like a policy agent does:
-a pod selected by no policy is open, and both ends must agree. The live check is in cluster_proofs."""
+"""The NetworkPolicies must be exactly these (ADR-0027). The comparison is literal, so any other peer, port,
+address range or policy is refused, whether or not somebody thought of it. This list is written by hand and
+not derived from the charts. Whether the cluster enforces the rules is a question for the live check."""
 
 from __future__ import annotations
 
-import ipaddress
-from itertools import product
 from typing import Any
 
 from .render import Document
-from .rules import COMPONENT, USERS
+from .rules import COMPONENT
 
-POD_IP = "10.244.0.9"
-PORTS = (53, 443, 1025, 3000, 5432, 6379, 8000, 8025)
-OWN, OTHER, DNS = "eshop", "elsewhere", "kube-system"
-# name -> (namespace, labels, address); no namespace: not a pod
-PLACES: dict[str, tuple[str, dict[str, str], str]] = {
-    **{name: (OWN, {COMPONENT: name}, POD_IP) for name in USERS},
-    "stranger": (OWN, {COMPONENT: "stranger"}, POD_IP),
-    "false frontend": (OTHER, {COMPONENT: "frontend"}, POD_IP),
-    "dns": (DNS, {"k8s-app": "kube-dns"}, POD_IP),
-    "outside": ("", {}, "172.18.0.1"),
-    "kubernetes api": ("", {}, "10.96.0.1"),
-}
-ADR_0027 = {
-    ("outside", "frontend", 3000), ("kubernetes api", "frontend", 3000),  # any address that is not a pod
+POD_RANGE = "10.244.0.0/16"  # of the local cluster; compared with kind-cluster.yaml in tests/charts
+CONNECTIONS = (
     ("frontend", "backend", 8000),
     ("backend", "postgres", 5432), ("worker", "postgres", 5432), ("migrate", "postgres", 5432),
     ("backend", "redis", 6379), ("worker", "redis", 6379), ("worker", "mailpit", 1025),
-    *((name, "dns", 53) for name in (*USERS, "stranger")),
-}  # fmt: skip
+)  # fmt: skip
 
 
-def selects(selector: dict[str, Any], labels: dict[str, str]) -> bool:
-    if selector.keys() - {"matchLabels"}:
-        raise ValueError("only matchLabels is supported here")
-    return bool(selector.get("matchLabels", {}).items() <= labels.items())
+def pods(component: str) -> dict[str, Any]:
+    return {"podSelector": {"matchLabels": {COMPONENT: component}}}
 
 
-def matches(peer: dict[str, Any], place: tuple[str, dict[str, str], str]) -> bool:
-    namespace, labels, address = place
-    if block := peer.get("ipBlock"):
-        ip = ipaddress.ip_address(address)
-        return ip in ipaddress.ip_network(block["cidr"]) and not any(
-            ip in ipaddress.ip_network(cidr) for cidr in block.get("except", [])
-        )
-    if not namespace:
-        return False
-    names = {"kubernetes.io/metadata.name": namespace}
-    same = selects(peer["namespaceSelector"], names) if "namespaceSelector" in peer else namespace == OWN
-    return same and selects(peer.get("podSelector", {}), labels)
+def tcp(port: int) -> list[dict[str, Any]]:
+    return [{"port": port, "protocol": "TCP"}]
 
 
-def open_end(policies: list[Document], direction: str, end: str, other: str, port: int) -> bool:
-    """True when the policies of `end` let this connection through in this direction."""
-    namespace, labels, _ = PLACES[end]
-    own = [p["spec"] for p in policies if namespace == OWN and direction in p["spec"]["policyTypes"]
-           and selects(p["spec"]["podSelector"], labels)]  # fmt: skip
-    if not own:
-        return True
-    side = "from" if direction == "Ingress" else "to"
-    return any((not rule.get(side) or any(matches(peer, PLACES[other]) for peer in rule[side]))
-               and (not rule.get("ports") or any(p["port"] <= port <= p.get("endPort", p["port"]) for p in rule["ports"]))
-               for spec in own for rule in spec.get(direction.lower(), []))  # fmt: skip
-
-
-def allowed(documents: list[Document]) -> set[tuple[str, str, int]]:
-    """Every open connection that starts or ends in the application's namespace."""
-    policies = [d for d in documents if d["kind"] == "NetworkPolicy"]
-    return {(source, target, port) for source, target, port in product(PLACES, PLACES, PORTS)
-            if source != target and OWN in (PLACES[source][0], PLACES[target][0])
-            and open_end(policies, "Egress", source, target, port)
-            and open_end(policies, "Ingress", target, source, port)}  # fmt: skip
+def expected() -> dict[str, dict[str, Any]]:
+    """Name of the policy -> its whole `spec`."""
+    closed = {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}
+    dns = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+           "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}}}  # fmt: skip
+    visitors = {"ipBlock": {"cidr": "0.0.0.0/0", "except": [POD_RANGE]}}
+    policies: dict[str, dict[str, Any]] = {
+        "eshop-data-default-deny": closed,
+        "eshop-app-default-deny": closed,
+        "all-to-dns": {"podSelector": {}, "policyTypes": ["Egress"],
+                       "egress": [{"to": [dns], "ports": [{"port": 53, "protocol": "UDP"}, *tcp(53)]}]},
+        "outside-to-frontend-in": {**pods("frontend"), "policyTypes": ["Ingress"],
+                                   "ingress": [{"from": [visitors], "ports": tcp(3000)}]},
+    }  # fmt: skip
+    for source, target, port in CONNECTIONS:
+        policies[f"{source}-to-{target}-out"] = {
+            **pods(source), "policyTypes": ["Egress"], "egress": [{"to": [pods(target)], "ports": tcp(port)}]}  # fmt: skip
+        policies[f"{source}-to-{target}-in"] = {
+            **pods(target), "policyTypes": ["Ingress"], "ingress": [{"from": [pods(source)], "ports": tcp(port)}]}  # fmt: skip
+    return policies
 
 
 def differences(documents: list[Document]) -> list[str]:
-    found = allowed(documents)
-    return [f"{text}: {source} to {target}:{port}" for text, group in
-            (("open but not in ADR-0027", found - ADR_0027), ("closed but needed", ADR_0027 - found))
-            for source, target, port in sorted(group)]  # fmt: skip
+    policies = [d for d in documents if d["kind"] == "NetworkPolicy"]
+    names = [d["metadata"]["name"] for d in policies]
+    wanted = expected()
+    found = [f"{name}: missing" for name in wanted if name not in names]
+    found += [f"{name}: exists twice" for name in sorted(set(names)) if names.count(name) > 1]
+    for policy in policies:
+        name = policy["metadata"]["name"]
+        if name not in wanted:
+            found.append(f"{name}: not in ADR-0027")
+        elif policy["spec"] != wanted[name]:
+            found.append(f"{name}: differs from ADR-0027")
+        if policy["metadata"].get("namespace", "eshop") != "eshop":
+            found.append(f"{name}: in another namespace")
+    return found

@@ -23,6 +23,11 @@ def container(name: str) -> dict:
     return PODS[name]["spec"]["template"]["spec"]["containers"][0]
 
 
+def settings(name: str, pods: dict[str, render.Document] = PODS) -> dict[str, str]:
+    """The settings of a workload that are not secret."""
+    return {e["name"]: e["value"] for e in pods[name]["spec"]["template"]["spec"]["containers"][0]["env"]}
+
+
 class RenderedCharts(unittest.TestCase):
     def test_every_object_fulfils_the_rules(self) -> None:
         self.assertEqual(set(PODS), set(rules.USERS))
@@ -31,17 +36,32 @@ class RenderedCharts(unittest.TestCase):
     def test_open_connections_are_exactly_those_of_the_adr(self) -> None:
         self.assertEqual(network.differences(DATA + APP), [])
 
-    def test_the_application_alone_is_closed(self) -> None:
-        """Without `eshop-data` there is no rule to any data service, and nothing else opens instead."""
-        self.assertEqual({end for _, end, _ in network.allowed(APP)}, {"frontend", "backend"})
+    def test_each_chart_closes_the_namespace(self) -> None:
         for chart in (DATA, APP):
             deny = [d["spec"] for d in chart if d["metadata"]["name"].endswith("-default-deny")]
             self.assertEqual(deny, [{"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}])
 
-    def test_the_migration_finds_its_network_rules_before_its_own_chart_exists(self) -> None:
-        self.assertIn(("migrate", "postgres", 5432), network.allowed(DATA))
+    def test_the_migration_finds_everything_before_its_own_chart_exists(self) -> None:
+        names = {d["metadata"]["name"] for d in DATA}
+        self.assertLessEqual({"migrate-to-postgres-out", "migrate-to-postgres-in", "all-to-dns"}, names)
         sources = container("migrate")["envFrom"]
         self.assertEqual(sources, [{"secretRef": {"name": "migrate-secrets"}}])  # no ConfigMap of the chart
+
+    def test_the_migration_has_time_and_allows_a_rollback(self) -> None:
+        job = PODS["migrate"]["spec"]
+        attempt = 60 + 120  # longest waits for PostgreSQL and for another migration (migration_guard.py)
+        self.assertGreaterEqual(job["activeDeadlineSeconds"], (job["backoffLimit"] + 1) * attempt + 120)
+        self.assertEqual(settings("migrate")["MIGRATION_ALLOW_NEWER_DATABASE"], "true")
+
+    def test_an_outage_of_the_database_does_not_restart_the_worker(self) -> None:
+        worker = container("worker")
+        for probe in ("startupProbe", "livenessProbe"):
+            self.assertEqual(worker[probe]["exec"]["command"], ["python", "-m", "app.worker_health", "--live"])
+        self.assertEqual(worker["readinessProbe"]["exec"]["command"], ["python", "-m", "app.worker_health"])
+
+    def test_readiness_of_the_backend(self) -> None:
+        probe = container("backend")["readinessProbe"]  # answers within about 1 s in every state
+        self.assertEqual((probe["timeoutSeconds"], probe["failureThreshold"]), (2, 3))
 
     def test_the_root_helper_of_the_postgres_image_cannot_run(self) -> None:
         self.assertEqual(named(DATA, "ConfigMap", "postgres-no-gosu")["data"], {"gosu": ""})
@@ -51,26 +71,26 @@ class RenderedCharts(unittest.TestCase):
         self.assertIn({"name": "no-gosu", "configMap": {"name": "postgres-no-gosu", "defaultMode": 0o444}}, volumes)
 
     def test_connection_budget(self) -> None:
-        self.assertEqual(rules.connections(APP), 31)
+        self.assertEqual(rules.connections(APP), 33)  # 2 x (10 + 1 for readiness), 10, 1
 
-    def test_pods_are_replaced_when_their_settings_change(self) -> None:
+    def test_settings_belong_to_the_version_of_the_pod(self) -> None:
+        """In the pod template, not in a ConfigMap: after a failed update a restarted old pod keeps its own."""
+        self.assertEqual([d["metadata"]["name"] for d in APP if d["kind"] == "ConfigMap"], [])
         run = render.template("eshop-app", *render.LOCAL["eshop-app"], "--set", "features.assistant=false")
         other = rules.workloads(render.parse(run.stdout))
         for name, changed in (("backend", True), ("worker", False)):
-            before, after = (w[name]["spec"]["template"]["metadata"]["annotations"] for w in (PODS, other))
-            self.assertEqual(before != after, changed, name)
+            self.assertEqual(PODS[name]["spec"]["template"] != other[name]["spec"]["template"], changed, name)
 
     def test_time_to_stop_covers_the_work(self) -> None:
-        config = named(APP, "ConfigMap", "app-config")["data"]
         for name, delay in (("backend", 5), ("worker", 0)):
             grace = PODS[name]["spec"]["template"]["spec"]["terminationGracePeriodSeconds"]
-            self.assertGreaterEqual(grace, int(config["SHUTDOWN_TIMEOUT_SECONDS"]) + delay + 3 + 5, name)
+            self.assertGreaterEqual(grace, int(settings(name)["SHUTDOWN_TIMEOUT_SECONDS"]) + delay + 3 + 5, name)
 
     def test_nothing_local_is_built_into_the_templates(self) -> None:
         run = render.template("eshop-app", *render.CLOUD)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertNotRegex(run.stdout, r"eshop-local|127\.0\.0\.1|10\.244|30080|nodePort")
-        backend = named(render.parse(run.stdout), "ConfigMap", "backend-config")["data"]
+        backend = settings("backend", rules.workloads(render.parse(run.stdout)))
         self.assertEqual((backend["SESSION_COOKIE_SECURE"], backend["ADMIN_MFA_REQUIRED"]), ("true", "true"))
 
 
@@ -80,7 +100,8 @@ class SurroundingFiles(unittest.TestCase):
     def test_local_values_match_the_cluster(self) -> None:
         kind = (render.K8S / "kind-cluster.yaml").read_text(encoding="utf-8")
         pod_range = re.search(r"podSubnet: (\S+)", kind)[1]
-        self.assertEqual(named(APP, "ConfigMap", "backend-config")["data"]["FORWARDED_ALLOW_IPS"], pod_range)
+        self.assertEqual(settings("backend")["FORWARDED_ALLOW_IPS"], pod_range)
+        self.assertEqual(network.POD_RANGE, pod_range)
         rule = named(APP, "NetworkPolicy", "outside-to-frontend-in")["spec"]["ingress"][0]["from"][0]["ipBlock"]
         self.assertEqual(rule["except"], [pod_range])
         port = named(APP, "Service", "frontend")["spec"]["ports"][0]["nodePort"]
@@ -104,7 +125,7 @@ class SurroundingFiles(unittest.TestCase):
         used = {s["secretRef"]["name"] for name in PODS for s in container(name).get("envFrom", []) if "secretRef" in s}
         self.assertEqual(used, set(HOLDERS))
         self.assertIn(f"  name: {NAMESPACE}\n", (render.K8S / "namespace.yaml").read_text(encoding="utf-8"))
-        server = {e["name"]: e["value"] for e in container("postgres")["env"]}
+        server = settings("postgres")
         self.assertEqual(ROLES, {"superuser": server["POSTGRES_USER"], "application role": server["POSTGRES_APP_USER"],
                                  "migration role": server["POSTGRES_MIGRATION_USER"]})  # fmt: skip
 
@@ -112,15 +133,13 @@ class SurroundingFiles(unittest.TestCase):
         """A misspelled name would be ignored by the application without a word."""
         text = (render.REPO / ".env.example").read_text(encoding="utf-8")
         known = set(re.findall(r"^([A-Z][A-Z0-9_]+)=", text, re.M)) | {"LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2"}
-        used = {key for d in APP if d["kind"] == "ConfigMap" for key in d["data"]}
-        used |= {e["name"] for name in ("migrate", "frontend") for e in container(name)["env"]}
+        known.add("MIGRATION_ALLOW_NEWER_DATABASE")  # documented there with pull request 194
+        used = {key for name in ("backend", "worker", "migrate", "frontend") for key in settings(name)}
         used |= {key for name in ("backend", "worker", "migrate") for key in HOLDERS[f"{name}-secrets"]}
         self.assertEqual(used - known, set())
 
     def test_roles_are_the_same_on_both_sides(self) -> None:
-        config = named(APP, "ConfigMap", "app-config")["data"]
-        server = {e["name"]: e["value"] for e in container("postgres")["env"]}
-        migrate = {e["name"]: e["value"] for e in container("migrate")["env"]}
+        config, server, migrate = settings("backend"), settings("postgres"), settings("migrate")
         self.assertEqual(server["POSTGRES_APP_USER"], config["POSTGRES_USER"])
         self.assertEqual({server["POSTGRES_APP_DB"]}, {config["POSTGRES_DB"], migrate["POSTGRES_DB"]})
         self.assertEqual(server["POSTGRES_MIGRATION_USER"], migrate["POSTGRES_MIGRATION_USER"])

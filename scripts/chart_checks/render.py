@@ -22,7 +22,7 @@ LOCAL: dict[str, tuple[str, ...]] = {
 }
 # Shows that nothing local is built into the templates; not a deployment that exists.
 CLOUD = ("--set-string", f"image.tag={TAG}", "--set", "environment=staging,publicOrigin=https://shop.example.test,"
-         "image.registry=registry.example.test/eshop,image.pullPolicy=IfNotPresent,network.podCidr=10.0.64.0/18,"
+         "image.registry=registry.example.test/eshop,network.podCidr=10.0.64.0/18,"
          "hosts.postgres=db.example.test,hosts.redis=cache.example.test")  # fmt: skip
 CONVERTER = r"""{{- range splitList "\n---\n" (.Files.Get "in.yaml") }}{{ with fromYaml . }}
 ---

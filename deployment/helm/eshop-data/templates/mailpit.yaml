@@ -38,6 +38,6 @@ spec:
           ports: [{name: smtp, containerPort: 1025}, {name: web, containerPort: 8025}]
           readinessProbe: {httpGet: {path: /readyz, port: 8025}, periodSeconds: 5, timeoutSeconds: 3}
           livenessProbe: {httpGet: {path: /livez, port: 8025}, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 6}
-          resources: {{- toYaml .Values.resources.mailpit | nindent 12 }}
+          resources: {{- include "eshop.resources" (dict "component" "mailpit" "resources" .Values.resources.mailpit) | nindent 12 }}
           volumeMounts: [{name: tmp, mountPath: /tmp}]
       volumes: [{name: tmp, emptyDir: {sizeLimit: 128Mi}}]

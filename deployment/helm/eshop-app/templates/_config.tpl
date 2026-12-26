@@ -1,9 +1,19 @@
+{{- /* Settings without secrets, written into the pod and not into a ConfigMap: old and new pods never share them.
+       When an update fails, an old pod that restarts still gets the settings of its own version. This holds for
+       Helm and for Argo CD. Input: a list of the texts below. */ -}}
+{{- define "eshop.env" -}}
+{{- range . }}{{- range $name, $value := fromYaml . }}
+- {name: {{ $name }}, value: {{ $value | quote }}}
+{{- end }}{{ end }}
+{{- end }}
+
 {{- define "eshop.appConfig" -}}
 APP_ENV: {{ .Values.environment }}
 APP_DEBUG: "false"
 LOG_FORMAT: json
-# Risk K8: at most 10 connections per process. While the backend is updated that is 20 for the backend, 10 for
-# the worker and 1 for a migration, of the 100 that PostgreSQL offers (limit of the project: 80).
+# Risk K8: at most 10 connections per process, and 1 more in the backend for its readiness check. While the
+# backend is updated that is 22 for the backend, 10 for the worker and 1 for a migration, of the 100 that
+# PostgreSQL offers (limit of the project: 80).
 DATABASE_POOL_SIZE: "5"
 DATABASE_MAX_OVERFLOW: "5"
 POSTGRES_HOST: {{ .Values.hosts.postgres | quote }}

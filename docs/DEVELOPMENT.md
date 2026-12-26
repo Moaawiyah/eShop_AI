@@ -432,7 +432,7 @@ SHOP-022, SHOP-030).** `compose.yaml`
 - `migrate`: a one-shot container from the backend image that runs
   `alembic upgrade head` as the migration role after PostgreSQL is healthy,
   then exits with code 0. The backend starts only after it succeeded.
-- `redis` (`redis:8.12.1-trixie`, pinned by digest in `compose.yaml`, port 6379): sessions and rate-limit
+- `redis` (`redis:8.12.2-trixie`, pinned by digest in `compose.yaml`, port 6379): sessions and rate-limit
   counters (ADR-0012). `deployment/docker/redis/start-redis.sh` writes an ACL
   file to tmpfs at start-up: the default user is disabled and `REDIS_USER`
   may only use keys under `eshop:`, without administrative or dangerous
@@ -676,30 +676,45 @@ product images. `eshop-data` comes first, because the migration needs a database
 export KUBECONFIG=.cluster/eshop/kubeconfig
 scripts/cluster.sh secrets
 helm upgrade --install eshop-data deployment/helm/eshop-data --namespace eshop --wait
-helm upgrade --install eshop-app deployment/helm/eshop-app --namespace eshop --wait --timeout 10m \
+helm upgrade --install eshop-app deployment/helm/eshop-app --namespace eshop --wait --timeout 15m \
   --values deployment/helm/eshop-app/values-local.yaml --set-string image.tag="$(cat .cluster/eshop/image-tag)"
 kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://127.0.0.1:8025
 ```
 
 - **Values:** `values-local.yaml` holds everything that belongs to the kind cluster. `values.yaml` has no usable default
   for the image, the public address and the pod range, and `values.schema.json` refuses unknown names, tags that are not
-  a commit, plain HTTP in staging and production, and missing limits. Replicas, users and security settings are fixed in
-  the templates.
-- **Migration:** a Job runs before every install and upgrade. If it fails, the old version keeps running, and
-  `kubectl -n eshop logs job/migrate` shows why. A rollback does not undo migrations, and an older image cannot migrate
-  a database that is already newer than itself.
-- **Removing:** `helm uninstall` keeps the database and product image volumes. `scripts/cluster.sh down` deletes them.
+  a commit, public or Service addresses as the pod range, other database images, missing limits and requests above them.
+  Staging and production also need HTTPS and refuse the mock assistant and the mail catcher. Replicas, users, probes and
+  security settings are fixed in the templates.
+- **Images** are never pulled: they must be on the node. Another registry needs images pinned by digest first.
+- **Settings** are written into the pods, not into a shared ConfigMap. If an update fails, an old pod that restarts
+  still gets the settings of its own version. Secrets are the exception: every version reads the current ones.
+- **Migration:** a Job runs before every install and upgrade, at most 10 minutes (two attempts, which may each wait
+  3 minutes). Give Helm more time than that. If it fails, the old version keeps running, and
+  `kubectl -n eshop logs job/migrate` shows why.
+- **Rollback:** nothing undoes a migration. Install the older tag with the command above: its migration finds a database
+  that is newer than the image, changes nothing, logs both revisions and succeeds (`MIGRATION_ALLOW_NEWER_DATABASE`).
+  `helm rollback` skips the migration. Either way the older image must be able to work with the newer database.
+- **Removing:** `helm uninstall` keeps the database and product image volumes. It also leaves the finished `migrate` Job,
+  because Helm doesn't manage hooks after they ran: `kubectl -n eshop delete job migrate`. The next install replaces it
+  anyway. `scripts/cluster.sh down` deletes everything.
+- **Interrupted first start of PostgreSQL:** if its pod stops while it creates the database, the volume is only half
+  prepared, and the next start skips the rest. The migration then reports that PostgreSQL refused the role. Only when the
+  database has never been used, delete the volume and start again:
+  `kubectl -n eshop scale statefulset/postgres --replicas=0`, `kubectl -n eshop delete pvc data-postgres-0`, then the
+  same `scale` command with `--replicas=1`.
 - **Checks:** `scripts/check_charts.sh` needs the pinned Helm and Docker, takes about 40 s and also runs in CI. It lints,
   renders, validates against the pinned Kubernetes version (kubeconform), applies the project's rules
   (`scripts/chart_checks/`, tests in `tests/charts/`) and scans the result with Trivy. Every rule has a test that breaks
   the chart and expects a refusal.
 - **Adding a workload:** one template file, one entry per connection in the list of the chart it leads to, its Secret in
-  `scripts/cluster_secrets.py`, and its user and connections in `scripts/chart_checks/`.
+  `scripts/cluster_secrets.py`, and its user, probes and network rules in `scripts/chart_checks/`.
 
 #### Secrets of the cluster (SHOP-092)
 
 `scripts/cluster.sh secrets` creates random values, one Secret per workload. It never shows a value and keeps existing
-ones, so it can be repeated. A lost Secret gets shared values back from the others.
+ones, so it can be repeated. A lost Secret gets shared values back from the others. If the database exists and a password
+or an MFA or notification key is lost everywhere, the script changes nothing and names the command that sets new ones.
 
 | Secret | Holds |
 |---|---|
@@ -715,7 +730,12 @@ The frontend and Mailpit have none. Rotation, which restarts the workloads that 
 |---|---|
 | `secrets --rotate postgres` | New passwords in the database first, then in the Secrets. Also repairs lost or different passwords |
 | `secrets --rotate redis` | Redis restarts, so everybody is signed out and limits start again |
-| `secrets --rotate keys` | New keys. Old MFA and notification keys stay behind the new one, so existing data remains readable. Log references and assistant conversations start again |
+| `secrets --rotate keys` | New keys. The worker restarts first and must be ready before the backend gets them, so it can open every mail that the backend seals. Old MFA and notification keys stay behind the new one, so existing data remains readable. Log references and assistant conversations start again |
+| `secrets --rotate all` | All of the above, for when all Secrets are lost |
+
+**Lost MFA key:** `backend-secrets` is the only place that holds it. After `--rotate keys` the stored MFA secrets cannot be
+read, so staff cannot sign in with them. Create new accounts (section 8.0) or start with an empty cluster. If the
+notification key is lost too, unsent mail stays unreadable.
 
 If a rotation stops halfway, run it again. Values that were exposed: recreate the cluster (`down`, `up`), which also
 drops the old MFA and notification keys.

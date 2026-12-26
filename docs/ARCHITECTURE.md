@@ -2289,12 +2289,15 @@ kind is still open. Use: `docs/DEVELOPMENT.md` section 7.4.
   the rest of `eshop-app` does not exist, so its network rule is part of `eshop-data` and its settings are in the Job.
 - **Network rules** are a list of connections in one template per chart. Each chart closes the namespace by itself, so
   `eshop-app` without `eshop-data` can reach nothing.
-- **Settings:** `app-config` for backend and worker, `backend-config` only for the backend; a change replaces the pods.
+- **Settings** are part of the pod, not of a ConfigMap, so old and new pods never share them, also after a failed
+  update and under Argo CD. A change replaces the pods.
   Secrets are created outside the charts (`docs/SECURITY.md` section 16).
+- **Probes:** the worker's liveness check asks only whether both of its loops go round. A database outage makes the
+  worker unready but doesn't restart it.
 - **Product images:** one volume, written by the worker and mounted read-only in the backend. This works on one node;
   several nodes need shared or object storage first.
-- **Database connections:** 5 to 10 per process. The most at one time is 31: 20 for the backend during an update, 10 for
-  the worker, 1 for the migration (limit 80 of 100).
+- **Database connections:** 5 to 10 per process, and 1 more in the backend for its readiness check. The
+  most at one time is 33: 22 for the backend during an update, 10 for the worker, 1 for the migration (limit 80 of 100).
 - **Memory:** requests 832 MiB and limits 2,464 MiB for the running pods. The migration adds a limit of 384 MiB before
   an update, and a second backend and frontend pod add 1,280 MiB during it.
 - **Shared files:** `deployment/helm/shared/` and the database start scripts are used through symbolic links, so there

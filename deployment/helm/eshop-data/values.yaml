@@ -5,7 +5,7 @@
 # Loaded into the node by scripts/cluster.sh images. The digests are in deployment/kubernetes/versions.env.
 images:
   postgres: eshop-local/postgres:18.7-trixie
-  redis: eshop-local/redis:8.12.1-trixie
+  redis: eshop-local/redis:8.12.2-trixie
   mailpit: eshop-local/axllent/mailpit:v1.35.1
 
 postgres:

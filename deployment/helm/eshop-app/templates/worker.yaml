@@ -12,7 +12,6 @@ spec:
   template:
     metadata:
       labels: {{- include "eshop.labels" $ctx | nindent 8 }}
-      annotations: {checksum/config: {{ include "eshop.appConfig" . | sha256sum }}}
     spec:
       {{- include "eshop.podSecurity" (dict "uid" 10001 "fsGroup" true) | nindent 6 }}
       # 20 s for the running job, which otherwise returns to the queue, and a margin.
@@ -20,20 +19,21 @@ spec:
       containers:
         - name: worker
           image: {{ printf "%s/backend:%s" .Values.image.registry .Values.image.tag | quote }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          imagePullPolicy: Never
           command: [python, -m, app.worker]
           {{- include "eshop.containerSecurity" . | nindent 10 }}
-          envFrom:
-            - {configMapRef: {name: app-config}}
-            - {secretRef: {name: worker-secrets}}
+          env: {{- include "eshop.env" (list (include "eshop.appConfig" .)) | nindent 12 }}
+          envFrom: [{secretRef: {name: worker-secrets}}]
+          # `--live`: both loops of the worker go round, whatever the database does. A restart cannot repair a database outage;
+          # it only makes the worker unready.
           startupProbe:
-            exec: {command: [python, -m, app.worker_health]}
+            exec: {command: [python, -m, app.worker_health, --live]}
             periodSeconds: 3
             timeoutSeconds: 10
             failureThreshold: 40
           readinessProbe: {exec: {command: [python, -m, app.worker_health]}, periodSeconds: 15, timeoutSeconds: 10}
-          livenessProbe: {exec: {command: [python, -m, app.worker_health]}, periodSeconds: 15, timeoutSeconds: 10}
-          resources: {{- toYaml .Values.resources.worker | nindent 12 }}
+          livenessProbe: {exec: {command: [python, -m, app.worker_health, --live]}, periodSeconds: 15, timeoutSeconds: 10}
+          resources: {{- include "eshop.resources" (dict "component" "worker" "resources" .Values.resources.worker) | nindent 12 }}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}  # also the files that show that the worker is alive
             - {name: media, mountPath: /var/media}

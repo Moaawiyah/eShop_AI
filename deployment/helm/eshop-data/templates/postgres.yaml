@@ -74,7 +74,7 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 3
             failureThreshold: 6
-          resources: {{- toYaml .Values.resources.postgres | nindent 12 }}
+          resources: {{- include "eshop.resources" (dict "component" "postgres" "resources" .Values.resources.postgres) | nindent 12 }}
           volumeMounts:
             - {name: data, mountPath: /var/lib/postgresql}
             - {name: run, mountPath: /var/run/postgresql}

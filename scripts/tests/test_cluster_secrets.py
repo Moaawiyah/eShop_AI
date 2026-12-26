@@ -28,8 +28,8 @@ stored = json.loads(state.read_text())
 text = "" if args[0] == "get" else (sys.stdin.read() if "-f" in args or "-i" in args else "")
 with (home / "calls.log").open("a") as log:
     log.write(json.dumps([sys.argv[1:], text]) + "\\n")
-if args[0] == os.environ.get("STUB_FAIL"):
-    sys.exit("cannot use this: " + text)
+if " ".join(args).startswith(os.environ.get("STUB_FAIL") or "-"):
+    sys.exit("cannot use this: " + text + "." * int(os.environ.get("STUB_PADDING", "0")))
 if args[:2] == ["get", "secrets"]:
     print(json.dumps({{"items": list(stored.values())}}))
 elif args[0] == "get" and args[2] in os.environ.get("STUB_OBJECTS", "").split():
@@ -122,12 +122,33 @@ class ClusterSecretsTests(unittest.TestCase):
     def test_a_lost_secret_gets_the_shared_values_back(self) -> None:
         self.run_script()
         before = self.stored()
-        self.lose("backend-secrets")
-        self.run_script(STUB_OBJECTS="data-postgres-0")
+        for name in ("worker-secrets", "redis-secrets", "migrate-secrets", "postgres-secrets"):
+            self.lose(name)
+            code, output, _ = self.run_script(STUB_OBJECTS="data-postgres-0" if name != "postgres-secrets" else "")
+            self.assertEqual(code, 0, output)
         after = self.stored()
-        for key in ("POSTGRES_PASSWORD", "REDIS_PASSWORD", "LOG_PSEUDONYM_KEY", "NOTIFICATION_ENCRYPTION_KEY"):
-            self.assertEqual(after["backend-secrets"][key], before["backend-secrets"][key], key)
-        self.assertNotEqual(after["backend-secrets"]["AI_KEY_SALT"], before["backend-secrets"]["AI_KEY_SALT"])
+        superuser = after["postgres-secrets"].pop("POSTGRES_PASSWORD")  # only that Secret holds it
+        self.assertNotEqual(superuser, before["postgres-secrets"].pop("POSTGRES_PASSWORD"))
+        self.assertEqual(after, before)
+
+    def test_a_lost_mfa_key_is_never_replaced_silently(self) -> None:
+        """A new key could not open the MFA secrets in the database: all staff would be locked out."""
+        self.run_script()
+        self.lose("backend-secrets")
+        for arguments in ((), ("--rotate", "postgres"), ("--rotate", "redis")):
+            code, output, calls = self.run_script(*arguments, STUB_OBJECTS="data-postgres-0")
+            self.assertEqual((code, self.verbs(calls)), (1, []), output)
+            self.assertIn("mfa sealing", output)
+            self.assertIn("--rotate keys", output)
+        self.assertEqual(self.run_script("--rotate", "keys", STUB_OBJECTS="data-postgres-0")[0], 0)
+
+    def test_everything_lost_needs_one_clear_decision(self) -> None:
+        for group, expected in ((None, 1), ("postgres", 1), ("keys", 1), ("all", 0)):
+            arguments = ("--rotate", group) if group else ()
+            code, output, calls = self.run_script(*arguments, STUB_OBJECTS="data-postgres-0")
+            self.assertEqual(code, expected, output)
+            self.assertEqual(self.verbs(calls), [] if expected else ["exec"] + ["create"] * 5)  # the database too
+            self.assertEqual("--rotate all" in output, expected == 1, output)
 
     def test_it_refuses_when_the_database_would_be_locked_out_or_secrets_disagree(self) -> None:
         self.run_script()
@@ -165,13 +186,13 @@ class ClusterSecretsTests(unittest.TestCase):
         self.assertIn(f"ALTER ROLE eshop_migrator PASSWORD '{after['migrate-secrets']['POSTGRES_MIGRATION_PASSWORD']}';", sql)
         self.assertEqual(len(sql), 4)
         restarted = [arguments[4] for arguments, _ in calls if arguments[2:4] == ["rollout", "restart"]]
-        self.assertEqual(restarted, ["deployment/backend", "deployment/worker"])
+        self.assertEqual(restarted, ["deployment/worker", "deployment/backend"])
 
     def test_rotating_redis_restarts_the_server_first(self) -> None:
         changed, _, _, calls = self.changed("redis", STUB_OBJECTS="backend worker redis")
         self.assertEqual(changed, {f"{n}-secrets/REDIS_PASSWORD" for n in ("redis", "backend", "worker")})
         restarted = [arguments[4] for arguments, _ in calls if arguments[2:4] == ["rollout", "restart"]]
-        self.assertEqual(restarted, ["deployment/redis", "deployment/backend", "deployment/worker"])
+        self.assertEqual(restarted, ["deployment/redis", "deployment/worker", "deployment/backend"])
 
     def test_rotating_keys_keeps_the_old_sealing_keys(self) -> None:
         changed, before, after, _ = self.changed("keys")
@@ -183,8 +204,52 @@ class ClusterSecretsTests(unittest.TestCase):
             self.assertNotEqual(new, old)
         self.assertNotIn(before["backend-secrets"]["AI_KEY_SALT"], after["backend-secrets"]["AI_KEY_SALT"])
 
+    def steps(self, calls: list[tuple[list[str], str]]) -> list[str]:
+        """What was changed, in order: the Secret or the workload."""
+        return [json.loads(text)["metadata"]["name"] if arguments[2] in ("create", "replace")
+                else " ".join(arguments[3:5]) for arguments, text in calls if arguments[2] != "get"]  # fmt: skip
+
+    def test_the_worker_can_open_mail_before_the_backend_seals_with_a_new_key(self) -> None:
+        _, _, _, calls = self.changed("keys", STUB_OBJECTS="backend worker redis")
+        self.assertEqual(self.steps(calls), ["worker-secrets", "restart deployment/worker", "status deployment/worker",
+                                             "backend-secrets", "restart deployment/backend", "status deployment/backend"])  # fmt: skip
+
+    def test_an_interrupted_rotation_loses_no_key(self) -> None:
+        self.run_script()
+        first = self.stored()["backend-secrets"]
+        code, output, calls = self.run_script("--rotate", "keys", STUB_OBJECTS="backend worker",
+                                              STUB_FAIL="rollout status deployment/worker")  # fmt: skip
+        self.assertEqual(code, 1, output)
+        halfway = self.stored()
+        self.assertEqual(halfway["backend-secrets"], first)  # a backend that restarts now still seals with the old key
+        key = "NOTIFICATION_ENCRYPTION_KEY"
+        self.assertEqual(halfway["worker-secrets"][key].split(",")[1], first[key])
+        code, output, _ = self.run_script("--rotate", "keys", STUB_OBJECTS="backend worker")
+        self.assertEqual(code, 0, output)
+        after = self.stored()
+        self.assertEqual(after["backend-secrets"][key], after["worker-secrets"][key])
+        self.assertLessEqual(set(halfway["worker-secrets"][key].split(",")), set(after["backend-secrets"][key].split(",")))
+
+    def test_keys_that_only_one_secret_holds_all_survive_a_rotation(self) -> None:
+        self.run_script()
+        items = json.loads((self.home / "secrets.json").read_text(encoding="utf-8"))
+        key, held = "NOTIFICATION_ENCRYPTION_KEY", {}
+        for name in ("backend-secrets", "worker-secrets"):
+            held[name] = base64.urlsafe_b64encode(name.ljust(32)[:32].encode()).decode()
+            items[name]["data"][key] = base64.b64encode(held[name].encode()).decode()
+        self.write(items)
+        self.assertEqual(self.run_script()[0], 1)  # they disagree
+        self.assertEqual(self.run_script("--rotate", "keys")[0], 0)
+        for name in held:
+            self.assertEqual(set(held.values()) - set(self.stored()[name][key].split(",")), set())
+
+    def test_a_value_cut_in_half_is_hidden_too(self) -> None:
+        for padding in range(355, 395, 5):  # moves the cut through the last value
+            code, output, _ = self.run_script(STUB_FAIL="create", STUB_PADDING=str(padding))
+            self.assertEqual((code, "(hidden)" in output), (1, True), padding)
+
     def test_a_failing_kubectl_shows_no_value(self) -> None:
-        for verb, args in (("create", ()), ("exec", ("--rotate", "postgres"))):
+        for verb, args in (("create", ()), ("exec", ("--rotate", "all"))):
             code, output, calls = self.run_script(*args, STUB_FAIL=verb, STUB_OBJECTS="" if not args else "data-postgres-0")
             self.assertEqual((code, "(hidden)" in output, self.stored()), (1, True, {}), verb)
             self.assertTrue(any(text for _, text in calls))

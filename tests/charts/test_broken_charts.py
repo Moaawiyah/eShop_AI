@@ -48,7 +48,8 @@ class BrokenCharts(unittest.TestCase):
             ("may run as root", lambda pod: pod["securityContext"].update(runAsNonRoot=False)),
             ("may run as root", lambda pod: pod["securityContext"].update(runAsGroup=0)),
             ("seccomp", lambda pod: pod["securityContext"].pop("seccompProfile")),
-            ("namespace of the host", put(hostNetwork=True)),
+            ("pod setting is not allowed", put(hostNetwork=True)),
+            ("pod setting is not allowed", put(shareProcessNamespace=True)),
             ("volume type", lambda pod: pod["volumes"].append({"name": "x", "hostPath": {"path": "/"}})),
             ("volume type", lambda pod: pod["volumes"].append({"name": "x", "secret": {"secretName": "x"}})),
             ("size limit", lambda pod: pod["volumes"].append({"name": "x", "emptyDir": {}})),
@@ -89,10 +90,37 @@ class BrokenCharts(unittest.TestCase):
                     change(self.workload(name)["spec"]["template"]["spec"]["containers"][0])
                     self.noticed(f"{name}: ")
                     self.noticed(expected)
-        for probe in ("readinessProbe", "livenessProbe"):
+
+    def container(self, name: str) -> dict[str, Any]:
+        return self.workload(name)["spec"]["template"]["spec"]["containers"][0]
+
+    def test_probe_and_stop_mistakes(self) -> None:
+        ready = {"httpGet": {"path": "/health/ready", "port": 8000}}
+        needs_database = {"exec": {"command": ["python", "-m", "app.worker_health"]}}
+        cases: list[tuple[str, str, Change]] = [
+            *((name, f"{probe} is not", drop(probe)) for name in rules.USERS if name != "migrate"
+              for probe in ("readinessProbe", "livenessProbe")),
+            ("backend", "livenessProbe is not", put(livenessProbe=ready)),
+            ("backend", "startupProbe is not", put(startupProbe=ready)),
+            ("worker", "livenessProbe is not", put(livenessProbe=needs_database)),
+            ("worker", "startupProbe is not", put(startupProbe=needs_database)),
+            ("backend", "stops before", drop("lifecycle")),
+            ("frontend", "stops before", drop("lifecycle")),
+        ]  # fmt: skip
+        for name, expected, change in cases:
+            with self.subTest(name=name, expected=expected):
+                self.setUp()
+                change(self.container(name))
+                self.noticed(f"{name}: {expected}")
+
+    def test_debug_mode(self) -> None:
+        for name in ("backend", "worker"):
             self.setUp()
-            self.workload("backend")["spec"]["template"]["spec"]["containers"][0].pop(probe)
-            self.noticed("backend: probe is missing")
+            self.setting(name, "APP_DEBUG")["value"] = "true"
+            self.noticed(f"{name}: debug mode is on")
+
+    def setting(self, workload: str, name: str) -> dict[str, Any]:
+        return next(entry for entry in self.container(workload)["env"] if entry["name"] == name)
 
     def test_only_the_migration_may_hold_the_migration_role(self) -> None:
         for name in ("backend", "worker", "frontend", "mailpit"):
@@ -107,7 +135,7 @@ class BrokenCharts(unittest.TestCase):
         self.app[-1]["kind"] = "ClusterRoleBinding"
         self.noticed("kind ClusterRoleBinding")
         self.setUp()
-        self.named("app-config", "ConfigMap")["data"]["AI_KEY_SALT"] = "x"
+        self.named("redis-start", "ConfigMap")["data"]["AI_KEY_SALT"] = "x"
         self.noticed("secret in a ConfigMap (AI_KEY_SALT)")
         for name, change in (("backend", {"type": "NodePort"}), ("postgres", {"type": "LoadBalancer"}),
                              ("frontend", {"externalTrafficPolicy": "Cluster"})):  # fmt: skip
@@ -125,8 +153,8 @@ class BrokenCharts(unittest.TestCase):
             ("does not run before", lambda: self.workload("migrate")["metadata"].pop("annotations")),
             ("does not run before", lambda: self.workload("migrate")["metadata"]["annotations"].update(
                 {"helm.sh/hook": "post-install,post-upgrade"})),
-            ("91 database connections", lambda: self.named("app-config", "ConfigMap")["data"].update(
-                DATABASE_POOL_SIZE="25")),
+            ("does not end by itself", lambda: self.workload("migrate")["spec"].pop("activeDeadlineSeconds")),
+            ("83 database connections", lambda: self.setting("backend", "DATABASE_POOL_SIZE").update(value="30")),
         ]  # fmt: skip
         for expected, change in cases:
             with self.subTest(expected=expected):
@@ -145,27 +173,42 @@ class BrokenCharts(unittest.TestCase):
             with self.subTest(policy=policy["metadata"]["name"]):
                 self.assertNotEqual(network.differences(rest), [])
 
-    def test_wider_network_policies_are_noticed(self) -> None:
-        cases: list[tuple[str, str, Change]] = [
-            ("frontend-to-backend-in", "stranger to backend:8000", lambda s: s["ingress"][0].pop("from")),
-            ("frontend-to-backend-in", "outside to backend:8000",
-             lambda s: s["ingress"][0]["from"].append({"ipBlock": {"cidr": "0.0.0.0/0"}})),
-            ("frontend-to-backend-in", "false frontend to backend:8000",
-             lambda s: s["ingress"][0]["from"][0].update(namespaceSelector={})),
-            ("outside-to-frontend-in", "stranger to frontend:3000",
-             lambda s: s["ingress"][0]["from"][0]["ipBlock"].pop("except")),
-            ("all-to-dns", "worker to outside:443", lambda s: s["egress"].append({})),
+    def test_any_other_network_policy_is_noticed(self) -> None:
+        """Exact comparison: it does not matter whether somebody thought of the address or port."""
+        anywhere = {"ipBlock": {"cidr": "0.0.0.0/0"}}
+        out = lambda s: s["egress"]  # noqa: E731
+        cases: list[tuple[str, Change]] = [
+            ("all-to-dns", lambda s: out(s).append({"ports": [{"port": 25, "protocol": "TCP"}]})),
+            ("all-to-dns", lambda s: out(s).append({"to": [{"ipBlock": {"cidr": "169.254.169.254/32"}}]})),
+            ("all-to-dns", lambda s: out(s).append({})),
+            ("all-to-dns", lambda s: out(s)[0]["to"][0].pop("podSelector")),
+            ("all-to-dns", lambda s: out(s)[0]["to"][0].pop("namespaceSelector")),
+            ("all-to-dns", lambda s: out(s)[0].pop("ports")),
+            ("worker-to-mailpit-out", lambda s: out(s)[0]["to"].append(anywhere)),
+            ("worker-to-mailpit-out", lambda s: out(s)[0]["ports"][0].update(endPort=65535)),
+            ("worker-to-mailpit-out", lambda s: out(s)[0]["ports"][0].update(protocol="UDP")),
+            ("worker-to-mailpit-out", lambda s: out(s)[0]["ports"][0].pop("port")),
+            ("frontend-to-backend-in", lambda s: s["ingress"][0].pop("from")),
+            ("frontend-to-backend-in", lambda s: s["ingress"][0]["from"].append(anywhere)),
+            ("frontend-to-backend-in", lambda s: s["ingress"][0]["from"][0].update(namespaceSelector={})),
+            ("frontend-to-backend-in", lambda s: s.update(podSelector={})),
+            ("frontend-to-backend-in", lambda s: s["podSelector"].update(matchExpressions=[])),
+            ("frontend-to-backend-in", lambda s: s.update(policyTypes=["Egress"])),
+            ("outside-to-frontend-in", lambda s: s["ingress"][0]["from"][0]["ipBlock"].pop("except")),
+            ("outside-to-frontend-in", lambda s: s["ingress"][0]["ports"].append({"port": 9229, "protocol": "TCP"})),
         ]
-        for name, expected, change in cases:
-            with self.subTest(name=name, expected=expected):
+        for number, (name, change) in enumerate(cases):
+            with self.subTest(name=name, number=number):
                 self.setUp()
-                if expected.startswith("stranger"):  # its own way out must be open to see the way in
-                    self.app.append({"kind": "NetworkPolicy", "metadata": {"name": "x"}, "spec": {
-                        "podSelector": {"matchLabels": {rules.COMPONENT: "stranger"}},
-                        "policyTypes": ["Egress"], "egress": [{}]}})  # fmt: skip
                 change(self.named(name, "NetworkPolicy")["spec"])
-                found = network.differences(self.data + self.app)
-                self.assertIn(f"open but not in ADR-0027: {expected}", found)
+                self.assertNotEqual(network.differences(self.data + self.app), [])
+
+    def test_a_new_policy_or_one_for_another_namespace_is_noticed(self) -> None:
+        extra = {"kind": "NetworkPolicy", "metadata": {"name": "x"}, "spec": {
+            "podSelector": {}, "policyTypes": ["Egress"], "egress": [{"ports": [{"port": 25, "protocol": "TCP"}]}]}}
+        self.assertNotEqual(network.differences([*self.data, *self.app, extra]), [])
+        self.named("eshop-app-default-deny", "NetworkPolicy")["metadata"]["namespace"] = "elsewhere"
+        self.assertNotEqual(network.differences(self.data + self.app), [])
 
 
 if __name__ == "__main__":

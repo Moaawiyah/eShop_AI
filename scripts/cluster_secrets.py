@@ -16,7 +16,7 @@ import re
 import secrets
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 NAMESPACE = "eshop"
@@ -26,16 +26,19 @@ HOLDERS: dict[str, dict[str, str]] = {
                          "POSTGRES_MIGRATION_PASSWORD": "migration role"},
     "redis-secrets": {"REDIS_PASSWORD": "redis"},
     "migrate-secrets": {"POSTGRES_MIGRATION_PASSWORD": "migration role"},
+    "worker-secrets": {"POSTGRES_PASSWORD": "application role", "REDIS_PASSWORD": "redis",
+                       "LOG_PSEUDONYM_KEY": "log pseudonyms", "NOTIFICATION_ENCRYPTION_KEY": "notification sealing"},
     "backend-secrets": {"POSTGRES_PASSWORD": "application role", "REDIS_PASSWORD": "redis",
                         "LOG_PSEUDONYM_KEY": "log pseudonyms", "NOTIFICATION_ENCRYPTION_KEY": "notification sealing",
                         "MFA_ENCRYPTION_KEY": "mfa sealing", "AI_KEY_SALT": "assistant keys"},
-    "worker-secrets": {"POSTGRES_PASSWORD": "application role", "REDIS_PASSWORD": "redis",
-                       "LOG_PSEUDONYM_KEY": "log pseudonyms", "NOTIFICATION_ENCRYPTION_KEY": "notification sealing"},
 }  # fmt: skip
 ROLES = {"superuser": "postgres", "application role": "eshop_app", "migration role": "eshop_migrator"}
 SEALING = ("notification sealing", "mfa sealing")  # lists of keys: the first seals, all of them open
 GROUPS = {"postgres": tuple(ROLES), "redis": ("redis",), "keys": ("log pseudonyms", "assistant keys", *SEALING)}
-RESTART = {"postgres": ("backend", "worker"), "redis": ("redis", "backend", "worker"), "keys": ("backend", "worker")}
+GROUPS["all"] = tuple(name for names in GROUPS.values() for name in names)
+RESTART = {"postgres": ("worker", "backend"), "redis": ("redis", "worker", "backend"), "keys": ("worker", "backend"),
+           "all": ("redis", "worker", "backend")}  # fmt: skip
+LAST = "backend-secrets"  # with new sealing keys: only after the worker, which opens what the backend seals
 Values = dict[str, str]
 
 
@@ -57,9 +60,10 @@ class Cluster:
     def run(self, *args: str, stdin: str | None = None) -> str:
         result = subprocess.run([*self.command, *args], input=stdin, capture_output=True, text=True, check=False)
         if result.returncode != 0:
-            message = result.stderr.strip()[-400:]
+            message = result.stderr.strip()
             shown = {*self.private, *(base64.b64encode(value.encode()).decode() for value in self.private)}
-            raise RuntimeError(f"kubectl {args[0]}: " + ("(hidden)" if any(v in message for v in shown) else message))
+            hidden = any(value in message for value in shown)  # before cutting: half a value would not be found
+            raise RuntimeError(f"kubectl {args[0]}: " + ("(hidden)" if hidden else message[-400:]))
         return result.stdout
 
     def existing(self) -> dict[str, dict[str, Any]]:
@@ -73,8 +77,9 @@ class Cluster:
     def has(self, kind: str, name: str) -> bool:
         return bool(self.run("get", kind, name, "--ignore-not-found", "-o", "name").strip())
 
-    def store(self, existing: dict[str, dict[str, Any]], values: Values) -> None:
-        for name, keys in HOLDERS.items():
+    def store(self, existing: dict[str, dict[str, Any]], values: Values, names: Iterable[str]) -> None:
+        for name in names:
+            keys = HOLDERS[name]
             data = {key: values[value] for key, value in keys.items()}
             if name in existing and existing[name]["values"] == data:
                 print(f"    {name}: unchanged")
@@ -105,10 +110,23 @@ def current(existing: dict[str, dict[str, Any]], replacing: tuple[str, ...]) -> 
     for secret, keys in HOLDERS.items():
         for key, name in keys.items():
             value = existing.get(secret, {}).get("values", {}).get(key, "")
-            if value and values.setdefault(name, value) != value and name not in replacing:
+            if value and name in SEALING and name in replacing:  # after an interrupted rotation: lose no key
+                values[name] = ",".join(dict.fromkeys([*filter(None, values.get(name, "").split(",")), *value.split(",")]))
+            elif value and values.setdefault(name, value) != value and name not in replacing:
                 group = next(group for group, names in GROUPS.items() if name in names)
                 raise Refused(f"the Secrets disagree about '{name}' (see {secret}). Set a new one: --rotate {group}")
     return values
+
+
+def refuse_if_lost(values: Values, rotate: str | None) -> None:
+    """What an existing database was made with cannot be invented again; that needs a decision."""
+    lost = [name for name in (*ROLES, *SEALING) if name not in values]
+    groups = {group for group in ("postgres", "keys") if set(GROUPS[group]) & set(lost)}
+    if groups <= {rotate} or rotate == "all":
+        return
+    group = groups.pop() if len(groups) == 1 else "all"
+    effect = "" if group == "postgres" else ", which makes stored MFA secrets and unsent mail unreadable"
+    raise Refused(f"the database exists, but these values are lost: {', '.join(lost)}. Set new ones{effect}: --rotate {group}")
 
 
 def ensure(cluster: Cluster, rotate: str | None, generate: Callable[[str], str] = generate) -> None:
@@ -116,17 +134,20 @@ def ensure(cluster: Cluster, rotate: str | None, generate: Callable[[str], str] 
     replacing = GROUPS[rotate] if rotate else ()
     values = current(existing, replacing)
     database = cluster.has("persistentvolumeclaim", "data-postgres-0")
-    if database and rotate != "postgres" and not ROLES.keys() <= values.keys():
-        raise Refused("a password of the existing database is lost. Set new ones: --rotate postgres")
+    if database:
+        refuse_if_lost(values, rotate)
     for name in {name for keys in HOLDERS.values() for name in keys.values()}:
         if name in replacing or name not in values:
             old = values.get(name, "")
             values[name] = generate(name) + (f",{old}" if old and name in SEALING else "")
     cluster.private |= set(values.values())
-    if rotate == "postgres" and database:
+    if rotate in ("postgres", "all") and database:
         cluster.set_role_passwords(values)
-    cluster.store(existing, values)
+    staged = rotate in ("keys", "all")
+    cluster.store(existing, values, [name for name in HOLDERS if not (staged and name == LAST)])
     for workload in RESTART[rotate] if rotate else ():
+        if staged and workload == "backend":
+            cluster.store(existing, values, [LAST])
         if cluster.has("deployment", workload):
             cluster.run("rollout", "restart", f"deployment/{workload}")
             cluster.run("rollout", "status", f"deployment/{workload}", "--timeout=180s")

@@ -51,7 +51,7 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 3
           livenessProbe: {tcpSocket: {port: 6379}, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 6}
-          resources: {{- toYaml .Values.resources.redis | nindent 12 }}
+          resources: {{- include "eshop.resources" (dict "component" "redis" "resources" .Values.resources.redis) | nindent 12 }}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
             - {name: start, mountPath: /opt/eshop/redis, readOnly: true}

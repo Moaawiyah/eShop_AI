@@ -28,6 +28,24 @@ securityContext:
   seccompProfile: {type: RuntimeDefault}
 {{- end }}
 
+{{- /* `component`, `resources`. A schema cannot compare two values, so the comparison is here. */ -}}
+{{- define "eshop.resources" -}}
+{{- $component := .component }}
+{{- $resources := .resources }}
+{{- range $kind := list "cpu" "memory" }}
+  {{- $size := dict }}
+  {{- range $side := list "requests" "limits" }}
+    {{- $text := index $resources $side $kind }}
+    {{- $number := regexFind "^[0-9]+" $text | int64 }}
+    {{- if hasSuffix "Gi" $text }}{{ $number = mul $number 1024 }}{{ end }}
+    {{- if and (eq $kind "cpu") (not (hasSuffix "m" $text)) }}{{ $number = mul $number 1000 }}{{ end }}
+    {{- $_ := set $size $side $number }}
+  {{- end }}
+  {{- if gt $size.requests $size.limits }}{{ fail (printf "%s: %s request above its limit" $component $kind) }}{{ end }}
+{{- end }}
+{{- toYaml $resources }}
+{{- end }}
+
 {{- define "eshop.containerSecurity" -}}
 securityContext:
   allowPrivilegeEscalation: false
