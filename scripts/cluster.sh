@@ -16,8 +16,8 @@ NAME="${ESHOP_CLUSTER_NAME:-eshop}"
 PORT="${ESHOP_CLUSTER_PORT:-30080}"
 MARK=/etc/eshop-ai-cluster.yaml         # mount in the node that shows which folder created it (kind-cluster.yaml)
 MIN_MEMORY_MIB=7600                     # Docker at 8 GB reports about 7,930 MiB
-# The one known finding in the ARM64 frontend image (no fix in Alpine yet, SECURITY section 15). It may run
-# locally; scripts/publish_images.sh and CI still refuse to publish it.
+# The one finding that the owner allowed in local ARM64 images (ADR-0027). Alpine 3.24 has the fix since
+# December 2026 and the scan of 2026-12-26 is clean, so this is no longer needed. CI never accepted it.
 LOCAL_ONLY_FINDING="CVE-2026-124747"
 
 usage() {
@@ -208,7 +208,7 @@ images() {
     out="$STATE/scan-${ref%%:*}"
     # Upstream images, the same versions as in Compose. The project's gate doesn't cover them, so this only reports.
     scan "eshop-local/${ref%@*}" "$out" || true
-    say "Upstream image ${ref%@*}: $(read_scan count "$out") findings with a fix (reported, not a gate)"
+    say "Upstream image ${ref%@*}: $(read_scan count "$out") findings (critical: all, high: with a fix; reported, not a gate)"
     load "eshop-local/${ref%@*}"
   done
   echo "$tag" >"$STATE/image-tag"

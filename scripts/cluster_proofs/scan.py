@@ -1,7 +1,7 @@
 """Reads the gate files of scripts/trivy_scan.sh for scripts/cluster.sh images (SHOP-085).
 
 python3 -m cluster_proofs.scan verdict DIR KNOWN   exit 0 only if KNOWN is the one and only finding
-python3 -m cluster_proofs.scan count DIR           number of findings with a fix, for images the project doesn't build
+python3 -m cluster_proofs.scan count DIR           number of findings per gate, for images the project doesn't build
 """
 
 from __future__ import annotations

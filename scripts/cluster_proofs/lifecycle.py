@@ -8,7 +8,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .core import REPO, Report, Target
+from .core import REPO, Report, Target, pins
 
 PROOF = "lifecycle"
 PORTS = {"eshop-lifecycle1": 30081, "eshop-lifecycle2": 30082}
@@ -25,7 +25,10 @@ def docker(*args: str) -> str:
 
 
 def inventory() -> dict[str, list[str]]:
-    return {kind: sorted(docker(*command).splitlines()) for kind, command in LISTS.items()}
+    """A container that crashes again and again changes between `running` and `restarting` by itself. Both count
+    as running here; `exited`, `paused` and a missing or new container still show up as a change."""
+    return {kind: sorted(line.replace(" restarting", " running") for line in docker(*command).splitlines())
+            for kind, command in LISTS.items()}  # fmt: skip
 
 
 def script(name: str, *args: str) -> tuple[int, str, float]:
@@ -54,9 +57,7 @@ def prove(report: Report) -> None:
     for name in PORTS:
         if script(name, "down", "--yes")[0] != 0:
             raise RuntimeError(f"cannot remove an earlier {name} cluster")
-    pins = dict(line.split("=", 1) for line in (REPO / "deployment/kubernetes/versions.env").read_text().splitlines()
-                if line and not line.startswith("#"))  # fmt: skip
-    docker("pull", "--quiet", pins["NODE_IMAGE"])  # `down` keeps images, so the first run must not count it as a rest
+    docker("pull", "--quiet", pins()["NODE_IMAGE"])  # `down` keeps images, so the first run must not count it as a rest
     before = inventory()
     with ThreadPoolExecutor() as pool:
         created = list(pool.map(lambda name: script(name, "up"), PORTS))
@@ -90,9 +91,9 @@ def prove(report: Report) -> None:
     with ThreadPoolExecutor() as pool:
         codes = [code for code, _, _ in pool.map(lambda name: script(name, "down", "--yes"), PORTS)]
     after = inventory()
-    changed = [kind for kind in LISTS if before[kind] != after[kind]]
+    changed = [line for kind in LISTS for line in sorted(set(before[kind]) ^ set(after[kind]))]
     counts = ", ".join(f"{len(items)} {kind}" for kind, items in after.items())
     report.add(PROOF, "deleting leaves every other Docker resource as it was", codes == [0, 0] and not changed,
-               f"changed: {changed}" if changed else counts)  # fmt: skip
+               f"changed: {changed}"[:600] if changed else counts)  # fmt: skip
     report.add(PROOF, "no local state is left", not first.state.exists() and not second.state.exists())
     report.add(PROOF, "deleting again is harmless", script(first.cluster, "down", "--yes")[0] == 0)

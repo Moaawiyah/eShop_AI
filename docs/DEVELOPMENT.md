@@ -432,7 +432,7 @@ SHOP-022, SHOP-030).** `compose.yaml`
 - `migrate`: a one-shot container from the backend image that runs
   `alembic upgrade head` as the migration role after PostgreSQL is healthy,
   then exits with code 0. The backend starts only after it succeeded.
-- `redis` (`redis:8.12.1-trixie`, pinned by digest in `compose.yaml`, port 6379): sessions and rate-limit
+- `redis` (`redis:8.12.2-trixie`, pinned by digest in `compose.yaml`, port 6379): sessions and rate-limit
   counters (ADR-0012). `deployment/docker/redis/start-redis.sh` writes an ACL
   file to tmpfs at start-up: the default user is disabled and `REDIS_USER`
   may only use keys under `eshop:`, without administrative or dangerous
@@ -640,9 +640,12 @@ First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down
   `~/.kube`. It refuses names other than `eshop` or `eshop-<word>`, and it changes or deletes only a cluster
   that was created from the same checkout. A second worktree needs its own `ESHOP_CLUSTER_NAME` and `ESHOP_CLUSTER_PORT`.
   After an interrupted `up`, run `down`, then `up`. The storefront port (30080) and the Kubernetes API listen on `127.0.0.1` only.
-- **Images:** the tag is the commit, so commit changes in `backend/` and `frontend/` first. The ARM64 frontend image is
-  expected to show CVE-2026-124747; it may run here and must not be published. Any other finding stops the load. The official PostgreSQL and Redis images are
-  the versions Compose uses. They are scanned too, but their findings are only reported, because no gate covers them.
+- **Images:** the tag is the commit, so commit changes in `backend/` and `frontend/` first. Any finding
+  of the gates stops the load, except CVE-2026-124747 in the ARM64 frontend image (ADR-0027). That one is fixed in Alpine since
+  December 2026, and the scan of 2026-12-26 found nothing. The official PostgreSQL and Redis images are
+  the versions Compose uses, pinned by the same digest. They are scanned too, but their findings are only reported,
+  because no gate covers them. A Dependabot update of `compose.yaml` therefore also needs the new pin in `versions.env`
+  and, for a new tag, in `deployment/kubernetes/proofs/data.yaml`; a test fails until they match.
 - **Updating a version:** change it in `versions.env` with its checksum or digest, then `down`, `up`, `images`, `proofs`.
 
 **What `APP_ENV=development` changes.** The cluster uses plain HTTP on `127.0.0.1`, which staging and production refuse.

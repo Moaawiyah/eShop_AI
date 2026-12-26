@@ -15,9 +15,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cluster_proofs import scan
+from cluster_proofs import lifecycle, scan
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "cluster.sh"
@@ -68,9 +69,9 @@ class PinTests(unittest.TestCase):
         compose = (REPO / "compose.yaml").read_text(encoding="utf-8")
         manifests = (PROOFS / "data.yaml").read_text(encoding="utf-8")
         for key in ("POSTGRES_IMAGE", "REDIS_IMAGE"):
-            tag = versions()[key].split("@")[0]
-            self.assertIn(f"image: {tag}\n", compose)
-            self.assertIn(f"image: eshop-local/{tag}\n", manifests)
+            image = versions()[key]
+            self.assertIn(f"image: {image}\n", compose)  # tag and digest
+            self.assertIn(f"image: eshop-local/{image.split('@')[0]}\n", manifests)
 
 
 class ScanTests(unittest.TestCase):
@@ -89,6 +90,19 @@ class ScanTests(unittest.TestCase):
     def test_an_unfinished_scan_is_not_a_pass(self) -> None:
         with tempfile.TemporaryDirectory() as folder, self.assertRaises(FileNotFoundError):
             scan.only_known(Path(folder), "CVE-1")
+
+
+class InventoryTests(unittest.TestCase):
+    def containers(self, *lines: str) -> list[str]:
+        with mock.patch.object(lifecycle, "docker", return_value="\n".join(lines)):
+            return lifecycle.inventory()["containers"]
+
+    def test_only_a_crash_loop_may_change_its_state(self) -> None:
+        before = self.containers("1 shop running", "2 looping restarting")
+        self.assertEqual(before, self.containers("1 shop running", "2 looping running"))
+        for state in ("exited", "paused"):
+            self.assertNotEqual(before, self.containers(f"1 shop {state}", "2 looping running"))
+        self.assertNotEqual(before, self.containers("1 shop running"))
 
 
 class ManifestTests(unittest.TestCase):
@@ -114,6 +128,25 @@ class ManifestTests(unittest.TestCase):
             self.assertRegex(text, r"limits: \{.*memory: \d+Mi\}", name)
             self.assertNotIn(":latest", text)
             self.assertNotRegex(text, r"hostNetwork|hostPath|hostPort|privileged: true")
+
+    def test_a_stopping_pod_may_finish_its_work(self) -> None:
+        # 5 s until the Service has moved, 20 s for open requests or the running job, 3 s for audit entries.
+        for component in ("backend", "worker"):
+            pod = next(text for _, text in documents() if f"name: {component}," in text and "containers:" in text)
+            grace = re.search(r"terminationGracePeriodSeconds: (\d+)", pod)
+            assert grace
+            self.assertGreaterEqual(int(grace[1]), 40, component)
+
+    def test_the_frontend_has_the_memory_limit_of_compose(self) -> None:
+        compose = (REPO / "compose.yaml").read_text(encoding="utf-8")
+        frontend = next(text for _, text in documents() if "name: frontend," in text and "containers:" in text)
+        self.assertIn("limits: {memory: 768M}", compose)  # measured, docs/SECURITY.md section 9
+        self.assertIn("limits: {memory: 768Mi}", frontend)
+
+    def test_postgresql_cannot_run_the_root_helper_of_its_image(self) -> None:
+        postgres = next(text for _, text in documents() if "kind: StatefulSet" in text)
+        self.assertIn("mountPath: /usr/local/bin/gosu, subPath: gosu, readOnly: true", postgres)
+        self.assertRegex(postgres, r"name: no-gosu, configMap: \{name: postgres-no-gosu, defaultMode: 0444\}")
 
     def test_secrets_are_never_in_a_manifest_and_the_frontend_gets_none(self) -> None:
         for name, text in documents():

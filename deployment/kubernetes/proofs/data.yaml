@@ -7,6 +7,13 @@ spec:
   selector: {app.kubernetes.io/component: postgres}
   ports: [{port: 5432, targetPort: 5432}]
 ---
+# An empty file that nobody may execute, mounted over `gosu`. The image uses that helper only to change from
+# root to `postgres`; this pod never starts as root. The upstream build has known findings in its Go library.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: postgres-no-gosu, namespace: eshop-proofs}
+data: {gosu: ""}
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata: {name: postgres, namespace: eshop-proofs}
@@ -56,11 +63,13 @@ spec:
             - {name: tmp, mountPath: /tmp}
             - {name: initdb, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
             - {name: sql, mountPath: /opt/eshop/sql, readOnly: true}
+            - {name: no-gosu, mountPath: /usr/local/bin/gosu, subPath: gosu, readOnly: true}
       volumes:
         - {name: run, emptyDir: {medium: Memory, sizeLimit: 8Mi}}
         - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
         - {name: initdb, configMap: {name: postgres-initdb}}
         - {name: sql, configMap: {name: postgres-sql}}
+        - {name: no-gosu, configMap: {name: postgres-no-gosu, defaultMode: 0444}}
   volumeClaimTemplates:
     - metadata: {name: data}
       spec:
@@ -93,7 +102,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: redis
-          image: eshop-local/redis:8.12.1-trixie
+          image: eshop-local/redis:8.12.2-trixie
           imagePullPolicy: Never
           command: [sh, /opt/eshop/redis/start-redis.sh]
           securityContext:

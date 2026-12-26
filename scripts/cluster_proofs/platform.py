@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 from typing import Any
 
-from .core import COMPONENT, NAMESPACE, Report, Target, wait_until
+from .core import COMPONENT, NAMESPACE, Report, Target, local_image, wait_until
 
 USERS = {"postgres": 999, "redis": 999, "backend": 10001, "worker": 10001, "frontend": 1000}
 MACHINE = {"arm64": "aarch64", "amd64": "x86_64"}
@@ -56,6 +56,9 @@ def prove_postgres(target: Target, report: Report) -> None:
     proof = "postgresql"
     version = query(target, "show server_version")
     report.add(proof, "initialized an empty volume and serves the application role", version.startswith("18."), version)
+    blocked = shell(target, "postgres", "gosu --version")  # it holds the image's known findings in Go
+    report.add(proof, "it started without the root helper gosu, which cannot run in the pod",
+               blocked.returncode != 0 and "ermission denied" in blocked.stderr, blocked.stderr.strip()[:120])  # fmt: skip
     role = query(target, "select rolsuper or rolcreatedb or rolcreaterole from pg_roles where rolname=current_user")
     report.add(proof, "the application role has no administration rights", role == "False", role)
     before = query(target, "select count(*) from products")
@@ -76,7 +79,7 @@ def pod(name: str, *, run_as: int = 10001, image: str = "", links: bool = False,
             "restartPolicy": "Never", "enableServiceLinks": links, "automountServiceAccountToken": False,
             "securityContext": {"runAsUser": run_as, "runAsNonRoot": run_as != 0,
                                 "seccompProfile": {"type": "RuntimeDefault"}},
-            "containers": [{"name": "probe", "image": image or "eshop-local/redis:8.12.1-trixie",
+            "containers": [{"name": "probe", "image": image or local_image("REDIS_IMAGE"),
                             "imagePullPolicy": "Never", "securityContext": LOCKED,
                             "resources": {"limits": {"memory": "256Mi"}}, **container}],
         },
