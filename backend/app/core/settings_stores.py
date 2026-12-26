@@ -18,6 +18,8 @@ class DataStoreSettings(BaseSettings):
     postgres_password: SecretStr = SecretStr("")
     postgres_migration_user: str = "eshop_migrator"
     postgres_migration_password: SecretStr = SecretStr("")
+    # Rollback: let an older image's `alembic upgrade head` accept a newer database (FR-DEV-018).
+    migration_allow_newer_database: bool = False
     database_pool_size: int = Field(default=5, ge=1, le=50)
     database_max_overflow: int = Field(default=5, ge=0, le=50)
     database_connect_timeout_seconds: int = Field(default=5, ge=1, le=60)

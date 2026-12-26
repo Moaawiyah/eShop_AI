@@ -21,6 +21,7 @@ from starlette.requests import ClientDisconnect
 
 from app.core.context import get_request_id
 from app.core.errors import AppError
+from app.database.silence import CommitUnknownError
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,9 @@ PROBLEM_MEDIA_TYPE = "application/problem+json"
 PROBLEM_TYPE_BASE = "https://eshop-ai.local/problems/"
 INTERNAL_ERROR_DETAIL = "An unexpected error occurred. Quote the correlation ID when reporting it."
 UNAVAILABLE_DETAIL = "The service is temporarily unavailable. Please try again shortly."
+UNCONFIRMED_DETAIL = (
+    "The service did not confirm the change. It may have been saved: check before you try again."
+)
 RETRY_AFTER_SECONDS = "5"
 # Connection failures, timeouts and pool exhaustion of PostgreSQL and Redis.
 DEPENDENCY_ERRORS: tuple[type[Exception], ...] = (
@@ -122,12 +126,15 @@ def _app_error(_: Request, exc: Exception) -> JSONResponse:
 
 def _dependency_unavailable(_: Request, exc: Exception) -> JSONResponse:
     """A data store is unreachable or too slow: retryable 503 without details."""
-    logger.warning("Dependency unavailable (%s)", type(exc).__name__)
+    unconfirmed = isinstance(getattr(exc, "orig", None), CommitUnknownError)
+    logger.warning(
+        "Dependency unavailable (%s)", "commit unconfirmed" if unconfirmed else type(exc).__name__
+    )
     return problem_response(
         status=503,
         title="Service Unavailable",
         code="service_unavailable",
-        detail=UNAVAILABLE_DETAIL,
+        detail=UNCONFIRMED_DETAIL if unconfirmed else UNAVAILABLE_DETAIL,
         headers={"Retry-After": RETRY_AFTER_SECONDS},
     )
 

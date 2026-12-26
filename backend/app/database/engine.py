@@ -14,34 +14,64 @@ from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.settings import Settings
+from app.database.silence import SilenceGuard
 from app.database.urls import application_url, connect_args
 
 logger = logging.getLogger(__name__)
 
-PING_TIMEOUT_SECONDS = 2.0
+POOL_WAIT_SECONDS = 30.0  # SQLAlchemy's default, for processes without an answer limit
+PING_TIMEOUT_SECONDS = 0.7  # below the readiness limit (app/core/readiness.py)
 
 
 class Database:
     def __init__(
-        self, settings: Settings, url: URL | None = None, *, read_only: bool = False
+        self,
+        settings: Settings,
+        url: URL | None = None,
+        *,
+        read_only: bool = False,
+        answer_limit_seconds: float | None = None,
     ) -> None:
+        """`answer_limit_seconds` bounds every wait for the server or for a free
+        connection (API only, `silence.py`)."""
+        guard = SilenceGuard(answer_limit_seconds)
         self.engine = create_async_engine(
             url or application_url(settings),
             pool_size=settings.database_pool_size,
             max_overflow=settings.database_max_overflow,
+            # A failed connection attempt does not wake the waiters: they need the limit too.
+            pool_timeout=answer_limit_seconds or POOL_WAIT_SECONDS,
             pool_pre_ping=True,
-            connect_args=connect_args(settings, read_only),
+            connect_args={
+                **connect_args(settings, read_only),
+                "async_creator_fn": guard.connect,
+            },
         )
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+        # Load on the pool above is no outage, so readiness never queues behind it. One connection
+        # at most, opened by the first check and kept, so it also works when the server is full.
+        self._ping_engine = create_async_engine(
+            url or application_url(settings),
+            pool_size=1,
+            max_overflow=0,
+            pool_pre_ping=True,
+            connect_args={
+                **connect_args(settings, read_only),
+                "async_creator_fn": SilenceGuard().connect,
+            },
+        )
 
     def session(self) -> AsyncSession:
         """A new session; the caller closes it (`async with`)."""
         return self.sessions()
 
     async def ping(self) -> bool:
-        """True when `SELECT 1` succeeds within the timeout; never raises."""
+        """True when `SELECT 1` succeeds within the timeout; never raises.
+
+        Against a server that stopped answering, the False can come a little later: the driver
+        first tries to cancel the query. Readiness does not wait for that."""
         try:
-            async with asyncio.timeout(PING_TIMEOUT_SECONDS), self.engine.connect() as conn:
+            async with asyncio.timeout(PING_TIMEOUT_SECONDS), self._ping_engine.connect() as conn:
                 await conn.execute(text("SELECT 1"))
         except Exception:  # any failure means not ready; details stay out of the log
             logger.warning("Database readiness check failed")
@@ -50,3 +80,4 @@ class Database:
 
     async def dispose(self) -> None:
         await self.engine.dispose()
+        await self._ping_engine.dispose()
