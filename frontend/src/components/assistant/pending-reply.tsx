@@ -75,6 +75,7 @@ export function PendingReply({ progress, onStop }: PendingReplyProps) {
               notice: null,
               fallback_reason: null,
               budget_cents: null,
+              min_budget_cents: null,
               suggestions: [],
             }}
           />

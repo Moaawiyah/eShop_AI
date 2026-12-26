@@ -309,7 +309,7 @@ class AssistantService:
         return AssistantReply(
             conversation_id=conversation_id, mode="keyword_fallback", intent=None,
             message=message, products=products, comparison=None, notice=notice,
-            fallback_reason=reason, budget_cents=None, suggestions=[],
+            fallback_reason=reason, budget_cents=None, min_budget_cents=None, suggestions=[],
         )  # fmt: skip
 
     async def _run(
@@ -361,6 +361,7 @@ class AssistantService:
             notice=" ".join(state.get("notices", [])) or None,
             fallback_reason=None,
             budget_cents=None if state.get("question") else state.get("budget_cents"),
+            min_budget_cents=None if state.get("question") else state.get("min_budget_cents"),
             suggestions=state.get("suggestions", [])[:4],
         )
 

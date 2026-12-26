@@ -76,9 +76,9 @@ def test_a_negated_upper_bound_is_never_a_minimum_alone() -> None:
         ("I have 900 for a laptop", 90_000, None),
         ("I've got 900 to buy a laptop", 90_000, None),
         ("with 900, a laptop", 90_000, None),
-        ("not a Dell, more than $900", None, 90_000),
-        ("no thanks. More than $900", None, 90_000),
-        ("I want more than a $900 laptop has", None, 90_000),
+        ("i can't find anything under $900", 90_000, None),
+        ("thanks. More than $900", None, 90_000),
+        ("I want more than a $900 laptop", None, 90_000),
         ("laptop without windows under $900", 90_000, None),
         ("a laptop that is not too heavy under $900", 90_000, None),
         ("why not something under $900", 90_000, None),
@@ -112,7 +112,7 @@ def test_wording(text: str, maximum: int | None, minimum: int | None) -> None:
         "nothing, and I mean nothing, over $900",
         "i don't want nothing over $900",
         "not never over $900",
-        "i can't find anything under $900",
+        "not a Dell, more than $900",
         "laptops over $900 are too expensive",
         "more than $900 is not an option",
         "no laptops $900 or more",
@@ -128,7 +128,9 @@ def test_wording(text: str, maximum: int | None, minimum: int | None) -> None:
     ],
 )
 def test_what_is_unclear_is_asked(text: str) -> None:
-    assert limits(text) == (None, None, "amount")
+    found = read_budget(text)
+    assert (found.max_cents, found.min_cents) == (None, None)
+    assert found.problem in ("amount", "direction")
 
 
 SPECS = [

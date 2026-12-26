@@ -36,6 +36,13 @@ ASK_PRICE_RANGE = (
 )
 
 
+def ask_direction(cents: int) -> str:
+    return (
+        f"Is {_dollars(cents)} the most or the least you want to spend? I have not recommended "
+        "anything yet."
+    )
+
+
 def ask_conflict(names: Sequence[str]) -> str:
     """`names` are catalog attribute names or "brand"."""
     listed = ", ".join(n.lower() for n in names)

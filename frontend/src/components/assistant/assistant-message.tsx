@@ -73,6 +73,15 @@ function Bubble({
 }
 
 /** One assistant turn: text, notices, live product cards and comparison. */
+/** The price limits that were applied, so a misreading is visible and can be corrected. */
+function budgetLabel(min: number | null, max: number | null): string | null {
+  if (min !== null && max !== null) {
+    return `Budget: ${formatUsd(min)} to ${formatUsd(max)}`;
+  }
+  if (min !== null) return `Budget: from ${formatUsd(min)}`;
+  return max !== null ? `Budget: up to ${formatUsd(max)}` : null;
+}
+
 export function AssistantMessage({
   reply,
   query,
@@ -89,6 +98,7 @@ export function AssistantMessage({
   /** Rendered last, e.g. follow-up suggestions of the newest turn. */
   children?: ReactNode;
 }) {
+  const budget = budgetLabel(reply.min_budget_cents, reply.budget_cents);
   return (
     <li ref={itemRef} className="flex scroll-mt-24 flex-col items-start gap-3">
       <Bubble reply={reply} partial={partial} />
@@ -97,9 +107,9 @@ export function AssistantMessage({
       ) : reply.notice ? (
         <p className="text-sm text-muted-foreground">{reply.notice}</p>
       ) : null}
-      {reply.budget_cents !== null ? (
+      {budget !== null ? (
         <p className="rounded-full bg-secondary px-3 py-1 text-xs font-medium text-secondary-foreground">
-          Budget: up to {formatUsd(reply.budget_cents)}
+          {budget}
         </p>
       ) : null}
       <div className="w-full">

@@ -47,7 +47,7 @@ def reply(message: str = TEXT, *, products: bool = True) -> AssistantReply:
     return AssistantReply(
         conversation_id="conv-12345678", mode="assistant", intent="recommend", message=message,
         products=[product()] if products else [], comparison=None, notice=None,
-        fallback_reason=None, budget_cents=None, suggestions=[],
+        fallback_reason=None, budget_cents=None, min_budget_cents=None, suggestions=[],
     )  # fmt: skip
 
 

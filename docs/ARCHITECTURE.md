@@ -1761,11 +1761,27 @@ flowchart TD
 ```
 
 - The model returns only `Intent` and `Explanation` (Pydantic, validated by the port, one retry).
-  It never chooses tools, arguments or products. Budgets must be written by the shopper (a negation
-  reverses the comparative, "not more than" is a maximum; an unclear negation is asked about, never
-  guessed, and the same rule covers specification bounds, `ai/negation.py`); brands must
+  It never chooses tools, arguments or products. Budgets must be written by the shopper; brands must
   be named by the shopper; categories and attribute keys must exist; follow-ups ("cheaper", "more
   RAM", "compare the first two") use the stored state.
+- Price limits (SHOP-067; `budget.py`, `readings.py`, `negation.py`, `understood.py`), read by
+  code from the shopper's words. A wrong minimum would show only dearer products, so the rules are
+  not symmetric:
+  - A maximum is applied from a budget word or an "under" comparative. A negation spent on another
+    word leaves it a maximum ("no Apple under $900"). A negated "over" with only linking words in
+    between is a maximum ("don't go over", "hide anything over").
+  - A minimum with no maximum beside it is applied only when every other word of the message is on
+    an allow-list. Otherwise nothing is searched and the assistant asks "Is $900 the most or the
+    least you want to spend?"; a short answer ("most", "the least", "under", "900") is then applied.
+  - Polite negative questions ("can't you show me", "is there nothing") are requests. A double or
+    unclear negation, a limit that is lifted or judged ("not limited to", "under $900 won't cut
+    it"), an unreadable amount, two competing amounts or more than eight amounts are asked about.
+    A bare amount that is history ("I paid $900") or rejected ("$1200 is too much") is not a limit.
+  - Every reply reports the limits applied as data (`budget_cents`, `min_budget_cents`), and the UI
+    states them ("Budget: up to", "from", or a range). The reply text never repeats them: an amount
+    there must be a card price (AC-041).
+  - Specification bounds use the same negation rule. An unclear one is **not asked about**: it is
+    not applied, and the reply's notice says the requirement could not be applied.
 - Follow-ups (SHOP-069, `followup.py`): a message keeps the earlier category, budget, brands and
   specifications unless it changes them. Words that describe a part ("at least 16 GB RAM", "a 4K
   display", "more storage") never change the category. A message that asks for an unrelated product

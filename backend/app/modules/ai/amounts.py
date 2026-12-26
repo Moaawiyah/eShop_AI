@@ -15,10 +15,12 @@ PHYSICAL_UNITS = (
     r"|people|persons?|stars?|%|\")"
 )
 UNIT_AFTER = re.compile(rf"[ -]?{PHYSICAL_UNITS}(?![a-z0-9])")
-AMOUNT = re.compile(
-    r"(?<![a-z0-9.,])(?P<pre>(?:us ?)?\$ ?|usd ?)?(?P<num>\d[\d.,]{0,14}(?<![.,]))"
-    r"(?P<scale> ?k\b| ?grand\b)?(?P<post> ?(?:dollars?|bucks|usd)\b|\$)?(?![a-z0-9])"
+AMOUNT = re.compile(  # "under$900": a "$" may touch the word before it, a number may not
+    r"(?:(?P<pre>(?:(?<![a-z0-9.,])us ?)?\$ ?|(?<![a-z0-9.,])usd ?)|(?<![a-z0-9.,]))"
+    r"(?P<num>\d[\d.,]{0,14}(?<![.,]))(?P<scale> ?k\b| ?grand\b)?"
+    r"(?P<post> ?(?:dollars?|bucks|usd)\b|\$)?(?P<ish>ish\b)?(?![a-z0-9])"
 )
+_THOUSANDS_GAP = re.compile(r" \d{3}\b")
 NUMBER_FORMAT = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?")
 
 
@@ -44,7 +46,7 @@ def amounts_in(text: str) -> tuple[list[Amount], bool]:
         if not marked and UNIT_AFTER.match(text, match.end()):
             continue
         raw = match["num"]
-        if not NUMBER_FORMAT.fullmatch(raw) or re.match(r" \d{3}\b", text[match.end("num") :]):
+        if not NUMBER_FORMAT.fullmatch(raw) or _THOUSANDS_GAP.match(text, match.end("num")):
             unreadable = unreadable or marked or _cued(text[: match.start()][-40:])
             continue
         dollars, _, fraction = raw.replace(",", "").partition(".")

@@ -52,7 +52,9 @@ def attribute_hints(text: str) -> list[AttributeConstraint]:
     hints: list[AttributeConstraint] = []
     normal = prepare(text)
     for pattern, key in ((RAM, "ram_gb"), (STORAGE, "storage_gb")):
-        if (found := pattern.search(normal)) is not None:
+        found = pattern.search(normal)
+        # a negated or unclear size is left to the specification bounds, which read the direction
+        if found is not None and polarity(normal, found.start())[0] is Polarity.PLAIN:
             number, unit = [g for g in found.groups() if g is not None]
             size = float(number) * (1000 if unit == "tb" else 1)
             hints.append(AttributeConstraint(key=key, minimum=size))

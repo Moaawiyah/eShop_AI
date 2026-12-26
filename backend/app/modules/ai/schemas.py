@@ -92,4 +92,7 @@ class AssistantReply(AssistantModel):
     budget_cents: int | None = Field(
         description="The budget the assistant applied (USD cents), when one was understood."
     )
+    min_budget_cents: int | None = Field(
+        description="The minimum price the assistant applied (USD cents), when one was understood."
+    )
     suggestions: list[str] = Field(max_length=MAX_SUGGESTIONS)

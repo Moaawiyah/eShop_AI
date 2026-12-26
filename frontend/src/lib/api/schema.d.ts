@@ -2124,6 +2124,11 @@ export interface components {
              * @description The budget the assistant applied (USD cents), when one was understood.
              */
             budget_cents: number | null;
+            /**
+             * Min Budget Cents
+             * @description The minimum price the assistant applied (USD cents), when one was understood.
+             */
+            min_budget_cents: number | null;
             /** Suggestions */
             suggestions: string[];
         };

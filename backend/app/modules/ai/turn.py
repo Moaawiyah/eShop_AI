@@ -88,5 +88,6 @@ def stored_intent(kind: IntentKind, state: TurnState) -> StoredIntent:
         brands=state.get("brands", []),
         exclude_brands=state.get("exclude_brands", []),
         asked_brands=state.get("unsure_brands", [])[:5],
+        asked_price_cents=hint.ask_cents if (hint := state.get("budget_hint")) else None,
         attributes=state.get("attributes", []),
     )

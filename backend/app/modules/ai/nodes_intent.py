@@ -14,6 +14,7 @@ from app.modules.ai.intent import Intent, IntentKind
 from app.modules.ai.refusal import RefusalReason, classify
 from app.modules.ai.state import Conversation, StoredIntent
 from app.modules.ai.turn import TurnDeps, TurnState
+from app.modules.ai.understood import answered_side
 from app.modules.ai.wording import mask, prepare
 
 ANY_PRICE = re.compile(
@@ -56,6 +57,17 @@ def _limits(
     if minimum is None and not (said.max_cents and old_min and old_min > said.max_cents):
         minimum = old_min
     return maximum, minimum
+
+
+def _price_answer(said: Budget, previous: StoredIntent | None, text: str) -> Budget:
+    """This message read as the answer to "the most or the least?"."""
+    asked = previous.asked_price_cents if previous else None
+    side = answered_side(text) if asked else None
+    if side is None:
+        return said
+    whole = ((0, len(text)),)
+    return Budget(max_cents=asked if side == "max" else None,
+                  min_cents=asked if side == "min" else None, spans=whole)  # fmt: skip
 
 
 SAME_BRAND = re.compile(r"\bsame (?:brand|make|manufacturer)\b")
@@ -108,11 +120,11 @@ def merge_with_history(
       them; asking for an unrelated product type keeps only the budget and the brands."""
     catalog = catalog or CatalogNames()
     prepared = prepare(text)
-    spans = read_budget(prepared).spans
-    said = budget_hint or read_budget(prepared)
+    previous = conversation.last_intent
+    spans = _price_answer(read_budget(prepared), previous, prepared).spans
+    said = _price_answer(budget_hint or read_budget(prepared), previous, prepared)
     brands = read_brands(mask(prepared, spans), catalog.brands)
     masked = mask(prepared, [*spans, *brands.spans])
-    previous = conversation.last_intent
     named = followup.named_category(masked, catalog.categories, has_previous=previous is not None)
     before = previous.category if previous else None
     # budget and brands are the shopper's; category and specifications belong to the product

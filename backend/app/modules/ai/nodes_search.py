@@ -74,6 +74,8 @@ def not_applied(
 def conflicts(state: TurnState, resolved: requirements.Resolved) -> str | None:
     """The question to ask when the request cannot be true or its budget cannot be read."""
     said = state.get("budget_hint")
+    if said is not None and said.ask_cents is not None:
+        return templates.ask_direction(said.ask_cents)
     if said is not None and said.problem is not None:
         return templates.ASK_CURRENCY if said.problem == "currency" else templates.ASK_BUDGET
     low, high = state.get("min_budget_cents"), state.get("budget_cents")

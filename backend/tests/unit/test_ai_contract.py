@@ -18,7 +18,7 @@ def reply(**overrides: object) -> dict[str, object]:
     base: dict[str, object] = {
         "conversation_id": "abc12345", "mode": "assistant", "intent": "recommend",
         "message": "Hello", "products": [], "comparison": None, "notice": None,
-        "fallback_reason": None, "budget_cents": None, "suggestions": [],
+        "fallback_reason": None, "budget_cents": None, "min_budget_cents": None, "suggestions": [],
     }  # fmt: skip
     return {**base, **overrides}
 

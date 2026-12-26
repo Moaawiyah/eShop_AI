@@ -228,7 +228,7 @@ async def test_the_response_has_exactly_the_contract_fields(
         body = (await ask(client, "a laptop under $1,500")).json()
     assert set(body) == {
         "conversation_id", "mode", "intent", "message", "products", "comparison", "notice",
-        "fallback_reason", "budget_cents", "suggestions",
+        "fallback_reason", "budget_cents", "min_budget_cents", "suggestions",
     }  # fmt: skip
     assert set(body["products"][0]) == {
         "product_id", "slug", "name", "brand", "category_slug", "price_cents",

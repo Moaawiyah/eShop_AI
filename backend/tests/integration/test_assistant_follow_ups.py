@@ -211,3 +211,23 @@ async def test_a_minimum_price_is_not_carried_to_another_product(
     _, body = await turns(database_settings, "laptop over $1,000", "show me headphones")
     assert body["products"]
     assert "minimum price of $1,000" in body["notice"]
+
+
+async def test_the_most_or_least_question_is_answered_in_two_turns(
+    database_settings: Settings, seeded: None
+) -> None:
+    asked, answered = await turns(database_settings, "a laptop, over $900? no thanks", "the most")
+    assert "most or the least" in asked["message"]
+    assert (asked["products"], asked["budget_cents"], asked["min_budget_cents"]) == ([], None, None)
+    assert answered["budget_cents"] == 90_000
+    assert answered["products"]
+    assert max(p["price_cents"] for p in answered["products"]) <= 90_000
+
+
+async def test_an_applied_minimum_is_reported_as_data_not_prose(
+    database_settings: Settings, seeded: None
+) -> None:
+    (body,) = await turns(database_settings, "a laptop over $900")
+    assert (body["min_budget_cents"], body["budget_cents"]) == (90_000, None)
+    assert "$900" not in body["message"]  # only card prices are written in the text (AC-041)
+    assert min(p["price_cents"] for p in body["products"]) >= 90_000
