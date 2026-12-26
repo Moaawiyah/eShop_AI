@@ -43,8 +43,8 @@ async function cachedCategoryTree() {
 }
 
 /**
- * An empty catalog is the state before the first data load, and the container health check
- * already renders the home page in that state (SHOP-083). So an empty answer from the cache is
+ * An empty catalog is the state before the first data load, and any early visit renders the
+ * home page in that state (SHOP-083). So an empty answer from the cache is
  * never trusted: it is confirmed by an uncached read, and the catalog appears with the first
  * request after the load. Filled answers are cached as usual.
  */

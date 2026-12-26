@@ -82,7 +82,8 @@ spec:
     spec:
       enableServiceLinks: false
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 30
+      # preStop 5 s (backend only), open requests or the running job 20 s, audit entries 3 s, and a margin.
+      terminationGracePeriodSeconds: 40
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -136,7 +137,8 @@ spec:
     spec:
       enableServiceLinks: false
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 30
+      # preStop 5 s (backend only), open requests or the running job 20 s, audit entries 3 s, and a margin.
+      terminationGracePeriodSeconds: 40
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -224,7 +226,8 @@ spec:
           livenessProbe: {tcpSocket: {port: 3000}, periodSeconds: 10}
           resources:
             requests: {cpu: 100m, memory: 128Mi}
-            limits: {memory: 320Mi}
+            # As in Compose: 100 parallel visitors need 379 MiB, and stalled uploads up to 569 (SECURITY section 9).
+            limits: {memory: 768Mi}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
             - {name: cache, mountPath: /app/.next/cache}

@@ -11,7 +11,7 @@ function context(...path: string[]) {
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.stubEnv("BACKEND_INTERNAL_URL", "http://backend:8000/");
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 });
 
 afterEach(() => {
@@ -79,7 +79,7 @@ describe("API proxy route", () => {
           origin: "http://localhost:3000",
           "x-csrf-token": "t",
           "idempotency-key": "abcdefghijklmnop",
-          "x-request-id": "rid",
+          "x-request-id": "request-id-1",
           "content-type": "application/json",
           authorization: "Bearer secret",
           host: "evil.example",
@@ -122,7 +122,10 @@ describe("API proxy route", () => {
       new Request("http://web/api/v1/x"),
       context("x"),
     );
-    expect([...response.headers.keys()]).toEqual(["content-type"]);
+    expect([...response.headers.keys()]).toEqual([
+      "content-type",
+      "x-request-id",
+    ]);
   });
 
   it("does not follow redirects", async () => {
@@ -137,7 +140,7 @@ describe("API proxy route", () => {
       headers: {
         "content-type": "application/json",
         "cache-control": "no-store",
-        "x-request-id": "rid",
+        "x-request-id": "request-id-1",
         "retry-after": "5",
         allow: "GET",
         location: "/api/v1/x/1",
@@ -155,7 +158,7 @@ describe("API proxy route", () => {
     expect(response.status).toBe(201);
     expect(response.headers.get("server")).toBeNull();
     expect(response.headers.get("x-internal")).toBeNull();
-    expect(response.headers.get("x-request-id")).toBe("rid");
+    expect(response.headers.get("x-request-id")).toBe("request-id-1");
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("retry-after")).toBe("5");
     expect(response.headers.get("allow")).toBe("GET");
@@ -276,7 +279,8 @@ describe("API proxy route", () => {
       detail: "The service is temporarily unavailable.",
     });
     expect(text).not.toMatch(/10\.0\.0\.5|ECONNREFUSED|backend:8000/);
-    const logged = vi.mocked(console.error).mock.calls.flat().join(" ");
+    const logged = vi.mocked(process.stdout.write).mock.calls.join(" ");
+    expect(logged).toContain("backend request failed");
     expect(logged).not.toMatch(/10\.0\.0\.5|q=1|backend:8000/);
   });
 

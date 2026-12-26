@@ -17,6 +17,17 @@ OUTSIDE = "eshop-proofs-outside"
 COMPONENT = "app.kubernetes.io/component"
 
 
+def pins() -> dict[str, str]:
+    """The pinned versions and images (versions.env)."""
+    lines = (MANIFESTS.parent / "versions.env").read_text(encoding="utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if line and not line.startswith("#"))
+
+
+def local_image(key: str) -> str:
+    """The name under which scripts/cluster.sh loads a pinned upstream image into the node."""
+    return "eshop-local/" + pins()[key].split("@")[0]
+
+
 @dataclass(frozen=True)
 class Target:
     """The one cluster the proofs may touch: own kubeconfig and an explicit context in every call."""

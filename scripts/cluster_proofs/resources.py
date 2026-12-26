@@ -1,7 +1,6 @@
 """Memory of the cluster at rest, during an update and under load (approved budget, ADR-0027).
 
-`node` is the working set of the kind node: everything the cluster needs. `docker` is all memory in use in
-Docker, including the other stacks on this computer, so it is what decides whether 8 GB is enough.
+What is measured, and how the cluster is kept apart from the other stacks: sampler.py.
 """
 
 from __future__ import annotations
@@ -17,14 +16,10 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from .core import COMPONENT, NAMESPACE, Report, Target
+from .sampler import MIB, Sampler
 
 PROOF = "memory"
-MIB = 1024 * 1024
 BUDGET_SHARE = 0.8  # of Docker's memory: above it the owner decides about 10 GB
-SAMPLE = (
-    "cat /sys/fs/cgroup/memory.current; grep -w inactive_file /sys/fs/cgroup/memory.stat; "
-    "grep -E 'MemTotal|MemAvailable' /proc/meminfo"
-)
 SLOWEST_MS = 3000  # a dropped packet costs 5 s or more, so this separates a slow page from a lost request
 PAGES = ("/", "/c/laptops-computers", "/api/v1/products?page_size=24", "/status")
 UNITS = {"Ki": 1 / 1024, "Mi": 1.0, "Gi": 1024.0}
@@ -32,47 +27,6 @@ UNITS = {"Ki": 1 / 1024, "Mi": 1.0, "Gi": 1024.0}
 
 def mebibytes(quantity: str) -> float:
     return float(quantity[:-2]) * UNITS[quantity[-2:]]
-
-
-class Sampler:
-    """Samples the node about once a second while the `with` block runs."""
-
-    def __init__(self, target: Target) -> None:
-        self.target, self.node, self.docker = target, [0.0], [0.0]
-        self.stop = threading.Event()
-        self.error: Exception | None = None
-        self.thread = threading.Thread(target=self._run, daemon=True)
-
-    def _sample(self) -> None:
-        current, inactive, total, available = (
-            int(part.split()[-2] if part.endswith("kB") else part.split()[-1])
-            for part in self.target.node_exec("sh", "-c", SAMPLE).strip().splitlines()
-        )
-        self.node.append((current - inactive) / MIB)
-        self.docker.append((total - available) / 1024)
-
-    def _run(self) -> None:
-        try:
-            while not self.stop.is_set():
-                self._sample()
-                time.sleep(0.8)
-        except Exception as error:  # a thread would swallow it; a measurement with a gap must fail
-            self.error = error
-
-    def __enter__(self) -> Sampler:
-        self.thread.start()
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        self.stop.set()
-        self.thread.join()
-        if self.error:
-            raise RuntimeError("the memory measurement stopped early") from self.error
-
-    def summary(self) -> dict[str, float]:
-        node, docker = self.node[1:], self.docker[1:]
-        return {"samples": len(node), "node_mean": round(sum(node) / len(node)), "node_peak": round(max(node)),
-                "docker_mean": round(sum(docker) / len(docker)), "docker_peak": round(max(docker))}  # fmt: skip
 
 
 def per_pod(target: Target) -> dict[str, int]:
@@ -151,6 +105,7 @@ def prove(target: Target, report: Report, seconds: float) -> None:
     under_load(target, report, "application_update", lambda: replace_pods(target))
     total = int(target.node_exec("grep", "MemTotal", "/proc/meminfo").split()[1]) / 1024
     measured["docker_total"] = round(total)
+    measured["node_disk_mib"] = int(target.node_exec("du", "-sxm", "/var").split()[0])  # images, database, logs
 
     budget = total * BUDGET_SHARE
     phases = ("cluster_empty", "application_idle", "application_update", "application_load")

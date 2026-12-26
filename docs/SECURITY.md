@@ -1092,6 +1092,13 @@ secrets with a cryptographically secure generator, for example
   (implemented in `backend/app/core/redaction.py` and applied by the
   formatters in `backend/app/core/logging.py`; exception messages are never
   logged).
+- The frontend server (SHOP-086) writes the same JSON fields through
+  `frontend/server/json-logs.cjs`. Next.js and React print request URLs with
+  queries and error messages, so nothing they print is passed through: errors
+  become type, stack frames, code and digest, and unknown text is withheld.
+  `X-Request-ID` from the browser is untrusted and is replaced unless it has
+  the backend's form (8 to 64 of `A-Za-z0-9._-`). `next build` and `next dev`
+  output is not covered.
 - Security events identify accounts by `account_ref`: the first 12 hex characters of
   HMAC-SHA256 over the normalized email under the server-side `LOG_PSEUDONYM_KEY` (SHOP-082 L-3),
   so a log reader cannot confirm a guessed address. Staging and production refuse to start
@@ -1318,7 +1325,7 @@ they are checked in CI and have not run in the cluster yet. Nothing runs in a cl
 | Runtime | `read_only: true` with tmpfs for `/tmp` and the Next.js cache, `cap_drop: [ALL]`, `no-new-privileges`, no privileged containers, `init: true` and graceful SIGTERM shutdown for the backend, worker and frontend; PostgreSQL keeps only the capabilities its entrypoint needs (NFR-SEC-018). Implemented in SHOP-075 | M7 |
 | Kubernetes workloads | Numeric non-root users (PostgreSQL included), no capabilities, read-only root, seccomp `RuntimeDefault`, requests and limits, no Kubernetes token, `enableServiceLinks: false`; the namespaces enforce the `restricted` Pod Security level (FR-DEV-019) | M8 (SHOP-085 proofs; SHOP-086 charts) |
 | Kubernetes network | Default deny in both directions, one rule per allowed connection. **The backend trusts `X-Forwarded-For` from the whole pod range, so the rule that only the frontend reaches the backend is a security control:** without it any pod could choose its own client address and avoid the sign-in limits. Policies don't bind the node itself, so whoever controls the node (or Docker) can still do that. CI compares every policy of the charts literally with a list written by hand from ADR-0027 (`scripts/chart_checks/network.py`), so any other peer, port or address range fails. That shows what the charts ask for; whether the cluster enforces it was proven for the Batch A proofs only | M8 (SHOP-085 proofs; SHOP-086 charts) |
-| Local cluster | API and storefront port on `127.0.0.1` only; own kubeconfig (mode 600, git-ignored); tools checked by checksum, images pinned by digest; the project's own images are scanned before loading and never published; findings in the official PostgreSQL and Redis images are reported, not gated | M8 (SHOP-085) |
+| Local cluster | API and storefront port on `127.0.0.1` only; own kubeconfig (mode 600, git-ignored); tools checked by checksum, images pinned by digest; the project's own images are scanned before loading and never published; findings in the official PostgreSQL and Redis images are reported, not gated. PostgreSQL's root helper `gosu`, which holds one critical and 29 high findings, is covered by an empty file in the pod and cannot run | M8 (SHOP-085) |
 | Secrets in Kubernetes | Local: one Secret per workload with only what it needs, from random values, never in Git, in Helm values or in the output; the values reach `kubectl` through standard input, not as arguments (SHOP-092). The frontend and Mailpit have none, and only the migration has the migration role. Stored unencrypted in the node, so for throwaway values only (ADR-0027). Cloud: a managed secrets service (SHOP-093, SHOP-100) | M8 (SHOP-085 proofs; SHOP-092) |
 | GitOps | Argo CD deploys only from Git; no manual cluster changes (FR-DEV-013) | M8 |
 

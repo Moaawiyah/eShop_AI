@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "node --require ./server/trusted-proxy.cjs node_modules/next/dist/bin/next start",
+    "start": "node --require ./server/json-logs.cjs --require ./server/trusted-proxy.cjs node_modules/next/dist/bin/next start",
     "lint": "eslint --max-warnings=0 .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

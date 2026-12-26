@@ -7,7 +7,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import deploy, lifecycle, network, platform, resources, security
+from . import deploy, lifecycle, network, platform, resources, safeguards, security
 from .core import Report, Target
 
 
@@ -22,10 +22,13 @@ def application(target: Target, report: Report, seconds: float, *, keep: bool) -
         network.prove(target, report)
         # From here on with the policies active, like the real deployment.
         platform.prove_postgres(target, report)
+        safeguards.prove_schema(target, report)
+        safeguards.prove_body_limit(target, report)
         with ThreadPoolExecutor() as pool:  # independent of each other: other clients, accounts and processes
             groups = [pool.submit(prove, target, report) for prove in security.INDEPENDENT]
         for group in groups:
             group.result()  # raises what the proof raised
+        safeguards.prove_audit(target, report)
         security.prove_secrets(target, report, values)  # last: also searches the logs of the proofs above
         resources.prove(target, report, seconds)
     finally:
