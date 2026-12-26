@@ -8,7 +8,7 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from app.core.settings import Settings
-from app.database.urls import application_url, connect_args, migration_url
+from app.database.urls import DEAD_PATH, application_url, connect_args, migration_url
 
 
 def test_roles_and_database_are_separate(make_settings: Callable[..., Settings]) -> None:
@@ -35,7 +35,7 @@ def test_connect_args_set_timeouts(make_settings: Callable[..., Settings]) -> No
     args = connect_args(
         make_settings(database_connect_timeout_seconds=3, database_statement_timeout_ms=1500)
     )
-    assert args == {"connect_timeout": 3, "options": "-c statement_timeout=1500"}
+    assert args == {"connect_timeout": 3, "options": "-c statement_timeout=1500", **DEAD_PATH}
 
 
 @pytest.mark.parametrize("name", ["Eshop", "eshop;drop", "1eshop", "eshop-test", ""])

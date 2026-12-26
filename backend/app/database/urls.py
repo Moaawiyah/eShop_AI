@@ -10,6 +10,12 @@ from sqlalchemy.engine import URL
 from app.core.settings import SHARED_ENVIRONMENTS, Settings
 
 DRIVER = "postgresql+psycopg"
+DEAD_PATH: dict[str, object] = {
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+    "tcp_user_timeout": 60_000,
+}
 
 
 def application_url(settings: Settings, database: str | None = None) -> URL:
@@ -55,10 +61,17 @@ def mcp_url(settings: Settings, database: str | None = None) -> URL:
 
 
 def connect_args(settings: Settings, read_only: bool = False) -> dict[str, object]:
-    """libpq options: connect timeout and a server-side statement timeout.
+    """libpq options: connect timeout, dead-path detection and a server-side statement timeout.
+
+    The kernel ends a connection whose other side is gone after about a minute (libpq ignores what
+    the system lacks). It never cuts a slow query, because a living server still acknowledges.
 
     `read_only` makes every transaction read-only by default (the external MCP process only)."""
     options = f"-c statement_timeout={settings.database_statement_timeout_ms}"
     if read_only:
         options += " -c default_transaction_read_only=on"
-    return {"connect_timeout": settings.database_connect_timeout_seconds, "options": options}
+    return {
+        "connect_timeout": settings.database_connect_timeout_seconds,
+        "options": options,
+        **DEAD_PATH,
+    }
