@@ -50,6 +50,8 @@ class TurnState(TypedDict, total=False):
     unknown_brands: list[str]
     unsure_brands: list[str]  # near a negative word that could not be read: asked about
     unanswered_brands: list[str]  # asked about last turn; this message did not answer
+    kept_limit: bool  # a price in a remark did not replace the limit already set
+    no_limit: bool  # the price question was left unanswered for another subject
     dropped_minimum: int | None  # a minimum price asked for with another kind of product
     dropped_brands: list[str]  # asked for with another kind of product, so not carried over
     question: str | None  # ask instead of recommending (unreadable or contradictory request)
@@ -78,6 +80,13 @@ class TurnState(TypedDict, total=False):
     suggestions: list[str]
 
 
+def _open_question(hint: Budget | None) -> int | None:
+    """The amount a price question is open about, 0 when it names none, None when none is."""
+    if hint is None or hint.problem not in ("amount", "direction"):
+        return None
+    return hint.ask_cents or 0
+
+
 def stored_intent(kind: IntentKind, state: TurnState) -> StoredIntent:
     """What the next turn's follow-up builds on."""
     return StoredIntent(
@@ -88,6 +97,6 @@ def stored_intent(kind: IntentKind, state: TurnState) -> StoredIntent:
         brands=state.get("brands", []),
         exclude_brands=state.get("exclude_brands", []),
         asked_brands=state.get("unsure_brands", [])[:5],
-        asked_price_cents=hint.ask_cents if (hint := state.get("budget_hint")) else None,
+        asked_price_cents=_open_question(state.get("budget_hint")),
         attributes=state.get("attributes", []),
     )

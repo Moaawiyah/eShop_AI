@@ -87,6 +87,13 @@ RANGE_START = re.compile(rf"(?:\bbetween |\bfrom )?(?<![a-z0-9.,$])(?P<n>{NUM}) 
 NOUN_AFTER = re.compile(r"(?:[ -](?:screen|display|panel|battery(?: life)?|refresh rate)\b)*")
 
 
+# "8gb ram is not enough", "less than 16gb won't do": no bound may be read from these
+SIZE_REJECTED = re.compile(
+    r"[^.,;!?]{0,20}?\b(?:(?:is|are)(?:n't| not) (?:enough|ok)|not enough|too (?:little|small|low)"
+    r"|(?:won't|will not|wouldn't|doesn't|does not) (?:do|work|cut it))\b"
+)
+
+
 def _after_noun(text: str, end: int) -> int:
     noun = NOUN_AFTER.match(text, end)
     return noun.end() if noun else end
@@ -211,6 +218,11 @@ def bounds(info: AttributeInfo, text: str, schema: Sequence[AttributeInfo]) -> l
         before = BEFORE.search(text[max(0, match.start() - 24) : match.start()])
         after = AFTER.match(text, end)
         cue = next((k for k, v in (before.groupdict() if before else {}).items() if v), None)
+        negated_size = not before and not after and info.unit == "GB"
+        if SIZE_REJECTED.match(text, end) or (
+            negated_size and polarity(text, match.start())[0] is not Polarity.PLAIN
+        ):
+            continue  # "I don't want 8gb ram": reported as not applied
         if before:
             word = max(0, match.start() - 24) + before.start()
             tone, negation = polarity(text, word)

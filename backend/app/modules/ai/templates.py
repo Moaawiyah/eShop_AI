@@ -36,11 +36,25 @@ ASK_PRICE_RANGE = (
 )
 
 
-def ask_direction(cents: int) -> str:
-    return (
-        f"Is {_dollars(cents)} the most or the least you want to spend? I have not recommended "
-        "anything yet."
-    )
+# No amount in either question: every amount a reply states has to be a card price (AC-041).
+ASK_DIRECTION = (
+    "Should I look for products up to the amount you mentioned, from that amount, or at any "
+    "price? I have not recommended anything yet."
+)
+# the question is still open: a short form with examples and a way out
+ASK_DIRECTION_AGAIN = (
+    'Please answer "up to", "from" or "any price". For example, "up to" means that amount is the '
+    "most you want to spend. I have not recommended anything yet."
+)
+ASK_BUDGET_AGAIN = (
+    'Please tell me the most you want to spend in US dollars, or say "any price". I have not '
+    "recommended anything yet."
+)
+KEPT_LIMIT_NOTICE = (
+    "I kept your earlier price limit and did not read the other price as a new one. To change "
+    'it, say for example "actually" with the new limit.'
+)
+NO_LIMIT_NOTICE = "No price limit is applied."
 
 
 def ask_conflict(names: Sequence[str]) -> str:

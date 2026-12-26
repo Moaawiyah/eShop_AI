@@ -10,6 +10,7 @@ from collections.abc import Collection, Iterable, Mapping
 from functools import lru_cache
 from itertools import islice
 
+from app.modules.ai import spec_numbers
 from app.modules.ai.intent import AttributeConstraint
 from app.modules.ai.negation import Polarity, polarity
 from app.modules.ai.state import ShownRef
@@ -54,7 +55,8 @@ def attribute_hints(text: str) -> list[AttributeConstraint]:
     for pattern, key in ((RAM, "ram_gb"), (STORAGE, "storage_gb")):
         found = pattern.search(normal)
         # a negated or unclear size is left to the specification bounds, which read the direction
-        if found is not None and polarity(normal, found.start())[0] is Polarity.PLAIN:
+        plain = found is not None and polarity(normal, found.start())[0] is Polarity.PLAIN
+        if found and plain and not spec_numbers.SIZE_REJECTED.match(normal, found.end()):
             number, unit = [g for g in found.groups() if g is not None]
             size = float(number) * (1000 if unit == "tb" else 1)
             hints.append(AttributeConstraint(key=key, minimum=size))

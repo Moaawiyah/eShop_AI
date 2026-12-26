@@ -32,7 +32,7 @@ NEGATOR = re.compile(
     # removal: "hide anything over", "keep it from going over"
     r"|hide|filter(?:ing)? out|remove|ignore|leave out|forget|skip|exclud(?:e|es|ing)|drop"
     r"|rule out|stay away from|away from|done with|avoid(?:s|ing)?|except|anything but"
-    r"|stop at|pass on"
+    r"|stop at|stop (?:showing|giving|suggesting|recommending)|pass on"
     r"|keep (?:it|them|that) from|refus(?:e|es|ing)|unwilling|hate to)\b"
 )
 _QUESTION_WORD = rf"(?:ca|could|wo|would|is|are|do|does|have|has)n{_APOSTROPHE}t"

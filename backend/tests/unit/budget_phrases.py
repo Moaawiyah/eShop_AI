@@ -4,7 +4,11 @@ M: a maximum of 900, N: a minimum of 900, R: 500 to 900, O: no price at all, A: 
 
 # ruff: noqa: E501, E741
 M, N, R, O, A = ("max", 900), ("min", 900), ("range", 500, 900), ("none",), ("ask",)
-# Changed from the review: "900 and up" is a minimum, as "$900 and up" is.
+# Changed from the review:
+# - "900 and up" is a minimum, as "$900 and up" is.
+# - "$1200 is too much, under $900 please" and "not $1200, more like $900" are asked: the other
+#   price is neither someone else's nor an earlier one, so it is not left out silently.
+# - "it was $900 on amazon, do you have it cheaper" is asked: a price seen, not a limit set.
 PHRASES = [
     # plain upper
     ("laptop under $900", M),
@@ -195,10 +199,10 @@ PHRASES = [
     ("I have $900 but want to keep it under 700", ("max", 700)),
     ("my friend spent $1200 but my budget is 900", M),
     ("I saw one for $1200 which is too expensive, can you do 900?", M),
-    ("$1200 is too much, under $900 please", M),
-    ("not $1200, more like $900", M),
+    ("$1200 is too much, under $900 please", A),
+    ("not $1200, more like $900", A),
     ("I was thinking $500 but I can go up to $900", M),
-    ("it was $900 on amazon, do you have it cheaper", M),
+    ("it was $900 on amazon, do you have it cheaper", A),
     (
         "I've been saving for months and finally have around nine hundred dollars that I can put toward a new laptop for university, nothing more than that",
         M,

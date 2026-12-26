@@ -1765,23 +1765,34 @@ flowchart TD
   be named by the shopper; categories and attribute keys must exist; follow-ups ("cheaper", "more
   RAM", "compare the first two") use the stored state.
 - Price limits (SHOP-067; `budget.py`, `readings.py`, `negation.py`, `understood.py`), read by
-  code from the shopper's words. A wrong minimum would show only dearer products, so the rules are
-  not symmetric:
-  - A maximum is applied from a budget word or an "under" comparative. A negation spent on another
-    word leaves it a maximum ("no Apple under $900"). A negated "over" with only linking words in
-    between is a maximum ("don't go over", "hide anything over").
-  - A minimum with no maximum beside it is applied only when every other word of the message is on
-    an allow-list. Otherwise nothing is searched and the assistant asks "Is $900 the most or the
-    least you want to spend?"; a short answer ("most", "the least", "under", "900") is then applied.
-  - Polite negative questions ("can't you show me", "is there nothing") are requests. A double or
-    unclear negation, a limit that is lifted or judged ("not limited to", "under $900 won't cut
-    it"), an unreadable amount, two competing amounts or more than eight amounts are asked about.
-    A bare amount that is history ("I paid $900") or rejected ("$1200 is too much") is not a limit.
+  code from the shopper's words. Every amount that can be a price (marked, or a bare number of 100
+  or more that no unit, specification, model name, year, resolution or number group explains) ends
+  in one of three ways: applied, asked about, or left out because it is an earlier or someone
+  else's price and another amount of the same message was applied.
+  - A maximum is applied by default. It is asked about only when its own clause carries evidence
+    against a wish: a past or owned price, someone else's, an opinion or rejection of that price
+    class, a lifted limit, a shown product named by its price, or an unclear negation.
+  - A minimum shows only dearer products when wrong, so outside one range expression it also needs
+    every clause to be made of words a plain request is made of (negation words aside), except a
+    clause about an earlier or someone else's price. Anything else is asked about.
+  - The question is "Should I look for products up to the amount you mentioned, from that amount,
+    or at any price?" (no amount, because of AC-041) and nothing is searched. It stays open: an unclear reply repeats it in a short form, a reply that
+    names another product shows results and says that no price limit is applied.
+  - With a limit already stored, a price in a remark that is not a wish keeps the limit and says
+    so. A new minimum above a stored maximum is asked about unless the message replaces it
+    ("actually", "instead", "from now on"); a new maximum below a stored minimum replaces it.
+  - Two competing amounts ("200 or 300"), an unreadable amount or more than eight amounts are asked
+    about.
   - Every reply reports the limits applied as data (`budget_cents`, `min_budget_cents`), and the UI
     states them ("Budget: up to", "from", or a range). The reply text never repeats them: an amount
     there must be a card price (AC-041).
-  - Specification bounds use the same negation rule. An unclear one is **not asked about**: it is
-    not applied, and the reply's notice says the requirement could not be applied.
+  - Specification bounds use the same negation rule. An unclear or rejected one ("8 GB is not
+    enough", "I don't want 8 GB") is **not asked about**: it is not applied, and the notice says
+    the requirement could not be applied.
+  - Rollback: the open question is stored as `asked_price_cents`, written only while a question is
+    open. Code from before the field cannot read such a record, deletes it and answers 404
+    `conversation_not_found`; the web client then starts a new conversation and says that the
+    earlier one expired. Conversations without an open question are unaffected.
 - Follow-ups (SHOP-069, `followup.py`): a message keeps the earlier category, budget, brands and
   specifications unless it changes them. Words that describe a part ("at least 16 GB RAM", "a 4K
   display", "more storage") never change the category. A message that asks for an unrelated product

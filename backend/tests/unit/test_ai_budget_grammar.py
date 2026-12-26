@@ -218,7 +218,7 @@ def test_the_question_takes_a_short_answer() -> None:
     for answer, side in (("most", "max"), ("the least", "min"), ("under", "max"), ("900", "max")):
         chat = Chat()
         asked = chat.say("a laptop, over $900? no thanks")
-        assert "most or the least" in (asked.question or "")
+        assert "from that amount, or at any price" in (asked.question or "")
         turn = chat.say(answer)
         assert (turn.question, bool(turn.shown)) == (None, True), answer
         prices = [p.price_cents for p in turn.shown]

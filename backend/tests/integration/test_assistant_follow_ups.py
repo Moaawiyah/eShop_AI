@@ -217,7 +217,7 @@ async def test_the_most_or_least_question_is_answered_in_two_turns(
     database_settings: Settings, seeded: None
 ) -> None:
     asked, answered = await turns(database_settings, "a laptop, over $900? no thanks", "the most")
-    assert "most or the least" in asked["message"]
+    assert "from that amount, or at any price" in asked["message"]
     assert (asked["products"], asked["budget_cents"], asked["min_budget_cents"]) == ([], None, None)
     assert answered["budget_cents"] == 90_000
     assert answered["products"]

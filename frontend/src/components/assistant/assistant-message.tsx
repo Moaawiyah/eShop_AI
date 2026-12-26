@@ -72,7 +72,6 @@ function Bubble({
   );
 }
 
-/** One assistant turn: text, notices, live product cards and comparison. */
 /** The price limits that were applied, so a misreading is visible and can be corrected. */
 function budgetLabel(min: number | null, max: number | null): string | null {
   if (min !== null && max !== null) {
@@ -82,6 +81,7 @@ function budgetLabel(min: number | null, max: number | null): string | null {
   return max !== null ? `Budget: up to ${formatUsd(max)}` : null;
 }
 
+/** One assistant turn: text, notices, live product cards and comparison. */
 export function AssistantMessage({
   reply,
   query,

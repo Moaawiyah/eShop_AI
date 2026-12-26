@@ -11,8 +11,9 @@ from app.modules.ai.price_cues import COMPARATIVE, MAX_BEFORE
 PHYSICAL_UNITS = (
     r"(?:gb|tb|mb|kb|hz|khz|mhz|ghz|mt/s|mb/s|mbps|mp|mah|wh|ms|dpi|ppi|kg|kgs|g|kilos?|lb|lbs"
     r"|oz|pounds?|cm|mm|m|km|in|inch|inches|ft|feet|hours?|hrs?|h|mins?|minutes?|seconds?|secs?|w"
-    r"|watts?|v|volts?|a|amps?|fps|nits|cores?|threads?|ports?|nodes?|years?|days?|weeks?|months?"
-    r"|people|persons?|stars?|%|\")"
+    r"|watts?|v|volts?|(?<! )a|amps?|fps|nits|cores?|threads?"
+    r"|ports?|nodes?|years?|days?|weeks?|months?"
+    r"|people|persons?|stars?|reviews?|ratings?|units?|keys|%|\")"
 )
 UNIT_AFTER = re.compile(rf"[ -]?{PHYSICAL_UNITS}(?![a-z0-9])")
 AMOUNT = re.compile(  # "under$900": a "$" may touch the word before it, a number may not
