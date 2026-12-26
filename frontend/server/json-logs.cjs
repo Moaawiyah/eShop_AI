@@ -9,10 +9,9 @@
  * Not active under `next dev`.
  */
 const { AsyncLocalStorage } = require("node:async_hooks");
-const fs = require("node:fs");
 const http = require("node:http");
 const { format, stripVTControlCharacters } = require("node:util");
-const { formatLine, errorFields } = require("./log-format.cjs");
+const { formatLine, errorFields, writeLine } = require("./log-format.cjs");
 const {
   REQUEST_ID_HEADER,
   CURRENT_REQUEST_ID,
@@ -26,7 +25,19 @@ const LEVELS = {
   info: "INFO",
   warn: "WARNING",
   error: "ERROR",
+  // These write to stdout on their own, not through the methods above.
+  dir: "INFO",
+  dirxml: "INFO",
+  table: "INFO",
+  group: "INFO",
+  groupCollapsed: "INFO",
+  count: "INFO",
+  countReset: "WARNING",
+  timeLog: "INFO",
+  timeEnd: "INFO",
 };
+/** How long a process that has to exit waits for a slow reader to take its last record. */
+const FLUSH_TIMEOUT_MS = 2000;
 /** The startup lines of Next.js: fixed words, a version, a duration and the listen address. */
 const STARTUP =
   /^(?:▲ Next\.js [\w.-]+(?: \([\w ]+\))?|✓ Starting\.\.\.|✓ (?:Ready in|Running next\.config took) [\d.]+ ?m?s|- (?:Local|Network): +http:\/\/[\w.[\]:-]+)$/;
@@ -44,26 +55,38 @@ function record(level, logger, event, extra) {
 }
 
 function consoleLine(method, args) {
-  const error = args.find((value) => typeof value?.stack === "string");
-  if (error)
-    return record(
-      LEVELS[method],
-      "next.server",
-      "server error",
-      errorFields(error),
-    );
-  const text = stripVTControlCharacters(format(...args)).trim();
-  if (!text) return "";
-  const event = STARTUP.test(text) ? text : "console output withheld";
-  return record(LEVELS[method], "next.console", event);
+  try {
+    const error = args.find((value) => typeof value?.stack === "string");
+    if (error) {
+      return record(
+        LEVELS[method],
+        "next.server",
+        "server error",
+        errorFields(error),
+      );
+    }
+    const text = stripVTControlCharacters(format(...args)).trim();
+    if (!text) return "";
+    const event = STARTUP.test(text) ? text : "console output withheld";
+    return record(LEVELS[method], "next.console", event);
+  } catch {
+    // Reading a hostile argument may throw; the caller of console must not.
+    return record(LEVELS[method], "next.console", "console output withheld");
+  }
 }
 
 function installConsole() {
   for (const method of Object.keys(LEVELS)) {
-    console[method] = (...args) => {
-      process.stdout.write(consoleLine(method, args));
-    };
+    console[method] = (...args) => writeLine(consoleLine(method, args));
   }
+}
+
+/** Exits once the queued records are written, or after a bounded wait. */
+function exitAfter(line) {
+  const exit = () => process.exit(1);
+  process.exitCode = 1;
+  setTimeout(exit, FLUSH_TIMEOUT_MS);
+  writeLine(line, exit);
 }
 
 /** Node would print warnings and fatal errors itself, message and values included. */
@@ -71,18 +94,18 @@ function installProcessHandlers() {
   process.removeAllListeners("warning");
   process.on("warning", (warning) => {
     const { exc_type, code } = errorFields(warning);
-    process.stdout.write(
-      record("WARNING", "node", "process warning", { exc_type, code }),
-    );
+    writeLine(record("WARNING", "node", "process warning", { exc_type, code }));
   });
   process.on("uncaughtException", (error) => {
-    // Synchronous: the process may exit right after.
-    fs.writeSync(
-      1,
-      record("ERROR", "node", "uncaught exception", errorFields(error)),
+    const line = record(
+      "ERROR",
+      "node",
+      "uncaught exception",
+      errorFields(error),
     );
     // Next.js adds its own handlers and keeps serving; before that, fail as Node would.
-    if (process.listenerCount("uncaughtException") === 1) process.exit(1);
+    if (process.listenerCount("uncaughtException") === 1) exitAfter(line);
+    else writeLine(line);
   });
 }
 

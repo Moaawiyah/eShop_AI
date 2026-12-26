@@ -88,6 +88,24 @@ describe("JSON logs of the frontend server", () => {
     );
   });
 
+  it("covers every console method and survives hostile arguments", () => {
+    const { status, output, lines } = run(`
+      const secret = "jane@example.com";
+      for (const method of ["dir", "dirxml", "table", "trace", "group", "groupCollapsed", "count", "countReset"])
+        console[method](secret);
+      console.dir({ secret }, { depth: 1 });
+      console.time(secret); console.timeLog(secret); console.timeEnd(secret);
+      console.assert(false, secret);
+      console.error({ get stack() { throw new Error(secret); } });
+      console.error({ stack: "s", message: Object.create(null) });
+      console.log("%s", { toString() { throw new Error(secret); } });
+      console.log("✓ Ready in 1ms");
+    `);
+    expect(status).toBe(0);
+    expect(output).not.toMatch(PRIVATE);
+    expect(lines.at(-1)).toMatchObject({ event: "✓ Ready in 1ms" });
+  });
+
   it("logs an uncaught exception as JSON and exits", () => {
     const { status, output, lines } = run(
       `setTimeout(() => { throw new Error("jane@example.com"); });`,
@@ -101,9 +119,11 @@ describe("JSON logs of the frontend server", () => {
   });
 
   it("logs a bad trusted-proxy setting at startup without the value", () => {
-    const { status, output, lines } = run("", {
+    // The application must not start behind a preload that failed.
+    const { status, output, lines } = run(`console.log("✓ Ready in 9ms");`, {
       TRUSTED_PROXY_ADDRESSES: "hunter2",
     });
+    expect(output).not.toContain("Ready in 9ms");
     expect(status).toBe(1);
     expect(output).not.toMatch(PRIVATE);
     expect(lines.at(-1)).toMatchObject({

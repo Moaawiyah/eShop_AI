@@ -1411,6 +1411,8 @@ backend's field names and `service: "eshop-frontend"` (ARCHITECTURE 3.8).
 one `correlation_id` to follow a request. For an error, use `exc_type`,
 `exc_frames`, `code` and `digest` (the error page's digest); messages are
 deliberately absent, so reproduce under `next dev` to read them.
+An error whose message was changed after it was created has no `exc_frames`.
+Records are dropped, and the server keeps serving, when nothing reads stdout.
 
 ## 13. Branch Workflow
 

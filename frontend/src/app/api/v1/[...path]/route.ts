@@ -1,6 +1,10 @@
 import { getServerConfig } from "@/lib/config/server";
 
-import { errorFields, formatLine } from "../../../../../server/log-format.cjs";
+import {
+  errorFields,
+  formatLine,
+  writeLine,
+} from "../../../../../server/log-format.cjs";
 import {
   REQUEST_ID_HEADER,
   resolveRequestId,
@@ -99,7 +103,7 @@ async function forward(
 /** No path or query: both may carry search text or identifiers. No error message either. */
 function logFailure(method: string, requestId: string, error: unknown): void {
   const { exc_type, code } = errorFields(error);
-  process.stdout.write(
+  writeLine(
     formatLine({
       level: "ERROR",
       logger: "frontend.proxy",

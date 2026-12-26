@@ -75,6 +75,14 @@ describe("API proxy correlation ID and logs", () => {
     expect(written[0]).not.toMatch(/secret|example\.com|10\.0|abcdef|products/);
   });
 
+  it("answers 502 even when the log cannot be written", async () => {
+    vi.mocked(process.stdout.write).mockImplementation(() => {
+      throw new Error("EAGAIN");
+    });
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+    expect((await call()).status).toBe(502);
+  });
+
   it("gives a refused request an ID as well", async () => {
     const response = await POST(
       new Request("http://web/api/v1/x", { method: "POST" }),

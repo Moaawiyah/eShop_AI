@@ -114,10 +114,11 @@ describe("calls limited per visitor", () => {
     await api.get("/api/v1/categories");
     Object.assign(globalThis, { [key]: () => "page-request-id" });
     await api.get("/api/v1/categories");
+    await (await serverApiForVisitor()).get("/api/v1/categories");
     const sent = fetchMock.mock.calls.map((call) =>
       new Headers(call[1]?.headers).get("x-request-id"),
     );
-    expect(sent).toEqual([null, "page-request-id"]);
+    expect(sent).toEqual([null, "page-request-id", "page-request-id"]);
     delete (globalThis as { [key: symbol]: unknown })[key];
   });
 });
