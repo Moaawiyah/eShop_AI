@@ -108,3 +108,6 @@ tests/e2e/node_modules/
 tests/e2e/test-results/
 tests/e2e/playwright-report/
 tests/ai/report/
+
+# Local kind cluster: kubeconfig, rendered definition, scan results (SHOP-085)
+.cluster/

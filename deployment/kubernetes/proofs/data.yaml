@@ -1,0 +1,124 @@
+# PostgreSQL and Redis without root (K4). The init scripts are the ones Compose and CI use; the proof
+# runner loads them into ConfigMaps. Batch B replaces these manifests with the `eshop-data` chart.
+apiVersion: v1
+kind: Service
+metadata: {name: postgres, namespace: eshop-proofs}
+spec:
+  selector: {app.kubernetes.io/component: postgres}
+  ports: [{port: 5432, targetPort: 5432}]
+---
+# An empty file that nobody may execute, mounted over `gosu`. The image uses that helper only to change from
+# root to `postgres`; this pod never starts as root. The upstream build has known findings in its Go library.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: postgres-no-gosu, namespace: eshop-proofs}
+data: {gosu: ""}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: postgres, namespace: eshop-proofs}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/component: postgres}}
+  template:
+    metadata: {labels: {app.kubernetes.io/component: postgres}}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: postgres
+          image: eshop-local/postgres:18.7-trixie
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          envFrom: [{secretRef: {name: postgres-bootstrap}}]
+          ports: [{containerPort: 5432}]
+          readinessProbe:
+            # TCP: the temporary server during initialization listens on the socket only.
+            exec: {command: [pg_isready, --host=127.0.0.1, --port=5432, --quiet]}
+            periodSeconds: 3
+            timeoutSeconds: 3
+          livenessProbe:
+            exec: {command: [pg_isready, --host=127.0.0.1, --port=5432, --quiet]}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql}
+            - {name: run, mountPath: /var/run/postgresql}
+            - {name: tmp, mountPath: /tmp}
+            - {name: initdb, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+            - {name: sql, mountPath: /opt/eshop/sql, readOnly: true}
+            - {name: no-gosu, mountPath: /usr/local/bin/gosu, subPath: gosu, readOnly: true}
+      volumes:
+        - {name: run, emptyDir: {medium: Memory, sizeLimit: 8Mi}}
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+        - {name: initdb, configMap: {name: postgres-initdb}}
+        - {name: sql, configMap: {name: postgres-sql}}
+        - {name: no-gosu, configMap: {name: postgres-no-gosu, defaultMode: 0444}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 2Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: redis, namespace: eshop-proofs}
+spec:
+  selector: {app.kubernetes.io/component: redis}
+  ports: [{port: 6379, targetPort: 6379}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: redis, namespace: eshop-proofs}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app.kubernetes.io/component: redis}}
+  template:
+    metadata: {labels: {app.kubernetes.io/component: redis}}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: redis
+          image: eshop-local/redis:8.12.2-trixie
+          imagePullPolicy: Never
+          command: [sh, /opt/eshop/redis/start-redis.sh]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          envFrom: [{secretRef: {name: redis-auth}}]
+          ports: [{containerPort: 6379}]
+          readinessProbe: {tcpSocket: {port: 6379}, periodSeconds: 3}
+          livenessProbe: {tcpSocket: {port: 6379}, periodSeconds: 10}
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: start, mountPath: /opt/eshop/redis, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 8Mi}}
+        - {name: start, configMap: {name: redis-start}}

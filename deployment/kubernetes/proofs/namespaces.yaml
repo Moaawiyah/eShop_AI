@@ -1,0 +1,20 @@
+# Throwaway namespaces of the SHOP-085 proofs. `restricted` makes Kubernetes itself refuse root,
+# added capabilities and privileged pods.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: eshop-proofs
+  labels:
+    app.kubernetes.io/part-of: eshop-proofs
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.36
+---
+# A second namespace: policies must also stop pods outside the application's namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: eshop-proofs-outside
+  labels:
+    app.kubernetes.io/part-of: eshop-proofs
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.36
