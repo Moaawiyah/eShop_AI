@@ -18,6 +18,16 @@ async function ask(user: ReturnType<typeof userEvent.setup>, text: string) {
 }
 
 describe("AssistantChat", () => {
+  it("says that the replies come from a mock while the assistant is on", () => {
+    const transport = fakeTransport(assistantReply());
+    const { unmount } = render(<AssistantChat transport={transport} />);
+    expect(screen.getByText(/built-in mock/)).toBeInTheDocument();
+    unmount();
+
+    render(<AssistantChat transport={transport} assistantEnabled={false} />);
+    expect(screen.queryByText(/built-in mock/)).not.toBeInTheDocument();
+  });
+
   it("shows the empty state with starter questions that send when picked", async () => {
     const transport = fakeTransport(assistantReply());
     const user = userEvent.setup();
@@ -159,6 +169,20 @@ describe("AssistantChat", () => {
     await ask(user, "tv");
     expect(await screen.findByText("Nothing matched.")).toBeInTheDocument();
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [90000, null, "Budget: from $900.00"],
+    [50000, 90000, "Budget: $500.00 to $900.00"],
+    [null, 90000, "Budget: up to $900.00"],
+  ])("states the applied price limits (%s to %s)", async (min, max, label) => {
+    const transport = fakeTransport(
+      assistantReply({ min_budget_cents: min, budget_cents: max }),
+    );
+    const user = userEvent.setup();
+    render(<AssistantChat transport={transport} />);
+    await user.type(screen.getByRole("textbox"), "a laptop{Enter}");
+    expect(await screen.findByText(label)).toBeInTheDocument();
   });
 
   it("shows the budget and a comparison table with differing rows marked", async () => {

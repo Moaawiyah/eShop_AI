@@ -17,7 +17,7 @@ from app.modules.catalog.import_models import (
     ImportImage,
     ProductUpsert,
 )
-from tests.integration.imports_support import fetch, make_catalog
+from tests.integration.imports_support import fetch, make_catalog, scalar
 
 pytestmark = pytest.mark.anyio
 T0 = datetime(2026, 12, 16, 9, 0, tzinfo=UTC)
@@ -129,16 +129,20 @@ async def test_an_update_with_several_changes_writes_one_price_history_row(
 ) -> None:
     await apply(database, upsert(1))
     later = T0 + timedelta(hours=1)
+    before = scalar(clean_tables, "SELECT clock_timestamp()")
     (outcome,) = await apply(
         database,
         upsert(1, name="Better", price_cents=90_000, specifications={"ram_gb": Decimal(32)}),
         now=later,
     )
     assert (outcome.action, outcome.price_changed) == (ImportAction.UPDATED, True)
-    assert fetch(
+    ((old, new, source, changed_at),) = fetch(
         clean_tables,
         "SELECT old_price_cents, new_price_cents, source, changed_at FROM price_history",
-    ) == [(100_000, 90_000, "feed", later)]
+    )
+    assert (old, new, source) == (100_000, 90_000, "feed")
+    # the database's clock when the row was written under the lock, not the caller's `now`
+    assert before <= changed_at <= scalar(clean_tables, "SELECT clock_timestamp()")
     assert fetch(clean_tables, "SELECT name FROM products") == [("Better",)]
 
 

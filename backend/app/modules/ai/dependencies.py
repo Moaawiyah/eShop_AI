@@ -11,45 +11,20 @@ from app.database.session import SessionDep
 from app.integrations.llm.port import LlmPort
 from app.modules.ai.bootstrap import build_tool_registry
 from app.modules.ai.components import AssistantComponents, AssistantLimits
+from app.modules.ai.reference import CatalogFacts
 from app.modules.ai.requester import Requester
-from app.modules.ai.requirements import AttributeInfo
 from app.modules.ai.service import AssistantService, TurnObserver
 from app.modules.ai.stream import CLEANUP_SECONDS
 from app.modules.ai.stream_slots import StreamCaps, StreamSlots
 from app.modules.auth.dependencies import CurrentSession
 from app.modules.auth.errors import NotAuthenticatedError
 from app.modules.catalog import CatalogService
+from app.modules.catalog.listing import ProductListing
 from app.platform.flags import Flag
 from app.platform.rate_limit import RateLimiter, RateRules
 from app.platform.rate_limit_http import client_ip
 
 SLOT_MARGIN_SECONDS = 10
-
-
-class CatalogAttributes:
-    """Attribute keys of a category (own and inherited), from the public catalog service."""
-
-    def __init__(self, catalog: CatalogService) -> None:
-        self._catalog = catalog
-
-    async def attributes(self, category_slug: str) -> list[AttributeInfo]:
-        try:
-            detail = await self._catalog.category(category_slug)
-        except Exception:  # unknown category: no attribute filter applies
-            return []
-        return [
-            AttributeInfo(
-                key=a.key,
-                name=a.name,
-                data_type=a.data_type,
-                unit=a.unit,
-                filterable=a.filterable,
-            )
-            for a in detail.attributes
-        ]
-
-    async def attribute_keys(self, category_slug: str) -> frozenset[str]:
-        return frozenset(a.key for a in await self.attributes(category_slug))
 
 
 def get_assistant_service(request: Request, db: SessionDep) -> AssistantService:
@@ -75,7 +50,7 @@ def get_assistant_service(request: Request, db: SessionDep) -> AssistantService:
         rules=rules,
         llm=llm,
         registry=build_tool_registry(db, state.tool_audit),
-        reference=CatalogAttributes(CatalogService(db)),
+        reference=CatalogFacts(CatalogService(db), ProductListing(db)),
         observer=observer,
         streaming=state.flags.is_enabled(Flag.AI_ASSISTANT_STREAMING),
         stream_slots=StreamSlots(state.redis.client, caps),

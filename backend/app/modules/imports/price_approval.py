@@ -36,6 +36,7 @@ class PriceApprovalService:
         self._window = window_seconds
 
     async def approve(self, actor: Actor, approval_id: int) -> PriceChangeApproval:
+        await self._lock_product(approval_id)  # product before approval, like every price writer
         approval = await self._locked(approval_id)
         if approval.status == "approved":
             await self._session.commit()  # nothing changed: releases the lock
@@ -82,6 +83,13 @@ class PriceApprovalService:
             )
         await self._session.commit()
         return queued.job.id, slot, queued.created
+
+    async def _lock_product(self, approval_id: int) -> None:
+        product_id = await self._session.scalar(
+            select(PriceChangeApproval.product_id).where(PriceChangeApproval.id == approval_id)
+        )
+        if product_id is not None:
+            await CatalogPriceSync(self._session).lock(product_id)
 
     async def _locked(self, approval_id: int) -> PriceChangeApproval:
         row = (

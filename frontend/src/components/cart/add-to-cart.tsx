@@ -8,7 +8,7 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Availability } from "@/lib/api/models";
 import { cartApi } from "@/lib/commerce/api";
-import { actionError } from "@/lib/commerce/messages";
+import { cartActionError, errorCode } from "@/lib/commerce/messages";
 
 import { CartStatus } from "./cart-status";
 import { QuantitySelect } from "./quantity-select";
@@ -52,7 +52,8 @@ export function AddToCart({ productId, name, availability }: AddToCartProps) {
       setAdded(`Added ${quantity} × ${name} to your cart.`);
       router.refresh();
     } catch (failure) {
-      setError(actionError(failure));
+      setError(cartActionError(failure));
+      if (errorCode(failure) === "cart_changed") router.refresh();
     } finally {
       lock.current = false;
       setPending(false);

@@ -192,8 +192,11 @@ async def search_audit_log(
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> AuditListResponse:
     start, end = utc_range(occurred_from, occurred_to)
+    hidden: tuple[str, ...] = ()
     if Permission.AUDIT_READ not in reader.permissions:
         actor_id = reader.user_id  # own entries only: any `actor_id` the caller sent is ignored
+        # A security entry about a refused target would reveal that the target is staff.
+        hidden = audit.SECURITY_ACTIONS
     filters = audit.AuditFilters(
         actor_id=actor_id,
         action=action,
@@ -201,6 +204,7 @@ async def search_audit_log(
         target_id=target_id,
         occurred_from=start,
         occurred_to=end,
+        exclude_actions=hidden,
     )
     return await search_audit(session, filters, page, page_size)
 

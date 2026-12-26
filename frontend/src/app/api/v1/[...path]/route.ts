@@ -1,5 +1,6 @@
 import { getServerConfig } from "@/lib/config/server";
 
+import { bodyLimit, declaresMoreThan, limitBody } from "./body";
 import {
   badGateway,
   badRequest,
@@ -9,6 +10,8 @@ import {
   REQUEST_HEADERS,
   RESPONSE_HEADERS,
   STREAM_PATH,
+  tooFragmented,
+  tooLarge,
 } from "./upstream";
 
 /**
@@ -43,6 +46,10 @@ async function proxy(request: Request, { params }: Context): Promise<Response> {
   if (!isSafeSegments(path)) return badRequest();
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  const limit = bodyLimit(request.method, path);
+  if (hasBody && declaresMoreThan(request, limit)) return tooLarge();
+  const body =
+    hasBody && request.body ? limitBody(request.body, limit) : undefined;
   try {
     const url = buildUpstreamUrl(
       getServerConfig().backendInternalUrl,
@@ -52,9 +59,12 @@ async function proxy(request: Request, { params }: Context): Promise<Response> {
     const upstream = await fetch(url, {
       method: request.method,
       headers: filterHeaders(request.headers, REQUEST_HEADERS),
-      body: hasBody ? request.body : undefined,
+      body: body?.stream,
       // Required by Node when streaming a request body.
-      ...(hasBody ? { duplex: "half" } : {}),
+      ...(body ? { duplex: "half" } : {}),
+      // Without this, some Node versions (seen on 26.0.0) turn a 401 answer to a streamed body
+      // into a network error: `fetch` wants to resend it. The `Cookie` header is sent either way.
+      credentials: "omit",
       redirect: "manual",
       cache: "no-store",
       signal: upstreamSignal(request, path),
@@ -67,6 +77,8 @@ async function proxy(request: Request, { params }: Context): Promise<Response> {
     }
     return new Response(upstream.body, { status: upstream.status, headers });
   } catch {
+    if (body?.exceeded()) return tooLarge();
+    if (body?.fragmented()) return tooFragmented();
     // Short message only: URLs and errors may contain internal details.
     console.error("API proxy: backend request failed");
     return badGateway();

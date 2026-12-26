@@ -139,14 +139,19 @@ jobs:
           uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip "${args[@]}"
 
   npm-audit:
-    name: npm audit
+    name: npm audit (${{ matrix.directory }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every committed package-lock.json (checked by scripts/tests/test_security_workflows.py).
+        directory: [frontend, tests/e2e, tests/performance]
     defaults:
       run:
-        working-directory: frontend
+        working-directory: ${{ matrix.directory }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -163,7 +168,7 @@ jobs:
         run: |
           set -euo pipefail
           npm audit --json > "$RUNNER_TEMP/npm-audit.json" || true
-          python3 ../scripts/security_gate.py npm-audit < "$RUNNER_TEMP/npm-audit.json"
+          python3 "$GITHUB_WORKSPACE/scripts/security_gate.py" npm-audit < "$RUNNER_TEMP/npm-audit.json"
       - name: Report (all severities)
         if: always()
         run: npm audit 2>&1 | tail -n 40 >> "$GITHUB_STEP_SUMMARY" || true

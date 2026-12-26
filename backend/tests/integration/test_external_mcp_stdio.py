@@ -6,6 +6,7 @@ SDK passes only a safe default set plus what we give it). No network port is inv
 
 from __future__ import annotations
 
+import asyncio
 import json
 import secrets
 import sys
@@ -31,6 +32,7 @@ from tests.integration.test_ai_catalog_tools import (
     STOCK,
     assert_no_stock,
 )
+from tests.log_leak_capture import capture_process_output
 
 pytestmark = pytest.mark.anyio
 BACKEND = Path(__file__).resolve().parents[2]
@@ -67,12 +69,9 @@ async def catalog(session: AsyncSession) -> None:
     await session.commit()
 
 
-@asynccontextmanager
-async def stdio_session(
-    settings: Settings, log: Path, **extra: str
-) -> AsyncIterator[ClientSession]:
+def server_env(settings: Settings, **extra: str) -> dict[str, str]:
     token = secrets.token_urlsafe(48)  # random per run: never a real credential
-    env = {
+    return {
         "APP_ENV": "development",
         "FEATURE_EXTERNAL_MCP": "true",
         "MCP_ACCESS_TOKEN": token,
@@ -87,16 +86,26 @@ async def stdio_session(
         "MCP_POSTGRES_PASSWORD": settings.mcp_postgres_password.get_secret_value(),
         **extra,
     }
+
+
+@asynccontextmanager
+async def stdio_session(
+    settings: Settings, log: Path, **extra: str
+) -> AsyncIterator[ClientSession]:
+    env = server_env(settings, **extra)
     params = StdioServerParameters(
         command=sys.executable, args=["-m", "app.mcp_server"], env=env, cwd=BACKEND
     )
-    with log.open("w") as errlog:
-        async with (
-            stdio_client(params, errlog=errlog) as (read, write),
-            ClientSession(read, write) as client,
-        ):
-            await client.initialize()
-            yield client
+    try:
+        with log.open("w") as errlog:
+            async with (
+                stdio_client(params, errlog=errlog) as (read, write),
+                ClientSession(read, write) as client,
+            ):
+                await client.initialize()
+                yield client
+    finally:  # AC-036: the server's log is scanned, also when the test failed
+        capture_process_output("mcp-server", log, env)
 
 
 @pytest.fixture
@@ -217,7 +226,7 @@ async def test_rate_limit_is_enforced_and_audit_records_hold_no_content(
     assert [(c["tool"], c["outcome"]) for c in calls] == [
         ("search_products", "ok"),
         ("get_product", "ok"),
-        ("unregistered", "denied_unknown_tool"),
+        ("unknown", "denied_unknown_tool"),
         ("list_categories", "ok"),
         ("list_categories", "rate_limited"),
     ]
@@ -227,6 +236,82 @@ async def test_rate_limit_is_enforced_and_audit_records_hold_no_content(
     for content in ("strider-private-needle", "vexel-strider", "150000", "create_order"):
         assert content not in raw  # no arguments, no results, no forged names
     assert SECRET_NUMBERS.isdisjoint(raw.split())
+
+
+@pytest.mark.parametrize("level", ["INFO", "DEBUG"])
+async def test_a_denial_is_logged_to_stderr_as_a_content_free_event(
+    catalog: None, database_settings: Settings, log_path: Path, level: str
+) -> None:
+    canaries = ("canary-tool-7f3a", "canary-argument-91bd", "canary-key-44c0")
+    async with stdio_session(database_settings, log_path, LOG_LEVEL=level) as client:
+        for _attempt in range(2):
+            result = await client.call_tool(canaries[0], {canaries[2]: canaries[1]})
+            assert result.is_error
+        assert (await client.call_tool("get_product", {"slug": canaries[1]})).is_error
+    raw = log_text(log_path)
+    assert not [canary for canary in canaries if canary in raw]
+    entries = [json.loads(line) for line in raw.splitlines() if line.startswith("{")]
+    events = [e for e in entries if e["event"] == "ai_tool_denied"]
+    assert [(e["tool"], e["reason"], e["caller_kind"]) for e in events] == [
+        ("unknown", "unknown_tool", "external_mcp")
+    ] * 2
+    assert len({e["event_id"] for e in events}) == 2
+    assert len({e["correlation_id"] for e in events} - {None}) == 2  # one per tool call
+    assert set(events[0]) == {
+        "timestamp",
+        "level",
+        "service",
+        "logger",
+        "event",
+        "correlation_id",
+        "security_event",
+        "event_id",
+        "assistant",
+        "tool",
+        "reason",
+        "caller_kind",
+    }
+
+
+async def test_a_malformed_tool_call_leaves_no_client_text_on_stderr(
+    catalog: None, database_settings: Settings, log_path: Path
+) -> None:
+    """A raw client that sends what the SDK client would not: nothing typed may be logged."""
+    initialize = {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "raw", "version": "1"},
+    }
+    messages: list[dict[str, Any]] = [
+        {"id": 1, "method": "initialize", "params": initialize},
+        {"method": "notifications/initialized"},
+        {"id": 2, "method": "tools/call", "params": {"name": ["canary-name-list"]}},
+        {"id": 3, "method": "tools/call", "params": {"name": "x", "arguments": "canary-text"}},
+        {"id": 4, "method": "canary/method", "params": {"x": "canary-params"}},
+    ]
+    lines = [json.dumps({"jsonrpc": "2.0", **message}) for message in messages]
+    lines.append("canary-not-json {")
+    with log_path.open("w") as errlog:
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "app.mcp_server",
+            env=server_env(database_settings, LOG_LEVEL="DEBUG"),
+            cwd=BACKEND,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=errlog,
+        )
+        assert process.stdin is not None
+        assert process.stdout is not None
+        process.stdin.write(("\n".join(lines) + "\n").encode())
+        for _answer in range(4):  # initialize and the three calls with an ID
+            assert await asyncio.wait_for(process.stdout.readline(), timeout=20)
+        process.stdin.close()
+        await asyncio.wait_for(process.wait(), timeout=20)
+    raw = log_text(log_path)
+    assert "External MCP server ready" in raw
+    assert "canary" not in raw
 
 
 async def test_in_process_server_audits_without_content_and_shares_one_audit_log(
@@ -262,7 +347,7 @@ async def test_in_process_server_audits_without_content_and_shares_one_audit_log
         Outcome.DENIED_UNKNOWN,
     ]
     assert {r.caller_kind for r in audit.records} == {CallerKind.EXTERNAL_MCP}
-    assert [r.tool for r in audit.records] == ["get_product", "get_product", "unregistered"]
+    assert [r.tool for r in audit.records] == ["get_product", "get_product", "unknown"]
     assert {r.assistant for r in audit.records} == {"external_mcp"}
     assert len(audit.denied) == 1
     assert "vexel-strider" not in repr(audit.records)

@@ -154,7 +154,7 @@ flowchart LR
   ([ADR-0003](docs/adr/0003-internal-sdk-and-provider-abstraction.md)).
 - **Gatekeeper:** one place for inbound rate limits, outbound API quotas and
   AI token budgets, with defined fallbacks.
-- **Watchdog:** aggregates dependency health, queue and dead-letter depth;
+- **Watchdog (planned, M8):** aggregates dependency health, queue and dead-letter depth;
   it reports, it never remediates on its own.
 
 The containers that run today (frontend, backend, worker, PostgreSQL, Redis, Mailpit) and the backend modules

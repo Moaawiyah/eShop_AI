@@ -13,8 +13,17 @@ from collections.abc import Callable, Collection
 from app.integrations.product_data.models import RawRow
 from app.modules.catalog import CatalogValidationError, ImportCategory, ImportDirectory
 from app.modules.catalog.domain import SpecValue, validate_price_cents, validate_sku
+from app.modules.catalog.import_keys import brand_slug
 from app.modules.catalog.import_models import ImportImage, ProductUpsert
-from app.modules.imports.fields import Cell, CellError, clean_text, identifier, price_cents
+from app.modules.imports.fields import (
+    Cell,
+    CellError,
+    clean_text,
+    identifier,
+    price_cents,
+    printable,
+    storable,
+)
 from app.modules.imports.gtin import is_valid_gtin
 from app.modules.imports.issues import IssueKind, RowIssue
 
@@ -33,7 +42,9 @@ def valid_source(source: str) -> bool:
 
 
 def unknown_columns(columns: Collection[str]) -> list[str]:
-    return sorted(c for c in columns if c not in KNOWN_COLUMNS and not c.startswith(SPEC_PREFIX))
+    return sorted(
+        printable(c) for c in columns if c not in KNOWN_COLUMNS and not c.startswith(SPEC_PREFIX)
+    )
 
 
 class _Problems:
@@ -68,11 +79,20 @@ class RowValidator:
     def validate(self, row: RawRow) -> ProductUpsert | list[RowIssue]:
         v: dict[str, Cell] = dict(row.values)
         p = _Problems(row.row_number)
+        for key, value in v.items():  # ignored columns are never stored, so never refused
+            used = key in KNOWN_COLUMNS or key.startswith(SPEC_PREFIX)
+            if used and not (storable(key) and storable(value)):
+                field = printable(key)
+                p.add(field, f"{field} contains characters that cannot be stored")
+        if p.issues:
+            return p.issues
         external_id = p.require(
             "external_id", p.read("external_id", lambda: identifier(v, "external_id", limit=100))
         )
         name = p.require("name", p.read("name", lambda: clean_text(v, "name", limit=300)))
-        brand = p.require("brand", p.read("brand", lambda: clean_text(v, "brand", limit=100)))
+        brand = p.require(
+            "brand", p.read("brand", lambda: _brand(clean_text(v, "brand", limit=100)))
+        )
         reference = p.require(
             "category", p.read("category", lambda: clean_text(v, "category", limit=100))
         )
@@ -144,6 +164,12 @@ class RowValidator:
             "specifications", lambda: category.check_specifications(given, require_required=active)
         )
         return dict(checked or {})
+
+
+def _brand(value: str | None) -> str | None:
+    if value is not None:
+        brand_slug(value)  # the brand is found and created by this slug
+    return value
 
 
 def _sku(value: str | None) -> str | None:

@@ -85,6 +85,30 @@ describe("AuditView table", () => {
     expect(screen.getByText("No recorded changes.")).toBeInTheDocument();
   });
 
+  it("shows a security event's details without a before or after", () => {
+    const refused: AuditEvent = {
+      ...event,
+      actor: null,
+      actor_label: "system:security",
+      action: "auth.sign_in_locked",
+      target_id: "unknown",
+      changes: { step: { after: "mfa" } },
+    };
+    render(
+      <AuditView
+        query={{ page: 1 }}
+        result={{ ok: true, data: list([refused]) }}
+      />,
+    );
+    const row = screen.getByRole("row", { name: /auth\.sign_in_locked/ });
+    expect(within(row).getByText("system:security")).toBeInTheDocument();
+    expect(within(row).getByText("unknown")).toBeInTheDocument();
+    expect(within(row).getByText("mfa").parentElement).toHaveTextContent(
+      "Value: mfa",
+    );
+    expect(row).not.toHaveTextContent(/Before:|After:|\(not set\)/);
+  });
+
   it("shows empty and error states", () => {
     const { rerender } = render(
       <AuditView query={{ page: 1 }} result={{ ok: true, data: list([]) }} />,

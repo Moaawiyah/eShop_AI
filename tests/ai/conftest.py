@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine
 
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
 sys.path[:0] = [str(BACKEND), str(Path(__file__).parent)]
@@ -32,6 +32,8 @@ from app.core.settings import Settings  # noqa: E402
 from app.database.engine import Database  # noqa: E402
 from app.model_registry import metadata  # noqa: E402
 from app.modules.catalog.seeding import CatalogSeeder  # noqa: E402
+from shopper_data import labels_sha256  # noqa: E402
+from tests.integration.database_cleanup import empty_tables  # noqa: E402
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -52,7 +54,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 def pytest_sessionfinish(session: pytest.Session) -> None:
     if REPORT.cases or REPORT.latencies:
-        REPORT.versions = dataset_versions()
+        REPORT.versions = {**dataset_versions(), "shopper_labels": labels_sha256()[:12]}
         REPORT.write()
 
 
@@ -60,9 +62,7 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
 def demo_catalog(migrated: Engine, database_settings: Settings) -> Engine:
     """The synthetic demo catalog (530 active products) seeded once into the test database."""
     assert database_settings.postgres_db.endswith("_test")
-    tables = ", ".join(table.name for table in metadata.sorted_tables)
-    with migrated.begin() as conn:
-        conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+    empty_tables(migrated, (table.name for table in metadata.sorted_tables))
 
     async def seed() -> None:
         database = Database(database_settings)

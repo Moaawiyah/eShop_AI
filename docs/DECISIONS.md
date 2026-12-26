@@ -35,6 +35,7 @@ Architecture Decision Records (ADRs) live in [`docs/adr/`](adr/). Use the
 | [ADR-0026](adr/0026-astryx-storefront-design-components.md) | Astryx components for the storefront design | Accepted (deciders: Project owner, 2026-12-19) | 2026-12-19 |
 | [ADR-0027](adr/0027-local-kubernetes-topology.md) | Local Kubernetes topology: one kind node, local ARM64 images, localhost access, default-deny policies, Helm and Argo CD | Accepted (deciders: Project owner, 2026-12-19) | 2026-12-19 |
 | [ADR-0028](adr/0028-local-observability-and-watchdog.md) | Local observability (Prometheus, Grafana, Alertmanager, OpenTelemetry, Jaeger) and Watchdog | Accepted (deciders: Project owner, 2026-12-19) | 2026-12-19 |
+| [ADR-0029](adr/0029-realworld-catalog-profile.md) | Isolated `synthetic` and `realworld` catalog profiles (M5 import reuse, no ratings on real products, labelled simulated commerce) | Accepted (deciders: Project owner, 2026-12-22) | 2026-12-22 |
 
 The project owner accepted ADR-0016 to ADR-0019 with the conditional M5
 acceptance on 2026-12-16.

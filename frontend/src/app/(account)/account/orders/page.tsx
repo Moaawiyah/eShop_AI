@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { forCustomer } from "@/components/account/staff-account-notice";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { OrderListView } from "@/components/orders/order-list";
 import { requireCustomer } from "@/lib/auth/require-customer";
@@ -18,7 +19,10 @@ function pageNumber(raw: string | string[] | undefined): number {
 async function OrdersContent({ searchParams }: { searchParams: SearchParams }) {
   const page = pageNumber((await searchParams).page);
   await requireCustomer("/account/orders");
-  return <OrderListView orders={await fetchOrders(page)} />;
+  return forCustomer(
+    () => fetchOrders(page),
+    (orders) => <OrderListView orders={orders} />,
+  );
 }
 
 export default function OrdersPage({

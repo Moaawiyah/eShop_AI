@@ -1,6 +1,6 @@
 """The assistant graph (LangGraph core `StateGraph` only: no chat models, no checkpointer).
 
-    guard -> (refuse | parse_intent -> route -> {search -> rank -> explain | compare |
+    guard -> (refuse | parse_intent -> route -> {search -> rank -> explain | clarify | compare |
               explain_spec | refuse}) -> no_match? -> validate_grounding -> compose
 
 Bounded: the step count is capped by `recursion_limit`, the tool calls by the registry's
@@ -33,6 +33,7 @@ NODES: dict[str, Node] = {
     "compare": nodes_compare.compare,
     "explain_spec": nodes_text.explain_spec,
     "refuse": nodes_text.refuse,
+    "clarify": nodes_text.clarify,
     "no_match": nodes_text.no_match,
     "validate_grounding": nodes_ground.validate_grounding,
     "compose": nodes_ground.compose,
@@ -71,6 +72,8 @@ def after_parse(state: TurnState) -> str:
 
 
 def after_rank(state: TurnState) -> str:
+    if state.get("question"):
+        return "clarify"
     return "explain" if state.get("shown") else "no_match"
 
 
@@ -88,11 +91,12 @@ def build_graph(deps: TurnDeps) -> CompiledStateGraph[TurnState, Any, TurnState,
     graph.add_edge("parse_intent", "route")
     graph.add_conditional_edges("route", after_parse, list(ROUTES.values()))
     graph.add_edge("search", "rank")
-    graph.add_conditional_edges("rank", after_rank, ["explain", "no_match"])
+    graph.add_conditional_edges("rank", after_rank, ["clarify", "explain", "no_match"])
     graph.add_edge("explain", "validate_grounding")
     graph.add_conditional_edges("compare", after_compare, ["validate_grounding", "no_match"])
     graph.add_edge("explain_spec", "validate_grounding")
     graph.add_edge("refuse", "validate_grounding")
+    graph.add_edge("clarify", "validate_grounding")
     graph.add_edge("no_match", "validate_grounding")
     graph.add_edge("validate_grounding", "compose")
     graph.add_edge("compose", END)

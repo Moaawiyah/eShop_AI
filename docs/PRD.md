@@ -3,11 +3,11 @@
 | Field | Value |
 |---|---|
 | Document | Product Requirements Document (PRD) |
-| Version | 0.4 — Draft |
+| Version | 0.5 — Draft |
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
-| Jira | SHOP-001, SHOP-002, SHOP-003, SHOP-009 |
+| Jira | SHOP-001, SHOP-002, SHOP-003, SHOP-009, SHOP-128 |
 | Milestone | M0 — Project Initialization |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-22 |
 | Owner | Project owner |
 
 > **Implementation status (2026-12-19):** the requirements of M1 to M7 are
@@ -23,6 +23,7 @@
 | 0.2 | 2026-11-25 | SHOP-002 | Approved password policy; configurable AI limits (2,000-character default); staged demo datasets (50 → 500) plus 10,000-product performance dataset; defined performance test environment and workload; availability-category rule; platform components (section 6.11) |
 | 0.3 | 2026-11-25 | SHOP-003 | Initial checkout uses a single-transaction stock check-and-decrement (FR-CHK-007); stock reservation (FR-CHK-004) becomes optional (`ADV`) |
 | 0.4 | 2026-11-25 | SHOP-009 | A-05: Jira project key `ESHOP`; roadmap IDs remain `SHOP-NNN` and are mapped to Jira keys |
+| 0.5 | 2026-12-22 | SHOP-128 | Two isolated catalog profiles, `synthetic` and `realworld` (section 11.3, FR-IMP-025 to 030, AC-057 to 059, ADR-0029); reviews and ratings apply to `synthetic` only |
 
 ## Document Conventions
 
@@ -184,7 +185,7 @@ in sections 10, 11 and 12 respectively.
 | FR-CAT-002 | The catalog MUST support the eight top-level categories: Laptops & Computers; Smartphones & Tablets; TVs & Monitors; Gaming Consoles & Accessories; Computer Components; Storage & Networking; Audio; Electronics Accessories. | MVP |
 | FR-CAT-003 | Categories MUST support a hierarchy of subcategories (at least two levels below top level). | MVP |
 | FR-CAT-004 | Each category MUST define a specification attribute schema (name, data type, unit, filterable flag, comparable flag). | MVP |
-| FR-CAT-005 | Category listing pages MUST paginate results and show name, image, price, availability status and rating. | MVP |
+| FR-CAT-005 | Category listing pages MUST paginate results and show name, image, price, availability status and rating (`synthetic` profile only, FR-IMP-028). | MVP |
 | FR-CAT-006 | Products MUST have a lifecycle status (draft, active, archived); only active products are visible to customers. | MVP |
 | FR-CAT-007 | The storefront MUST display breadcrumbs reflecting the category hierarchy. | MVP |
 | FR-CAT-008 | Products MAY show a list price and a current price; a discount is shown only when the current price is lower. | MVP |
@@ -198,9 +199,9 @@ in sections 10, 11 and 12 respectively.
 | FR-SRCH-001 | Users MUST be able to search products by keyword across name, brand, model and key specifications. | MVP |
 | FR-SRCH-002 | Search MUST tolerate minor typos and partial terms. | MVP |
 | FR-SRCH-003 | Listings MUST provide faceted filters derived from the category attribute schema (e.g. RAM, storage, screen size, refresh rate). | MVP |
-| FR-SRCH-004 | Listings MUST provide filters for brand, price range, availability and minimum rating. | MVP |
+| FR-SRCH-004 | Listings MUST provide filters for brand, price range, availability and minimum rating (rating: `synthetic` profile only, FR-IMP-028). | MVP |
 | FR-SRCH-005 | Facets MUST display result counts and update when filters change. | MVP |
-| FR-SRCH-006 | Users MUST be able to sort by relevance, price (ascending/descending), newest and rating. | MVP |
+| FR-SRCH-006 | Users MUST be able to sort by relevance, price (ascending/descending), newest and rating (rating: `synthetic` profile only, FR-IMP-028). | MVP |
 | FR-SRCH-007 | Filter, sort and page state MUST be reflected in the URL so results are shareable and bookmarkable. | MVP |
 | FR-SRCH-008 | Search SHOULD provide autocomplete suggestions for products, brands and categories. | ADV |
 | FR-SRCH-009 | Search MAY support semantic (embedding-based) retrieval in addition to keyword search. | ADV |
@@ -209,7 +210,7 @@ in sections 10, 11 and 12 respectively.
 
 | ID | Requirement | Scope |
 |---|---|---|
-| FR-PDP-001 | Product pages MUST show name, brand, model, images, price, availability, description and rating summary. | MVP |
+| FR-PDP-001 | Product pages MUST show name, brand, model, images, price, availability, description and rating summary (`synthetic` profile only, FR-IMP-028). | MVP |
 | FR-PDP-002 | Product pages MUST show a structured specification table grouped by attribute group, with units. | MVP |
 | FR-PDP-003 | Product pages MUST show the data source attribution and image attribution where required by the source license. | MVP |
 | FR-PDP-004 | Product pages SHOULD show price history and the lowest price in the last 30 days. | ADV |
@@ -274,7 +275,7 @@ in sections 10, 11 and 12 respectively.
 
 | ID | Requirement | Scope |
 |---|---|---|
-| FR-REV-001 | Product pages MUST display reviews and an aggregate rating from deterministic, synthetic demo data. | MVP |
+| FR-REV-001 | In the `synthetic` profile, product pages MUST display reviews and an aggregate rating from deterministic, synthetic demo data. | MVP |
 | FR-REV-002 | Demo reviews MUST be labeled as demo content. | MVP |
 | FR-REV-003 | Customers SHOULD be able to submit one review per purchased and delivered product. | ADV |
 | FR-REV-004 | Submitted reviews SHOULD require moderation approval before publication, and review content MUST be rendered safely (no HTML execution). | ADV |
@@ -598,6 +599,24 @@ approved by this PRD.
 | FR-IMP-023 | The deterministic demo dataset SHOULD grow to at least 500 products, with realistic subcategory and specification coverage. | ADV |
 | FR-IMP-024 | The system MUST provide a deterministic generator for a synthetic performance dataset of 10,000 products (plus synthetic customers and orders per section 14.1). This dataset is used only for performance testing and is never loaded as storefront demo data. | MVP |
 
+### 11.3 Catalog Profiles
+
+The catalog has two isolated profiles (ADR-0029). `synthetic` is the default:
+deterministic, fictional products for CI, tests, benchmarks and development.
+`realworld` holds verified commercial products for the portfolio showcase.
+Requirements without a profile apply to both, including every security
+requirement. Customers, orders and payments stay synthetic or simulated in
+both.
+
+| ID | Requirement | Scope |
+|---|---|---|
+| FR-IMP-025 | The system MUST keep the `synthetic` and `realworld` profiles completely isolated (separate database, Redis data and image storage), default to `synthetic`, and refuse to start when the profile and the database do not match. CI, tests and benchmarks MUST use only `synthetic` data and MUST NOT call external data providers. | ADV |
+| FR-IMP-026 | The `realworld` profile MUST contain only genuine commercial products with real manufacturers, model names and model numbers. Every specification value MUST be verified against an approved source and recorded with its source URL. Unpublished values MUST stay empty; specifications, GTINs and configurations are never invented. | ADV |
+| FR-IMP-027 | A verified `realworld` product MAY be active without a photograph, showing a clearly labeled neutral placeholder. Photographs MUST show the exact model and carry a recorded permitted license, attribution and source URL. Products with photographs SHOULD be preferred on the home page and in featured and promotional sections. | ADV |
+| FR-IMP-028 | The `realworld` profile MUST NOT store, display, accept or use customer reviews or ratings, including in filters, sorting and assistant answers. | ADV |
+| FR-IMP-029 | Prices, inventory, payment processing and order fulfilment in the `realworld` profile MUST be simulated and clearly labeled as simulated wherever they appear. | ADV |
+| FR-IMP-030 | The `realworld` profile SHOULD reach at least 500 distinct products across all eight top-level categories. Colors, capacities, regional codes and bundles of one model MUST NOT be counted as separate products. Actual product and photograph counts are reported for each batch. | ADV |
+
 ## 12. DevOps Requirements (FR-DEV)
 
 ### 12.1 Environment Strategy
@@ -894,6 +913,9 @@ repeatable check.
 | AC-054 | Image scans report zero unresolved critical vulnerabilities for released images. | FR-DEV-007 | ADV |
 | AC-055 | `terraform plan` runs in CI without applying, and every cloud environment has an approved cost estimate on record. | FR-DEV-009, 014 | ADV |
 | AC-056 | Alerts fire in a controlled test for each condition in FR-DEV-016. | FR-DEV-016 | ADV |
+| AC-057 | Starting the application, the worker or a seed command with a profile that does not match the database fails without writing data, and the `synthetic` seed produces the same data as before the profiles existed. | FR-IMP-025 | ADV |
+| AC-058 | An audit of the `realworld` catalog finds a recorded source for 100% of specification values, a license, attribution and source URL for 100% of photographs, and no review or rating. | FR-IMP-026 to 028 | ADV |
+| AC-059 | The `realworld` catalog contains ≥ 500 distinct active products covering all eight top-level categories, and importing it twice creates no duplicate. | FR-IMP-005, FR-IMP-030 | ADV |
 
 ## 20. Risks, Assumptions and Unresolved Decisions
 
@@ -911,7 +933,7 @@ repeatable check.
 | R-08 | Scope is too large for a single developer | High | High | Strict MVP/ADV separation, incremental roadmap, milestone approvals |
 | R-09 | Local resources insufficient for full stack plus kind and observability | Medium | Medium | Compose profiles, optional components, documented minimum hardware |
 | R-10 | Vulnerable dependencies | Medium | Medium | Dependabot, pip-audit, npm audit, Trivy |
-| R-11 | Perceived affiliation with or trademark misuse of real retailers | Low | High | No retailer branding; clear non-commercial disclaimer |
+| R-11 | Perceived affiliation with or trademark misuse of real retailers or manufacturers | Low | High | No retailer or manufacturer branding; brand names for factual product naming only; clear non-commercial disclaimer; no reviews of real products; simulated commerce labeled |
 | R-12 | Next.js hosting model conflicts with low-cost static hosting | Medium | Medium | Decide hosting model by ADR (UD-02) |
 | R-13 | Platform components (Gatekeeper, Watchdog, workers, flags) become over-engineered custom code | Medium | Medium | Reuse framework and infrastructure capabilities first; ADR required for custom implementations (FR-PLAT-016) |
 
@@ -921,7 +943,7 @@ repeatable check.
 |---|---|
 | A-01 | The project is developed primarily by a single engineer, the project owner. |
 | A-02 | The UI is English-only with `en-US` USD formatting. |
-| A-03 | Synthetic demo data is acceptable for customers, orders and reviews. |
+| A-03 | Synthetic demo data is acceptable for customers and orders, and for reviews in the `synthetic` profile. |
 | A-04 | GitHub Actions free capacity is sufficient for CI. |
 | A-05 | A Jira project `eShop_AI` with the `ESHOP` key is available for task tracking. Jira generates its own `ESHOP-N` issue keys. Roadmap task IDs (`SHOP-NNN`) remain the permanent identifiers and are mapped to Jira keys in `docs/jira/issue-map.csv`. |
 | A-06 | The developer machine can run Docker Compose (and kind for advanced milestones). |
@@ -937,7 +959,7 @@ depends on it (mapped in `docs/ROADMAP.md`).
 |---|---|---|---|
 | UD-01 | AWS container platform | ECS on Fargate, ECS on EC2, EKS, single EC2 with k3s/Docker | Before cloud deployment |
 | UD-02 | Frontend hosting model | Next.js server in a container; static export to S3 + CloudFront; hybrid | Before frontend deployment |
-| UD-03 | **Decided (ADR-0017, SHOP-051):** local files, demo data and a seeded simulator; external sources off until the owner approves one. Authorized product data sources | Open product catalogs, manufacturer data, retailer developer programs, owner-curated CSV/JSON | Before external imports |
+| UD-03 | **Decided (ADR-0017, SHOP-051):** local files, demo data and a seeded simulator; external sources off until the owner approves one. ADR-0029 (SHOP-128) records the sources approved on 2026-12-22 for the `realworld` profile. Authorized product data sources | Open product catalogs, manufacturer data, retailer developer programs, owner-curated CSV/JSON | Before external imports |
 | UD-04 | **Decided (ADR-0016, SHOP-051):** PostgreSQL-backed runner. Background job runner | Library-based worker on Redis; PostgreSQL-backed queue; scheduler library | Before import implementation |
 | UD-05 | Monthly AWS budget ceiling | Owner-defined amount | Before cloud deployment |
 | UD-06 | **Decided (ADR-0020, SHOP-064):** mock default; Anthropic adapter disabled until owner approval; Gatekeeper token budgets. LLM providers and daily token budget | Commercial API(s), local open-weight model runtime, mock only | Before enabling a real provider |

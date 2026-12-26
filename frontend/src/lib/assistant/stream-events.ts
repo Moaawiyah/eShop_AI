@@ -84,6 +84,7 @@ function isReply(value: unknown): value is AssistantReply {
     nullable(str, r.notice) &&
     nullable(str, r.fallback_reason) &&
     nullable(num, r.budget_cents) &&
+    nullable(num, r.min_budget_cents) &&
     strings(r.suggestions)
   );
 }

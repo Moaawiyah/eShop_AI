@@ -5,7 +5,8 @@ One run reprices the products of one slot in the configured statuses
 (the seeded simulator: internal, deterministic, labelled simulated, no network call, so no
 Gatekeeper check).
 
-A change of at most the threshold applies at once through `CatalogPriceSync` and writes one
+Each decision is taken on the locked product row (product before approval, like every price
+writer). A change of at most the threshold applies at once through `CatalogPriceSync` and writes one
 `price_history` row; a larger one becomes a pending approval and the price is NOT changed
 (never auto-applied). A newer proposal or an applied change supersedes the product's older
 pending approval. The whole run is ONE transaction guarded by the unique `slot_start`, so a
@@ -31,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.integrations.product_data.models import PriceRecord
 from app.integrations.product_data.port import ProductDataSource
-from app.modules.catalog import CatalogPriceSync, PriceChangedError, SyncPrice
+from app.modules.catalog import CatalogPriceSync, SyncPrice
 from app.modules.imports.price_models import PriceChangeApproval, PriceSyncRun
 from app.platform.jobs import (
     JobContext,
@@ -156,6 +157,10 @@ class PriceSyncRunner:
         if record is None or record.price_cents == product.price_cents:
             return "unchanged"
         old, new = product.price_cents, record.price_cents
+        # Decide on the locked row: a change made since `prices` was read wins over this one,
+        # and a stale read supersedes nothing.
+        if not await catalog.lock_unchanged(product):
+            return "unchanged"  # the next slot decides
         await session.execute(
             update(PriceChangeApproval)
             .where(
@@ -177,17 +182,14 @@ class PriceSyncRunner:
                 )
             )
             return "held"
-        try:
-            changed = await catalog.apply_price(
-                product.product_id,
-                new,
-                source=source,
-                simulated=record.simulated,
-                now=self._clock(),
-                expected_old=old,
-            )
-        except PriceChangedError:
-            return "unchanged"  # edited by hand since it was read: the next slot decides
+        changed = await catalog.apply_price(
+            product.product_id,
+            new,
+            source=source,
+            simulated=record.simulated,
+            now=self._clock(),
+            expected_old=old,
+        )
         return "applied" if changed else "unchanged"
 
 

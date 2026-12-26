@@ -7,7 +7,7 @@
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-004 |
 | Milestone | Written in M0; maintained through M7 |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-25 |
 | Related | [PRD](PRD.md) section 13 · [Architecture](ARCHITECTURE.md) section 12 · [ADR-0004](adr/0004-cookie-sessions-and-csrf.md) · [`.claude/rules/security.md`](../.claude/rules/security.md) |
 
 > **Implementation status (2026-12-19, M7):** the application controls of M1
@@ -52,7 +52,7 @@ threat model, and the operational procedures.
 | Security rules always loaded for AI-assisted work | `.claude/rules/security.md` (no `paths:` filter) |
 | Documentation consistency checks, read-only | `scripts/validate_docs.py` |
 | Claude Code permission rules: secret files denied for reading; force pushes, `terraform apply`/`destroy`, cloud CLIs and `sudo` denied; dependency installs, Git history changes, GitHub and Jira writes and database tools require approval; bypass mode disabled; auto-approved `python3` commands are exact validation commands only, and `git diff`, `git log` and `git show` are auto-approved only in exact read-only forms (`git blame` and other content-printing forms ask) (SHOP-007) | `.claude/settings.json` |
-| Deterministic PreToolUse hooks covering forms the rules cannot express (`git -C . push -f`, `sh -c`, heredocs and stdin fed to shells, wrapper options, `$(...)`, credential-shaped content, deletions outside the project); any command naming a secret file is denied unless it only handles the name. For Git this fails closed: a secret path in any argument, option value (`-L1,5:.env`) or `<rev>:<path>` object is denied, except for `status`, `check-ignore`, `check-attr`, `ls-files`, `rm` and `log` with name-only options. `git -C` outside the project, `-c`, `--git-dir`, `--work-tree`, `--stdin`/`--batch` input, and `git diff`/`git grep` on files outside the repository require approval. Matching is case-insensitive and symlinks are resolved. Known false positives: searching history for the literal text `.env` with `git log -S.env` or `-G.env` is denied (use the Grep tool for working-tree searches). Defense in depth, not a sandbox: secrets opened by a program's own code (`python3 -c "open('.env')"`), variables or globs expanded at run time, aliases and scripts run from files are not inspected (SHOP-007) | `.claude/hooks/`; `scripts/tests/test_claude_hooks*.py`, `scripts/tests/test_claude_git_checks.py` |
+| Deterministic PreToolUse hooks covering forms the rules cannot express (`git -C . push -f`, `sh -c`, heredocs and stdin fed to shells, wrapper options, `$(...)`, commands behind shell keywords (`if`/`then`, `do`, `{`, `!`, function bodies), credential-shaped content, deletions outside the project); any command naming a secret file is denied unless it only handles the name. For Git this fails closed: a secret path in any argument, option value (`-L1,5:.env`) or `<rev>:<path>` object is denied, except for `status`, `check-ignore`, `check-attr`, `ls-files`, `rm` and `log` with name-only options. `git -C` outside the project, `-c`, `--git-dir`, `--work-tree`, `--stdin`/`--batch` input, and `git diff`/`git grep` on files outside the repository require approval. Matching is case-insensitive and symlinks are resolved. Known false positives: searching history for the literal text `.env` with `git log -S.env` or `-G.env` is denied (use the Grep tool for working-tree searches). Defense in depth, not a sandbox: secrets opened by a program's own code (`python3 -c "open('.env')"`), variables or globs expanded at run time, aliases and scripts run from files are not inspected, and the parser is not a full shell grammar (SHOP-007) | `.claude/hooks/`; `scripts/tests/test_claude_hooks*.py`, `scripts/tests/test_claude_git_checks.py` |
 
 ## 3. Trust Boundaries and Attack Surface
 
@@ -67,7 +67,7 @@ Trust boundaries TB-1 to TB-7 are defined in
 | Search and catalog | `/api/v1/products`, `/search` | Injection, scraping, expensive queries | 8, 9 |
 | File imports | CSV and JSON upload | Oversized or malicious files, formula injection, stored XSS | 8 |
 | External product sources | Integration adapters | SSRF, malicious responses, quota exhaustion | 10 |
-| AI assistants | `/api/v1/assistant` (the DevOps `/api/v1/ops` surface is planned for M8, not implemented) | Prompt injection, data exfiltration, cost abuse | 11, 12 |
+| AI assistants | `/api/v1/assistant` (the DevOps `/api/v1/ops` surface is planned for M11, not implemented) | Prompt injection, data exfiltration, cost abuse | 11, 12 |
 | CI/CD | GitHub Actions | Secret leakage, poisoned dependencies or actions | 13, 14 |
 | Containers and clusters | Images, Compose, kind | Vulnerable bases, root containers, exposed ports | 15 |
 | Cloud account | AWS (deferred) | Over-privileged roles, public resources, cost abuse | 16 |
@@ -85,8 +85,8 @@ STRIDE summary per boundary; the condensed version is in
 | T-04 | Insecure direct object reference | TB-2 | Medium | High | `/me` endpoints, object-level checks, authorization sweep tests | Customer endpoints implemented (SHOP-031, SHOP-036 to SHOP-038: own-data queries, `404` for foreign orders and addresses, authorization sweep test that classifies every API operation); back-office RBAC implemented (SHOP-040): `require_permission` re-reads roles per request, admin route sweep (AC-019) |
 | T-05 | Client-side price or total tampering | TB-2 | Medium | Medium | Server-side totals in cents (FR-CART-004) | Cart implemented (SHOP-036: prices never accepted from clients, totals recomputed from catalog prices); checkout implemented (SHOP-037: the order total is recomputed from catalog prices and must equal the total the customer confirmed; `409 cart_changed` otherwise) |
 | T-06 | Overselling through concurrent checkouts | TB-3 | Medium | Medium | Single-transaction stock decrement with rows locked `FOR UPDATE` in ascending product order (FR-CHK-007) | Implemented, SHOP-037 (AC-015: 50 concurrent buyers, 10 units, 10 paid orders) |
-| T-07 | SQL injection | TB-3 | Low | High | SQLAlchemy parameterized queries only | Planned, SHOP-023 |
-| T-08 | Stored XSS through imported product data or reviews | TB-1, TB-4 | Medium | High | Validation, output encoding, no raw HTML | Planned, SHOP-026, SHOP-055 |
+| T-07 | SQL injection | TB-3 | Low | High | SQLAlchemy parameterized queries only | Implemented (SHOP-023) |
+| T-08 | Stored XSS through imported product data or reviews | TB-1, TB-4 | Medium | High | Validation, output encoding, no raw HTML | Implemented (SHOP-026, SHOP-055) |
 | T-09 | SSRF through external source URLs or image fetching | TB-4 | Low | High | Host allow-list, private range blocking (NFR-SEC-017) | SDK guard implemented (SHOP-053): https only, exact host allow-list (empty by default), public addresses only, connect pinned to the validated IP, per-hop redirect checks, response size cap, external calls denied by default; image fetching implemented (SHOP-062, off by default, worker-only): own host allow-list, SSRF-checked streamed fetch with 5 MB cap, magic-byte check, pixel cap, Pillow re-encode that strips EXIF/ICC/comments, content-hash server-generated keys, licence allow-list, read-only streamed and rate-limited `/api/v1/media` with `nosniff`; the external source response cap aborts the stream at the cap; concurrency slots are released by token (the caller's own slot); tested only against the local fixture server |
 | T-10 | Direct or indirect prompt injection | TB-5 | High | Medium | Instruction/data separation, tool allow-list, output validation | Tool authorization and output sanitizing implemented (SHOP-066). Assistant graph (SHOP-067): the model has no tool authority (structured `Intent` and `Explanation` only); user, product and tool text is sanitized and delimited as untrusted data; a canary in the system prompt is checked in every reply (`ai_canary_leak` event); model text with amounts, quantities, URLs, markup or foreign product names is regenerated once then templated; refusals are decided before any model call; tested with the compliant mock that obeys injections. Suites (SHOP-069, at least 20 injection cases) run in CI on the mock provider |
 | T-11 | Personal data or secrets sent to an LLM | TB-5 | Medium | High | No personal data in prompts; redaction for DevOps AI | LLM port and Anthropic adapter implemented (SHOP-065, adapter disabled by default): the key is a `SecretStr` passed explicitly (never read from the SDK environment fallbacks), never in logs, reprs or errors (redaction test), the adapter refuses to start when `ANTHROPIC_CUSTOM_HEADERS` is set, the SDK logger is pinned to WARNING because it logs request bodies at DEBUG, `base_url` is a constant on an SSRF-guarded transport with a response cap, and no tools, tool choice or prefill are ever sent; assistant input is redacted (emails, phone and card-like numbers; card-like input refused and never stored) before the model or the store sees it, prompts carry no account-derived identity, session, cart or order data and are never logged (SHOP-082: the redaction also masks, heuristically, names after cue phrases, street addresses and postcodes, national IDs, IBANs and bank references, dates of birth and personal order or account references; names without a cue phrase and unusual formats still pass, and `AI_PRIVACY_STRICT`, required before any real provider, refuses a message that still has personal-data signals before any model call), conversations are Redis-only with idle and absolute TTLs, bound to the session, erased on sign-out and when a guest session is replaced at sign-in, while other session revocations expire by TTL (SHOP-067); DevOps AI redaction M11 |
@@ -98,7 +98,7 @@ STRIDE summary per boundary; the condensed version is in
 | T-17 | Repudiation of back-office changes | TB-2 | Low | Medium | Append-only audit events | Implemented (SHOP-041): database privileges and trigger, same-transaction writes |
 | T-18 | Denial of service through expensive search or AI | TB-1 | Medium | Medium | Pagination caps, rate limits, timeouts | Search limit implemented per visitor, also for server-rendered searches (SHOP-033, SHOP-083); AI limits implemented (SHOP-054, SHOP-065, SHOP-067, SHOP-071): message length, tool-call cap (one counter per turn shared by the graph and the keyword fallback), provider-call timeout and turn deadline (4 times the call timeout), output tokens, assistant message rate (30 per session and 120 per client IP address per hour, 600 per minute globally), per-address hourly token budget, concurrent streams (2 per session, 4 per address) and Gatekeeper budgets, listed with defaults and bounds in ARCHITECTURE section 9.3 |
 | T-19 | Rate-limit evasion by spoofing `X-Forwarded-For` | TB-1, TB-2 | Medium | Medium | Trust the header only from configured proxies; rightmost untrusted entry; shared environments put an edge proxy in front of the frontend; per-account limits independent of the address | Resolved (SHOP-040): frontend trusted-proxy boundary (`TRUSTED_PROXY_ADDRESSES`) plus the backend side (SHOP-033, ADR-0014); list the edge proxy before any shared environment (M10) |
-| T-20 | Account lockout denial of service through failed sign-ins | TB-2 | Medium | Medium | Per-account limits are plain windows of failed attempts (5 per minute, 30 per hour; never escalate, so a lockout lasts at most an hour); back-off keyed on address and (address, account) only | Implemented (SHOP-033, ADR-0014); residual availability risk accepted temporarily by the project owner (2026-12-11, M3 acceptance); brute-force protection must not be weakened |
+| T-20 | Account lockout denial of service through failed sign-ins | TB-2 | Medium | Medium | Per-account limits are plain windows of failed attempts (5 per minute, 30 per hour; never escalate, so a lockout lasts at most an hour); back-off keyed on address and (address, account) only | Implemented (SHOP-033, ADR-0014); residual availability risk accepted temporarily by the project owner (2026-12-11, M3 acceptance); brute-force protection must not be weakened; since 2026-12-24 refused attempts no longer count (residual in section 9) |
 
 Likelihood and impact are qualitative and reviewed at each milestone exit.
 
@@ -167,7 +167,7 @@ Known limitation: email delivery is at least once. A message is never sent again
 | Rotation | New session ID on sign-in and password change; the previous record is deleted. Sign-out deletes the record and clears the cookie (FR-AUTH-004). |
 | Timeouts | Configurable idle and absolute timeouts, enforced both by the Redis TTL and in code against an injectable clock; `last_seen_at` is refreshed at most once per minute (`SESSION_IDLE_TIMEOUT_MINUTES`, `SESSION_ABSOLUTE_TIMEOUT_HOURS`) (FR-AUTH-005). **Approved initial defaults (SHOP-006):** customers 30 minutes idle / 7 days maximum lifetime; back-office (staff) sessions 15 minutes idle / 8 hours maximum lifetime (`ADMIN_SESSION_IDLE_TIMEOUT_MINUTES`, `ADMIN_SESSION_ABSOLUTE_TIMEOUT_HOURS`, implemented in SHOP-040). |
 | Revocation | Sign-out deletes the server-side session; password change (and reset) increments `users.credential_version`, which invalidates every older session at its next request regardless of Redis (synchronous; section 5.2), revokes all sessions of the user (`eshop:user-sessions:<id>`) and issues a fresh one (implemented); a role grant or revoke increments it in the same transaction too (implemented, SHOP-040, SHOP-083; section 7); disabling an account increments `users.credential_version` in the same transaction as `is_active = false` (and enabling increments it again), so its sessions are refused at their next request and stay invalid after the account is enabled again, whatever Redis does; deleting them from Redis is cleanup (implemented, SHOP-044, SHOP-083; section 7.4). Users list and revoke their own sessions (implemented, SHOP-048, FR-AUTH-011): see below. |
-| Session management (SHOP-048) | `GET /api/v1/auth/sessions` lists the caller's live sessions (customers and staff, own sessions only): an opaque random `id` stored in the session record (never the cookie token and never the Redis key hash), `created_at`, `last_seen_at`, a coarse `device` label (browser and OS family parsed from the User-Agent by a dependency-free parser; the raw header is not stored) and `current`. **IP addresses are deliberately not stored or shown** (personal data, little value for a demo-scale product). Stale members of `eshop:user-sessions:<id>` are pruned while listing. `DELETE /sessions/{id}` and `POST /sessions/revoke-others` need CSRF and are rate limited per user (`RATE_LIMIT_SESSION_WRITE_PER_MINUTE`, default 30); lookups are scoped to the caller's own set, so another user's ID and an unknown ID are both `404 session_not_found`. Deleting a record revokes it immediately: every protected route (customer and admin) loads the record from Redis on each request. Revoking the current session behaves like sign-out. Security events `session_revoked` and `sessions_revoked_others` carry only the user ID and counts; staff revocations also write a `session.revoke` audit entry (explicitly in the endpoint: it is not an admin route, so the admin audit-registry guard does not apply). Customers use the Sessions section of `/account`; staff, who cannot use customer pages, use `/admin/account` ("My account"). |
+| Session management (SHOP-048) | `GET /api/v1/auth/sessions` lists the caller's live sessions (customers and staff, own sessions only): an opaque random `id` stored in the session record (never the cookie token and never the Redis key hash), `created_at`, `last_seen_at`, a coarse `device` label (browser and OS family parsed from the User-Agent by a dependency-free parser; the raw header is not stored) and `current`. **IP addresses are deliberately not stored or shown** (personal data, little value for a demo-scale product). Stale members of `eshop:user-sessions:<id>` are pruned while listing. `DELETE /sessions/{id}` and `POST /sessions/revoke-others` need CSRF and are rate limited per user (`RATE_LIMIT_SESSION_WRITE_PER_MINUTE`, default 30); lookups are scoped to the caller's own set, so another user's ID and an unknown ID are both `404 session_not_found`. Deleting a record revokes it immediately: every protected route (customer and admin) loads the record from Redis on each request. Revoking the current session behaves like sign-out. Security events `session_revoked` and `sessions_revoked_others` carry only the user ID and counts; staff revocations also write a `session.revoke` audit entry (explicitly in the endpoint: it is not an admin route, so the admin audit-registry guard does not apply). Customers use the Sessions section of `/account`; staff, who cannot use customer pages, use `/admin/account` ("My account"). An account holds at most `SESSION_MAX_PER_USER` sessions (default 20): a new sign-in, password or MFA, ends the oldest in one transaction with the user index (security event `sessions_capped`); the session being rotated out does not count, and an index that keeps changing ends in 503. |
 | CSRF | Synchronizer token bound to the session, returned by `GET /api/v1/auth/csrf`, sent in the `X-CSRF-Token` header on every unsafe method, compared in constant time. The `Origin` header (or the `Referer`'s origin when `Origin` is absent) must match an allowed origin; a request with neither header still needs the token. Failures return 403 (`csrf_failed`, `origin_not_allowed`) and `csrf_failed` is logged as a security event (never the token). Enforced by a dependency on the whole `/api/v1` router (`backend/app/modules/auth/csrf.py`); sign-in and registration are protected too (login CSRF), so clients call `GET /auth/csrf` first. The token rotates with the session. Health endpoints are exempt; safe methods never touch the session store. |
 | Same-origin API | The browser calls `/api/v1` on the frontend origin ([ARCHITECTURE section 6.5](ARCHITECTURE.md#65-api-client-and-same-origin-access)). CORS allows only configured origins (NFR-SEC-009). |
 
@@ -232,7 +232,7 @@ fine-grained roles Catalog Manager, Order Manager and DevOps Operator (SHOP-049)
 |---|---|---|
 | `roles.manage` | Administrator | `GET /admin/users`, `GET /admin/users/by-email`, `PUT` and `DELETE /admin/users/{id}/roles/{role}` |
 | `audit.read` | Administrator | `GET /admin/audit` (all entries) |
-| `audit.read_own` | Catalog Manager, Order Manager | `GET /admin/audit`, forced to `actor_id` = the caller; any `actor_id` they send is ignored |
+| `audit.read_own` | Catalog Manager, Order Manager | `GET /admin/audit`, forced to `actor_id` = the caller; any `actor_id` they send is ignored; security actions are left out (section 7.3) |
 | `catalog.read` | Administrator, Catalog Manager, Order Manager | `GET /admin/products`, `GET /admin/products/{id}` (exact stock), `GET /admin/categories`, `GET /admin/brands` (SHOP-042) |
 | `catalog.write` | Administrator, Catalog Manager | `POST /admin/products`, `PATCH /admin/products/{id}`, `POST /admin/products/{id}/status`, `POST /admin/categories`, `PATCH /admin/categories/{id}`, `POST /admin/categories/{id}/move`, `/archive`, `/restore`, `PUT /admin/categories/{id}/attributes` (SHOP-042); one audit entry each (`product.*`, `category.*`) |
 | `inventory.read` | Administrator, Catalog Manager, Order Manager | `GET /admin/inventory`, `GET /admin/inventory/movements`, `GET /admin/inventory/{id}/movements` (exact quantities: back office only) |
@@ -378,11 +378,13 @@ command writes an audit entry with the actor `system:cli`. Both refuse
 - **Same transaction:** `audit.record(session, actor, ...)` never commits; the
   business change and its audit row commit or roll back together. A successful
   back-office write creates exactly one entry (a repeated idempotent grant, which
-  changes nothing, creates none); failed or refused writes create none and are
-  logged as security events instead.
+  changes nothing, creates none); failed or refused writes create no write entry.
+  Refusals that are security events are recorded as described below.
 - **Append-only in the database:** UPDATE, DELETE and TRUNCATE are revoked from the
-  application role (migration 0010) and a trigger rejects UPDATE and DELETE for
-  every role, the table owner included. No API route updates or deletes entries.
+  application role (migration 0010) and triggers reject UPDATE, DELETE and (migration
+  0025, cascades included) TRUNCATE for every role, the table owner included. The owner
+  can still switch a trigger off or drop it; the application role cannot. No API route
+  updates or deletes entries.
   A user with audit history cannot be deleted (no `ON DELETE` action on `actor_id`).
 - **No secrets:** field names are checked against the shared redaction denylist
   (passwords and hashes, tokens, session and CSRF values, TOTP secrets, recovery
@@ -394,12 +396,94 @@ command writes an audit entry with the actor `system:cli`. Both refuse
   sends a minimal valid write to every admin write route (discovered from the application; a
   route without a case fails) and asserts exactly one audit row with the registered action, the
   actor and the target, and no secret, email or personal data; refused writes (401, 403, missing
-  CSRF) and rejected ones (422) leave no row. Background jobs are requested, never run.
+  CSRF) and rejected ones (422) leave no write entry. Background jobs are requested, never run.
+
+**Security events in the audit log (FR-PLAT-011, NFR-SEC-019).** These events are
+searchable entries as well as log lines. Back-office writes have
+their own entries. The other security events stay in the logs only (among them
+password changes and resets, CSRF and Origin failures, rate limits, most session revocations and AI canary leaks),
+so **FR-PLAT-011 is partly met**.
+
+| Action | Recorded for | Actor; target |
+|---|---|---|
+| `auth.sign_in_failed`, `auth.sign_in_locked` | every account: staff, customer and unknown (wrong password, disabled account; 429 at sign-in or second factor) | `system:security`; user ID, or `unknown` |
+| `auth.mfa_failed` | wrong second-factor code at sign-in, enrollment, disable or recovery codes (only staff can have MFA) | the signed-in user, or `system:security` during sign-in; user ID |
+| `auth.reauthentication_failed` | any signed-in account, customers included | that user; user ID |
+| `access.denied` | any signed-in account refused a back-office or staff route, and staff without MFA where it is required | that user; route template |
+| `role.change_refused`, `customer.access_refused` | refused role changes; refused reads and writes of an account | the caller; user ID |
+| `ai.tool_denied` | a denied tool call in an HTTP request | `system:security`; tool name |
+
+- An entry holds user IDs, a route template or tool name, short fixed reasons and the
+  correlation ID: no email, address, password, code, token or session ID. An account that does
+  not exist is `unknown`, never the typed address or anything derived from it.
+- **Queued, then written by one task** (`app/api/security_audit.py`). After the response, the
+  request appends a small record to an in-memory queue, the same way for a staff, customer or
+  unknown account: no lookup, Redis call or write. One writer task per process writes what is
+  queued every 0.5 to 1.5 s (random), one entry at a time, in its own transaction, so it holds at
+  most one pooled connection and a refused request's rollback cannot remove an entry. Entries
+  appear, and carry a time, up to about that interval after the event. A write that fails or takes
+  over 2 s is dropped with a warning; it changes no decision.
+- **Timing (FR-AUTH-007):** the work that differs between kinds of account is not tied to the
+  request that caused it. It still runs in the same process, so very many samples could in
+  principle show load from it; nothing here claims constant time.
+- **Memory:** a record holds user IDs, the client network and, only for a sign-in refused by a
+  rate limit, the submitted email (the request never looked the account up). The email is never
+  logged or stored and leaves memory when the record is written or dropped.
+- **Hidden from `audit.read_own`:** these actions are returned to `audit.read` only. Otherwise
+  a refused read of a staff ID would appear in the caller's own entries and an unknown ID would
+  not, which reveals which hidden IDs are staff.
+- **Back-office writes do not use the queue:** their entry is in the write's own transaction, so
+  a full queue, a stopped writer or unavailable budgets change nothing for them, and a write whose
+  entry cannot be inserted is rolled back.
+- **Accepted limitation, MCP server and CLI:** AI tool denials there are security LOG events only
+  (on stderr, with a unique `event_id`, a `correlation_id` per tool call, the registered tool name
+  or `unknown`, and no argument, prompt or credential). The SDK's own log messages quote client input, so
+  the server replaces their text with `mcp_sdk_message`. Reason: the external MCP process has a
+  SELECT-only database role, and giving it write rights to record denials would weaken that
+  boundary. The shopping assistant calls only its five public tools, so a shopper cannot cause
+  `ai.tool_denied`. No management command calls AI tools.
+
+#### The security-audit queue
+
+- **Capacity, per backend process:** four lanes (known back-office session; refused sign-in;
+  sign-in failure matching no account; the rest), each 1,000 records with at most 100 of one
+  client network, so at most 4,000 records.
+- **Flood bound (hourly budgets):** per action and population (back-office, or customer and
+  anonymous), 20 entries per client network and 100 in all per one-hour window. The populations
+  never share a budget. The four `auth.*` actions and `access.denied` have both and the other
+  three actions one: at most 1,300 rows per window (up to 2,600 across a window boundary).
+  Account lookups for refused sign-ins and second factors are limited to 30 per network and minute.
+- **Redis dependency:** the budgets are in Redis. Without it nothing is written by the queue.
+  Redis restarts or evictions reset the counters.
+
+| An entry is lost when | Recovery |
+|---|---|
+| its lane, or its network's share, is full (warning `Security audit entry dropped: queue full`) | new entries are accepted as soon as the writer has emptied the queue |
+| the hourly budget is used up (warning `... suppressed: hourly budget used up`) | at the next one-hour window |
+| the process crashes or is killed (everything queued, silently) | none; the queue starts empty |
+| a shutdown cannot write the queue within 3 s (warning with the count) | none |
+| Redis is down (warning `... not written`) | writing resumes when Redis answers; nothing is replayed |
+| the database is down or a write takes over 2 s (warning `... not written`) | entries that happen after the database answers again are written; nothing is replayed (see below) |
+
+- **During a database outage the queue does not hold entries back.** The writer takes each queued entry in
+  turn, tries once and drops it when the write fails; an entry waits only for its turn. The hourly budget is
+  charged in Redis just before the insert and is not given back, so entries that need no account lookup
+  first (for example `access.denied` or a sign-in failure of an unknown account) use up budget although
+  nothing is stored. After a longer outage with many events, new entries of that action and population can
+  therefore stay suppressed until the one-hour window ends.
+- **What remains:** the security log line of every event, written when it happens and before
+  anything is queued, so it is there in every case above (given `LOG_LEVEL` of `WARNING` or
+  lower). It carries the correlation ID; sign-in lines carry a keyed account reference, not the
+  user ID. Nothing rebuilds the table from the logs, and the logs, not the audit table, are the
+  complete record. A flood from ten or more networks within one writer interval can fill a lane
+  and so drop a staff account's failed or locked sign-in entry, because the request does not look
+  up whether an email belongs to staff.
 
 ### 7.4 Customer Management and Masking (SHOP-044)
 
 - **List (`GET /admin/customers`):** customer accounts only (users without a back-office
-  role). Personal fields are masked on the server inside the users module, before they reach
+  role). A back-office account does not exist for a caller without `roles.manage`: detail,
+  disable and enable answer 404 `customer_not_found`, as for an unknown ID. Personal fields are masked on the server inside the users module, before they reach
   the admin layer: the email keeps its first character and domain (`j***@example.test`), the
   display name keeps the first letter of each word (`A*** L***`); the mask length is fixed, so
   it never reveals the hidden length. The list response has no `email` or `display_name` field;
@@ -410,6 +494,27 @@ command writes an audit entry with the actor `system:cli`. Both refuse
   code and country; street lines and recipient names are never returned. Responses are
   `Cache-Control: no-store`. Emails are not written to logs or audit entries (the audit target is
   the user ID).
+- **Order list and detail (`orders.read`; status changes `orders.write`):** the account that placed
+  an order is returned masked (`masked_email`, `masked_name`; no `email` or `display_name` field),
+  for every order in the same way, staff or customer. The search takes an order number or a whole
+  email, never part of one; nothing in the response repeats the query and the access log records
+  route templates, not query strings. The detail holds only what handling the order needs:
+
+  | Field | Why it is there |
+  |---|---|
+  | `order_number`, `status`, `created_at` | identify and process the order |
+  | `customer.id` | opens the customer page (`customers.read`; for a staff account 404, unless the caller also holds `roles.manage`) |
+  | `customer.masked_email`, `masked_name` | tell accounts apart without exposing them |
+  | `shipping_address` (recipient, street, city, region, postal code, country), `shipping_method` | ship the order |
+  | `items`, `subtotal_cents`, `shipping_cents`, `total_cents` | pick, pack and check the order |
+  | `payments` (outcome, amount, simulator reference, time) | confirm it is paid |
+  | `tracking_number`, `timeline`, `allowed_transitions` | follow and move the order |
+
+  It has no role, account state, authentication or other account data. The recipient and address
+  are shown in full, so a staff member's own order names that person. Roles with `customers.read`
+  (the order manager has it) still see a CUSTOMER's full email and name on the customer page. No
+  other back-office response lists orders: the dashboard and analytics are aggregates, the
+  customer detail gives only a count and a total, and there is no returns list or order export.
 - **Disable / enable (`customers.write`):** disabling sets `is_active = false` and increments
   `credential_version` in one transaction. That commit is authoritative: every request of a signed-in
   user, customer or staff, re-reads both (one indexed read), so the account is refused at its next
@@ -423,8 +528,9 @@ command writes an audit entry with the actor `system:cli`. Both refuse
   (`cannot_disable_self`, 409), and the last active administrator cannot be disabled
   (`last_administrator`, 409, serialized by the same advisory lock as role revocation). A
   back-office account can be disabled or enabled only by an actor who also holds `roles.manage`
-  (403 otherwise). Repeating the call is a no-op without a second audit entry. One audit entry
-  (`customer.disable`, `customer.enable`) per effective change; refusals record none.
+  (404 otherwise). Repeating the call is a no-op without a second audit entry. One audit entry
+  (`customer.disable`, `customer.enable`) per effective change; refusals record a
+  `customer.access_refused` security entry only.
 - **Order transitions (`orders.write`):** limited to `processing`, `shipped`, `delivered`,
   `cancelled`; every other target, or one the state machine refuses, is `invalid_transition`
   (409). The optional note is one line of plain text (max 200 characters, no control
@@ -433,7 +539,7 @@ command writes an audit entry with the actor `system:cli`. Both refuse
 
 ## 8. Input Validation, Injection and XSS
 
-**Status: Planned** (SHOP-010 onwards).
+**Status: Implemented** (SHOP-010 onwards).
 
 | Area | Control |
 |---|---|
@@ -479,6 +585,9 @@ docs-specific CSP allowing only `cdn.jsdelivr.net` scripts and styles, the
 FastAPI favicon host and inline code for that page. `Strict-Transport-Security:
 max-age=31536000; includeSubDomains` is sent only when `APP_ENV` is `staging` or
 `production`. Uvicorn's `server` header is disabled.
+
+**Image optimizer:** `next.config.ts` sets `images.unoptimized`, because no page uses the
+optimizer and `/_next/image` would otherwise accept requests from anyone.
 
 **Frontend (Next.js)**: the same static headers (`Referrer-Policy:
 strict-origin-when-cross-origin`) from `next.config.ts`, plus a per-request CSP set by
@@ -569,6 +678,9 @@ The design choices are recorded in [ADR-0014](adr/0014-redis-rate-limiter.md).
 |---|---|
 | Sign-in | 5 failed attempts per minute and 30 per hour per account identifier (plain windows, never escalate); 5 per minute per client network and per (client network, account) pair, both with progressive back-off. Successful sign-ins do not count |
 | Registration | 10 requests per hour per client network |
+| New anonymous sessions (`GET /api/v1/auth/csrf` without a valid session) | 60 per minute per client network (`RATE_LIMIT_GUEST_SESSION_PER_MINUTE`, fails closed). A request with a valid session is never counted |
+| Cart writes by visitors who are not signed in | 120 per minute per client network (`RATE_LIMIT_GUEST_CART_WRITE_PER_MINUTE`) |
+| Request body size | 1 MiB on every endpoint, refused with `413` before routing or parsing, with or without `Content-Length` (backend and frontend proxy). The import upload has its own limit (`IMPORT_MAX_UPLOAD_BYTES`, at most 10 MB) |
 | Search | 60 requests per minute per client network |
 | Public media (`/api/v1/media`) | 600 requests per minute per client network (`RATE_LIMIT_MEDIA_PER_MINUTE`, fails open like search); files are streamed in chunks, never loaded whole |
 | Assistant | 30 messages per session per hour (NFR-AI-014), 120 per client network per hour (`RATE_LIMIT_ASSISTANT_PER_IP_PER_HOUR`) and 600 per minute globally (`RATE_LIMIT_ASSISTANT_GLOBAL_PER_MINUTE`, charged only by requests the narrower rules allowed) |
@@ -582,6 +694,12 @@ process (SHOP-082: `AI_DEGRADED_MAX_CONCURRENCY` searches at once, a token bucke
 load on PostgreSQL; the Gatekeeper fails closed, so no provider spend is possible in that mode
 ([ARCHITECTURE section 12.5](ARCHITECTURE.md#125-failure-handling)).
 
+A hung Redis counts as an outage: the client gives up after one retry (ARCHITECTURE 12.5), so the
+fail-closed limits above answer 503 well before the frontend proxy's 10 s. A failure never skips
+them. The one retry can run a counter script twice when the reply was lost: a charge counted twice
+is stricter; a refund applied twice gives back one extra hit, only after a correct password; a settled AI token or spending budget
+(`platform/gatekeeper/budget.py`) can end too low or too high by one correction.
+
 Implementation notes (SHOP-033):
 
 - Counters are fixed windows in Redis (`eshop:rl:<scope>:<sha256 of the account or IP>`),
@@ -594,8 +712,21 @@ Implementation notes (SHOP-033):
   failed attempt within a minute is refused with 429, even with the correct password,
   AC-003); it never escalates. A second plain per-account window of 30 failed
   attempts per hour (`RATE_LIMIT_SIGNIN_ACCOUNT_PER_HOUR`) bounds guessing spread over
-  many addresses to about 720 a day, so an attacker can lock the real user out for at
-  most an hour (T-20; security review of SHOP-033). Progressive back-off applies to the client network and to the
+  many addresses to about 720 a day; one lockout lasts at most an hour (T-20; security review
+  of SHOP-033). The client's own limits are checked first and an attempt that any limit refuses
+  is not left on the account counters, so attempts the client was not allowed to make cannot
+  lock an account. Password reset requests (per address, then per account address) and MFA
+  verification (per address, then per user) follow the same order. The account windows are
+  checked and charged in one script, and a refused hit is never counted on a plain window.
+- **Residuals of the account-bound limits** (allowed attempts still count):
+  - Sign-in: measured, one address made 30 allowed wrong attempts in 5.1 minutes and the
+    account was then refused for about 54 minutes. Many addresses get there sooner, and it can
+    be repeated every hour (T-20).
+  - Password reset: 5 allowed requests naming the victim use up the account's hourly quota,
+    so the owner's own request is refused for up to an hour.
+  - MFA: somebody who has the password can keep the owner's second factor refused; the
+    per-user lockout escalates up to `RATE_LIMIT_BACKOFF_MAX_SECONDS` (900 s).
+- Progressive back-off applies to the client network and to the
   (client network, account) pair only: the first violation locks the key for one window
   (60 s) and every repeated violation doubles the lockout up to
   `RATE_LIMIT_BACKOFF_MAX_SECONDS` (default 900 s); locked attempts are not counted.
@@ -630,6 +761,62 @@ Implementation notes (SHOP-033):
   frontend MUST be listed in `TRUSTED_PROXY_ADDRESSES` (and append the real client
   address), otherwise every client shares the proxy's address. `next dev` does not load
   the preload (local only). Per-account limits do not use the address.
+- Visitors behind one address (NAT, or one IPv6 /64) share the anonymous session limit, so a
+  busy or hostile neighbour can stop a new visitor from getting a session for up to a minute.
+  Visitors who already have one are not affected.
+- One account holds at most `SESSION_MAX_PER_USER` sessions (default 20, staff too); a sign-in
+  beyond that ends the oldest, so repeated successful sign-ins cannot fill Redis. Someone who
+  knows the password can push the owner's sessions out this way, which a password change stops.
+- **Bodies sent in tiny chunks:** memory goes by the number of chunks as well as by their bytes,
+  so the byte limit alone did not bound it. The proxy now merges chunks up to 64 KiB (a part
+  waits at most 50 ms) before writing them to the backend, and the frontend refuses any body
+  outside `/api/v1/` (413, unread, in `server/trusted-proxy.cjs`), because Next copies a page
+  request's body before application code runs. Protocol upgrades are cut off for the same reason,
+  and Node's limit of 1,000 visible headers is lifted so that no header can hide a body. Measured with sign-in bodies of just under 1 MiB
+  in one-byte chunks, never finished (production build on the host, Node 26.0.0, not the image's
+  26.13.1, heap capped at 512 MB; frontend RSS in MiB, about 110 before):
+
+  | Stalled requests | 1 | 5 | 20 |
+  |---|---|---|---|
+  | API path, `main` | 503 | 800 | 879 (12 of 20 bodies read in 90 s) |
+  | API path, merged | 136 | 258 | 262 |
+  | Page path, `main` | 562 | not measured | not measured |
+  | Page path, refused | 140 | not measured | 141 |
+
+  The backend alone held 161, 165 and 189 MiB (158 before).
+  In the image (Node 26.13.1) 20 such sign-in bodies took the frontend from 151 to 569 MiB and it
+  recovered. Compose limits the frontend to 768 MiB (100 parallel visitors need 379): more
+  attacking connections could restart it, but not exhaust the host.
+  **Fragmented bodies are refused:** when 1,000 consecutive chunks of an API body carry fewer
+  than 16,000 bytes, the proxy answers 400 `request_fragmented` with `Connection: close`
+  (`src/app/api/v1/[...path]/body.ts`). Ordinary slow clients, the 10 MiB import and response
+  streams are not affected by the rule. Measured on the production build (host, Node 26.0.0, heap
+  512 MB, 12 s of attackers that reconnect as soon as they are cut off, one ordinary API request
+  after the other):
+
+  | Slowest ordinary request | 5 connections | 20 connections |
+  |---|---|---|
+  | Without the rule | 10.2 s | 36.4 s |
+  | With the rule | 0.05 s | 0.19 s |
+
+  A client can stay under the rule by mixing in larger chunks or by opening new connections, and the rule cannot close a connection whose request the backend has
+  already answered without reading the body.
+  **Earlier, without this rule, in the image:** parsing the chunks occupied Node while they arrived. With 20 connections
+  an ordinary API request waited up to 28.7 s, until the attack ended; with 5, 3.6 to 6.3 s. A shared
+  environment needs an edge proxy that buffers bodies and limits connections (M10).
+- **Stalled request bodies:** the frontend proxy streams bodies (it counts and merges small
+  chunks, it does not collect) and gives an ordinary upstream call 10 s. The backend reads a
+  body before routing and authentication, so it can hold up to 1 MiB per connection (measured:
+  0.7 to 1.3 MiB each for 60 stalled sign-in bodies). Through the proxy it is released when the
+  10 s call is abandoned; a client that reaches the backend directly holds it until it
+  disconnects. Neither service limits the number of connections, and the backend does not limit
+  the read time (a shared environment needs an edge proxy for that). The import upload is not
+  buffered: an unauthenticated one is refused without its body being read, and 60 stalled 10 MiB uploads left the memory of both services flat.
+- Redis memory: sessions, counters and assistant state share one Redis of 64 MB with
+  `volatile-ttl` eviction. The anonymous session limit slows filling it (one address holds about
+  1,800 idle guest sessions, one per 30-minute idle lifetime) but does not rule it out: a client
+  that keeps reusing each new session, or one that holds many networks, can still accumulate
+  enough to evict others, and staff sessions (15 minutes) have the shortest lifetime.
 - Redis restarts reset all counters (no persistence, ADR-0012).
 
 ## 10. External Integrations and the Internal SDK
@@ -740,7 +927,7 @@ evidence runs on the mock provider; no real provider has been enabled or called.
 | Hallucinated prices, availability or products (FR-AI-004, 005) | Cards, prices and availability categories re-read from live tool results; model prose with amounts, quantities, URLs or foreign names is replaced | Implemented (SHOP-067) |
 | Personal data or secrets sent to a model or logged (T-11) | Input redaction (contact data, cued names, addresses, IDs, IBANs, dates of birth, references; heuristic); strict mode drops messages with residual signals and is required for a real provider; no identity, session, cart or order data in prompts; content-free telemetry allow-list; keys are `SecretStr` | Implemented (SHOP-065, SHOP-067, SHOP-070, SHOP-082); limits in 11.3 |
 | Cost abuse, token or spend exhaustion (T-12) | Atomic Gatekeeper reservations (request, turn, session, address, day), real-provider budgets default 0, optional monthly cap, mock default; conservative token estimate; HMAC identity keys | Implemented (SHOP-054, SHOP-065, PR #107, PR #111, SHOP-082) |
-| Denial of service through the assistant (T-18) | Message, tool-call, timeout, turn-deadline, rate and stream-concurrency limits; stream lifetime; bounded keyword fallback while Redis is down | Implemented (SHOP-067, SHOP-071, SHOP-082) |
+| Denial of service through the assistant (T-18) | Message, tool-call, timeout, turn-deadline, rate and stream-concurrency limits; bounded reading of product names in comparisons, off the event loop, over at most 20,000 catalog names; stream lifetime; bounded keyword fallback while Redis partly fails (503 when it is down) | Implemented (SHOP-067, SHOP-071, SHOP-082) |
 | Streaming as a bypass or leak | Validate-then-stream, same admission and budgets as the plain route; see the table in section 11 | Implemented (SHOP-071) |
 | External MCP client misuse (T-10) | Off by default, development only, stdio only, token launch gate, public scope, fixed allow-list, rate limit | Implemented (SHOP-073) |
 | Semantic retrieval and embeddings | No embeddings or vector store are used | Deferred (ADR-0023, Accepted: defer) |
@@ -758,6 +945,23 @@ evidence runs on the mock provider; no real provider has been enabled or called.
   number, sort or routing code), dates of birth after a cue and personal order, account or invoice
   references. Card-like input is refused and never stored. Product language ("16 GB", "27 inch",
   "WH-1000XM5", prices, "for Mac Pro users") is left alone: both directions are tested.
+- Secrets typed as free text (finding m6-06): the value after a password, passcode, PIN, card security
+  code, API key, token, access or recovery code cue (with or without "is", "will be", ":", "#", "=",
+  a dash or a quoted JSON key), a value "used as" or called "my password" or "the password", a secret
+  environment variable, and known key shapes (`sk-`, including `sk-proj-` and `sk-ant-` keys that hold
+  "-" and "_", `ghp_`, `github_pat_`, `glpat-`, `xox`, `AKIA`, `AIza`, JWT, bearer and basic
+  authorization, credentials in a URL, private key blocks) become `[secret]` before anything else, and
+  the turn is refused without a model call. A known key is masked whole. **Every refused message is
+  stored only as "[message withheld]"**, so it is not kept or replayed even when no pattern recognised
+  the value. Message text is never logged. With the assistant switched off or Redis partly failing, a
+  message with a masked secret or card gets the refusal: nothing is searched and no search link carries
+  the text (the browser still holds what was typed).
+  **Heuristic limits, these pass the masks:** a value with no cue and no known shape; letters only
+  without "my", "the", ":" or "=" ("password hunter"); a PIN spelled out in words; other languages;
+  look-alike or accented letters in the cue; other descriptions ("the code to my account is 4821",
+  "my login details bob / hunter2"); a bare `sk-` key whose body is broken up by "-" or "_" into runs
+  shorter than 16. A real provider needs this reviewed first. Some shopping text is masked although
+  it is no secret (for example a film number after "secret:").
 - `AI_PRIVACY_STRICT=true` (required by start-up for `LLM_PROVIDER=anthropic`) refuses, before any model
   call, a message that still shows personal-data signals after redaction (a cue phrase whose value was not
   masked, an `@handle`, a bare number of six or more digits that is not an amount, two capitalised words that
@@ -786,7 +990,7 @@ Numbering follows the M6 acceptance report; SHOP-082 (M7 Batch A) changed R4 to 
 | R2 | The keyword refusal classifier misses paraphrased or multilingual requests; the model has no tools and output is validated | Accepted; re-run the injection suite against a real model first |
 | R3 | Strict grounding often falls back to a template with a real model; real-provider injection resistance and first-token latency (NFR-PERF-008) are unmeasured | Accepted; SHOP-074 needs paid approval |
 | R4 | Budget keys were plain SHA-256 hashes (an address recoverable from a leaked Redis key by brute force) | **Mitigated (SHOP-082):** every identity key is HMAC-SHA256 under `AI_KEY_SALT` (at least 32 random bytes, required with the assistant on outside tests and in staging and production, never logged). Rotation resets counters and conversations (short-lived, at most 24 hours); rotate on suspected leak. Residual: whoever holds both Redis and the salt can recompute keys |
-| R5 | A Redis partial failure makes the assistant limits and stream slots fail open | **Bounded (SHOP-082):** the keyword fallback runs at most `AI_DEGRADED_MAX_CONCURRENCY` (4) searches at once per process under a token bucket (10 per second, burst 20), allows each client network (IPv6 /64) 12 searches a minute (`429`), and answers a fast `503 assistant_busy` above the shared bounds. Residual: the bound is per process (database load is at most workers times the cap) and sign-in limits are separate; the Gatekeeper still fails closed |
+| R5 | A Redis partial failure makes the assistant limits and stream slots fail open (a full outage answers 503: sessions and CSRF need Redis first) | **Bounded (SHOP-082):** the keyword fallback runs at most `AI_DEGRADED_MAX_CONCURRENCY` (4) searches at once per process under a token bucket (10 per second, burst 20), allows each client network (IPv6 /64) 12 searches a minute (`429`), and answers a fast `503 assistant_busy` above the shared bounds. Residual: the bound is per process (database load is at most workers times the cap) and sign-in limits are separate; the Gatekeeper still fails closed |
 | R6 | Up to six provider calls per message, each capped only by the per-request budget | **Mitigated (SHOP-082):** `AI_TOKENS_PER_TURN` (default 3 x the request budget; from one to six times it) is reserved atomically across all calls of a turn, streamed or not, retries included; concurrency-tested. Residual: settlement to a reported usage above its reservation (a tokenizer under-estimate) can exceed the cap by that difference |
 | R7 | The bytes-over-three token estimate under-counted non-ASCII text | **Mitigated (SHOP-082):** non-ASCII text counts one token per UTF-8 byte (the byte-level BPE worst case); tests with CJK, emoji and accented text. Still an estimate: the provider's reported usage settles; a sent call that is cancelled or times out is charged its estimate, a retry reserves anew, zero reported usage is charged in full |
 | R8 | Names and addresses typed freely by the shopper were not redacted | **Reduced, not closed (SHOP-082):** heuristic masks plus `AI_PRIVACY_STRICT` (required before a real provider). Names without a cue phrase and unusual formats pass (see 11.2); the real provider stays disabled |
@@ -794,6 +998,7 @@ Numbering follows the M6 acceptance report; SHOP-082 (M7 Batch A) changed R4 to 
 | R10 | The external MCP server used the application database role (read-only transactions) | **Closed (PR #126):** dedicated SELECT-only role (section 7.7) |
 | R11 | About 40 new transitive packages in the production image | **Closed (SHOP-079):** pip-audit blocks on any known vulnerability |
 | R12 | Real-provider behaviour is untested (mock transport only) | Disabled by default; a budget-capped evaluation after approval (SHOP-074) |
+| R13 | The assistant's notice repeats words of the shopper's own message that it did not turn into a filter (SHOP-069) | Accepted: the words come from the redacted text, at most six phrases of three plain words of 20 characters, markup, links, `key=value` text, redaction marks, health words and what follows "password", "code", "name is" or a relative removed; numbers of three to six digits and sizes can be repeated; plain text, rendered as text, never sent back as instructions. A heuristic: a polite word can be reported, and an unusual phrasing of a requirement can still be missed |
 
 Other limits:
 
@@ -826,7 +1031,7 @@ must never be exposed to the public internet.
   allow-list and the caller's scope (a caller kind cannot hold a higher scope); outputs are
   sanitized, length-capped and re-validated; failures return fixed safe messages; each attempt
   is audited without arguments; the `ai_tool_denied` event carries only the assistant, the
-  registered tool name (or `unregistered`), the reason and the caller kind.
+  registered tool name (or `unknown`), the reason and the caller kind.
 - Only the five public catalog tools exist; names with write, execution or stock words cannot
   be registered, and `inventory.get_stock_levels` and `ops.*` are not registered.
 - Tools never expose database credentials, raw SQL, shell access or write
@@ -892,7 +1097,8 @@ secrets with a cryptographically secure generator, for example
   (references do not correlate across restarts).
 - Logged security events: sign-in failures, lockouts, CSRF failures,
   authorization denials, role changes, account disabling, import of
-  rejected files, AI tool denials and budget exhaustion (NFR-SEC-019).
+  rejected files, AI tool denials and budget exhaustion (NFR-SEC-019). Selected ones
+  are also audit entries (section 7.3).
 - Audit events record actor, action, target, time and changed fields,
   excluding secrets (FR-ADM-010).
 - Background jobs (SHOP-052, ADR-0016): payloads reference records by ID and
@@ -907,30 +1113,52 @@ secrets with a cryptographically secure generator, for example
   idempotent and fenced by the job lease, so a worker that lost its lease cannot commit side
   effects (ARCHITECTURE section 3.6); the durable session revocation carries the generation it
   must advance past, so a repeated execution cannot end a session opened with the new password.
-- **Log leakage scan (SHOP-082; AC-036, NFR-SEC-014, NFR-PRIV-002).** CI proves that no log line
-  produced by the test suites contains a password, session ID or token. Capture: every record of each
-  backend test shard and of the AI suites is written through the application's own `JsonFormatter` to
-  a per-shard log (`backend/tests/log_leak_capture.py`, active only with `LOG_LEAK_SCAN_DIR`); the
-  end-to-end job collects `docker compose logs` of every service of the stack (backend, worker, frontend,
-  PostgreSQL, Redis, mail catcher and the degraded pair). Secrets: values captured at run time
-  (everything `secrets.token_urlsafe`/`token_hex` returns, so session IDs, CSRF and reset tokens;
-  sensitive keys of every HTTP request and response body, cookies and auth headers seen by the test
-  clients; secret settings values; the per-process prompt canary; the e2e suite's passwords, e-mails,
-  cookies, CSRF and reset tokens), plus distinctive canaries planted on the auth paths
-  (`tests/integration/test_log_leak_canaries.py`). They are kept in a private file (mode 0600, never
-  uploaded). Scanner: `scripts/log_leak_scan.py` (standard library only) looks for every secret value
-  (also JSON-escaped and URL-encoded), for sensitive keys followed by an unredacted value, bearer and
-  basic tokens, session cookies, private keys and 32+ character tokens next to sensitive key names, and
-  runs Gitleaks over the same files. Any finding fails the step with the file, line number, detector and
-  match length only (never the value); the scanned logs are uploaded as an artifact only when the scan
-  is clean, otherwise only the masked report is. Negative tests prove that the scan fails on a leaked
-  password, session ID and bearer token and masks them (`scripts/tests/test_log_leak_scan.py`,
+- **Log leakage scan (SHOP-082; AC-036, NFR-SEC-014, NFR-PRIV-002).** CI scans what the test suites
+  write for passwords, session IDs and tokens. Sources, each named in `ci.yml` and required to exist and
+  hold text: per backend shard and for the AI suites, every log record written through the application's
+  own `JsonFormatter` (`backend/tests/log_leak_capture.py`, active only with `LOG_LEAK_SCAN_DIR`) and the
+  pytest console output; the spawned worker (`worker.log`) and MCP server (`mcp-server.log`) in the shards
+  that start them; the frontend unit test and build output; the script test output; and, per end-to-end
+  job, `docker compose logs` of every service of the stack, the data load (`seed.log`), the Playwright output
+  and what the browser writes (`browser-console.log`: console messages of every level with their argument
+  values, uncaught page errors, failed and error requests; `tests/e2e/support/browser-log.ts`, an automatic
+  fixture of the shared `test`, which every spec must use; `scripts/e2e_capture_check.py` plants a canary
+  through each channel in CI and requires the scan to find all three). Secrets searched for:
+  values captured at run time (everything `secrets.token_urlsafe`/`token_hex` returns, sensitive keys of
+  HTTP request and response bodies, cookies and auth headers seen by the test clients, secret settings
+  and subprocess environment values, the per-process prompt canary, the e2e suite's passwords, e-mails,
+  cookies and tokens, the passwords and keys of the end-to-end env file), plus canaries planted on the
+  auth paths (`tests/integration/test_log_leak_canaries.py`). The frontend and script suites create no
+  real secrets, so `scripts/log_leak_run.py` gives each run random canaries in `LOG_LEAK_CANARY_*`
+  variables and also searches for the values of secret-named environment variables: an environment dump
+  fails the scan. The end-to-end env values go into a second secrets file, so that the suite's own file must
+  still show recorded values. Secrets files are private (mode 0600) and never uploaded. Scanner:
+  `scripts/log_leak_scan.py` (standard library only) looks for every value (also JSON-escaped and
+  URL-encoded), for sensitive keys followed by an unredacted value, bearer and basic tokens, session
+  cookies, private keys and 32+ character tokens next to sensitive key names, and runs Gitleaks over the
+  same files. In the test runner output (`pytest-console.log`, `unittest.log`) the pattern detectors first
+  remove the exact test identifiers defined in the repository's test sources, which read like a key followed
+  by a token; the value search sees the whole line and parameter values stay scanned
+  (`scripts/log_leak_test_names.py`). In `playwright.log` they also skip a printed source frame whose code is
+  exactly the numbered line of the named file in `tests/e2e` (`scripts/log_leak_frames.py`).
+  **End-to-end artifacts:** the repository is public, so CI records no trace, video, HTML report or page
+  snapshot (they hold cookies, CSRF tokens and passwords), uploads only failure screenshots, and publishes
+  screenshots, logs and the full test output only after a clean scan; while the suite runs, the job log shows
+  progress and totals only. Local runs keep traces and the report. A bracketed value is read next to the
+  name's key words only when it holds a run of 32 or more letters and digits. **Missing evidence fails the step:** a missing, blank or NUL-only
+  source, nothing to scan, or a secrets file without a usable value. A truncated file cannot be told apart
+  from a complete one and is not detected. A finding shows file, line, detector and match length only (never the
+  value); logs are uploaded only when the scan is clean, otherwise only the masked report. Tests plant a
+  canary in each source named in `ci.yml` and remove or blank each one
+  (`scripts/tests/test_log_leak_evidence.py`, `test_log_leak_scan.py`,
   `backend/tests/unit/test_log_leak_scan_negative.py`). Limits: values shorter than 8 characters or with
-  fewer than 4 distinct characters are not searched for (they match ordinary text; the pattern detectors
-  still apply); output of processes the suites spawn outside pytest and the browser console are not
-  captured; a secret the suites never use cannot be found by its value. Finding in SHOP-082: the HTTP
-  client libraries (`httpx2`, `httpcore2`) log every request URL, query string included, at INFO; they
-  are now pinned to WARNING in `configure_logging` (regression test in `tests/unit/test_log_config.py`).
+  fewer than 4 distinct characters are not searched for (the pattern detectors still apply); processes that
+  other spawned processes start are not captured; browser request and response bodies and headers are not in
+  the browser log; screenshots cannot be
+  scanned (password fields are masked and the two-factor specs take none); a secret the suites never use
+  cannot be found by its value. Finding in SHOP-082: the HTTP client libraries (`httpx2`, `httpcore2`) log
+  every request URL, query string included, at INFO; they are now pinned to WARNING in `configure_logging`
+  (regression test in `tests/unit/test_log_config.py`).
 - Log retention is limited locally and, in the cloud, set per log group
   for cost and privacy.
 
@@ -938,16 +1166,18 @@ secrets with a cryptographically secure generator, for example
 
 | Control | Scope | Status |
 |---|---|---|
-| Lockfiles committed (`uv.lock`, `package-lock.json`); CI uses frozen installs (`uv sync --locked`, `npm ci`) | Backend, frontend | Planned, SHOP-010, SHOP-014 |
+| Lockfiles committed (`uv.lock`, `package-lock.json`); CI uses frozen installs (`uv sync --locked`, `npm ci`) | Backend, frontend | Implemented (SHOP-010, SHOP-014) |
 | Dependency justification (purpose, maintenance, license, alternatives) | Every new dependency | Rule in force (`.claude/rules/security.md`) |
 | **Gitleaks** secret scanning | Repository | Implemented (SHOP-018, SHOP-079): job "Gitleaks" (required check) scans the full checked-out history on every pull request, blocking, config `.gitleaks.toml`; job "Gitleaks (all refs)" scans every branch and tag (`--log-opts=--all`) on push to `main`, weekly and on manual runs. `--redact` everywhere, so findings never print the secret |
 | **Dependabot** version and security updates (pip/uv, npm, GitHub Actions, Docker) | Repository | Implemented (SHOP-018): `.github/dependabot.yml` (uv, npm, Docker, GitHub Actions; weekly, minor+patch grouped) |
 | **pip-audit** against the locked backend dependencies (runtime and development) | Backend | Implemented (SHOP-079), blocking: any known vulnerability fails the job unless an active exception exists |
-| **npm audit** against the lockfile (runtime and development) | Frontend | Implemented (SHOP-079), blocking: `high` and `critical` fail the job unless an active exception exists; `moderate` and `low` are reported |
+| **npm audit** against every committed `package-lock.json` (runtime and development) | Frontend, end-to-end and performance tooling | Implemented (SHOP-079), blocking: `high` and `critical` fail the job unless an active exception exists; `moderate` and `low` are reported |
 | **Trivy** configuration scan of Dockerfiles and, as they appear, Helm and Terraform | Repository | Implemented (SHOP-079), blocking on HIGH and CRITICAL. Terraform and Helm do not exist yet; Terraform scanning arrives with SHOP-095 |
 | **Trivy** image scan of the backend and frontend images built in CI | Images | Implemented (SHOP-079): CRITICAL vulnerabilities and any secret block; HIGH with a fix blocks once the HIGH gate is `enforce` (see below) |
 | **SBOM** (CycloneDX JSON) per scanned image | Images | Implemented (SHOP-079): artifact `image-security-<name>` (`sbom.cdx.json`); attached to the release by `images.yml` on version tags (SHOP-080; the workflow never creates the release) through the reusable workflow `.github/workflows/image-security.yml` |
 | Third-party GitHub Actions pinned to full commit SHAs; least-privilege `permissions:`; `persist-credentials: false` | CI | Implemented for `ci.yml`, `security.yml`, `image-security.yml` and `images.yml` (checked by `scripts/tests/test_security_workflows.py` and `test_ci_workflows.py`); all other workflows, including the two Claude app workflows, are covered too (section 15.4) |
+| Third-party images of the local and CI stack (PostgreSQL, Redis, Mailpit) pinned by tag and index digest in `compose.yaml`, updated by Dependabot (`docker-compose`); CI reads the same references | Images | Implemented (`scripts/tests/test_supply_chain_pins.py`). These images are not built here and are not scanned by Trivy |
+| The Claude review plugin comes from one reviewed commit, not from a branch | CI | Implemented (section 15.4) |
 | Published images are the scanned images, tagged immutably, from GHCR with `GITHUB_TOKEN` | Release | Implemented (SHOP-080, ADR-0025, section 15.5) |
 | 80% line coverage per critical module (auth, pricing, cart, checkout, inventory, imports, Gatekeeper) | CI | Implemented (SHOP-080, AC-033): blocking in `Backend coverage` |
 
@@ -965,7 +1195,7 @@ Rationale: an unfixed HIGH cannot be acted on besides waiting or replacing the b
 tracked, not blocking; a CRITICAL is never silently accepted. The HIGH image gate is `enforce` since
 SHOP-075: the hardened images apply the base distribution's security updates at build time (`apt-get
 upgrade`, `apk upgrade`) and carry no pip, npm or other package managers, so no fixable HIGH finding
-remains except the one excepted below. Local reproduction and the exact policy: `scripts/trivy_scan.sh`.
+remains. Local reproduction and the exact policy: `scripts/trivy_scan.sh`.
 
 ### 15.2 Exceptions
 
@@ -975,10 +1205,31 @@ remains except the one excepted below. Local reproduction and the exact policy: 
   (inline ignores, `.trivyignore`, `--ignore-vuln` in a workflow) may carry an exception.
 - Job "Security exceptions" (`scripts/security_gate.py check`) and every scanner step fail when an entry
   is expired or incomplete. Renewal is a reviewed pull request that restates the justification.
+- An npm exception names the original advisory. A package that is affected only through its dependencies
+  passes when every blocking advisory in its chain has an active exception; a chain that cannot be followed
+  to an advisory fails.
 - Active exceptions: two. Trivy rule `gcp-service-account` under `site-packages/anthropic/**`, a false
-  positive on SDK docstring text (expires 2027-02-12). Trivy `CVE-2026-38754` (Alpine busybox in the frontend
-  image): the advisory names a fixed package (r33) that the Alpine 3.24 repository has not published, so it
-  cannot be installed yet (expires 2027-01-15; the next image build picks it up).
+  positive on SDK docstring text (expires 2027-02-12). pip-audit `CVE-2026-137940` (Pillow), described below
+  (expires 2027-01-21). The former Alpine busybox exception (`CVE-2026-38754`) was removed on 2026-12-24:
+  the frontend image installs the fixed package.
+
+**Pillow, CVE-2026-137940** ([GHSA-rr9w-vmjp-9cg9](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9)),
+approved by the owner on 2026-12-22 for 30 days:
+
+- **Vulnerability:** `ImageMath` integer divide and modulo do not guard `INT32_MIN` by `-1`, so a mode `I`
+  image, for example from a crafted TIFF, can crash the process (availability only). Every release up to 13.0.0
+  is affected and no fixed release exists; the fix is merged upstream.
+- **Reachability:** not reachable (independent review, 2026-12-22). No code uses `ImageMath`, and Pillow never calls
+  it for the functions the project uses. Untrusted bytes reach Pillow only in the worker's `ingest_image` job,
+  which is off by default.
+- **Mitigations:** the format comes from the file's magic bytes, never from the extension, URL or `Content-Type`
+  header; only JPEG, PNG and WebP are accepted; `Image.open` is limited to the detected format. Regression tests cover
+  a TIFF disguised as each supported format, other unsupported formats, any use of `ImageMath` and any use of
+  Pillow outside the re-encode module.
+- **Upgrade plan:** when a fixed Pillow is released, raise the `pillow` floor in `backend/pyproject.toml`, update
+  `uv.lock` and delete this exception in the same pull request. Dependabot proposes the release weekly.
+- **Expiry:** 2027-01-21. It is not renewed automatically: from the next day the "Security exceptions" and
+  pip-audit jobs fail until the upgrade lands or the owner approves a new review.
 
 ### 15.3 Hygiene
 
@@ -1011,17 +1262,30 @@ for that job. Controlled failing pull requests for every blocking category are l
   the app token, not `GITHUB_TOKEN`, performs writes) and `persist-credentials: false` (the action configures
   its own git authentication). They use `CLAUDE_CODE_OAUTH_TOKEN`, which is not available to fork pull
   requests. All workflows are covered by `scripts/tests/test_ci_workflows.py`.
+- `claude-code-review.yml` loads a plugin in the job that holds that token. Anthropic's marketplaces point at
+  plugin sources on a branch, so the workflow writes its own one-entry marketplace naming the
+  `claude-plugins-official` commit (`PLUGIN_SHA`) of the `code-review` plugin; a test rejects a marketplace
+  given as a URL. Dependabot does not update this pin: review the diff of `plugins/code-review` and change the
+  SHA by hand. The action's own pinned SHA remains covered by Dependabot. Both Claude workflows are currently
+  switched off manually on GitHub (2026-12-25), so no run has proven this step: check it on the first run
+  after they are enabled.
 
 ### 15.5 Image publishing (SHOP-080, ADR-0025)
 
 - Registry: GHCR, $0 for public packages. Credential: the job's `GITHUB_TOKEN` with `packages: write`, only
   in `publish-arch` and `publish-manifest`, which run only for a semantic-version tag (`v*`) whose commit is an
   ancestor of `main`, or a manual run on `main` or on such a tag. No push on pull requests or `main` pushes.
+- Only a commit proven green is published (`scripts/release_gate.py`, `actions: read` on the `plan` job): the latest
+  `ci.yml` and `security.yml` runs on `main` for exactly that commit succeeded, with `CI result`, `Security result` and
+  `Gitleaks`. It reads workflow runs by workflow file, so a commit status or a same-named check of another app,
+  workflow or pull request run cannot satisfy it. It fails closed and never waits.
 - The published image is the scanned one: the scan job exports the image it scanned and reports the archive's
   SHA-256 and the image ID as job outputs; the publish job compares the downloaded archive and the loaded
   image against those outputs (not against a file that travels in the artifact) and pushes it; nothing is
   rebuilt. Trivy gates (section 15.1) run before and block publishing. The SBOM is attached to the release,
-  add-only (no `--clobber`).
+  add-only (no `--clobber`), and only if it names the image ID of the published image (`scripts/verify_sbom.sh`).
+- Published release images are rescanned weekly (`released-images.yml`, read-only, fails on CRITICAL), because a
+  published image is never rebuilt.
 - Tags `sha-<commit>-<arch>`, `sha-<commit>` and `<version>` are never overwritten (`scripts/publish_images.sh`,
   tested with a stub registry); a rerun of a complete earlier publish of the same commit keeps it. The
   registry itself does not enforce immutability, so package write access must stay limited to the owner.
@@ -1133,7 +1397,7 @@ history requires a force push, which needs explicit owner approval
 | SSRF tests: private addresses, redirects and DNS rebinding cases | Integration tests | M5 |
 | Prompt-injection and tool-authorization suite | AI evaluation | M6 |
 | Secret, dependency and image scans | CI | M1, M7 |
-| Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications, plus a log leakage scan, recorded here | Whole system | SHOP-082 (Tier 1 release); repeated before any public deployment (NFR-SEC-020) |
+| Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications, plus a log leakage scan | Whole system | SHOP-082: recorded in section 20.1 (2026-12-25); repeated before any public deployment (NFR-SEC-020) |
 
 **Shared-environment start-up requirements** (`APP_ENV` staging or production; the application
 refuses to start otherwise, naming the variable and never its value): `APP_DEBUG=false`,
@@ -1141,13 +1405,31 @@ refuses to start otherwise, naming the variable and never its value): `APP_DEBUG
 `ADMIN_MFA_REQUIRED=true` with a valid `MFA_ENCRYPTION_KEY`, and `LOG_PSEUDONYM_KEY`. Local,
 development and test keep staff MFA optional.
 
-**SHOP-082 review findings resolved:**
+### 20.1 OWASP review (SHOP-082, NFR-SEC-020)
+
+The full review, with controls, tests, open and accepted items per category, is in
+[OWASP review 2026-12](evaluations/owasp-review-2026-12.md). It covers commit `b5b21c4` (2026-12-25) against the
+OWASP Top 10:2025 and the OWASP Top 10 for LLM Applications 2025 (a 2026 edition of the LLM list exists and is
+not covered).
+
+| List | Met | Partly met | Not applicable |
+|---|---|---|---|
+| Web (A01 to A10) | A05 | A01, A02, A03, A04, A06, A07, A08, A09, A10 | none |
+| LLM (LLM01 to LLM10) | LLM05 | LLM01, LLM02, LLM03, LLM04, LLM06, LLM07, LLM09, LLM10 | LLM08 |
+
+"Partly met" means that at least one item is open, whatever its severity. It is an AI-assisted internal review of
+a local system with a mock LLM provider, not a penetration test by an outside party. It must be repeated before
+any public deployment (M10, SHOP-101). `scripts/validate_docs.py` checks that the review has every category with
+a result, open items and accepted items.
+
+**Findings of the first review, all fixed:**
 
 | Finding | Resolution |
 |---|---|
-| M-2 (Medium): staff MFA optional, not forced in shared environments | Start-up validation requires `ADMIN_MFA_REQUIRED=true` and a valid `MFA_ENCRYPTION_KEY` in staging and production (`backend/app/core/settings.py`) |
-| L-3 (Low): `account_ref` was an unsalted truncated SHA-256 of the email | HMAC-SHA256 under `LOG_PSEUDONYM_KEY`, same 12-character length (`backend/app/core/security_events.py`); the key is held to the same 256-bit strength standard as `AI_KEY_SALT` (`backend/app/core/secret_strength.py`) |
-| L-2 (Low): `claude.yml` and `claude-code-review.yml` used floating action tags | Pinned to full commit SHAs with version comments; the workflow test now covers every workflow |
+| M-1 (Medium, A02): the page CSP allowed inline scripts | Per-request nonce CSP (section 8.1, PR #133) |
+| M-2 (Medium, A02 and A07): staff MFA optional, not forced in shared environments | Start-up validation requires `ADMIN_MFA_REQUIRED=true` and a valid `MFA_ENCRYPTION_KEY` in staging and production (`backend/app/core/settings.py`) |
+| L-3 (Low, A04 and A09): `account_ref` was an unsalted truncated SHA-256 of the email | HMAC-SHA256 under `LOG_PSEUDONYM_KEY`, same 12-character length (`backend/app/core/security_events.py`); the key is held to the same 256-bit strength standard as `AI_KEY_SALT` (`backend/app/core/secret_strength.py`) |
+| L-2 (Low, A03): `claude.yml` and `claude-code-review.yml` used floating action tags | Pinned to full commit SHAs with version comments; the workflow test now covers every workflow |
 
 Security tests follow `.claude/rules/testing.md`; they are never weakened
 or skipped to make a build pass.

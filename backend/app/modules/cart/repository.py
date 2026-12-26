@@ -11,7 +11,10 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.cart.domain import CartOwner
+from app.modules.cart.errors import CartNotSavedError
 from app.modules.cart.models import Cart, CartItem, WishlistItem
+
+ENSURE_ATTEMPTS = 3
 
 
 def _owned_by(owner: CartOwner) -> ColumnElement[bool]:
@@ -25,21 +28,26 @@ class CartRepository:
         self._session = session
 
     async def cart_id(self, owner: CartOwner, *, lock: bool = False) -> int | None:
+        """`lock=True` holds the cart row until the transaction ends. Every change of a cart,
+        and checkout, takes it before reading or writing lines; a statement issued after the
+        lock is granted sees what the previous holder committed (READ COMMITTED)."""
         query = select(Cart.id).where(_owned_by(owner))
         if lock:
             query = query.with_for_update()
         return (await self._session.execute(query)).scalar_one_or_none()
 
     async def ensure_cart(self, owner: CartOwner) -> int:
-        """The owner's cart, created if missing; safe under concurrent creation."""
-        await self._session.execute(
-            insert(Cart)
-            .values(user_id=owner.user_id, guest_token_hash=owner.guest_hash)
-            .on_conflict_do_nothing()
-        )
-        cart_id = await self.cart_id(owner)
-        assert cart_id is not None  # created above or by a concurrent request  # noqa: S101
-        return cart_id
+        """The owner's cart, created if missing and locked; safe under concurrent creation."""
+        for _ in range(ENSURE_ATTEMPTS):  # again only if the cleanup job deleted it meanwhile
+            await self._session.execute(
+                insert(Cart)
+                .values(user_id=owner.user_id, guest_token_hash=owner.guest_hash)
+                .on_conflict_do_nothing()
+            )
+            cart_id = await self.cart_id(owner, lock=True)
+            if cart_id is not None:
+                return cart_id
+        raise CartNotSavedError
 
     async def items(self, cart_id: int) -> list[CartItem]:
         query = (
@@ -129,7 +137,15 @@ class CartRepository:
 
     async def lock_wishlist(self, user_id: int) -> None:
         """Serialize wishlist additions of one customer until the transaction ends."""
-        digest = hashlib.sha256(f"wishlist|{user_id}".encode()).digest()
+        await self._lock_name(f"wishlist|{user_id}")
+
+    async def lock_guest(self, guest_hash: str) -> None:
+        """Make changes and merges of one guest session's cart take turns. Unlike a row lock
+        it also covers a cart that does not exist yet or is not committed."""
+        await self._lock_name(f"guest-cart|{guest_hash}")
+
+    async def _lock_name(self, name: str) -> None:
+        digest = hashlib.sha256(name.encode()).digest()
         await self._session.execute(
             text("SELECT pg_advisory_xact_lock(:id)"),
             {"id": int.from_bytes(digest[:8], "big", signed=True)},

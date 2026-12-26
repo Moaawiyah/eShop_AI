@@ -6,6 +6,11 @@
 # security.yml; this workflow only dry-runs on pull requests that change the publish pipeline and
 # publishes on version tags (`v*`) and manual runs. It never creates a tag or a release.
 #
+# A commit is published only if main's own runs of CI (`CI result`) and Security (`Security result`,
+# `Gitleaks`) succeeded for exactly that commit (scripts/release_gate.py, m7-08). It never waits: a tag
+# pushed while they are still running fails here; re-run the failed jobs once they are green.
+# The release SBOMs are attached only if they name the published image (scripts/verify_sbom.sh, rel-02).
+#
 # Publishing:  GITHUB_TOKEN with `packages: write`, granted only to the publish jobs, which also use the
 # `release` environment (deployment branches and tags restricted in the repository settings, see
 # docs/DEVELOPMENT.md 10.3.2). No push on pull requests. The tagged commit must be on `main`. Tags:
@@ -50,6 +55,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read # full history, to prove that a tagged commit is on main
+      actions: read # the CI and Security runs of the commit (release_gate.py)
     outputs:
       publish: ${{ steps.plan.outputs.publish }}
       version: ${{ steps.plan.outputs.version }}
@@ -112,6 +118,12 @@ jobs:
             echo "matrix=$matrix"
           } >> "$GITHUB_OUTPUT"
           echo "event=$EVENT ref=$REF publish=$publish version=${version:-none} arches=$arches"
+      - name: Require a green CI and Security run of this commit on main
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.sha }}
+        run: python3 scripts/release_gate.py
 
   scan-backend-amd64:
     name: Build and scan (backend, amd64)
@@ -242,8 +254,9 @@ jobs:
     needs: [plan, scan-backend-amd64, scan-backend-arm64, scan-frontend-amd64, scan-frontend-arm64]
     # amd64 scans always gate; the arm64 scans gate only while arm64 is published. A skipped arm64 scan
     # must not block (nor, being skipped, be required): the condition below names exactly what gates.
+    # `needs.plan.result` matters: a failed plan (release gate) still has its outputs set.
     if: >-
-      ${{ !cancelled() && needs.plan.outputs.publish == 'true'
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.publish == 'true'
       && needs.scan-backend-amd64.result == 'success' && needs.scan-frontend-amd64.result == 'success'
       && (needs.plan.outputs.arm64 != 'true'
       || (needs.scan-backend-arm64.result == 'success' && needs.scan-frontend-arm64.result == 'success')) }}
@@ -341,6 +354,10 @@ jobs:
     permissions:
       contents: write # uploads release assets; this workflow never creates the release
     steps:
+      - name: Checkout (SBOM check only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Download the SBOMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -349,13 +366,18 @@ jobs:
       - name: Collect the CycloneDX files of the published architectures
         env:
           ARCHES: ${{ needs.plan.outputs.arches }}
+          OWNER: ${{ github.repository_owner }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        # Every SBOM must name the published image (anonymous registry read: the packages are public).
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/sbom"
+          owner="$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')"
           for arch in $ARCHES; do
             for image in backend frontend; do
-              cp "$RUNNER_TEMP/reports/image-security-$image-$arch/sbom.cdx.json" \
-                "$RUNNER_TEMP/sbom/eshop-ai-$image-$arch.sbom.cdx.json"
+              sbom="$RUNNER_TEMP/reports/image-security-$image-$arch/sbom.cdx.json"
+              REPO="ghcr.io/$owner/eshop-ai-$image" ARCH="$arch" scripts/verify_sbom.sh "$sbom"
+              cp "$sbom" "$RUNNER_TEMP/sbom/eshop-ai-$image-$arch.sbom.cdx.json"
             done
           done
           ls -l "$RUNNER_TEMP/sbom"

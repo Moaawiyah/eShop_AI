@@ -3,6 +3,11 @@ import { defineConfig, devices } from "@playwright/test";
 /** Frontend origin of the stack under test; pass `BASE_URL` (default: Compose frontend). */
 const baseURL = process.env.BASE_URL ?? "http://127.0.0.1:3000";
 const ci = Boolean(process.env.CI);
+// SHOP-082 (AC-036): the repository is public, so CI does not record what must not be published.
+// Nearly every spec signs in or receives a token: no trace (it holds the network traffic), no video,
+// no HTML report (its steps repeat typed values) and no page snapshot (it holds input values).
+// Screenshots stay, except in the two-factor specs. Local runs keep everything.
+if (ci) process.env.PLAYWRIGHT_NO_COPY_PROMPT = "1";
 
 // The rate-limit specs lock the client address for a minute, so they run alone
 // and last (the `ratelimit` project depends on the others).
@@ -31,7 +36,7 @@ export default defineConfig({
   // tests/e2e/skip-allowlist.json and report flaky tests (SHOP-078).
   reporter: [
     ["list"],
-    ["html", { open: "never" }],
+    ...(ci ? [] : ([["html", { open: "never" }]] as const)),
     ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE
       ? ([["json", { outputFile: process.env.PLAYWRIGHT_JSON_OUTPUT_FILE }]] as const)
       : []),
@@ -39,9 +44,9 @@ export default defineConfig({
   use: {
     baseURL,
     locale: "en-US",
-    trace: "retain-on-failure",
+    trace: ci ? "off" : "retain-on-failure",
     screenshot: "only-on-failure",
-    video: "retain-on-failure",
+    video: ci ? "off" : "retain-on-failure",
   },
   projects: [
     {

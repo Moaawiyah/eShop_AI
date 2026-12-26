@@ -22,6 +22,8 @@ const CODE_MESSAGES: Readonly<Record<string, string>> = {
   address_not_found: "That address no longer exists.",
   order_not_found: "That order could not be found.",
   invalid_transition: "This order can no longer be cancelled.",
+  back_office_account:
+    "This is a staff account. To shop, sign out and use a customer account.",
 };
 
 export function commerceMessage(error: unknown): string | null {
@@ -38,6 +40,20 @@ export function describeCommerceError(error: unknown): FormFailure {
   const message = commerceMessage(error);
   if (message) return { kind: "general", summary: message, fields: {} };
   return describeFormError(error, "account");
+}
+
+const CART_NOT_SAVED =
+  "Your cart changed, so that change was not saved. Check your cart and try again.";
+
+/**
+ * Message for a failed cart change. `cart_changed` here means the server saved
+ * nothing (for example, a guest cart taken over by a sign-in in another tab);
+ * the caller then refreshes the cart.
+ */
+export function cartActionError(error: unknown): string {
+  return errorCode(error) === "cart_changed"
+    ? CART_NOT_SAVED
+    : actionError(error);
 }
 
 /** One-line message for non-form actions (cart, wishlist, cancel). */

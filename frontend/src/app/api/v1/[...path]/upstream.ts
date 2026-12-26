@@ -90,6 +90,30 @@ export function badRequest(): Response {
   return problem(400, "Bad Request", "bad_request", "The request is invalid.");
 }
 
+export function tooLarge(): Response {
+  return problem(
+    413,
+    "Content Too Large",
+    "request_too_large",
+    "The request body is too large.",
+  );
+}
+
+/**
+ * A body in abnormally many tiny chunks. `Connection: close` makes Node drop the connection
+ * after the answer, so it stops parsing the rest.
+ */
+export function tooFragmented(): Response {
+  const response = problem(
+    400,
+    "Bad Request",
+    "request_fragmented",
+    "The request body was sent in too many small pieces.",
+  );
+  response.headers.set("Connection", "close");
+  return response;
+}
+
 export function badGateway(): Response {
   return problem(
     502,

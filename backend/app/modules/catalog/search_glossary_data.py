@@ -17,7 +17,7 @@ text match inside the filtered set, it never replaces the shopper's own word.
 
 from __future__ import annotations
 
-GLOSSARY_VERSION = "search-glossary-1"
+GLOSSARY_VERSION = "search-glossary-2"
 
 CATEGORY_ALIASES: dict[str, str] = {
     # laptops and computers
@@ -82,6 +82,10 @@ CATEGORY_ALIASES: dict[str, str] = {
     "wifi booster": "mesh-systems",
     "wifi": "networking",
     "internet": "networking",
+    # peripherals
+    "mouse": "mice",
+    # screens, informal
+    "telly": "tvs",
     # audio
     "earphone": "earbuds",
     "earpiece": "earbuds",

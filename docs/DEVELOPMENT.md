@@ -211,7 +211,7 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
   `LOG_FORMAT`, `FEATURE_*`, `POSTGRES_*`, `DATABASE_*`, `REDIS_*`,
   `SESSION_*`, `ADMIN_SESSION_IDLE_TIMEOUT_MINUTES` (default 15, 1 to 240) and
   `ADMIN_SESSION_ABSOLUTE_TIMEOUT_HOURS` (default 8, 1 to 72; both never above the
-  customer limits; SHOP-040), `MFA_ENCRYPTION_KEY`, `REAUTH_WINDOW_MINUTES` (default 10) and `ADMIN_MFA_REQUIRED` (default false locally, must be true in staging and production; SHOP-047, SHOP-082), `LOG_PSEUDONYM_KEY` (keys `account_ref` in security-event logs; required in staging and production, see below), `RATE_LIMIT_SESSION_WRITE_PER_MINUTE` (SHOP-048), `CART_MAX_QUANTITY_PER_ITEM`, `WISHLIST_MAX_ITEMS`, `SHIPPING_STANDARD_CENTS`, `SHIPPING_EXPRESS_CENTS`, `FREE_SHIPPING_THRESHOLD_CENTS`, `BACKEND_INTERNAL_URL` and `TRUSTED_PROXY_ADDRESSES` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
+  customer limits; SHOP-040), `MFA_ENCRYPTION_KEY`, `REAUTH_WINDOW_MINUTES` (default 10) and `ADMIN_MFA_REQUIRED` (default false locally, must be true in staging and production; SHOP-047, SHOP-082), `LOG_PSEUDONYM_KEY` (keys `account_ref` in security-event logs; required in staging and production, see below), `RATE_LIMIT_SESSION_WRITE_PER_MINUTE` (SHOP-048), `SESSION_MAX_PER_USER` (default 20; active sessions per account, the oldest end first), `RATE_LIMIT_GUEST_SESSION_PER_MINUTE` (default 60; new anonymous sessions per client address) and `RATE_LIMIT_GUEST_CART_WRITE_PER_MINUTE` (default 120; cart writes without sign-in), `CART_MAX_QUANTITY_PER_ITEM`, `WISHLIST_MAX_ITEMS`, `SHIPPING_STANDARD_CENTS`, `SHIPPING_EXPRESS_CENTS`, `FREE_SHIPPING_THRESHOLD_CENTS`, `BACKEND_INTERNAL_URL` and `TRUSTED_PROXY_ADDRESSES` (frontend) and `FRONTEND_PORT` (Compose). All others in `.env.example` are planned.
 - Replace placeholder secrets with generated values:
   `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
 - Back-office MFA (SHOP-047) needs an encryption key for the stored TOTP secrets. Generate
@@ -321,7 +321,8 @@ by the Gatekeeper; `AI_KEY_SALT` (secret, at least 32 random bytes) keys every i
 in Redis with HMAC-SHA256; `AI_PRIVACY_STRICT` (false; a real provider needs it true) refuses a message that
 still has personal-data signals after redaction before any model call; `AI_DEGRADED_MAX_CONCURRENCY` (4),
 `AI_DEGRADED_RATE_PER_SECOND` (10), `AI_DEGRADED_BURST` (20) and `AI_DEGRADED_PER_IP_PER_MINUTE` (12; per client /64 or IPv4 address and process, `429` above it) bound the keyword fallback per process while
-Redis is down (excess: a fast `503 assistant_busy`). Two messages sent at once in one conversation are both kept
+Redis partly fails (excess: a fast `503 assistant_busy`; with Redis fully down the assistant answers `503`,
+because sessions need it). Two messages sent at once in one conversation are both kept
 (optimistic `WATCH`/`MULTI` merge); if parallel turns keep colliding the later one gets `409 conversation_busy`
 and the client sends it again. **`AI_KEY_SALT` is required** when `FEATURE_AI_ASSISTANT=true` outside tests and
 always in staging and production (start-up refuses to run without it); with the assistant off in development an
@@ -423,7 +424,7 @@ git ls-files .env.example                 # must list the file
 SHOP-022, SHOP-030).** `compose.yaml`
 (repository root) runs:
 
-- `postgres` (`postgres:18.7-trixie`, port 5432): data in the named volume
+- `postgres` (`postgres:18.7-trixie`, pinned by digest in `compose.yaml`, port 5432): data in the named volume
   `postgres-data`. On the first start, `deployment/docker/postgres/initdb/`
   creates the migration and application roles and the databases `eshop`,
   `eshop_test` and `eshop_perf` (section 8). It receives only the database
@@ -431,7 +432,7 @@ SHOP-022, SHOP-030).** `compose.yaml`
 - `migrate`: a one-shot container from the backend image that runs
   `alembic upgrade head` as the migration role after PostgreSQL is healthy,
   then exits with code 0. The backend starts only after it succeeded.
-- `redis` (`redis:8.12.1-trixie`, port 6379): sessions and rate-limit
+- `redis` (`redis:8.12.1-trixie`, pinned by digest in `compose.yaml`, port 6379): sessions and rate-limit
   counters (ADR-0012). `deployment/docker/redis/start-redis.sh` writes an ACL
   file to tmpfs at start-up: the default user is disabled and `REDIS_USER`
   may only use keys under `eshop:`, without administrative or dangerous
@@ -837,12 +838,12 @@ row 0 is the file itself. Samples: `backend/tests/fixtures/product_data/products
 |---|---|---|
 | `external_id` | yes | text up to 100 characters; with the source it identifies the product (upsert key) |
 | `name` | yes | text up to 300 characters |
-| `brand` | yes | text up to 100 characters; created when new |
+| `brand` | yes | text up to 100 characters containing a letter or digit (its lowercase letters and digits, hyphenated, at most 80 characters, identify it); created when new |
 | `category` | yes | category slug, or a unique category name; must exist and not be archived |
 | `price_cents` | yes | whole number of USD cents, 0 to 100,000,000 (`12.50` is rejected) |
 | `description` | no | text up to 5,000 characters; empty keeps the existing text |
 | `sku` | no | uppercase letters, digits, hyphens (up to 40); derived as `<SOURCE>-<EXTERNAL-ID>` when absent |
-| `gtin` | no | 8, 12, 13 or 14 digits with a valid check digit (GTIN-8, UPC-A, EAN-13, GTIN-14) |
+| `gtin` | no | 8, 12, 13 or 14 digits with a valid check digit (GTIN-8, UPC-A, EAN-13, GTIN-14); compared as GTIN-14, so leading zeros do not make another code; the stored form is kept |
 | `mpn` | no | manufacturer part number, up to 100 characters |
 | `status` | no | `draft` (default) or `active`; applies to new products. `active` needs an image and all required specifications |
 | `image_url`, `image_license`, `image_attribution`, `image_alt` | no | an `/demo/...` asset path or an https URL whose host is in `CATALOG_IMAGE_HOSTS`; licence and attribution are required with a URL; never fetched |
@@ -850,17 +851,31 @@ row 0 is the file itself. Samples: `backend/tests/fixtures/product_data/products
 
 Unknown columns are ignored (listed in the dry run). Optional columns that are absent or empty never
 clear existing values; `spec.*` values are set key by key. Updates never change SKU, slug or status.
+Text in a used column or `spec.*` column name that the database cannot store (NUL, unpaired
+surrogate, both possible only in JSON) makes the row invalid.
 `source` (query/field, default `file-import`) names the origin: products are matched on `(source,
-external_id)`; `admin`, `demo` and `perf` are reserved. Matching and duplicates, per row in this order:
-same `(source, external_id)` updates the product (no change = `skipped`, last-synced time refreshed);
-otherwise the same GTIN, then the same brand + MPN as another product makes the row a duplicate (skipped
-and reported, never merged); otherwise a product is created with a zero-stock row. A price change writes one
-`price_history` row (old, new, source, `simulated` false, time); creation writes none. Repeats inside the
-file are duplicates too (first row wins). Counts: created, updated, skipped (unchanged and duplicates),
-failed (invalid rows and database conflicts). Job states: `queued`, `running`, `succeeded`,
-`partially_succeeded` (some rows failed), `failed` (nothing could be imported). A retry
-(`POST /admin/imports/{id}/retry`, only from `failed` or `partially_succeeded`, once per import) creates a
-new linked import that reads the same stored file again; unchanged rows are skipped.
+external_id)`; `admin`, `demo` and `perf` are reserved.
+
+**Row verdict.** The dry run and the job apply the same rules to the rows in file order, and a key
+that one row releases or takes (GTIN, brand + MPN) counts for the later rows, whatever the batch size:
+
+1. a repeat of an earlier row of the file (external ID, GTIN, brand + MPN) is a duplicate;
+2. the same GTIN, then the same brand + MPN (including the MPN a product keeps when the row changes
+   its brand), as another product is a duplicate: skipped and reported, never merged;
+3. a new product whose SKU or address is taken fails;
+4. a row that changes the price of an archived product fails; other changes to it still apply;
+5. otherwise the product is updated (no change = `skipped`, last-synced time refreshed) or created
+   with a zero-stock row.
+
+An applied price change, whatever its size (the price sync threshold does not apply to imports),
+writes one `price_history` row (old, new, source, `simulated` false, the database's time of writing)
+and clears a list price below the new price; creation and an unchanged price write none. The job
+judges each row against the catalog as it is when the job runs, so edits, syncs or imports made
+after the dry run change its counts and errors accordingly. Counts: created, updated, skipped
+(unchanged and duplicates), failed (invalid and refused rows). Job states: `queued`, `running`,
+`succeeded`, `partially_succeeded` (some rows failed), `failed` (nothing could be imported). A retry
+(`POST /admin/imports/{id}/retry`, only from `failed` or `partially_succeeded`, once per import)
+creates a new linked import that reads the same stored file again; unchanged rows are skipped.
 
 **Probable duplicates and record retry (SHOP-061).** After the exact rules above, a row that would
 create a new product is compared by normalised title (lower case, punctuation folded; PostgreSQL
@@ -1003,10 +1018,11 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Validate Compose file | `docker compose config --quiet` (root; without `.env`: `docker compose --env-file .env.example config --quiet`) | **Available now** |
 | Secret scan (Gitleaks) | `docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --config /repo/.gitleaks.toml --redact` (root; needs Docker; uses `.gitleaks.toml`) | **Available now** once `.gitleaks.toml` is merged |
 | Python dependency audit | See [section 10.2](#102-security-checks) (`backend/`) | **Available now** |
-| npm dependency audit | `npm audit --json \| python3 ../scripts/security_gate.py npm-audit` (`frontend/`) | **Available now** |
+| npm dependency audit | `npm audit --json` through `scripts/security_gate.py npm-audit`, for all three lockfiles (section 10.2) | **Available now** |
 | Trivy image and config scans, SBOM | `scripts/trivy_scan.sh image <tar> <out>` / `config <out>` (root; needs Docker; section 10.2) | **Available now** |
 | Start only PostgreSQL | `docker compose up -d postgres` (root; for native backend work and integration tests) | **Available now** |
 | Apply migrations | `uv run alembic upgrade head` (`backend/`; current revision: `uv run alembic current`) | **Available now** |
+| Back up or restore a local stack's database | `scripts/db_backup.sh <project>` / `scripts/db_restore.sh <project> <file>` (RELEASE_CHECKLIST section 4.1) | **Available now** |
 | Roll back one migration | `uv run alembic downgrade -1` (`backend/`; local database only) | **Available now** |
 | AI evaluation and prompt-injection suites | `uv run pytest ../tests/ai -m ai_eval` (`backend/`; needs PostgreSQL and Redis; JSON report in `tests/ai/report/` or `$AI_EVAL_REPORT`; see `tests/ai/README.md`) | **Available now** |
 | Search glossary benchmark (SHOP-077) | `PYTHONPATH=. uv run python ../tests/ai/retrieval/bench.py synonyms --out FILE` (`backend/`; throwaway database with the seeded demo catalog; not run in CI; see `tests/ai/retrieval/README.md` and `docs/evaluations/search-synonyms-2026-12.md`) | **Available now** |
@@ -1018,6 +1034,10 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | End-to-end tests | `npm test` in `tests/e2e/` against a running stack (section 10.4; ADR-0013) | **Available now** (storefront, account, cart, wishlist, simulated checkout, orders and the back office) |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
 | Local Kubernetes | `scripts/cluster.sh up`, `images`, `proofs`, `down` (section 7.4) | **Available now** (proofs only; Helm and Argo CD later in M8) |
+
+A new module, or a new call between modules, needs the "Calls modules" column of ARCHITECTURE 3.3,
+the module's contract in `backend/pyproject.toml` and the digest in
+`tests/unit/test_import_contracts.py` changed together; the test names what is missing.
 
 ## 10. Testing, Linting and Type Checking
 
@@ -1079,7 +1099,9 @@ docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
   && uvx pip-audit==2.10.1 -r "$REQ" --no-deps --disable-pip; rm -f "$REQ")
 
 # npm audit (blocking: high and critical; needs python3)
-(cd frontend && npm audit --json | python3 ../scripts/security_gate.py npm-audit)
+for dir in frontend tests/e2e tests/performance; do
+  npm --prefix "$dir" audit --json | python3 scripts/security_gate.py npm-audit || { echo "FAILED: $dir"; break; }
+done
 
 # Exceptions are valid and unexpired
 python3 scripts/security_gate.py check
@@ -1105,16 +1127,18 @@ Actions (`.github/dependabot.yml`); review them like any other change.
 | `security.yml` | `Gitleaks` | Yes (required) | Pull requests, pushes to `main`, weekly (Monday 06:00 UTC) and manual |
 | `security.yml` | `pip-audit`, `npm audit`, `Trivy config scan`, `Security exceptions`, image scans, `Gitleaks (all refs)` | Through the aggregate `Security result` (required) | Same as Gitleaks |
 | `images.yml` | `Build and scan`, `Publish`, `SBOMs for the release` | No (publishing); the scans block through `security.yml` | Version tags `v*`, manual runs, and pull requests that change the publish pipeline (dry run, no push) |
+| `released-images.yml` | `Scan released images` | No | Weekly (Monday 07:00 UTC) and manual |
 
 - Branch protection on `main` requires `CI result`, `Gitleaks` and `Security result` (section 10.3.3).
 - Results: the pull request's *Checks* tab, or the repository's *Actions*
   tab. Rerun a failed job with *Re-run failed jobs*, or push a new commit.
 - The backend is checked by three job kinds that run in parallel where possible (SHOP-063 closeout):
   `Backend lint and types` (Ruff, format check, mypy with a cached `.mypy_cache`, import contracts; no
-  database), four `Backend tests (...)` shards and `Backend coverage`. Each shard starts its own
-  PostgreSQL 18 service container and ACL-protected Redis, creates the roles and `eshop_test` with the same
+  database), five `Backend tests (...)` shards and `Backend coverage`. Each shard starts its own
+  PostgreSQL 18 and ACL-protected Redis (`scripts/ci_start_services.sh`, images and digests read from
+  `compose.yaml`), creates the roles and `eshop_test` with the same
   SQL files as Compose and runs its slice with `REQUIRE_DATABASE_TESTS=1` and branch coverage
-  (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration i-z`). The slices
+  (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration assistant`; `integration i-z`). The slices
   are listed in the `matrix` of `ci.yml` and are separate databases, so the TRUNCATE-based isolation of the
   integration tests is unaffected. `Backend coverage` downloads the per-shard coverage data and JUnit files,
   fails unless the number of tests that ran equals `pytest --collect-only` with none skipped or failed,
@@ -1123,7 +1147,8 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   integration test file is picked up automatically (by file-name range); a new top-level test directory must
   be added to a shard, otherwise the completeness check fails. `Repository` also validates `compose.yaml`.
 - On pull requests a job runs only when its paths changed: the three backend jobs for
-  `backend/**` and `deployment/docker/postgres/**`, `Frontend` for `frontend/**`, `API types drift` for either,
+  `backend/**`, `tests/ai/**`, `deployment/docker/postgres/**`, `deployment/docker/redis/**` and the gate scripts they
+  run, `Frontend` for `frontend/**`, `API types drift` for either,
   and all three when `ci.yml` itself changes; `Repository` always runs.
   `CI result` always reports and **fails closed** (SHOP-080): only `success` passes, and `skipped` passes
   only on a pull request whose `Detect changes` job succeeded and reported exactly `false` for that job's
@@ -1138,33 +1163,44 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   `tests/e2e/playwright.config.ts` is not scheduled. Each job builds the Compose images through
   `docker/bake-action` with the GitHub Actions layer cache (written by one job), starts the stack with
   throwaway random passwords, seeds the demo catalog, runs its projects, uploads the HTML report and traces
-  on failure and always runs `docker compose down -v` (CI only). Timeout 15 minutes per job (the slowest job takes about 6 minutes; the single job needed 14 before the split).
+  on failure and always runs `docker compose down -v` (CI only). Chromium is installed by
+  `scripts/ci_chromium_deps.sh`: the runner image already has the libraries it links, so apt (slow mirrors
+  once used up the job limit on extra fonts) runs only when `ldd` reports one missing, for at most 300 s. Timeout 15 minutes per job (the slowest job takes about 6 minutes; the single job needed 14 before the split).
 - Timeouts keep typical durations at or below about 60% of the limit: lint and types 10 minutes, each test
   shard 12, coverage 8, Frontend 10, End-to-end 15 (per job). The CI target for the backend is under 8 minutes of
   wall-clock time; dependency caches are used for uv, npm and mypy.
-- SHOP-082 adds a `Log leakage scan (AC-036)` step to each backend shard, `AI evaluation suites` and
-  `End-to-end`: it runs after failed tests too (never when cancelled), fails on any finding, and uploads the
+- SHOP-082 adds a `Log leakage scan (AC-036)` step to each backend shard, `AI evaluation suites`,
+  `Frontend`, `Repository` and `End-to-end`: it runs after failed tests too (never when cancelled), fails on any finding, and uploads the
   scanned logs only when clean (the masked report always); see section 10.3.1.
 - Reproduce a failure locally with the matching command in section 10.1.
 
 ### 10.3.1 Log leakage scan (SHOP-082, AC-036)
 
-CI scans the logs of every backend shard, the AI suites and the end-to-end stack for secrets
-(docs/SECURITY.md section 14). To run it locally (from `backend/`, with PostgreSQL and Redis configured as
-in section 10.1; the scan directory and secrets file are outside the repository and the secrets file
-holds real test values, so keep it private and delete it yourself when done):
+CI scans the logs and console output of every test job for secrets (sources and rules:
+docs/SECURITY.md section 14). Missing evidence fails: each expected source is named after the report
+path, and there must be at least one secret value to search for. To run it locally (from `backend/`, with
+PostgreSQL and Redis configured as in section 10.1; use directories outside the repository, and keep the
+secrets file private and delete it when done):
 
 ```bash
 export LOG_LEAK_SCAN_DIR=/tmp/leak/logs LOG_LEAK_SECRETS_FILE=/tmp/leak/secrets.txt
-uv run pytest tests            # or ../tests/ai -m ai_eval; the capture also covers tests/ai
-python3 ../scripts/log_leak_scan.py --secrets-file "$LOG_LEAK_SECRETS_FILE" --report /tmp/leak/report.json "$LOG_LEAK_SCAN_DIR"
-# optional: scripts/ci_log_leak_scan.sh <logs> <secrets> <report> also runs the pinned Gitleaks (Linux x64)
+mkdir -p "$LOG_LEAK_SCAN_DIR"
+uv run pytest tests 2>&1 | tee "$LOG_LEAK_SCAN_DIR/pytest-console.log"   # or ../tests/ai -m ai_eval
+python3 ../scripts/log_leak_scan.py --secrets-file "$LOG_LEAK_SECRETS_FILE" --report /tmp/leak/report.json \
+  --expect pytest.log --expect pytest-console.log --expect worker.log --expect mcp-server.log "$LOG_LEAK_SCAN_DIR"
+# optional: scripts/ci_log_leak_scan.sh <logs> <secrets> <report> <source>... also runs the pinned Gitleaks (Linux x64)
 ```
 
-For the end-to-end stack, `export E2E_SECRETS_FILE=/tmp/leak/e2e-secrets.txt` before `npm test` in
-`tests/e2e/`, then save each service's `docker compose logs --no-color --no-log-prefix <service>` into a
-directory and scan it with `--secrets-file "$E2E_SECRETS_FILE"` as above. The exit status is 1 on any
-finding; output shows file, line, detector and match length, never the secret. Unit tests:
+Frontend and script output are captured with `scripts/log_leak_run.py --log <dir>/vitest.log --secrets
+<file> -- npm test` (from `frontend/`, adjust the script path). `python3 scripts/e2e_capture_check.py`
+proves the browser capture without a stack (needs `npm ci` and Chromium in `tests/e2e/`). For the end-to-end
+stack, `export E2E_SECRETS_FILE=/tmp/leak/e2e-secrets.txt E2E_BROWSER_LOG=/tmp/leak/e2e/browser-console.log`
+before `npm test` in `tests/e2e/` (CI runs keep no trace, video or HTML report; to debug a CI failure,
+reproduce it locally without `CI` set), then save each service's
+`docker compose logs --no-color --no-log-prefix <service>` into a directory and scan it with
+`--secrets-file "$E2E_SECRETS_FILE"`, a second file written by `scripts/log_leak_run.py --env-file
+<stack env file> --secrets <file>`, and one `--expect` per source. Exit status: 0 clean, 1 findings,
+2 input error or missing evidence. Output never shows the secret. Unit tests:
 `python3 -m unittest discover -s scripts/tests`.
 
 ### 10.3.2 Coverage gate, caching and image publishing (SHOP-080)
@@ -1207,7 +1243,11 @@ the Trivy policy of `scripts/trivy_scan.sh` and produces the CycloneDX SBOM (`im
 job exports the scanned archive and reports its SHA-256 and image ID as job outputs; the publish job checks
 the downloaded archive and the loaded image against those outputs, then pushes that image (nothing is
 rebuilt). Only a version tag (`vMAJOR.MINOR.PATCH[-pre]`) whose commit is an ancestor of `main`, or a manual
-run on `main` or on such a tag, publishes; the `plan` job fails otherwise. Images go to
+run on `main` or on such a tag, publishes; the `plan` job fails otherwise. It also fails unless the commit is proven
+green (`scripts/release_gate.py`, `actions: read`): the latest `ci.yml` and `security.yml` runs on `main` for exactly
+that commit (push, weekly or manual; never pull request or tag runs) succeeded, with `CI result`, `Security result`
+and `Gitleaks`. It does not wait: a tag pushed while those runs are still going is refused, and *Re-run failed jobs*
+publishes once they are green. Images go to
 `ghcr.io/<owner>/eshop-ai-backend` and `eshop-ai-frontend` as `sha-<commit>-<arch>`, then the multi-arch
 `sha-<commit>` and, for a tag, `<version>` (logic and tests: `scripts/publish_images.sh`,
 `scripts/tests/test_publish_images.py`). No tag is ever overwritten and there is no `latest`: an existing
@@ -1219,7 +1259,10 @@ versions and re-running. Pull requests and `main` pushes build and scan in `secu
 `packages: write` exists only in the two publish jobs and `contents: write` only in `SBOMs for the release`,
 which attaches `eshop-ai-<image>-<arch>.sbom.cdx.json` to the release of the tag when that release exists (it
 only adds assets, never replaces them, and never creates a release) and always keeps them as the
-`release-sbom` artifact (90 days). Manual run: *Actions, Images, Run workflow* on `main`. The cost is $0
+`release-sbom` artifact (90 days). Before that, every SBOM must name the image ID of the published image
+(`scripts/verify_sbom.sh`); a mismatch fails the job and attaches nothing, which happens when a second version tag is
+put on a published commit (RELEASE_CHECKLIST section 3). `released-images.yml` rescans the images of every release
+that is not a draft or pre-release each week (`scripts/scan_released.sh`, fails on CRITICAL). Manual run: *Actions, Images, Run workflow* on `main`. The cost is $0
 (public packages).
 
 **Published architectures (SHOP-083).** `PUBLISH_PLATFORMS` at the top of `images.yml` is the single switch;

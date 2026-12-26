@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from app.modules.ai.refusal import REFUSAL_TEXT, RefusalReason
 from app.modules.ai.schemas import (
     MAX_PRODUCTS,
     AssistantComparison,
     AssistantComparisonRow,
     AssistantProduct,
+    AssistantReply,
 )
 from app.modules.ai.tools.schemas import CompareProductsOutput, ProductCard
 
@@ -51,3 +53,12 @@ def comparison_view(result: CompareProductsOutput) -> AssistantComparison:
             for row in result.rows
         ],
     )
+
+
+def refusal_reply(conversation_id: str, reason: RefusalReason) -> AssistantReply:
+    """The fixed refusal for a path that does not run the graph's guard."""
+    return AssistantReply(
+        conversation_id=conversation_id, mode="refusal", intent="refuse",
+        message=REFUSAL_TEXT[reason], products=[], comparison=None, notice=None,
+        fallback_reason=None, budget_cents=None, min_budget_cents=None, suggestions=[],
+    )  # fmt: skip

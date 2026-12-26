@@ -7,12 +7,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import Engine
 
+from app.api.body_limit import MAX_BODY_BYTES
 from app.core.settings import Settings
 from app.database.engine import Database
 from tests.integration.admin_support import ADMIN, signed_in
 from tests.integration.auth_support import API, running_app
 from tests.integration.catalog_admin_support import audit_rows
 from tests.integration.imports_support import (
+    COLUMNS,
     IMPORTS,
     confirm,
     csv_text,
@@ -158,6 +160,17 @@ async def test_wrong_type_or_unreadable_files_are_rejected_and_nothing_is_staged
         assert (response.status_code, response.json()["code"]) == (status, code)
         assert "Traceback" not in response.text
     assert audit_rows(clean_tables) == []
+
+
+async def test_an_upload_larger_than_the_general_body_limit_is_accepted(
+    database_settings: Settings, clean_tables: Engine
+) -> None:
+    await make_catalog(Database(database_settings))
+    rows = [row(n, description="x" * 9_000) for n in range(1, 401)]
+    large = csv_text(rows, [*COLUMNS, "description"])
+    assert 3 * MAX_BODY_BYTES < len(large) < database_settings.import_max_upload_bytes
+    async with signed_in(database_settings, clean_tables) as (_, client, _user):
+        assert (await upload(client, large)).status_code == 201
 
 
 async def test_an_oversize_file_is_refused_while_streaming(

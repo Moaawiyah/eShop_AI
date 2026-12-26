@@ -11,6 +11,9 @@ import { ANONYMOUS, signInViaApi } from "../support/api";
 import { expect, test } from "../support/fixtures";
 import { serverStep, totpAtStep } from "../support/totp";
 
+// The setup key and recovery codes are on screen: no picture of them is ever saved.
+test.use({ screenshot: "off" });
+
 const CODE_FIELD = "Authentication or recovery code";
 
 test("an administrator enrolls two-factor authentication and then signs in with a code", async ({
@@ -83,7 +86,10 @@ test("an administrator enrolls two-factor authentication and then signs in with 
   await replay.fresh.close();
 
   const byRecovery = await signIn(recovery ?? ""); // a recovery code works once
+  // The heading, not only the URL: `/sign-in?next=/admin/account` matches the URL pattern too, and
+  // closing the page before the code is sent would leave the recovery code unused.
   await expect(byRecovery.next).toHaveURL(/\/admin\/account/);
+  await expect(byRecovery.next.getByRole("heading", { name: "My account" })).toBeVisible();
   await byRecovery.fresh.close();
   const reused = await signIn(recovery ?? "");
   await expect(reused.next.locator("[data-error-summary]")).toBeVisible();

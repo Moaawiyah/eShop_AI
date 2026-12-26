@@ -113,11 +113,13 @@ class AuthService:
         stored = user.password_hash if user else self._passwords.dummy_hash
         verified = await self._passwords.verify(stored, password)
         if user is None or not verified or not user.is_active:
-            security_event("sign_in_failed", account=account_ref(email))
+            security_event(
+                "sign_in_failed", account=account_ref(email), account_id=user.id if user else None
+            )
             raise InvalidCredentialsError
         latest = await self._users.get_by_id(user.id)
         if latest is None or latest.password_hash != user.password_hash:
-            security_event("sign_in_failed", account=account_ref(email))
+            security_event("sign_in_failed", account=account_ref(email), account_id=user.id)
             raise InvalidCredentialsError
         if self._passwords.needs_rehash(user.password_hash):
             await self._users.update_password_hash(  # only if unchanged since verification
@@ -142,6 +144,7 @@ class AuthService:
             generation=generation,
             credential_version=user.credential_version,  # of the row the password was verified on
             device=device,
+            replaces=previous.id_hash if previous else None,
         )
         guest_hash: str | None = None
         if previous is not None:
@@ -150,6 +153,10 @@ class AuthService:
                 await end_hook(previous.id_hash)
             guest_hash = None if previous.is_authenticated else previous.id_hash
         if guest_hash is not None and kind == CUSTOMER_ROLE:  # staff have no cart to merge into
+            # The guest session is already deleted: the cart merge relies on this order.
+            # Hooks open their own database session, so this request must not hold one of the
+            # pool's connections meanwhile (ARCHITECTURE 3.6). Everything is committed here.
+            await self._users.release_connection()
             for hook in self._sign_in_hooks:  # hooks handle their own failures
                 await hook(user.id, guest_hash)
         return SignInResult(user=user, session=session, previous_guest_id_hash=guest_hash)

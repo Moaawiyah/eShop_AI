@@ -696,7 +696,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search orders, newest first (permission `orders.read`) */
+        /** Search orders, newest first; customer email and name masked (permission `orders.read`) */
         get: operations["admin_orders_list"];
         put?: never;
         post?: never;
@@ -713,7 +713,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Order detail with payments, timeline and tracking (permission `orders.read`) */
+        /** Order detail with payments, timeline and tracking; account email and name masked (permission `orders.read`) */
         get: operations["admin_orders_get"];
         put?: never;
         post?: never;
@@ -1760,14 +1760,23 @@ export interface components {
             /** Items */
             items: components["schemas"]["AdminCategory"][];
         };
-        /** AdminOrderCustomer */
+        /**
+         * AdminOrderCustomer
+         * @description The account that placed the order; `id` opens its customer page.
+         */
         AdminOrderCustomer: {
             /** Id */
             id: number;
-            /** Email */
-            email: string;
-            /** Display Name */
-            display_name: string;
+            /**
+             * Masked Email
+             * @description e.g. `j***@example.test`.
+             */
+            masked_email: string;
+            /**
+             * Masked Name
+             * @description e.g. `A*** L***`.
+             */
+            masked_name: string;
         };
         /** AdminOrderDetail */
         AdminOrderDetail: {
@@ -1783,6 +1792,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** @description Masked, as in the list. */
             customer: components["schemas"]["AdminOrderCustomer"] | null;
             /** Items */
             items: components["schemas"]["OrderItemResponse"][];
@@ -1836,7 +1846,7 @@ export interface components {
             item_count: number;
             /** Tracking Number */
             tracking_number: string | null;
-            /** @description None only if the account is gone. */
+            /** @description Masked. None only if the account is gone. */
             customer: components["schemas"]["AdminOrderCustomer"] | null;
         };
         /** AdminPage */
@@ -2114,6 +2124,11 @@ export interface components {
              * @description The budget the assistant applied (USD cents), when one was understood.
              */
             budget_cents: number | null;
+            /**
+             * Min Budget Cents
+             * @description The minimum price the assistant applied (USD cents), when one was understood.
+             */
+            min_budget_cents: number | null;
             /** Suggestions */
             suggestions: string[];
         };
@@ -5105,6 +5120,13 @@ export interface operations {
                     "application/json": components["schemas"]["CsrfResponse"];
                 };
             };
+            /** @description Rate limit exceeded; see Retry-After (problem details). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Session store unavailable (problem details). */
             503: {
                 headers: {
@@ -5603,7 +5625,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not enough stock (`insufficient_stock`, problem details). */
+            /** @description Not enough stock (`insufficient_stock`), or the cart changed and nothing was saved (`cart_changed`); problem details. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5612,6 +5634,13 @@ export interface operations {
             };
             /** @description Invalid request or quantity (problem details). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too many guest cart changes; see Retry-After (problem details). */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5646,6 +5675,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not enough stock (`insufficient_stock`), or the cart changed and nothing was saved (`cart_changed`); problem details. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5654,6 +5690,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Too many guest cart changes; see Retry-After (problem details). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5677,6 +5720,20 @@ export interface operations {
             };
             /** @description CSRF validation failed (problem details). */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not enough stock (`insufficient_stock`), or the cart changed and nothing was saved (`cart_changed`); problem details. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too many guest cart changes; see Retry-After (problem details). */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -29,7 +29,7 @@ class Outcome(StrEnum):
 @dataclass(frozen=True, slots=True)
 class AuditRecord:
     assistant: str
-    tool: str  # a registered name, or "unregistered" for a forged one
+    tool: str  # a registered name, or "unknown" for any other
     caller_kind: CallerKind | None
     outcome: Outcome
     latency_ms: float | None = None

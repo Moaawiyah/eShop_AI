@@ -3,6 +3,7 @@ untrusted pull requests, path filters and the publish conditions of images.yml (
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -28,7 +29,7 @@ def jobs(name: str) -> dict[str, str]:
 
 
 def run_block(job: str) -> str:
-    run = job.split("        run: |\n", 1)[1]
+    run = job.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]  # that step only
     return "\n".join(line[10:] for line in run.splitlines())
 
 
@@ -123,6 +124,42 @@ class CiResultFailClosedTests(unittest.TestCase):
         for bad in ("failure", "cancelled"):
             for job in self.JOBS:
                 self.assertFalse(passes("pull_request", {job: bad}), f"{job}: {bad}")
+
+
+class LogScanPathFilterTests(unittest.TestCase):
+    """A pull request that changes only a module of the leak scanner must still run the scans."""
+
+    SCANNER = "scripts/log_leak_scan.py"
+
+    def scanner_modules(self) -> set[str]:
+        """The scanner and every script it imports, directly or through another script."""
+        scripts = WORKFLOWS.parents[1] / "scripts"
+        found: set[str] = set()
+        pending = [Path(self.SCANNER).stem]
+        while pending:
+            module = pending.pop()
+            path = scripts / f"{module}.py"
+            if module in found or not path.is_file():
+                continue
+            found.add(module)
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Import):
+                    pending += [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    pending.append(node.module)
+        return {f"scripts/{module}.py" for module in found}
+
+    def test_every_filter_that_lists_the_scanner_lists_its_imports(self) -> None:
+        blocks = re.findall(
+            r"^ {12}(\w+):\n((?:^ {14}- .+\n)+)", jobs("ci.yml")["changes"], re.M
+        )
+        filters = {name: set(re.findall(r"'([^']+)'", body)) for name, body in blocks}
+        listing = {name: paths for name, paths in filters.items() if self.SCANNER in paths}
+        self.assertEqual({"backend", "frontend", "e2e"}, set(listing))
+        modules = self.scanner_modules()
+        self.assertIn("scripts/log_leak_frames.py", modules)
+        for name, paths in listing.items():
+            self.assertEqual(set(), modules - paths, f"filter {name}")
 
 
 class EndToEndShardTests(unittest.TestCase):

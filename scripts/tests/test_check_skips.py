@@ -143,6 +143,31 @@ class JunitGateTests(Base):
         self.assertEqual(self.run_main("junit", str(self.write("bad.xml", "<not xml")))[0], 2)
 
 
+class NothingRanTests(Base):
+    """A gate that saw no test proves nothing (m7-11)."""
+
+    def test_empty_junit_report_is_an_error(self) -> None:
+        empty = self.write("e.xml", "<testsuites><testsuite tests='0'/></testsuites>")
+        ran = self.write("r.xml", "<testsuites><testsuite><testcase name='a'/></testsuite></testsuites>")
+        for reports in ([empty], [ran, empty]):
+            code, out = self.run_main("junit", *map(str, reports))
+            self.assertEqual(code, 2, out)
+            self.assertIn("no tests in", out)
+
+    def test_empty_playwright_report_is_an_error(self) -> None:
+        allow = self.write("allow.json", {"skips": [{"project": "mobile", "title": "drawer", "reason": "r"}]})
+        ran = self.write("r.json", report(("desktop", "a", "expected")))
+        for name, content in (("e.json", report()), ("bare.json", {"suites": []}), ("x.json", {})):
+            code, out = self.run_main("playwright", "--allowlist", str(allow), str(ran), str(self.write(name, content)))
+            self.assertEqual(code, 2, out)
+        only_skips = self.write("s.json", report(("mobile", "drawer", "skipped")))
+        self.assertEqual(self.run_main("playwright", "--allowlist", str(allow), str(only_skips))[0], 2)
+
+    def test_unittest_log_with_no_tests_is_an_error(self) -> None:
+        for log in ("\nRan 0 tests in 0.000s\n\nOK\n", "\nRan 0 tests in 0.000s\n\nNO TESTS RAN\n"):
+            self.assertEqual(self.run_main("unittest", str(self.write("u.txt", log)))[0], 2)
+
+
 class UnittestGateTests(Base):
     def test_clean_log_passes(self) -> None:
         log = self.write("u.txt", "test_a (m.T.test_a) ... ok\n\nRan 1 test in 0.1s\n\nOK\n")
@@ -153,6 +178,13 @@ class UnittestGateTests(Base):
         code, out = self.run_main("unittest", str(log))
         self.assertEqual(code, 1)
         self.assertIn("needs jq", out)
+
+    def test_the_final_result_line_counts_not_the_output_of_a_test(self) -> None:
+        log = self.write("u.txt", "unittest skipped=0\nOK\n\nRan 1 test in 0.1s\n\nOK (skipped=2)\n")
+        self.assertEqual(self.run_main("unittest", str(log))[0], 1)
+        log = self.write("u.txt", "unittest skipped=3\n\nRan 1 test in 0.1s\n\nOK\n")
+        self.assertEqual(self.run_main("unittest", str(log))[0], 0)
+        self.assertEqual(self.run_main("unittest", str(self.write("u.txt", "Ran 1 test in 0.1s\n")))[0], 2)
 
     def test_log_without_a_result_is_an_error(self) -> None:
         self.assertEqual(self.run_main("unittest", str(self.write("u.txt", "crash\n")))[0], 2)

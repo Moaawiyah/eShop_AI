@@ -75,7 +75,7 @@ class LogLeakScanTest(unittest.TestCase):
         }
         for detector, line in cases.items():
             with self.subTest(detector):
-                code, output, report = run([line], [])
+                code, output, report = run([line], [PASSWORD])  # none of the lines holds it
                 self.assertEqual(code, 1)
                 self.assertIn(detector, {f["detector"] for f in report["findings"]})
                 self.assertNotIn("hunter2hunter2", output)
@@ -90,8 +90,8 @@ class LogLeakScanTest(unittest.TestCase):
     def test_short_and_low_entropy_secrets_are_skipped_and_counted(self) -> None:
         code, _, report = run(["event short aaaaaaaaaaaa ok"], ["short", "aaaaaaaaaaaa"])
         self.assertEqual(
-            (code, report["secrets_checked"], report["secrets_skipped_too_short"]), (0, 0, 2)
-        )
+            (code, report["secrets_checked"], report["secrets_skipped_too_short"]), (2, 0, 2)
+        )  # nothing left to search for is missing evidence, not a clean log
 
     def test_gitleaks_findings_are_merged_without_their_secret(self) -> None:
         stub = (

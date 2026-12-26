@@ -13,6 +13,8 @@
 - junit: any skip fails, except strict xfail (`pytest.xfail`), which is the tests/ai mechanism for
   known defects (a strict xfail that passes is a failure of pytest itself).
 - unittest: any skip in a verbose unittest log fails (CI has every tool the tests need).
+A gate that saw nothing run proves nothing: a junit or playwright report without any test, playwright
+reports in which every test was skipped and a unittest log with "Ran 0 tests" are unusable input.
 Exit codes: 0 ok, 1 findings, 2 unusable input.
 """
 
@@ -56,11 +58,21 @@ def collect(node: dict[str, Any], found: dict[str, dict[Key, list[str]]], file: 
         collect(child, found, file)
 
 
+class NoTests(ValueError):
+    """A report without tests."""
+
+
 def check_playwright(allowlist: Path, reports: list[Path]) -> int:
     allowed = load_allowlist(allowlist)
     found: dict[str, dict[Key, list[str]]] = {}
     for report in reports:
-        collect(json.loads(report.read_text(encoding="utf-8")), found)
+        own: dict[str, dict[Key, list[str]]] = {}
+        collect(json.loads(report.read_text(encoding="utf-8")), own)
+        if not own:
+            raise NoTests(f"no tests in {report}")
+        for status, tests in own.items():
+            for key, files in tests.items():
+                found.setdefault(status, {}).setdefault(key, []).extend(files)
     skipped, flaky = found.get("skipped", {}), found.get("flaky", {})
     ran = {key for status, tests in found.items() if status != "skipped" for key in tests}
     problems: list[str] = []
@@ -82,6 +94,8 @@ def check_playwright(allowlist: Path, reports: list[Path]) -> int:
     md += [f"- flaky (passed on retry): `{p}` {t}" for p, t in sorted(flaky)]
     md += [f"- FAILED: {p}" for p in problems]
     summary(md)
+    if not ran and not problems:
+        raise NoTests("no tests ran: every test in the reports was skipped")
     return 1 if problems else 0
 
 
@@ -89,7 +103,10 @@ def check_junit(reports: list[Path]) -> int:
     skips: list[str] = []
     xfails = total = 0
     for report in reports:
-        for case in ET.parse(report).getroot().iter("testcase"):
+        cases = list(ET.parse(report).getroot().iter("testcase"))
+        if not cases:
+            raise NoTests(f"no tests in {report}")
+        for case in cases:
             total += 1
             for skipped in case.findall("skipped"):
                 name = f"{case.get('classname')}::{case.get('name')}"
@@ -107,10 +124,15 @@ def check_junit(reports: list[Path]) -> int:
 def check_unittest(log: Path) -> int:
     text = log.read_text(encoding="utf-8")
     skips = re.findall(r"^(.*) \.\.\. skipped (.*)$", text, flags=re.MULTILINE)
-    counted = re.search(r"skipped=(\d+)", text)
-    if not re.search(r"^Ran \d+ tests?", text, flags=re.MULTILINE):
+    # The runner's own result line, the last one: tests print "skipped=..." lines of their own.
+    results = re.findall(r"^(?:OK|FAILED|NO TESTS RAN)(?: \(([^)]*)\))?$", text, flags=re.MULTILINE)
+    counted = re.search(r"skipped=(\d+)", results[-1]) if results else None
+    ran = re.findall(r"^Ran (\d+) tests?", text, flags=re.MULTILINE)
+    if not ran or not results:
         print("::error::no unittest result found in the log")
         return 2
+    if int(ran[-1]) == 0:
+        raise NoTests(f"no tests in {log}")
     count = max(len(skips), int(counted.group(1)) if counted else 0)
     print(f"unittest skipped={count}")
     for name, reason in skips:
@@ -129,6 +151,9 @@ def main(argv: list[str]) -> int:
             return check_junit([Path(a) for a in argv[2:]])
         if len(argv) == 3 and argv[1] == "unittest":
             return check_unittest(Path(argv[2]))
+    except NoTests as error:
+        print(f"::error::{error}")
+        return 2
     except (OSError, ValueError, KeyError, json.JSONDecodeError, ET.ParseError) as error:
         print(f"::error::cannot read the test report: {error}")
         return 2

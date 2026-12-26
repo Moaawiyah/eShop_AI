@@ -36,7 +36,7 @@ async def test_list_search_filter_and_paginate(
     async with signed_in(database_settings, clean_tables) as (_, admin, _):
         body = (await admin.get(ORDERS_URL)).json()
         assert [o["order_number"] for o in body["items"]] == [bob, first]  # newest first
-        assert body["items"][0]["customer"]["email"] == "bob@example.com"
+        assert body["items"][0]["customer"]["masked_email"] == "b***@example.com"
         assert body["pagination"]["total_items"] == 2
         by_email = (await admin.get(ORDERS_URL, params={"q": "ADA@example.com "})).json()
         assert [o["order_number"] for o in by_email["items"]] == [first]
@@ -75,7 +75,7 @@ async def test_detail_shows_items_payment_attempts_timeline_and_tracking(
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
         body = response.json()
-        assert body["customer"]["email"] == "ada@example.com"
+        assert body["customer"]["masked_email"] == "a***@example.com"
         assert body["items"][0]["quantity"] == 2
         assert body["shipping_address"]["city"] == "Springfield"
         assert [p["outcome"] for p in body["payments"]] == ["approved"]

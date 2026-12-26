@@ -31,17 +31,23 @@ export function AuditChanges({
     <dl className="grid gap-3 text-sm sm:grid-cols-[auto_1fr_1fr]">
       {fields.map(([field, raw]) => {
         const change = toChange(raw);
+        // An event such as a failed sign-in has a detail, not a change: no "before".
+        const changed = "before" in change;
         return (
           <div key={field} className="contents">
             <dt className="font-mono font-medium break-all">{field}</dt>
-            <dd className="break-words">
-              <span className="text-muted-foreground">Before: </span>
-              <span className="font-mono whitespace-pre-wrap">
-                {asText(change.before)}
+            {changed ? (
+              <dd className="break-words">
+                <span className="text-muted-foreground">Before: </span>
+                <span className="font-mono whitespace-pre-wrap">
+                  {asText(change.before)}
+                </span>
+              </dd>
+            ) : null}
+            <dd className={`break-words ${changed ? "" : "sm:col-span-2"}`}>
+              <span className="text-muted-foreground">
+                {changed ? "After: " : "Value: "}
               </span>
-            </dd>
-            <dd className="break-words">
-              <span className="text-muted-foreground">After: </span>
               <span className="font-mono whitespace-pre-wrap">
                 {asText(change.after)}
               </span>

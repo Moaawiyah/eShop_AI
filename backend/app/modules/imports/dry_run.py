@@ -3,23 +3,17 @@ import would do. It reads the catalog through `CatalogImportWriter.plan` and wri
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.integrations.product_data.models import ParsedFile
 from app.modules.catalog import CatalogImportWriter
-from app.modules.catalog.import_models import (
-    ImportAction,
-    ProductUpsert,
-    SimilarityPolicy,
-)
+from app.modules.catalog.import_models import ImportAction, SimilarityPolicy
 from app.modules.imports.analysis import analyze, issue_of
 from app.modules.imports.issues import IssueKind, RowIssue
 from app.modules.imports.validation import RowValidator
-
-PLAN_BATCH = 500
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,22 +54,21 @@ async def dry_run(
     actions: list[ImportAction] = []
     names = {u.row_number: u.name for u in analysis.upserts}
     probable: list[ProbableDuplicate] = []
-    for batch in _chunks(analysis.upserts, PLAN_BATCH):
-        for outcome in await writer.plan(batch):
-            actions.append(outcome.action)
-            if outcome.action is ImportAction.PROBABLE_DUPLICATE and outcome.similar:
-                found = outcome.similar
-                probable.append(
-                    ProbableDuplicate(
-                        outcome.row_number,
-                        names[outcome.row_number],
-                        found.sku,
-                        found.name,
-                        found.score,
-                    )
+    for outcome in await writer.plan(analysis.upserts):
+        actions.append(outcome.action)
+        if outcome.action is ImportAction.PROBABLE_DUPLICATE and outcome.similar:
+            found = outcome.similar
+            probable.append(
+                ProbableDuplicate(
+                    outcome.row_number,
+                    names[outcome.row_number],
+                    found.sku,
+                    found.name,
+                    found.score,
                 )
-            if (issue := issue_of(outcome)) is not None:
-                issues.append(issue)
+            )
+        if (issue := issue_of(outcome)) is not None:
+            issues.append(issue)
     issues.sort(key=lambda i: (i.row_number, i.field or ""))
     return DryRunResult(
         total_rows=analysis.total_rows,
@@ -89,7 +82,3 @@ async def dry_run(
         issues=issues,
         unknown_columns=analysis.unknown_columns,
     )
-
-
-def _chunks(rows: Sequence[ProductUpsert], size: int) -> list[Sequence[ProductUpsert]]:
-    return [rows[start : start + size] for start in range(0, len(rows), size)]

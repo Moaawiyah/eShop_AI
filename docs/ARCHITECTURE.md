@@ -23,7 +23,7 @@ Every component and decision carries one of these statuses:
 
 | Status | Meaning |
 |---|---|
-| **Implemented** | Built and verified in the repository. *Nothing is implemented yet.* |
+| **Implemented** | Built and verified in the repository. |
 | **Approved** | Decided by the project owner or an accepted ADR; to be implemented as planned. |
 | **Proposed** | Recommended design; confirmed or adjusted in the task listed. |
 | **Deferred** | Intentionally undecided; resolved by the PRD unresolved decision (UD-nn) and task listed. |
@@ -413,7 +413,7 @@ sequenceDiagram
     ORD-->>API: Return the existing order
   else New request
     ORD->>DB: BEGIN transaction
-    ORD->>DB: Load cart lines and current catalog prices
+    ORD->>DB: Lock the cart row, then load its lines and current catalog prices
     ORD->>INV: Lock stock rows in product ID order
     INV->>DB: SELECT stock FOR UPDATE
     alt Insufficient stock
@@ -611,8 +611,8 @@ which runs in CI from SHOP-017.
 |---|---|---|---|
 | auth | Implemented (SHOP-031, SHOP-040): registration, sign-in/out, sessions (customer and staff kinds), CSRF tokens, password policy and hashing, `require_permission` authorization | sessions (Redis, ADR-0012); per-request credential-version check against `users` | users |
 | users | Accounts implemented (SHOP-031); profile and saved addresses implemented (SHOP-038, `AddressBook`; the `/me` routes live in `app.api.profile` because users may not import auth); back-office role assignments implemented (SHOP-040, `UserRoles`) | users, roles, user_roles, addresses | (none) |
-| catalog | Categories, brands, attribute schemas, products, specifications, images, demo reviews, search and facets, back-office administration; (SHOP-055) price history and the public import interface `CatalogImportWriter` (plan without writing, idempotent upsert by source and external ID, GTIN then brand + MPN duplicate rules). Every price change of an existing product, by an administrator, an import, a price sync, an approval or a demo re-seed, goes through `price_changes.record_price_change`, which adds one `price_history` row in the same transaction | categories, brands, products, specs, images, product_reviews, price_history | inventory |
-| imports | Implemented (SHOP-055): CSV and JSON upload with streamed size limit and type checks, dry run (row errors, duplicate report, nothing written), confirmation that enqueues the `import_products` job, the job handler (per-batch transactions, counts, per-row errors, `partially_succeeded`), history, error export (CSV with formula neutralization), retry as a linked attempt; (SHOP-061) probable duplicates (pg_trgm title similarity, same brand and category, other sources only) are held in the `import_duplicate_candidates` review queue, never merged, decided by a person and released by a record retry that processes only failed and released rows as a new linked job. Router `/api/v1/admin/imports` with `imports.read`/`imports.write`; mounted by `app.api.router`, handler registered in `app.handlers`. Also (SHOP-056) the job administration API `/api/v1/admin/jobs` (history with status, type and date filters, detail with attempts and redacted payload and error, dead-letter list, retry, discard; permissions `jobs.read`/`jobs.write`, retry of an `import_products` job delegates to the import retry) and the read-only `/api/v1/admin/price-history` (through the public `catalog.PriceHistoryReader`, permission `imports.read`). Uses only the public catalog interface and the audit action constants of admin Price synchronization (SHOP-059): the `price_sync` job (handler in `app.handlers`, schedule `price-sync`, off by default) reprices products in `PRICE_SYNC_PRODUCT_STATUSES` (default `active` only; `draft` opt-in, `archived` refused at start-up; scheduled and manual runs alike) from the seeded `SimulatedPriceSource` (an internal `product_data` adapter: deterministic per seed and slot, labelled simulated, no network call, so no Gatekeeper check). A change within `PRICE_SYNC_THRESHOLD_PERCENT` (default 30, exactly 30% applies) is applied through the public `CatalogPriceSync` and writes one `price_history` row (source `simulator`, simulated); a larger one becomes a pending `price_change_approvals` row and the price is not touched. One run is one transaction guarded by the unique `price_sync_runs.slot_start`; a newer proposal or applied change supersedes the pending approval. Router `/api/v1/admin/price-sync` (`GET /runs`, `POST /runs` run now, `GET /approvals`, `POST /approvals/{id}/approve` and `/reject`; `imports.read` / `imports.write`; each write audited once). Frontend `/admin/price-sync` | import_files, import_jobs, import_job_errors, price_sync_runs, price_change_approvals, import_duplicate_candidates | auth, catalog, admin (audit action constants only) |
+| catalog | Categories, brands, attribute schemas, products, specifications, images, demo reviews, search and facets, back-office administration; (SHOP-055) price history and the public import interface `CatalogImportWriter` (plan without writing, idempotent upsert by source and external ID, GTIN then brand + MPN duplicate rules). Every price change of an existing product, by an administrator, an import, a price sync, an approval or a demo re-seed, goes through `price_changes.record_price_change`, which adds one `price_history` row, stamped by the database clock, in the same transaction; import, sync and approval share `price_changes.change_price` (list price kept valid), and refuse to reprice archived products; price sync and approval lock the product before its approval rows | categories, brands, products, specs, images, product_reviews, price_history | inventory |
+| imports | Implemented (SHOP-055): CSV and JSON upload with streamed size limit and type checks, dry run (row errors, duplicate report, nothing written; the same row verdict as the job), confirmation that enqueues the `import_products` job, the job handler (per-batch transactions, counts, per-row errors, `partially_succeeded`), history, error export (CSV with formula neutralization), retry as a linked attempt; (SHOP-061) probable duplicates (pg_trgm title similarity, same brand and category, other sources only) are held in the `import_duplicate_candidates` review queue, never merged, decided by a person and released by a record retry that processes only failed and released rows as a new linked job. Router `/api/v1/admin/imports` with `imports.read`/`imports.write`; mounted by `app.api.router`, handler registered in `app.handlers`. Also (SHOP-056) the job administration API `/api/v1/admin/jobs` (history with status, type and date filters, detail with attempts and redacted payload and error, dead-letter list, retry, discard; permissions `jobs.read`/`jobs.write`, retry of an `import_products` job delegates to the import retry) and the read-only `/api/v1/admin/price-history` (through the public `catalog.PriceHistoryReader`, permission `imports.read`). Uses only the public catalog interface and the audit action constants of admin Price synchronization (SHOP-059): the `price_sync` job (handler in `app.handlers`, schedule `price-sync`, off by default) reprices products in `PRICE_SYNC_PRODUCT_STATUSES` (default `active` only; `draft` opt-in, `archived` refused at start-up; scheduled and manual runs alike) from the seeded `SimulatedPriceSource` (an internal `product_data` adapter: deterministic per seed and slot, labelled simulated, no network call, so no Gatekeeper check). A change within `PRICE_SYNC_THRESHOLD_PERCENT` (default 30, exactly 30% applies) is applied through the public `CatalogPriceSync` and writes one `price_history` row (source `simulator`, simulated); a larger one becomes a pending `price_change_approvals` row and the price is not touched. One run is one transaction guarded by the unique `price_sync_runs.slot_start`; a newer proposal or applied change supersedes the pending approval. Approving a change of an archived product is refused. Router `/api/v1/admin/price-sync` (`GET /runs`, `POST /runs` run now, `GET /approvals`, `POST /approvals/{id}/approve` and `/reject`; `imports.read` / `imports.write`; each write audited once). Frontend `/admin/price-sync` | import_files, import_jobs, import_job_errors, price_sync_runs, price_change_approvals, import_duplicate_candidates | auth, catalog, admin (audit action constants only) |
 | inventory | Stock levels, availability categories and (SHOP-037, SHOP-038) the movement ledger with `lock_and_check` / `decrement_for_order` / `restock_for_order` for checkout and cancellation; low-stock thresholds; (SHOP-043) `StockAdministration`, the only exit for exact counts, used by the back office | inventory_items, inventory_movements | (none) |
 | cart | Implemented (SHOP-036): guest and customer carts, wishlist, cart merge on sign-in (through the auth sign-in hook, registered in `app.bootstrap`; auth never imports cart), server-side totals | carts, cart_items, wishlist_items | auth, catalog, inventory |
 | orders | Implemented (SHOP-037, SHOP-038): checkout in one transaction with idempotency, order state machine, history, simulated tracking timeline, customer cancellation with restock | orders, order_items, order_status_events | auth, cart, catalog, inventory, payments, users |
@@ -627,6 +627,13 @@ through `CatalogImportWriter`, so no module touches another's tables. import-lin
 keep `imports` on the public catalog interface (and admin's audit constants) and forbid any
 module from depending on `imports` or `notifications`; only the composition root (`app.api.router`,
 `app.handlers`, `app.model_registry`) wires it. Import execution uses `platform` jobs.
+
+The "Calls modules" column is the allow-table of the import rules. For each module one contract in
+`backend/pyproject.toml` forbids every module the column does not name (indirect imports through
+an allowed module are fine; narrower contracts keep allowed calls on public interfaces).
+`backend/tests/unit/test_import_contracts.py` reads this table, fails when a disallowed pair has no
+whole-package contract without exceptions, and pins every contract so that removing or changing
+one fails the build until the test is changed too.
 
 ### 3.4 API Boundaries
 
@@ -714,10 +721,18 @@ module from depending on `imports` or `notifications`; only the composition root
 - One asynchronous database session per request or job.
 - The service method implementing a use case owns the transaction
   boundary; nested service calls share the same session.
+- A request or job never waits for a second pooled connection while it holds one: with
+  `DATABASE_POOL_SIZE` + `DATABASE_MAX_OVERFLOW` (5 + 5) such callers, each would wait for the
+  others until the pool timeout. Work that needs its own session (the sign-in hooks, such as
+  the guest-cart merge, whose failure must not affect the sign-in) starts only after the
+  request's session has released its connection. `tests/integration/test_connection_pool.py`
+  checks this.
 - No network I/O inside a database transaction. The in-process payment
   simulator is the only exception because it performs no I/O.
 - Audit events are written in the same transaction as the change they
-  describe. Side effects outside the database (notifications, external
+  describe. Security events have no change to join: selected ones are written
+  by one writer task from a bounded in-process queue, each in its own
+  transaction (SECURITY 7.3). Side effects outside the database (notifications, external
   calls) are scheduled as jobs after commit.
 
 ### 3.8 Error Handling
@@ -1036,8 +1051,8 @@ with CloudFront, or hybrid) is **Deferred** (UD-02, SHOP-093).
 
 Status: PostgreSQL **Approved**
 ([ADR-0007](adr/0007-postgresql-primary-database.md)); the schema below is
-**Proposed** for later milestones; the catalog and inventory part is
-implemented (SHOP-024, section 7.1.1). Implemented in SHOP-023: async
+**implemented** (M2 to M5). The diagram is conceptual: there is no `roles` table
+(section 7.1.2) and sessions are held in Redis (ADR-0012). Implemented in SHOP-023: async
 engine (psycopg 3) and per-request sessions, Alembic with numbered
 revisions, separate migration and application roles, statement timeout and
 a database readiness check ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)).
@@ -1381,8 +1396,10 @@ are code-level too.
   `(target_type, target_id)`. `actor_id` is NULL for system actors (`actor_label` such as
   `system:cli`); it has no ON DELETE action, so users with history are never deleted.
 - **Append-only:** `UPDATE`, `DELETE` and `TRUNCATE` are revoked from the application role,
-  and the trigger `audit_events_append_only` raises on `UPDATE` or `DELETE` for every role.
-  The migration role (owner) keeps `TRUNCATE` so test databases can be emptied.
+  the trigger `audit_events_append_only` raises on `UPDATE` or `DELETE` for every role, and
+  `audit_events_no_truncate` (migration `0025`) on `TRUNCATE`, cascades included. Only the
+  owner can switch a trigger off; the test cleanup does that inside one transaction, on a
+  `*_test` database only.
 - The last-administrator rule uses a transaction-scoped advisory lock
   (`pg_advisory_xact_lock`) taken before the check, so concurrent revokes and disables
   serialize.
@@ -1498,8 +1515,9 @@ The initial checkout uses **no stock reservation** (FR-CHK-004 is
 optional). Overselling is prevented by a single transaction (FR-CHK-007,
 NFR-REL-001):
 
-1. Lock the cart's inventory rows with `SELECT … FOR UPDATE`, in
-   ascending product ID order to avoid deadlocks.
+1. Lock the customer's cart row, then read its lines and prices. Lock their
+   inventory rows with `SELECT … FOR UPDATE`, in ascending product ID order
+   to avoid deadlocks.
 2. Verify `on_hand >= quantity` for each line; otherwise roll back and
    return `409 out_of_stock`.
 3. Run the in-process payment simulator.
@@ -1514,12 +1532,28 @@ explicit row locks; the choice is confirmed in SHOP-037.
 
 | Use case | Transaction scope | Concurrency control |
 |---|---|---|
-| Place order | Stock check and decrement, order, items, payment, audit | Row locks or conditional update; idempotency key unique constraint |
+| Place order | Stock check and decrement, order, items, payment, audit | Cart row lock, then stock row locks; idempotency key unique constraint |
 | Cancel order before shipment | Status change, restock movement, audit | Row lock on the order |
 | Admin stock adjustment (implemented, SHOP-043) | Inventory update, movement, audit | `SELECT ... FOR UPDATE` on the inventory row (the lock checkout and cancellation take), so adjustments serialize with them; negative result refused (`stock_would_be_negative`) |
 | Admin product update | Product, specifications, price history, audit | Row lock plus optimistic concurrency on an update timestamp: a retry or a concurrent edit gets 409 and adds no history row |
 | Import batch | One batch of upserts with price history | Unique source and external ID; idempotent upserts |
-| Cart merge on sign-in | Cart lines merge | Unique cart and product pair |
+| Cart change (add, update, remove, accept prices) | Cart lines | Cart row lock, the one checkout takes; a guest also takes the guest session lock |
+| Cart merge on sign-in | Cart lines merge | Guest session lock, guest cart lock, then customer cart lock; unique cart and product pair |
+
+Lock order (FR-CHK-005): order idempotency key, guest session (advisory lock), cart row (guest
+before customer), stock rows in product ID order. Checkout locks the cart before it reads the lines,
+so two checkouts of one cart with different keys give one order: the second finds the cart empty
+(`409 cart_empty`). A cart change made during a checkout waits and applies to the cart left
+afterwards. A declined payment leaves the cart for a retry, and buying the same items again later is
+not restricted. There is no database constraint for this rule: checkout is the only code that creates
+orders, and a constraint would need a new cart-version column and migration.
+
+A guest change and the sign-in merge take turns on the guest session lock. Sign-in deletes the guest
+session before it merges, so a change that gets the lock afterwards is refused with
+`409 cart_changed` and writes nothing; one that got it first is merged. A live guest whose old cart
+was removed by the cleanup job gets a new one (at most three attempts, then `409 cart_changed`). The
+storefront reloads the cart on `cart_changed`, and on `cart_empty` replaces the checkout form with a
+link to the order history.
 
 ### 7.6 Historical Purchase Prices
 
@@ -1554,10 +1588,11 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | CSRF | Synchronizer token bound to the session, fetched from `GET /api/v1/auth/csrf`, sent in `X-CSRF-Token` on unsafe methods; `Origin` verified. Implemented: `Origin` (else `Referer`) verification of unsafe requests (SHOP-019, SHOP-032) and the token (SHOP-032; `403 csrf_failed`; client retries once after refreshing it). |
 | CORS | Explicit allow-list from `ALLOWED_ORIGINS` (never `*`), credentials allowed; the same-origin proxy is the primary path. Implemented (SHOP-019). |
 | Rate limiting | Gatekeeper middleware; `429` with `Retry-After`. |
+| Request size | 1 MiB body limit on every endpoint (`413 request_too_large`, `app/api/body_limit.py`, enforced before routing; the frontend proxy applies the same limit). The import upload has its own limit (SECURITY section 9). |
 | Idempotency | `Idempotency-Key` header required on `POST /api/v1/orders`; same key and payload returns the original order; same key with a different payload returns 409. |
 | OpenAPI | Served at `/api/v1/openapi.json`; interactive docs enabled locally and protected or disabled in shared environments. |
 
-**Representative endpoint groups** (Health, SHOP-013, Config, SHOP-016, catalog reads, SHOP-026, and search, SHOP-027, are implemented; the rest is planned):
+**Representative endpoint groups** (all implemented except the Operations group):
 
 | Group | Base path | Examples | Access |
 |---|---|---|---|
@@ -1570,8 +1605,8 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 | Cart and wishlist (implemented, SHOP-036) | `/api/v1/cart`, `/api/v1/me/wishlist` | `GET /cart` (empty without a session or cart; never creates a session), `PUT /cart/items/{product_id}` `{quantity}` (sets the quantity; `409 insufficient_stock` without counts, `422 invalid_quantity` above `CART_MAX_QUANTITY_PER_ITEM`, `404` for inactive products), `DELETE /cart/items/{product_id}`, `POST /cart/acknowledge-changes`; wishlist: `GET /me/wishlist`, `PUT`/`DELETE /me/wishlist/{product_id}`, `POST /me/wishlist/{product_id}/move-to-cart`. Operation IDs `cart_*` and `wishlist_*`; responses carry per-line notices (`price_changed`, `availability_changed`, `unavailable`), `subtotal_cents`, `item_count` and `shipping_options` (`method`, `price_cents`, `total_cents` per shipping method, from the checkout's own rate function; send the chosen `total_cents` as `expected_total_cents`; empty for an empty cart); a wishlist holds at most `WISHLIST_MAX_ITEMS` products (`409 wishlist_full`), and `Cache-Control: no-store`. Clients never send prices (unknown fields are rejected). `product_id` is also part of the catalog product summary | Cart: guest or customer; wishlist: customer |
 | Orders | `/api/v1/orders` | `POST /orders` (implemented, SHOP-037, operation ID `orders_place`: header `Idempotency-Key` 16 to 64 characters of `A-Za-z0-9_-`; body `shipping_address`, `shipping_method` `standard\|express`, `payment_outcome` `approved\|declined\|processing_error`, `expected_total_cents`; `201` new order, also when the simulated payment failed (`status: payment_failed`), `200` for an identical repeated submission, `409` `cart_empty`, `cart_changed`, `out_of_stock` or `idempotency_key_reused`); implemented (SHOP-038): `address_id` (a saved address) instead of `shipping_address`, `GET /orders` (own orders, newest first; `page`, `page_size` up to 50; `orders_list`), `GET /orders/{order_number}` (`orders_get`: items, simulated tracking number and a `timeline` of recorded events plus projected, `simulated: true` steps; another customer's or an unknown number is `404 order_not_found`, never 403), `POST /orders/{order_number}/cancel` (`orders_cancel`: from `pending_payment`, `paid` or `processing`; paid and processing orders are restocked in the same transaction; otherwise `409 invalid_transition`) | Customer |
 | Assistant (implemented, SHOP-067, SHOP-071) | `/api/v1/assistant` | `POST /assistant/messages` (`assistant_send_message`), `POST /assistant/messages/stream` (`assistant_stream_message`; Server-Sent Events, only with `FEATURE_AI_ASSISTANT_STREAMING`), `DELETE /assistant/conversations/{id}` (`assistant_reset_conversation`) | Guest or customer, rate limited |
-| Admin | `/api/v1/admin` | `/products` (implemented, SHOP-042: `GET` list with `q`, `status`, `category_id`, `brand`, `page`, `page_size`; `GET /{id}` with exact stock; `POST`; `PATCH /{id}`; `POST /{id}/status`), `/categories` (implemented, SHOP-042: `GET` tree; `POST`; `PATCH /{id}`; `POST /{id}/move`, `/archive`, `/restore`; `PUT /{id}/attributes`), `/brands` (implemented, `GET`), `/inventory` (implemented, SHOP-043: `GET /inventory?q&status&page`, `GET /inventory/movements`, `GET /inventory/{product_id}/movements`, `POST /inventory/{product_id}/adjustments`, `PUT /inventory/{product_id}/low-stock-threshold`), `/orders` (implemented, SHOP-044), `/orders/{order_number}` (implemented), `/orders/{order_number}/transitions` (implemented, `POST`), `/customers` (implemented, masked list), `/customers/{user_id}` (implemented), `/customers/{user_id}/disable` and `/enable` (implemented, `POST`), `/imports` (implemented, SHOP-055: `POST /imports/dry-runs?filename&source` with the raw file as body (`text/csv` or `application/json`), `POST /imports` to confirm an upload, `GET /imports?status&source&page`, `GET /imports/{id}`, `GET /imports/{id}/errors`, `GET /imports/{id}/errors.csv`, `POST /imports/{id}/retry`; SHOP-061: `GET /imports/{id}/duplicates?status&page`, `POST /imports/{id}/duplicates/{candidate_id}/decision`, `POST /imports/{id}/retry-records`), `/price-sync` (implemented, SHOP-059: `GET /price-sync/runs`, `POST /price-sync/runs` (run now, 202, one run per window), `GET /price-sync/approvals?status&product_id&page`, `POST /price-sync/approvals/{id}/approve`, `POST /price-sync/approvals/{id}/reject`), `/jobs`, `/dead-letters`, `/audit` (implemented), `/users` and `/users/{id}/roles/{role}` (implemented), `/dashboard` (implemented, SHOP-045; section 8.1), `/analytics` (implemented, SHOP-050; section 8.2) | Back-office roles |
-| Operations (ADV, planned: M8, not implemented) | `/api/v1/ops` | `POST /ops/assistant/messages`, `GET /ops/incidents/{id}/draft` | DevOps operator |
+| Admin | `/api/v1/admin` | `/products` (implemented, SHOP-042: `GET` list with `q`, `status`, `category_id`, `brand`, `page`, `page_size`; `GET /{id}` with exact stock; `POST`; `PATCH /{id}`; `POST /{id}/status`), `/categories` (implemented, SHOP-042: `GET` tree; `POST`; `PATCH /{id}`; `POST /{id}/move`, `/archive`, `/restore`; `PUT /{id}/attributes`), `/brands` (implemented, `GET`), `/inventory` (implemented, SHOP-043: `GET /inventory?q&status&page`, `GET /inventory/movements`, `GET /inventory/{product_id}/movements`, `POST /inventory/{product_id}/adjustments`, `PUT /inventory/{product_id}/low-stock-threshold`), `/orders` (implemented, SHOP-044), `/orders/{order_number}` (implemented), `/orders/{order_number}/transitions` (implemented, `POST`), `/customers` (implemented, masked list), `/customers/{user_id}` (implemented), `/customers/{user_id}/disable` and `/enable` (implemented, `POST`), `/imports` (implemented, SHOP-055: `POST /imports/dry-runs?filename&source` with the raw file as body (`text/csv` or `application/json`), `POST /imports` to confirm an upload, `GET /imports?status&source&page`, `GET /imports/{id}`, `GET /imports/{id}/errors`, `GET /imports/{id}/errors.csv`, `POST /imports/{id}/retry`; SHOP-061: `GET /imports/{id}/duplicates?status&page`, `POST /imports/{id}/duplicates/{candidate_id}/decision`, `POST /imports/{id}/retry-records`), `/price-sync` (implemented, SHOP-059: `GET /price-sync/runs`, `POST /price-sync/runs` (run now, 202, one run per window), `GET /price-sync/approvals?status&product_id&page`, `POST /price-sync/approvals/{id}/approve`, `POST /price-sync/approvals/{id}/reject`), `/jobs` (dead letters: `GET /jobs/dead-letter`), `/audit` (implemented), `/users` and `/users/{id}/roles/{role}` (implemented), `/dashboard` (implemented, SHOP-045; section 8.1), `/analytics` (implemented, SHOP-050; section 8.2) | Back-office roles |
+| Operations (ADV, planned: M11, not implemented) | `/api/v1/ops` | `POST /ops/assistant/messages`, `GET /ops/incidents/{id}/draft` | DevOps operator |
 
 ### 8.1 Dashboard Metrics (SHOP-045, FR-ADM-012)
 
@@ -1710,6 +1745,7 @@ flowchart TD
   guard --> parse_intent
   parse_intent --> route
   route -->|recommend| search --> rank
+  rank -->|unreadable or contradictory| clarify --> validate_grounding
   rank -->|candidates| explain
   rank -->|none| no_match
   route -->|compare| compare
@@ -1728,9 +1764,94 @@ flowchart TD
   It never chooses tools, arguments or products. Budgets must be written by the shopper; brands must
   be named by the shopper; categories and attribute keys must exist; follow-ups ("cheaper", "more
   RAM", "compare the first two") use the stored state.
+- Price limits (SHOP-067; `budget.py`, `readings.py`, `negation.py`, `understood.py`), read by
+  code from the shopper's words. Every amount that can be a price (marked, or a bare number of 100
+  or more that no unit, specification, model name, year, resolution or number group explains) ends
+  in one of three ways: applied, asked about, or left out because it is an earlier or someone
+  else's price and another amount of the same message was applied.
+  - A maximum is applied by default. It is asked about only when its own clause carries evidence
+    against a wish: a past or owned price, someone else's, an opinion or rejection of that price
+    class, a lifted limit, a shown product named by its price, or an unclear negation.
+  - A minimum shows only dearer products when wrong, so outside one range expression it also needs
+    every clause to be made of words a plain request is made of (negation words aside), except a
+    clause about an earlier or someone else's price. Anything else is asked about.
+  - The question is "Should I look for products up to the amount you mentioned, from that amount,
+    or at any price?" (no amount, because of AC-041) and nothing is searched. It stays open: an unclear reply repeats it in a short form, a reply that
+    names another product shows results and says that no price limit is applied.
+  - With a limit already stored, a price in a remark that is not a wish keeps the limit and says
+    so, unless it may be a lower maximum: that is asked about, never dropped. A new minimum above a stored maximum is asked about unless the message replaces it
+    ("actually", "instead", "from now on"); a new maximum below a stored minimum replaces it.
+  - Two competing amounts ("200 or 300"), an unreadable amount or more than eight amounts are asked
+    about.
+  - Every reply reports the limits applied as data (`budget_cents`, `min_budget_cents`), and the UI
+    states them ("Budget: up to", "from", or a range). The reply text never repeats them: an amount
+    there must be a card price (AC-041).
+  - Specification bounds use the same negation rule. An unclear or rejected one ("8 GB is not
+    enough", "I don't want 8 GB") is **not asked about**: it is not applied, and the notice says
+    the requirement could not be applied.
+  - Rollback: the open question is stored as `asked_price_cents`, written only while a question is
+    open. Code from before the field cannot read such a record, deletes it and answers 404
+    `conversation_not_found`; the web client then starts a new conversation and says that the
+    earlier one expired. Conversations without an open question are unaffected.
+- Follow-ups (SHOP-069, `followup.py`): a message keeps the earlier category, budget, brands and
+  specifications unless it changes them. Words that describe a part ("at least 16 GB RAM", "a 4K
+  display", "more storage") never change the category. A message that asks for an unrelated product
+  type without a change of mind ("headphones" after laptops; "I meant a desktop" is one) keeps the
+  budget and ruled-out brands and drops the specifications. A wanted brand is not carried to an
+  unrelated product type unless the message names it or says "the same brand"; the notice says so.
+  Stating a part ("RAM: 16GB", "storage of 1TB", "1TB SSD") keeps the product; asking for one for
+  something owned ("more RAM for my laptop") or shopping for it ("show me a 1TB SSD") is a request
+  for components, as is a second item ("I also need a 1TB SSD", "a separate drive"). No-match turns
+  and questions are remembered too.
+- Brands (`brands.py`): matched against the catalog's brands, wanted or excluded ("no X or Y"). A
+  brand from a fixed list of well-known makers that the catalog lacks is named as not available
+  (component makers such as Intel are reported as a requirement instead, and everyday words such as
+  "sharp" count as a brand only when the sentence says so). A negation does not reach across a
+  comma, and "why not X" asks for X. A negative word in the same clause that cannot be read leads to
+  the question "Should I leave out X?", never to a filter for that brand (`brand_negation.py`); a
+  plain wish after the negative part ("... so I want a X") is read as wanted. The brands asked about
+  are stored with the conversation (`asked_brands`; records stored before have none). On the next
+  turn a bare answer is applied (`brand_answer.py`): "yes" or "leave it out" excludes, "include it"
+  limits the results to the brand, "no" does neither. Any other message is handled as usual, with one
+  note that the brand has not been left out. "Other brands" clears the wanted
+  brand and "a different brand" also rules it out; brand names are never read as specification values,
+  except as the maker of a part ("a Vexel processor").
+- Honest failures (audit remediation, findings m6-05, V3-new-01, arch-05): a catalog call that times
+  out, is invalid or fails for any reason other than "no such product or category" abandons the turn
+  (`ToolGateway`, `timeout` or `provider_unavailable`, error class `catalog_timeout` or
+  `catalog_unavailable`); the keyword fallback then says that the search failed, never that nothing
+  matches, and says that filters were not applied when it does find something. A failed attribute
+  lookup for an unknown category means no filter; any other error there fails the turn and is logged.
+- Comparisons (`compare_names.py`, `compare_index.py`, `compare_match.py`, `nodes_compare.py`): the
+  names of the active products (`CatalogReference.product_names`, public data, cleaned with the tool
+  sanitizer) are looked for among the words of the message, so talk around them and mail signatures
+  ("Sent from my iPhone") are ignored. A product is taken when the words fit only it, or its full name
+  is written; each is then confirmed with `search_products`. **The reply names the compared products
+  by their full catalog names.** Unmatched items of a list, and unmatched words attached to a matched
+  name, are quoted neutrally ("I was not sure what you meant by ..."). "Could not find" is said only
+  of a whole unmatched item that looks like a product name (a number, brand or catalog series, or
+  capitals where a product is named; archived and draft products included). A word that asks for
+  another product (another model number, or another name's word such as "NVMe" for a SATA drive) and
+  words that fit several products are asked about, and that product is not compared. With fewer than
+  two the reply says there is nothing to compare. A shown product that has left the catalog is named,
+  and an out-of-stock one is flagged.
+  **Cost:** the name index is built once per process for each state of the catalog. Each comparison
+  asks the database for a digest of the active names and brands, so a change is seen at once (the first
+  comparison after a change waits for the rebuild, about a quarter of a second at 20,000 products). Index
+  building and name reading run off the event loop. Repeated words are read once, at most 12 stretches
+  of at most 24 words are matched and 8 mentions reported, and the reply says when something was left
+  unread. Above 20,000 active products (`MAX_NAMES`) the index is incomplete and no product is
+  reported as not found.
+  **Limits of reading names:** it is a heuristic. A word it does not know that stands next to a name
+  is compared past and quoted ("carbon", but also "thanx"), so a near name can still be compared, with
+  the word named. A missing product that is not part of a list and is written in lower case with no
+  number, brand or series gets no notice; an unrelated capitalised phrase can still be quoted or
+  reported as not found; a misspelled name is asked about or reported as not found, not corrected.
+- A message with only a price or filler ("under $1,200") searches nothing: the assistant asks what
+  kind of product, and keeps the budget for the next message.
 - Catalog data comes only from registry tool calls (`list_categories`, `search_products`,
   `compare_products`) under a `TurnCounter`; ranking is code (`ranking.py`): budget and attributes
-  are hard filters, out-of-stock products are never recommended, ties break by rating, count, price
+  are hard filters (also a minimum price and excluded brands; "cheapest" orders by price first), out-of-stock products are never recommended, ties break by rating, count, price
   and product ID. Specification questions use the static glossary before the model. Comparisons
   are limited to four products with a notice.
 - `validate_grounding`: cards are re-read from this turn's live tool results (unknown, inactive or
@@ -1739,7 +1860,7 @@ flowchart TD
   replaced by a template. Reasons are validated per product with template fallback.
 - State: Redis `eshop:ai:conv:<HMAC-SHA256(session:id)>` (keyed by `AI_KEY_SALT`), redacted text only, last `AI_HISTORY_TURNS`
   exchanges, a `version` bumped by every write (parallel turns are merged, see below), idle TTL 30 min and absolute 24 h (injected clock), reset endpoint, erased on sign-out
-  and when a guest session is replaced at sign-in (other revocations expire by TTL). Redis down or failing in `admit`: keyword fallback with at most one catalog search and no provider call, bounded per process by `DegradedGuard` (below).
+  and when a guest session is replaced at sign-in (other revocations expire by TTL). Redis partly failing (in `admit`): keyword fallback with at most one catalog search and no provider call, bounded per process by `DegradedGuard` (below). A full Redis outage never reaches the assistant: the session and CSRF checks come first and answer `503` with `Retry-After` (12.5).
 - Degradation (`mode=keyword_fallback`, `fallback_reason`, notice): flag off (`ai_disabled`),
   provider denied or down (`provider_unavailable`), Gatekeeper token or spend budget (`budget_exhausted`),
   provider or whole-turn timeout (`timeout`; whole turn is four times `AI_REQUEST_TIMEOUT_SECONDS`),
@@ -1762,17 +1883,36 @@ flowchart TD
 - The deterministic refusal classifier (before any model call) covers account, order, payment, admin
   and stock-count requests, information about customers or other people's orders and addresses, and any
   action (place an order, check out, add to cart, pay, use a saved card, cancel or return an order);
-  the assistant performs no actions. Budgets exclude amounts followed by a physical unit ("under 1.3 kg")
-  and prefer currency-marked amounts attached to a budget word.
-- Requirements (`requirements.py`): the model may propose attribute filters, but a filter is applied
-  only when the shopper's words support it, derived from the category's own attribute schema: a boolean
-  by its name or a synonym ("5G", "wireless", "noise cancelling"), a number by a typed value with a
-  compatible unit ("27 inch", "144 Hz", "1.3 kg", "3 lb"). Constraints stated in the text are applied even
-  when the model proposed nothing; a unit shared by several attributes (GB) is left to the explicit RAM
-  and storage phrasings. Attributes the catalog cannot filter are checked on the specs of the best
-  twelve candidates (at most three comparison calls, inside the tool-call cap). Anything that cannot be
-  applied is named in a fixed `notice` ("I could not apply these requirements: ...") and the summary
-  stops claiming a full match.
+  the assistant performs no actions.
+- Budgets (`budget.py`, `wording.py`): a maximum, a minimum or a range in integer cents, from
+  digits or spelled amounts ("one thousand five hundred dollars", "1 grand"). A number without a
+  currency is a price only next to a budget word, or when it is at least 100 and ends its clause
+  after "over", "for", or stands alone as the answer to the budget question. Amounts followed by a physical unit
+  ("under 1.3 kg") are not money, and currency-marked amounts attached to a budget word win. An amount
+  that cannot be read (another currency, "a few hundred", "1.200", "$100 more"), limits that cross,
+  or two requirements that exclude each other (two panel types, a brand both wanted and excluded)
+  are answered with a fixed question: nothing is searched or recommended.
+- Requirements (`requirements.py`, `spec_numbers.py`, `spec_words.py`): the model may propose
+  attribute filters, but a filter is applied only when the shopper's words support it, derived from
+  the category's own attribute schema and the values its products have: a boolean by its name, a
+  synonym or antonym ("5G", "noise cancelling", "wired"), a text attribute by one of its values
+  ("linear", "DDR5", "4K", "NVMe"), a number by a typed value with a compatible unit or noun
+  ("27 inch", "144 Hz", "1.3 kg", "3 ports"). Constraints stated in the text are applied even when
+  the model proposed nothing. A GB size without "RAM" or "storage", for a product that has both,
+  is memory up to 32 GB (64 GB for computers) and storage from 128 GB; anything else is reported.
+  Alternatives ("16GB or 32GB") filter at the looser one, and a whole inch is its size class
+  (15 includes 15.6). Alternative inch sizes ("24 or 27") show only the named classes: one catalog
+  search per class, within the tool-call cap: every size gets its first page before any further page,
+  and a size left without a call is named in a note. A minimum price, like a wanted brand, is not
+  carried to an unrelated product type (the note says so), and a no-match reply names the minimum
+  that applied. At most three filters are applied (the search tool's limit). Attributes the catalog
+  cannot filter are checked on the specs of the best twelve candidates (at most three comparison
+  calls, inside the tool-call cap). Anything that cannot be applied is named in a fixed `notice`
+  ("I could not apply these requirements: ...") and the summary stops claiming a full match. This
+  includes words of the message that no parser understood (`leftovers.py`: at most six short plain
+  phrases of the redacted text, including sizes and numbers; no markup, addresses, redaction marks,
+  health words or words that follow "my password is", "name is" or a relative), so a requirement is
+  not dropped silently.
 - Token budgets: the Gatekeeper reserves, atomically in one script, the request, the session, the
   per-address hourly and the daily token budgets (`AI_TOKENS_PER_REQUEST`, `_PER_SESSION`,
   `_PER_IP_PER_HOUR` default 100,000, `_PER_DAY`); a denial by any budget consumes none of the others.
@@ -1808,7 +1948,7 @@ flowchart TD
   it still keeps losing does the turn answer `409 conversation_busy` (client resends). Choice: merge rather than reject up
   front, because the shopper keeps both answers, no per-conversation lock (with a TTL to expire) is needed and the API shape is unchanged. A conversation
   reset or expired while a turn runs is not resurrected.
-- Degraded mode (Redis down, SHOP-082): `DegradedGuard` (`modules/ai/degraded.py`, one per process in `AssistantComponents`)
+- Degraded mode (Redis partly failing, SHOP-082): `DegradedGuard` (`modules/ai/degraded.py`, one per process in `AssistantComponents`)
   lets at most `AI_DEGRADED_MAX_CONCURRENCY` keyword searches run at once (a semaphore that is never waited on) and spends one
   token of a bucket (`AI_DEGRADED_RATE_PER_SECOND`, burst `AI_DEGRADED_BURST`) per search, and gives each client network (IPv6 /64, IPv4 address; at most 10,000 tracked) `AI_DEGRADED_PER_IP_PER_MINUTE` searches a minute in process (`429 rate_limited`, `Retry-After: 30`), because the shared limiters are down; anything above either bound is refused at once with
   `503 assistant_busy` (`Retry-After: 2`; a stream gets its fixed `assistant_error` event). Database load is at most
@@ -1825,7 +1965,12 @@ flowchart TD
   bank references, dates of birth and personal order or account references, tested in both directions
   against product language. `AI_PRIVACY_STRICT` adds the residual check: a message that still carries
   signals (an unmasked cue, a handle, a long bare number, two capitalised non-product words) is refused by the
-  guard node before any model call and stored as "[message withheld]". The heuristics are limited (SECURITY 11).
+  guard node before any model call and stored as "[message withheld]". Typed secrets
+  (`core/secret_patterns.py`: a value after a password, passcode, PIN, CVV, key or token cue, and known
+  key shapes) are masked before anything else and the turn is refused before any model call (also
+  in the keyword fallback, which then searches nothing). Every
+  refused message, whatever the reason, is stored as "[message withheld]", so it is never replayed to a
+  provider. The heuristics are limited (SECURITY 11).
 - Test seams: `app.state.tool_audit` (one shared `ToolAuditLog`, `.records` and `.denied`),
   `app.modules.ai.prompts.SYSTEM_PROMPT` and `CANARY` (also `app.state.assistant.canary`), the LLM read per
   request from `app.state.integrations.llm`, and `app.state.assistant_observer` (a callable receiving the
@@ -2261,7 +2406,8 @@ The complete threat model is maintained in [SECURITY.md](SECURITY.md)
 | Failure | Behaviour |
 |---|---|
 | PostgreSQL unavailable | Readiness fails; API returns a 503 problem with `Retry-After`; no partial writes |
-| Redis unavailable | Readiness stays up (Redis is a non-critical check, logged); public catalog reads continue; sign-in and registration rate limiting fails closed (503), catalog rate limiting fails open with an alert; session-dependent requests return 503 with `Retry-After` (sessions are in Redis, ADR-0012) |
+| Redis unavailable | Readiness stays up (Redis is a non-critical check, logged); public catalog reads continue; the assistant answers 503 with `Retry-After` like every unsafe request (no keyword fallback, since the session comes first); sign-in and registration rate limiting fails closed (503), catalog rate limiting fails open with an alert; session-dependent requests return 503 with `Retry-After` (sessions are in Redis, ADR-0012) |
+| Redis hanging (accepts, never answers) | Every client (`database/redis.py`) has one retry after 0.25 s and a `REDIS_TIMEOUT_SECONDS` (2 s) limit per attempt, so a call fails after about 4.3 s (6.3 s if new connections are not accepted either, or Redis stops for good inside a watched transaction) and the rows above apply below the frontend's 10 s limit: search and media answer 200, sign-in, registration, cart and checkout answer 503 with `Retry-After`. Best-effort calls after that do not add up: the sign-in rate limit refund and the session check under the guest cart lock each get 2 s in all. **Exception:** if Redis answers only some commands (an intermittent fault), storing the session at sign-in starts again after each lost watch, up to 16 times (`modules/auth/session_cap.py`), so a sign-in can take about 32 s in the backend and the frontend gives up at 10 s; no session is issued without a completed write. The background job that revokes sessions has no limit on such restarts. If Redis stops in the middle of an assistant message, the calls of that turn add up: up to about 13 s, or 17 s for a streamed answer. A dropped connection or one lost reply is survived; a longer refusal of connections now fails instead of being waited out |
 | LLM provider unavailable or budget exhausted | Assistant returns a fallback message; keyword search remains available |
 | Redis partially failing (assistant) | Assistant message limits and stream slots fail open to the keyword fallback (no LLM call, at most one catalog search), bounded per process (`AI_DEGRADED_*`: excess gets a fast 503 `assistant_busy`); the Gatekeeper fails closed, so no provider spend is possible |
 | External data source failing | Bounded retries, then dead-letter; circuit breaker (ADV); catalog unaffected |

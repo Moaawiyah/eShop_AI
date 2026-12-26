@@ -23,7 +23,7 @@ x-backend-image: &backend-image
 
 services:
   postgres:
-    image: postgres:18.7-trixie
+    image: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     # No env_file: the server receives only the values below. POSTGRES_USER
     # here is the image's bootstrap superuser, not the application role.
     environment:
@@ -62,7 +62,7 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
 
   redis:
-    image: redis:8.12.1-trixie
+    image: redis:8.12.1-trixie@sha256:0bcd6f821eb9c2f05eb90b2442f3dde12785a76d006f57b1c524a2ced486ff96
     # Sessions and rate-limit counters (ADR-0012). The start script writes an ACL
     # file to tmpfs: the default user is disabled and the application user is
     # limited to `eshop:*` keys without admin or dangerous commands.
@@ -91,7 +91,7 @@ services:
       - ALL
 
   mailpit:
-    image: axllent/mailpit:v1.35.1
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     # Local mail catcher (SHOP-057, ADR-0019, UD-15): receives the SMTP mail of the notification
     # worker and shows it in a web UI and HTTP API. It stores messages in memory, accepts no
     # credentials and never relays to the internet. Both ports bind to 127.0.0.1 only.
@@ -262,9 +262,16 @@ services:
     restart: unless-stopped
     read_only: true
     tmpfs:
-      # /tmp and the Next.js image/data cache are the only writable paths (SHOP-075).
-      - /tmp
-      - /app/.next/cache:uid=1000,gid=1000,mode=0700
+      # /tmp and the Next.js image/data cache are the only writable paths (SHOP-075). They count
+      # towards the memory limit, so the cache has its own cap.
+      - /tmp:size=16m
+      - /app/.next/cache:uid=1000,gid=1000,mode=0700,size=64m
+    # About twice the peak of 100 parallel visitors (379 MiB): a memory attack restarts this
+    # container instead of exhausting the host (docs/SECURITY.md section 9).
+    deploy:
+      resources:
+        limits: {memory: 768M}
+    memswap_limit: 768m
     security_opt:
       - no-new-privileges:true
     cap_drop:

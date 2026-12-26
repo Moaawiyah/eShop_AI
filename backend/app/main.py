@@ -10,10 +10,12 @@ from argon2 import PasswordHasher
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 
+from app.api.body_limit import BodyLimitMiddleware
 from app.api.errors import register_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.router import API_PREFIX, api_router, unversioned_routers
 from app.api.security import OriginCheckMiddleware, SecurityHeadersMiddleware
+from app.api.security_audit import SecurityAuditMiddleware, SecurityAuditQueue
 from app.bootstrap import close_components, wire_components
 from app.core.logging import configure_logging
 from app.core.readiness import Readiness
@@ -22,6 +24,8 @@ from app.modules.auth.sessions import Clock, utc_now
 from app.platform.flags import FeatureFlags
 
 logger = logging.getLogger(__name__)
+# Streams its body under `IMPORT_MAX_UPLOAD_BYTES` instead of the general body limit.
+UPLOAD_ROUTES = {("POST", f"{API_PREFIX}/admin/imports/dry-runs")}
 
 
 @asynccontextmanager
@@ -34,6 +38,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
     readiness: Readiness = app.state.readiness
     logger.info("Backend starting (environment=%s)", settings.app_env)
+    security_audit: SecurityAuditQueue = app.state.security_audit
+    security_audit.start()
     readiness.mark_ready()
     logger.info("Readiness established")
     try:
@@ -41,6 +47,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         readiness.mark_not_ready()
         logger.info("Readiness withdrawn")
+        await security_audit.close()  # in-flight requests are done: write what they queued
         await close_components(app)
         logger.info("Backend shutting down")
 
@@ -49,12 +56,14 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
     """Register middleware; `add_middleware` makes the last one added the outermost.
 
     Request flow: security headers -> request context (correlation ID, access
-    log, last-resort 500) -> CORS -> Origin check -> routing. Headers are
-    outermost so they also cover the context middleware's own 500 response;
-    CORS answers preflights before the Origin check (which only sees unsafe
-    methods anyway). The same-origin proxy is the primary browser path; CORS
-    covers direct calls in development.
+    log, last-resort 500) -> security-event audit (queues after the response) ->
+    CORS -> Origin check -> body limit -> routing. Headers are outermost so they
+    also cover the context middleware's own 500 response; CORS answers preflights
+    before the Origin check (which only sees unsafe methods anyway). The
+    same-origin proxy is the primary browser path; CORS covers direct calls in
+    development.
     """
+    app.add_middleware(BodyLimitMiddleware, unlimited=UPLOAD_ROUTES)
     app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.allowed_origins)
     app.add_middleware(
         CORSMiddleware,
@@ -65,6 +74,7 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
         expose_headers=["X-Request-ID"],
         max_age=600,
     )
+    app.add_middleware(SecurityAuditMiddleware)
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(
         SecurityHeadersMiddleware,
@@ -96,6 +106,7 @@ def create_app(
     app.state.readiness = Readiness()
     app.state.flags = FeatureFlags(settings)
     wire_components(app, settings, clock=clock, password_hasher=password_hasher)
+    app.state.security_audit = SecurityAuditQueue(app.state.database, app.state.rate_limiter)
     register_error_handlers(app)
     _add_middleware(app, settings)
     app.include_router(api_router)

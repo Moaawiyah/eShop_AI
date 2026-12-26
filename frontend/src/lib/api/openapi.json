@@ -576,6 +576,9 @@
               }
             }
           },
+          "429": {
+            "description": "Rate limit exceeded; see Retry-After (problem details)."
+          },
           "503": {
             "description": "Session store unavailable (problem details)."
           }
@@ -1365,10 +1368,13 @@
             "description": "Product not found or not active (problem details)."
           },
           "409": {
-            "description": "Not enough stock (`insufficient_stock`, problem details)."
+            "description": "Not enough stock (`insufficient_stock`), or the cart changed and nothing was saved (`cart_changed`); problem details."
           },
           "422": {
             "description": "Invalid request or quantity (problem details)."
+          },
+          "429": {
+            "description": "Too many guest cart changes; see Retry-After (problem details)."
           }
         }
       },
@@ -1405,6 +1411,12 @@
           "403": {
             "description": "CSRF validation failed (problem details)."
           },
+          "409": {
+            "description": "Not enough stock (`insufficient_stock`), or the cart changed and nothing was saved (`cart_changed`); problem details."
+          },
+          "429": {
+            "description": "Too many guest cart changes; see Retry-After (problem details)."
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1438,6 +1450,12 @@
           },
           "403": {
             "description": "CSRF validation failed (problem details)."
+          },
+          "409": {
+            "description": "Not enough stock (`insufficient_stock`), or the cart changed and nothing was saved (`cart_changed`); problem details."
+          },
+          "429": {
+            "description": "Too many guest cart changes; see Retry-After (problem details)."
           }
         }
       }
@@ -2182,7 +2200,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Search orders, newest first (permission `orders.read`)",
+        "summary": "Search orders, newest first; customer email and name masked (permission `orders.read`)",
         "operationId": "admin_orders_list",
         "parameters": [
           {
@@ -2321,7 +2339,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Order detail with payments, timeline and tracking (permission `orders.read`)",
+        "summary": "Order detail with payments, timeline and tracking; account email and name masked (permission `orders.read`)",
         "operationId": "admin_orders_get",
         "parameters": [
           {
@@ -6547,23 +6565,26 @@
             "type": "integer",
             "title": "Id"
           },
-          "email": {
+          "masked_email": {
             "type": "string",
-            "title": "Email"
+            "title": "Masked Email",
+            "description": "e.g. `j***@example.test`."
           },
-          "display_name": {
+          "masked_name": {
             "type": "string",
-            "title": "Display Name"
+            "title": "Masked Name",
+            "description": "e.g. `A*** L***`."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "id",
-          "email",
-          "display_name"
+          "masked_email",
+          "masked_name"
         ],
-        "title": "AdminOrderCustomer"
+        "title": "AdminOrderCustomer",
+        "description": "The account that placed the order; `id` opens its customer page."
       },
       "AdminOrderDetail": {
         "properties": {
@@ -6598,7 +6619,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Masked, as in the list."
           },
           "items": {
             "items": {
@@ -6768,7 +6790,7 @@
                 "type": "null"
               }
             ],
-            "description": "None only if the account is gone."
+            "description": "Masked. None only if the account is gone."
           }
         },
         "additionalProperties": false,
@@ -7543,6 +7565,18 @@
             "title": "Budget Cents",
             "description": "The budget the assistant applied (USD cents), when one was understood."
           },
+          "min_budget_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Budget Cents",
+            "description": "The minimum price the assistant applied (USD cents), when one was understood."
+          },
           "suggestions": {
             "items": {
               "type": "string"
@@ -7563,6 +7597,7 @@
           "comparison",
           "fallback_reason",
           "budget_cents",
+          "min_budget_cents",
           "suggestions"
         ],
         "title": "AssistantReply"

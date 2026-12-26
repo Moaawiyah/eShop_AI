@@ -164,6 +164,15 @@ class ComposeOverlayTests(unittest.TestCase):
             self.assertEqual(services[name]["environment"]["POSTGRES_DB"], "eshop_perf", name)
         self.assertNotIn("mailpit", services)
 
+    def test_frontend_memory_is_bounded_without_swap(self) -> None:
+        for files, limit in (
+            (("compose.yaml",), 768 * 1024**2),
+            (("compose.yaml", "deployment/compose/compose.perf.yaml"), 1024**3),
+        ):
+            frontend = self.render(*files)["frontend"]
+            self.assertEqual(int(frontend["deploy"]["resources"]["limits"]["memory"]), limit)
+            self.assertEqual(int(frontend["memswap_limit"]), limit)
+
     def test_test_overlay_runs_only_disposable_data_services(self) -> None:
         services = self.render("compose.yaml", "deployment/compose/compose.test.yaml")
         self.assertEqual(set(services), {"postgres", "redis"})

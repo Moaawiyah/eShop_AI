@@ -147,17 +147,22 @@ def violations(
 
 
 def grounded_cards(
-    shown: Sequence[ProductCard], live: Mapping[str, ProductCard], budget_cents: int | None
+    shown: Sequence[ProductCard],
+    live: Mapping[str, ProductCard],
+    budget_cents: int | None,
+    min_budget_cents: int | None = None,
 ) -> list[ProductCard]:
     """Cards for display: only products present in this turn's live tool results (unknown or
     inactive IDs are dropped), re-read from those results (never from the model's copy), and
-    never above the hard budget."""
+    never outside the hard budget."""
     kept: list[ProductCard] = []
     for card in shown:
         current = live.get(card.slug)
         if current is None or current.product_id != card.product_id:
             continue
         if budget_cents is not None and current.price_cents > budget_cents:
+            continue
+        if min_budget_cents is not None and current.price_cents < min_budget_cents:
             continue
         kept.append(current)
     return kept

@@ -324,6 +324,22 @@ describe("PriceHistoryView", () => {
     expect(screen.getByRole("note")).toHaveTextContent(/not market prices/);
   });
 
+  // 24 px targets (WCAG 2.5.8); jsdom has no layout, so admin-a11y measures them.
+  it("gives both stacked product links a 24 px minimum height", () => {
+    render(
+      <PriceHistoryView
+        query={{ page: 1 }}
+        result={{ ok: true, data: prices }}
+      />,
+    );
+    const links = [
+      ...screen.getAllByRole("link", { name: "Laptop <i>X</i>" }),
+      ...screen.getAllByRole("link", { name: "Only this product" }),
+    ];
+    for (const link of links)
+      expect(link).toHaveClass("inline-block", "min-h-6");
+  });
+
   it("offers the per-product filter, empty and error states", () => {
     const { rerender } = render(
       <PriceHistoryView

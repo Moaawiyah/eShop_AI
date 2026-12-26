@@ -7,3 +7,8 @@
 /scripts/coverage_critical_modules.toml @Moaawiyah
 /scripts/publish_images.sh @Moaawiyah
 /scripts/trivy_scan.sh @Moaawiyah
+/scripts/release_gate.py @Moaawiyah
+/scripts/verify_sbom.sh @Moaawiyah
+/scripts/scan_released.sh @Moaawiyah
+/scripts/db_backup.sh @Moaawiyah
+/scripts/db_restore.sh @Moaawiyah

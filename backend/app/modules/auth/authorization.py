@@ -85,13 +85,21 @@ class PermissionGuard:
                 permission=self.permission.value,
                 route=str(route),
                 reason=reason,
+                is_staff=record.is_staff,
             )
             raise PermissionDeniedError
         settings = request.app.state.settings
         if settings.admin_mfa_required and not await MfaRepository(session).is_active(
             record.user_id
         ):
-            security_event("mfa_enrollment_required", user_id=record.user_id)
+            route = str(getattr(request.scope.get("route"), "path", "<unmatched>"))
+            security_event(
+                "mfa_enrollment_required",
+                user_id=record.user_id,
+                route=route,
+                reason="no_mfa",
+                is_staff=True,
+            )
             raise MfaEnrollmentRequiredError
         if self.recent_reauth:
             window = timedelta(seconds=settings.reauth_window_seconds)

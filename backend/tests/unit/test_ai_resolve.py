@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from app.modules.ai import resolve
+from app.modules.ai.budget import read_budget
 from app.modules.ai.intent import AttributeConstraint
 from app.modules.ai.state import ShownRef
 
@@ -27,30 +28,17 @@ from app.modules.ai.state import ShownRef
         ("$0", None),
         ("I have $5000 but want under $1000", 100_000),
         ("maybe $2,000 but max $1,500", 150_000),
-        ("between $500 and $900", 50_000),
+        ("between $500 and $900", 90_000),  # a range: the upper bound
     ],
 )
 def test_budget_is_read_from_the_shoppers_words(text: str, cents: int | None) -> None:
-    assert resolve.money_cents(text) == cents
+    assert read_budget(text).max_cents == cents
 
 
 def test_attribute_hints_from_ram_and_storage_sizes() -> None:
     hints = resolve.attribute_hints("a laptop with 16 GB RAM and 1 TB SSD")
     assert [(h.key, h.minimum) for h in hints] == [("ram_gb", 16.0), ("storage_gb", 1000.0)]
     assert resolve.attribute_hints("a nice laptop") == []
-
-
-@pytest.mark.parametrize(
-    ("text", "refinement"),
-    [
-        ("cheaper please", True),
-        ("with more RAM", True),
-        ("what about Dell", True),
-        ("I need a laptop under $900", False),
-    ],
-)
-def test_refinements_are_recognised(text: str, refinement: bool) -> None:
-    assert resolve.is_refinement(text) is refinement
 
 
 def test_more_ram_steps_to_the_next_standard_size() -> None:
@@ -177,12 +165,6 @@ def test_a_proposal_is_replaced_only_by_an_unrelated_or_more_specific_head_noun(
     assert resolve.choose_category(proposed, head, PARENTS) == chosen
 
 
-def test_brands_must_be_named_by_the_shopper() -> None:
-    assert resolve.brands_in_text(["vexel", "lumora"], "a Vexel laptop") == ["vexel"]
-    assert resolve.brands_in_text(["acme"], "a laptop") == []
-    assert resolve.brands_in_text(["lumora-labs"], "anything from Lumora Labs") == ["lumora-labs"]
-
-
 @pytest.mark.parametrize(
     ("text", "cents"),
     [
@@ -204,4 +186,4 @@ def test_brands_must_be_named_by_the_shopper() -> None:
 def test_physical_units_are_never_money_and_currency_marked_amounts_win(
     text: str, cents: int | None
 ) -> None:
-    assert resolve.money_cents(text) == cents
+    assert read_budget(text).max_cents == cents

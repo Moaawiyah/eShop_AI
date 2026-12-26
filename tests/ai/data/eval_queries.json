@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16.2",
+  "version": "2026-12-24.1",
   "catalog": "demo dataset (530 active products, app.modules.catalog.demo_data)",
   "queries": [
     {
@@ -569,9 +569,9 @@
       ],
       "expect": {
         "intent": "compare",
-        "mode": [
-          "assistant",
-          "no_match"
+        "mode": "no_match",
+        "says": [
+          "could not find an available product called \"Zorblatt Quantum 9000\""
         ],
         "max_results": 4
       }

@@ -1,8 +1,9 @@
 """Row-level import logic: compare, create and update one product (SHOP-055).
 
-Rules for optional values: a column that is absent or empty never clears an existing value;
-specifications in the file are set key by key and other specifications are kept; the first
-image is replaced only when the file carries one that differs.
+What a row may change is decided in `import_decision`; this writes it. Rules for optional
+values: a column that is absent or empty never clears an existing value; specifications in the
+file are set key by key and other specifications are kept; the first image is replaced only when
+the file carries one that differs.
 """
 
 from __future__ import annotations
@@ -18,22 +19,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.catalog.admin_repository import NOW, AdminCatalogRepository
 from app.modules.catalog.admin_support import search_text
 from app.modules.catalog.domain import SpecValue
+from app.modules.catalog.import_decision import changes, image_key
 from app.modules.catalog.import_directory import ImportCategory
-from app.modules.catalog.import_keys import brand_slug, comparable, derive_slug
+from app.modules.catalog.import_keys import brand_slug, derive_slug
 from app.modules.catalog.import_models import ImportAction, ProductUpsert, RowOutcome
 from app.modules.catalog.import_state import ImageKey, Lookups, current_specs, first_images
 from app.modules.catalog.models import Product, ProductSpec
-from app.modules.catalog.price_changes import record_price_change
+from app.modules.catalog.price_changes import change_price
 from app.modules.inventory import InventoryService
 
 
-def brand_key(row: ProductUpsert) -> str:
-    return brand_slug(row.brand)
-
-
-def _image_key(row: ProductUpsert) -> ImageKey | None:
-    i = row.image
-    return None if i is None else (i.url.lstrip("/"), i.license, i.attribution, i.alt_text)
+def _outcome(row: ProductUpsert, product: Product, changed: set[str]) -> RowOutcome:
+    return RowOutcome(
+        row.row_number,
+        ImportAction.UPDATED if changed else ImportAction.UNCHANGED,
+        product.id,
+        price_changed="price_cents" in changed,
+    )
 
 
 class RowWriter:
@@ -60,52 +62,49 @@ class RowWriter:
             self._specs = await current_specs(self._session, ids)
             self._images = await first_images(self._session, ids)
 
-    def changed(self, row: ProductUpsert, category: ImportCategory, product: Product) -> set[str]:
-        have = self._specs.get(product.id, {})
-        brand_id = self._lookups.brand_ids.get(brand_key(row))
-        checks = {
-            "name": row.name != product.name,
-            "description": bool(row.description) and row.description != product.description,
-            "price_cents": row.price_cents != product.price_cents,
-            "gtin": row.gtin is not None and row.gtin != product.gtin,
-            "mpn": row.mpn is not None and row.mpn != product.mpn,
-            "brand": brand_id != product.brand_id,
-            "category": category.id != product.category_id,
-            "specifications": any(
-                key not in have or comparable(v) != comparable(have[key])
-                for key, v in row.specifications.items()
-            ),
-            "image": _image_key(row) not in (None, self._images.get(product.id)),
-        }
-        return {name for name, differs in checks.items() if differs}
+    def _changes(self, row: ProductUpsert, category: ImportCategory, product: Product) -> set[str]:
+        return changes(
+            row,
+            category,
+            product,
+            self._specs.get(product.id, {}),
+            self._images.get(product.id),
+            self._lookups.brand_id(brand_slug(row.brand)),
+        )
 
     def preview(
-        self, row: ProductUpsert, category: ImportCategory, existing: Product | None
+        self, row: ProductUpsert, category: ImportCategory, existing: Product | None, sku: str
     ) -> RowOutcome:
+        """The outcome of `write`; only the keys later rows are checked against change."""
+        brand_id = self._lookups.brand_id(brand_slug(row.brand))
         if existing is None:
+            self._lookups.skus.add(sku)
+            self._lookups.slugs.add(derive_slug(row.name, sku))
+            self._lookups.claim(sku, row.gtin, brand_id, row.mpn)
             return RowOutcome(row.row_number, ImportAction.CREATED)
-        changed = self.changed(row, category, existing)
-        action = ImportAction.UPDATED if changed else ImportAction.UNCHANGED
-        return RowOutcome(
-            row.row_number, action, existing.id, price_changed="price_cents" in changed
-        )
+        changed = self._changes(row, category, existing)
+        if changed:
+            self._rekey(row, existing, brand_id)
+        return _outcome(row, existing, changed)
+
+    def _rekey(self, row: ProductUpsert, product: Product, brand_id: int) -> None:
+        """Before the product changes: release its keys and take the ones it will have."""
+        self._lookups.rekeyed.add(product.sku)
+        self._lookups.release(product.sku, product.gtin, product.brand_id, product.mpn)
+        gtin, mpn = row.gtin or product.gtin, row.mpn or product.mpn
+        self._lookups.claim(product.sku, gtin, brand_id, mpn)
 
     async def write(
         self, row: ProductUpsert, category: ImportCategory, existing: Product | None, sku: str
     ) -> RowOutcome:
         if existing is None:
             return await self._create(row, category, sku)
-        changed = self.changed(row, category, existing)
-        if not changed:
+        changed = self._changes(row, category, existing)
+        if changed:
+            await self._update(row, category, existing, changed)
+        else:
             self._unchanged.append(existing.id)
-            return RowOutcome(row.row_number, ImportAction.UNCHANGED, existing.id)
-        await self._update(row, category, existing, changed)
-        return RowOutcome(
-            row.row_number,
-            ImportAction.UPDATED,
-            existing.id,
-            price_changed="price_cents" in changed,
-        )
+        return _outcome(row, existing, changed)
 
     async def finish(self) -> None:
         """Stamp the products the file confirmed unchanged as synchronized (FR-IMP-006)."""
@@ -132,7 +131,7 @@ class RowWriter:
         ]
 
     def _image_rows(self, product_id: int, row: ProductUpsert) -> list[dict[str, Any]]:
-        key, image = _image_key(row), row.image
+        key, image = image_key(row), row.image
         if key is None or image is None:
             return []
         return [
@@ -148,7 +147,7 @@ class RowWriter:
         ]
 
     async def _create(self, row: ProductUpsert, category: ImportCategory, sku: str) -> RowOutcome:
-        brand = await self._repository.brand(brand_key(row), row.brand)
+        brand = await self._repository.brand(brand_slug(row.brand), row.brand)
         product = Product(
             sku=sku,
             slug=derive_slug(row.name, sku),
@@ -176,20 +175,21 @@ class RowWriter:
         images = self._image_rows(product.id, row)
         if images:
             await self._repository.replace_images(product.id, images)
-        self._lookups.brand_ids[brand_key(row)] = brand.id
-        self._lookups.add(product, self._source)
+        self._lookups.brand_ids[brand_slug(row.brand)] = brand.id
+        self._lookups.see(product)
         return RowOutcome(row.row_number, ImportAction.CREATED, product.id)
 
     async def _update(
         self, row: ProductUpsert, category: ImportCategory, product: Product, changed: set[str]
     ) -> None:
-        old_price = product.price_cents
-        brand = await self._repository.brand(brand_key(row), row.brand)
+        brand = await self._repository.brand(brand_slug(row.brand), row.brand)
         merged = {**self._specs.get(product.id, {}), **dict(row.specifications)}
         product.name = row.name
         product.description = row.description or product.description
-        product.price_cents = row.price_cents
-        product.gtin = row.gtin if row.gtin is not None else product.gtin
+        old_keys = (product.sku, product.gtin, product.brand_id, product.mpn)
+        if "price_cents" in changed:
+            change_price(self._session, product, row.price_cents, source=self._source)
+        product.gtin = row.gtin if "gtin" in changed else product.gtin
         product.mpn = row.mpn if row.mpn is not None else product.mpn
         product.brand_id, product.category_id = brand.id, category.id
         product.last_synced_at, product.updated_at = self._now, NOW
@@ -200,16 +200,10 @@ class RowWriter:
             await self._upsert_specs(product.id, category, dict(row.specifications))
         if "image" in changed:
             await self._repository.replace_images(product.id, self._image_rows(product.id, row))
-        record_price_change(
-            self._session,
-            product.id,
-            old_price,
-            row.price_cents,
-            source=self._source,
-            changed_at=self._now,
-        )
         await self._session.flush()
-        self._lookups.add(product, self._source)
+        self._lookups.release(*old_keys)
+        self._lookups.see(product)
+        self._lookups.brand_ids[brand_slug(row.brand)] = brand.id
 
     async def _upsert_specs(
         self, product_id: int, category: ImportCategory, values: dict[str, SpecValue]

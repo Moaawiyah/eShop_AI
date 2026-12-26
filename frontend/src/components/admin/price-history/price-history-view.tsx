@@ -115,7 +115,7 @@ export function PriceHistoryView({
                   <td className="px-4 py-3 break-words">
                     <Link
                       href={`/admin/products/${change.product_id}`}
-                      className="font-medium text-primary underline"
+                      className="inline-block min-h-6 py-0.5 font-medium text-primary underline"
                     >
                       {change.product_name}
                     </Link>
@@ -123,7 +123,7 @@ export function PriceHistoryView({
                       {change.sku} ·{" "}
                       <Link
                         href={href({ productId: change.product_id, page: 1 })}
-                        className="underline"
+                        className="inline-block min-h-6 py-0.5 underline"
                       >
                         Only this product
                       </Link>

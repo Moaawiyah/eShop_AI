@@ -14,7 +14,7 @@ BASE_URL=http://127.0.0.1:3000 npm test
 
 | Path | Content |
 |---|---|
-| `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `security-search-limit`, `browse`, `assistant`, `filters`, `product`, `compare`, `a11y`, `responsive`, `cart`, `wishlist`, `checkout`, `idempotency`, `concurrency`, `orders`, `account`, `commerce-pages`, `password-reset`; back office (SHOP-046): `admin-products`, `admin-inventory`, `admin-orders`, `admin-audit`, `admin-accounts`, `admin-security`, `admin-a11y`, `admin-responsive` |
+| `specs/` | `auth`, `session`, `security`, `security-rate-limit`, `security-search-limit`, `browse`, `assistant`, `filters`, `product`, `compare`, `a11y`, `responsive`, `cart`, `wishlist`, `checkout`, `idempotency`, `concurrency`, `orders`, `account`, `commerce-pages`, `password-reset`; back office (SHOP-046): `admin-products`, `admin-inventory`, `admin-orders`, `admin-audit`, `admin-accounts`, `admin-security`, `admin-a11y`, `admin-responsive`; staff on customer pages: `staff-pages` |
 | `support/` | Fixtures (synthetic customer, discovered catalog facts), API helpers, axe scan, overflow, stock and card-field checks (`expectNoCardFields` is reused by the checkout specs) |
 | `specs/assistant-fallback.spec.ts` | SHOP-078, NFR-REL-003, AC-044: runs in the `fallback` project against `frontend-degraded` (default `http://127.0.0.1:3100`, `FALLBACK_BASE_URL`). The `degraded` Compose profile adds a second backend and frontend on the same database with `AI_TOKENS_PER_REQUEST=100` and `AI_MAX_OUTPUT_TOKENS=50`, so the gatekeeper refuses every turn (`fallback_reason=budget_exhausted`) and the assistant shows the real keyword-fallback banner and live cards. Asserts the banner, cards from the backend, prices equal to the product page and API, and that search and category browsing still work, plus axe in both themes. Start it with `COMPOSE_PROFILES=degraded` (set `E2E_DEGRADED_ORIGIN`, `E2E_DEGRADED_FRONTEND_PORT` and `E2E_DEGRADED_PROXY_IP` next to a second stack). The stubbed test in `assistant.spec.ts` stays for the UI states |
 | `specs/security-search-limit.spec.ts` | SHOP-083, NFR-SEC-015: runs in the `ratelimit` project against `frontend-limited` (default `http://127.0.0.1:3200`, `LIMITED_BASE_URL`). The `degraded` profile also starts `backend-limited` and `frontend-limited` with 5 searches per minute. Two visitors with real, different addresses (the worker container and the browser) show that server-rendered searches have a quota per visitor, that forged address headers do not help, and that a limited visitor sees the wait. Next to a second stack set `E2E_LIMITED_ORIGIN`, `E2E_LIMITED_FRONTEND_PORT` and `E2E_LIMITED_PROXY_IP` |
@@ -22,7 +22,15 @@ BASE_URL=http://127.0.0.1:3000 npm test
 | `compose.e2e.yaml` | Raises the registration, search and password reset limits; caps the back-off at 60 s; enables notifications and the Mailpit catcher for `password-reset` (needs `NOTIFICATION_ENCRYPTION_KEY` and `AI_KEY_SALT` in the env file, see below) |
 
 `support/commerce.ts` (API shoppers, cart and order helpers) and `support/checkout-ui.ts` (checkout form
-helpers) serve the commerce specs. They use only the eight cheapest in-stock products (random per test; re-seed a long-lived stack); `concurrency` creates its own low-stock product (an administrator receives exactly the low-stock threshold)
+helpers) serve the commerce specs.
+
+**CI artifacts (AC-036).** With `CI` set there is no trace, video, HTML report or page snapshot; a failed
+job uploads screenshots and prints the full output only after a clean leak scan. A spec that shows a secret
+on screen sets `test.use({ screenshot: "off" })`. Without `CI`, traces and the report are kept.
+
+**Take `test` from `support/fixtures` (or `support/admin-fixtures`), never from `@playwright/test`.** Its
+automatic fixtures record what the log leakage scan needs, including the browser's console, page errors and
+failed requests (`E2E_BROWSER_LOG`, AC-036); `scripts/tests/test_e2e_capture.py` fails otherwise. They use only the eight cheapest in-stock products (random per test; re-seed a long-lived stack); `concurrency` creates its own low-stock product (an administrator receives exactly the low-stock threshold)
 and archives it afterwards, so it never skips and never depends on seeded stock.
 
 **Skips (SHOP-078).** CI fails on any skipped test that is not in `skip-allowlist.json` (project, title and
@@ -32,7 +40,7 @@ entries (a test that ran although it is allowlisted), and lists flaky tests (pas
 summary. Never add a runtime `test.skip` for missing data: create the data in the test.
 
 **Accessibility coverage (AC-032).** Light and dark axe scans: `a11y` (storefront), `commerce-pages`
-(cart to account), `admin-a11y` (every admin page), `auth-a11y` (forgot-password, reset-password with a valid,
+(cart to account), `admin-a11y` (every admin page, and price history with long-named rows), `staff-pages` (the staff-account notice), `auth-a11y` (forgot-password, reset-password with a valid,
 an invalid and a refused link, status) and `mfa-a11y` (admin account page and every two-factor screen:
 password step, setup key, refused code, recovery codes, enabled state, sign-in challenge).
 Sign in through the API (`signedInPage`) unless sign-in is the subject: sign-ins are charged to a per-address
@@ -116,7 +124,8 @@ sed -i "s|^AI_KEY_SALT=.*|AI_KEY_SALT=$(openssl rand -hex 32)|" "$E2E_ENV_FILE"
 | `admin-jobs` | AW-03, AC-024, AC-047 (SHOP-056): a failed import job (a valid file naming a missing category, so the worker fails it permanently and it is dead-lettered) is opened from `/admin/jobs`, retried after confirmation as a linked job while the original stays listed, and a dead-lettered job is discarded; each write leaves one audit entry on `/admin/audit`. Also: hovered and focused primary, destructive and outline buttons pass axe colour-contrast in both themes, and job types stay on one line in the history and the dead-letter queue |
 | `admin-price-history` | AW-04 (price history part), AC-025: two imports change a price; `/admin/price-history` shows old and new price, source, and the per-product filter narrows it |
 | `admin-devops-readonly` | SHOP-082 (PR #126, PRD section 5): a user whose only role is DevOps Operator (registered, then `python -m app.manage grant-role --role devops_operator` through `support/admin-account.ts`) lands on `/admin/imports`, sees Imports, Price sync, Price history and Jobs in the nav, opens an import's details, errors and duplicates, the price-sync runs and approvals, and a failed job; sees no upload, confirm, retry, duplicate-decision, run, approve, reject or discard control; gets 403 `permission_denied` from direct POSTs (with CSRF token, Origin and session, so authorization is the cause) and nothing changes; axe (serious and critical) on those pages in both themes. Pending price approvals are not created (no 150 s sync run); the approve and reject controls are covered by the component test and the 403 checks |
-| `admin-a11y` | axe on the admin pages (including imports, price sync, jobs, dead-letter queue and price history) in the light and dark theme |
+| `admin-a11y` | axe on the admin pages (including imports, price sync, jobs, dead-letter queue and price history) in the light and dark theme; price history also with imported rows of long-named products |
+| `staff-pages` | NFR-USE-002: a staff account on cart, checkout, orders, addresses, wishlist and account reads why it cannot shop and gets a link to the admin area; axe in both themes |
 | `admin-price-sync` | AW-04 (SHOP-059): import 60 products into the source `e2e-price-sync`, run the sync now (the worker runs it with the seeded simulator), the latest run is listed, held changes above 30% show simulated prices; one is approved (price changes once, one simulated history row) and one is rejected (price and history unchanged). Reads `price_history` with `docker compose exec postgres psql`. The e2e override sets `PRICE_SYNC_PRODUCT_STATUSES=draft,active` because the import creates drafts (the product default is active only) |
 | `admin-responsive` | No page overflow at 360 px and 1280 px (tables scroll in their own region), collapsible sidebar (desktop), keyboard drawer (mobile) |
 

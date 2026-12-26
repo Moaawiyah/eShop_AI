@@ -111,14 +111,18 @@ test.describe("nonce-based Content-Security-Policy", () => {
           (window as unknown as { __themeAtParse: string }).__themeAtParse =
             document.documentElement.className;
         });
-        // And at the first frame: the class must already be right.
-        requestAnimationFrame(() => {
+        // And at the first frame that shows any content: the class must already be right. An earlier
+        // frame can fall between the arrival of `<body>` and of the script, with nothing on the page.
+        const atFirstContent = () => {
+          if (!document.body?.innerText.trim()) return void requestAnimationFrame(atFirstContent);
           (window as unknown as { __themeAtFrame: string }).__themeAtFrame =
             document.documentElement.className;
-        });
+        };
+        requestAnimationFrame(atFirstContent);
       });
       const violations = await recordViolations(page);
       await page.goto("/");
+      await page.waitForFunction(() => "__themeAtFrame" in window);
       const seen = await page.evaluate(() => {
         const w = window as unknown as { __themeAtParse?: string; __themeAtFrame?: string };
         return [w.__themeAtParse ?? "", w.__themeAtFrame ?? ""];

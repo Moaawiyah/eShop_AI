@@ -6,7 +6,7 @@
 | Version | 0.2 — Draft |
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-002, SHOP-003, SHOP-004, SHOP-006, SHOP-007, SHOP-008, SHOP-009, SHOP-124 |
-| Current milestone | M7 — Docker, Integration Testing, Security Scanning and Mature CI/CD (MVP Release) |
+| Current milestone | M8 — Local Kubernetes, Helm, Argo CD, Monitoring and Watchdog (started 2026-12-19, paused for the M0 to M7 remediation; M0 to M7 accepted 2026-12-19) |
 | Last updated | 2026-12-19 |
 | Related | `docs/PRD.md` v0.3, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/rules/` |
 
@@ -121,7 +121,7 @@ exactly one tier):
 | M9 | — | 093, 094, 095, 096, 097, 098, 099 | — |
 | M10 | — | 100, 101, 102, 103, 105, 106, 107 | 104, 108 |
 | M11 | — | 109, 110, 111, 114, 115, 116 | 112, 113 |
-| Backlog | — | 126, 127 | 117, 118, 119, 120, 121 |
+| Backlog | — | 126, 127 | 117, 118, 119, 120, 121, 128 |
 
 Tier 1 tasks depend only on Tier 1 tasks; Tier 2 tasks depend only on
 Tier 1 or Tier 2 tasks (verified by the documentation validation script).
@@ -872,7 +872,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | SHOP-079 | Security scanning maturity: Trivy image and IaC scans, blocking thresholds, Gitleaks history scan, SBOM | MVP | Highest | 2 | SHOP-122 | Done (PRs #124, #128) |
 | SHOP-080 | CI/CD maturity: required checks, branch protection, 80% coverage gate on critical modules, image build and publish from `main`, versioning | MVP | High | 2 | SHOP-078, SHOP-079 | Done (PR #138) |
 | SHOP-081 | Performance baseline on PE-1, Lighthouse CI and accessibility automation | MVP | High | 3 | SHOP-076 | Done (PRs #136, #140) |
-| SHOP-082 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications; log leakage scan | MVP | Highest | 2 | SHOP-079 | Done (PRs #126, #129, #130, #133, #134, #147) |
+| SHOP-082 | Security review against OWASP Top 10 and OWASP Top 10 for LLM Applications; log leakage scan | MVP | Highest | 2 | SHOP-079 | Done (PRs #126, #129, #130, #133, #134, #147); the per-category review was documented on 2026-12-25 ([OWASP review](evaluations/owasp-review-2026-12.md)) and must be repeated before a public deployment (M10, SHOP-101) |
 | SHOP-083 | MVP release: version tag, release notes, documentation update | MVP | Highest | 1 | SHOP-080, SHOP-081, SHOP-082 | Done (2026-12-18): `v0.2.0` published (PRs #152, #153, #154, #155; amd64 images on GHCR); `v0.2.1` published 2026-12-19 (PRs #157, #158, #159, #160) |
 | SHOP-123 | Tier 1 essential portfolio release `v0.1.0-portfolio`: release checklist, notes, demo script, README showcase (added in SHOP-003) | MVP | Highest | 0.5 | SHOP-045, SHOP-069, SHOP-076, SHOP-082 | Done (2026-12-18): `v0.1.0-portfolio` published (PRs #152, #153, #154, #155; amd64 images on GHCR) |
 
@@ -938,8 +938,10 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
   2026-12-19.** This also closes the conditional acceptances of M5 and M7. M7
   is complete.
 - **Follow-up items (not blocking, no task yet):**
-  - Redis: a two-factor change can be saved although the answer is an error;
-    when Redis hangs, requests take about 26 seconds to fail.
+  - Redis: a two-factor change can be saved although the answer is an error.
+    The 26-second wait when Redis hangs is fixed: requests now fail after about 4
+    to 6 seconds (`docs/ARCHITECTURE.md` 12.5, with exceptions for an intermittent fault and for an
+    assistant message already in progress).
   - The browser test for signing in and out needed a second attempt once; the
     account menu was redrawn during the click.
   - ARM64 publishing waits for the Alpine aarch64 busybox fix
@@ -995,6 +997,8 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | K7: limits kept in process memory multiply with replicas | One replica each | Batch B, before any second replica | Open |
 | K8: database connections grow with processes and updates | 10 per process; at most 80 of 100 | Batch B under load; alert in Batch E | Open |
 
+- **Future observability improvement:** central ingestion of security log events (includes the
+  MCP server's AI tool denials, SECURITY 7.3).
 - **Deliverables:** `deployment/helm/`, kind scripts, Argo CD manifests,
   `monitoring/` dashboards and alerts, Watchdog, runbook.
 - **PRD requirements:** FR-DEV-011 to 013, 015 to 017, 019, FR-PLAT-005,
@@ -1149,6 +1153,32 @@ not in the images of `v0.2.1`.
 | SHOP-126 | Storefront content defects: generated catalog text, placeholder artwork, status page wording, comparison bar on phones (added after M7) | MVP | High | 1 | SHOP-083 | Done (PR #162, merged 2026-12-19) |
 | SHOP-127 | Storefront redesign: department colours, home page, product cards, hero scene, Astryx theme (added after M7) | ADV | Medium | 3 | SHOP-126 | Done (PR #163, merged 2026-12-19) |
 
+### Real-World Catalog (catalog enhancement, separate from M8)
+
+Owner request of 2026-12-22: a second, isolated catalog profile of genuine electronics products
+(`realworld`), at least 500 distinct products across the eight departments. The existing
+`synthetic` data stays unchanged for CI, tests, benchmarks and development. The work runs in its
+own pull requests, never mixed with M8 infrastructure changes. It adds AC-057 to AC-059 and
+changes no existing acceptance criterion, release or security control. The task has no Jira issue
+yet.
+
+| ID | Task | Track | Priority | Effort | Depends on | Status |
+|---|---|---|---|---|---|---|
+| SHOP-128 | Real-world catalog: source evaluation, ADR-0029 and verified pilot (Phase 1), then the isolated `realworld` profile and ≥ 500 distinct verified products (Phase 2) (added after M7) | ADV | Medium | 5 | SHOP-055, SHOP-062, SHOP-127 | In progress: Phase 1 approved by the owner on 2026-12-22, pull request open; Phase 2 not started |
+
+- **Phase 1, documentation and pilot:** source evaluation
+  (`docs/integrations/realworld-sources.md`), ADR-0029 (*Accepted*), the profile requirements
+  (FR-IMP-025 to 030) and 19 verified pilot records in local storage
+  (`.local-data/realworld/`, never committed).
+- **Phase 2, implementation**, only after the owner reviews the Phase 1 pull request:
+  1. implement the isolated `realworld` profile;
+  2. import and validate the 19-product pilot through the existing import pipeline;
+  3. verify duplicate detection, idempotency, image licensing, search, filters, comparison, cart,
+     checkout and AI grounding, and that products work without ratings or photographs;
+  4. expand toward 500 distinct products in batches, reporting actual product and photograph
+     counts for each batch;
+  5. independent QA and security reviews, regression tests, accessibility and performance checks.
+
 ### Advanced Commerce Backlog (unscheduled, after M7)
 
 | ID | Task | Track | Priority | Effort | Depends on | PRD |
@@ -1221,7 +1251,8 @@ and no stage that costs money starts without explicit approval.
 | FR-ADM-003 to 005, 014 | Catalog admin | M4 | SHOP-042 | — |
 | FR-ADM-006, 007 | Inventory | M4 | SHOP-043 | — |
 | FR-ADM-008, 009 | Orders and customers admin | M4 | SHOP-044 | — |
-| FR-ADM-010, 011, FR-PLAT-011 | Audit | M4 | SHOP-041 | AC-020 |
+| FR-ADM-010, 011 | Audit | M4 | SHOP-041 | AC-020 |
+| FR-PLAT-011 | Audit service (**partly met**: some security events are only in the logs, SECURITY section 7.3) | M4 | SHOP-041 | AC-020 |
 | FR-ADM-012 | Dashboard | M4 | SHOP-045 | — |
 | FR-ADM-013 | Dashboard trends | M4 (ADV) | SHOP-050 | — |
 | FR-PLAT-001 to 003, 016 | Internal SDK | M5 | SHOP-053 | AC-049 |
@@ -1242,6 +1273,7 @@ and no stage that costs money starts without explicit approval.
 | FR-IMP-022 | Image ingestion | M5 (ADV) | SHOP-062 | — |
 | FR-IMP-023 | Demo dataset ≥ 500 | M5 (ADV) | SHOP-063 | AC-027 |
 | FR-IMP-024 | Performance dataset | M2 | SHOP-028 | AC-028 |
+| FR-IMP-025 to 030 | Catalog profiles | Backlog | SHOP-128 | AC-057 to 059 |
 | FR-AI-001 to 010 | Shopping assistant | M6 | SHOP-067, 068 | AC-040 to 042, 044 |
 | FR-AI-011, 012, 022 | Streaming, semantic, external MCP | M6 (ADV) | SHOP-071, 072, 073 | — |
 | FR-AI-020, 021 | MCP authorization | M6 | SHOP-066 | AC-043 |
@@ -1273,7 +1305,7 @@ and no stage that costs money starts without explicit approval.
 | NFR-SEC-017 | SSRF | M5 (ADV) | SHOP-062 | — |
 | NFR-SEC-018 | Container hardening | M7, M8 | SHOP-075, 086 | — |
 | NFR-SEC-019 | Security events | M3, M4 | SHOP-031, 041 | — |
-| NFR-SEC-020 | OWASP review | M7, M10 | SHOP-082, 101 | — |
+| NFR-SEC-020 | OWASP review (local review documented 2026-12-25; to be repeated before a public deployment) | M7, M10 | SHOP-082, 101 | — |
 | NFR-PERF-001 to 006 | Performance | M7 (baseline), M11 | SHOP-081, 112 | AC-030, AC-031 |
 | NFR-PERF-007 | AI performance (mock) | M6 | SHOP-069 | — |
 | NFR-PERF-008 | AI performance (real provider) | M11 (ADV) | SHOP-112 | — |
