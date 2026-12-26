@@ -13,8 +13,8 @@
 > **Implementation status (2026-12-18, M7):** the modular monolith, the frontend, the worker, the
 > internal SDK, the Gatekeeper, the assistant (deterministic mock provider) and the local Docker
 > Compose stack are implemented; sections 2.5a, 10.4, 10.5 and 10.6 describe what runs today.
-> Kubernetes, Helm, Argo CD, the observability stack, AWS and the DevOps AI assistant are **planned**
-> (M8 and later). Individual sections carry their own status. Requirements are specified in the PRD
+> M8 has started: a local kind cluster with proofs exists (SHOP-085, ADR-0027). Helm, Argo CD, the
+> observability stack, AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
 > and are referenced by ID rather than repeated here.
 
 ## Status Legend
@@ -273,7 +273,7 @@ flowchart LR
 
 What `scripts/up.sh --seed` starts today (Docker Compose project `eshop`, ports bound to `127.0.0.1`,
 hardened images: non-root, read-only root file system, all capabilities dropped). Nothing here is
-deployed to a cloud account; Kubernetes, observability and AWS are planned for M8 and later.
+deployed to a cloud account. The local kind cluster (ADR-0027) runs only proofs so far; Helm, observability and AWS are planned.
 
 ```mermaid
 flowchart LR
@@ -815,6 +815,19 @@ cookie, session, csrf, api_key or credential are replaced with
 `exc_frames` only, never the message. `LOG_LEVEL` and `LOG_FORMAT`
 (`json` or `console`) configure it.
 
+Frontend server logs (SHOP-086) use the same first six fields with
+`service: "eshop-frontend"`, one object per line on stdout, written by the
+preload `frontend/server/json-logs.cjs` (container and `npm start`, not
+`next dev`). The preload keeps a well-formed `X-Request-ID` or creates one
+with the backend's rule; the `/api/v1` proxy and server-side reads send it to
+the backend, so both sides log the same `correlation_id` (a cached public
+read carries the ID of the request that filled the cache). A failed proxy
+call logs `method`, `exc_type` and `code`, never the path or query. Whatever
+Next.js or React print is reduced: errors to `exc_type`, `exc_frames`, `code`
+and `digest`; the startup lines (version, listen address, ready time) are kept;
+all other text becomes `console output withheld`. The level is not
+configurable.
+
 ## 4. Internal SDK and Integrations
 
 Status: **Approved** ([ADR-0003](adr/0003-internal-sdk-and-provider-abstraction.md)); built in M5
@@ -1038,6 +1051,12 @@ a separate route group.
   `application/problem+json` when the backend is unreachable. `/health/*` is
   not exposed. In the cloud, the entry point routes by path (UD-02). This
   avoids cross-site cookies and broad CORS rules.
+- `GET /healthz` (SHOP-086) is the frontend's one probe route, for liveness
+  and readiness alike. It answers 200 `{"status":"ok"}` with `no-store`,
+  renders no page, calls nothing and skips the CSP middleware; other methods
+  get 405 (`OPTIONS` 204). Readiness deliberately ignores the backend: with
+  the backend down the frontend must stay in service to show its error
+  pages, and restarting it would repair nothing.
 - Server components call the backend's internal URL and forward the
   incoming session cookie only for authenticated pages; public catalog
   pages are fetched without credentials so they can be cached. Cookie

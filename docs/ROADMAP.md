@@ -6,8 +6,8 @@
 | Version | 0.2 — Draft |
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-002, SHOP-003, SHOP-004, SHOP-006, SHOP-007, SHOP-008, SHOP-009, SHOP-124 |
-| Current milestone | M8 — Local Kubernetes, Helm, Argo CD, Monitoring and Watchdog (started 2026-12-19, paused for the M0 to M7 remediation; M0 to M7 accepted 2026-12-19) |
-| Last updated | 2026-12-19 |
+| Current milestone | M8 — Local Kubernetes, Helm, Argo CD, Monitoring and Watchdog (started 2026-12-19, resumed 2026-12-26 after the M0 to M7 remediation; batches A to F authorized) |
+| Last updated | 2026-12-26 |
 | Related | `docs/PRD.md` v0.3, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/rules/` |
 
 > **Implementation status:** M0 is closed (2026-11-28): SHOP-001 to
@@ -35,9 +35,9 @@
 > **complete**: the project owner gave the **final acceptance of M0 to M7** on
 > 2026-12-19, after `v0.2.1` was published with the fixes of the M0–M7 audit
 > (M7 acceptance record, section 7). **M8 has started:** the owner approved the
-> SHOP-084 decisions (ADR-0027, ADR-0028) and Batch A on 2026-12-19. Each later
-> batch needs its own approval (M8 batches, section 7). Everything else from M8
-> onwards is **planned**.
+> SHOP-084 decisions (ADR-0027, ADR-0028) and Batch A on 2026-12-19, and
+> batches A to F on 2026-12-26 (M8 batches, section 7). M8 was paused in between
+> for the M0 to M7 remediation. Everything after Batch A is **planned**.
 
 ## 1. How to Read This Roadmap
 
@@ -972,26 +972,27 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | SHOP-091 | Rollback rehearsal on kind and rollback runbook | ADV | High | 1.5 | SHOP-087 |
 | SHOP-092 | Local Kubernetes secrets handling (no plaintext secrets in Git) | ADV | High | 1 | SHOP-086 |
 
-- **Batches** (owner decision of 2026-12-19; each batch starts only after the
-  owner accepted the one before):
+- **Batches:** the owner authorized batches A to F on 2026-12-26. This replaces the approval per batch
+  decided on 2026-12-19. The order stays, and a batch starts when the one before has passed its proofs.
 
 | Batch | Tasks | Content | Status |
 |---|---|---|---|
-| A | SHOP-084, SHOP-085 | ADR-0027, ADR-0028, pinned tools, cluster scripts and proofs | SHOP-084 done; SHOP-085 in progress |
-| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | Planned |
-| C | SHOP-087 | Argo CD | Planned |
-| D | SHOP-088 | Metrics and traces | Planned |
-| E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | Planned |
-| F | SHOP-091 | Rollback rehearsal and runbook | Planned |
+| A | SHOP-084, SHOP-085 | ADR-0027, ADR-0028, pinned tools, cluster scripts and proofs | SHOP-084 done; SHOP-085 implemented and proven again on 2026-12-26 with the current `main`: 92 of 92 checks passed ([report](evaluations/cluster-batch-a-2026-12.md)); to be merged with pull request #167 |
+| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | Authorized |
+| C | SHOP-087 | Argo CD | Authorized |
+| D | SHOP-088 | Metrics and traces | Authorized |
+| E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | Authorized |
+| F | SHOP-091 | Rollback rehearsal and runbook | Authorized |
 
-- **Kubernetes risk register** (found by the M8 readiness audit):
+- **Kubernetes risk register** (found by the M8 readiness audit). The names in brackets are the proof groups
+  that `scripts/cluster.sh proofs` prints; last run 2026-12-26 ([results](evaluations/cluster-batch-a-2026-12.md)):
 
 | Risk | Handling (ADR-0027) | Proof | Status |
 |---|---|---|---|
-| K1: variables that Kubernetes injects for Services stop the application | `enableServiceLinks: false` on every pod | Batch A in the cluster; Batch B chart test | Open |
-| K2: the published images do not run natively on the development computer | Local ARM64 build, loaded by script, never pulled | Batch A | Open |
-| K3: client addresses can be forged, because the pod range is trusted | Default-deny policies; only the frontend reaches the backend | Batch A; Batch B for the charts | Open |
-| K4: `runAsNonRoot` needs numeric users, and PostgreSQL must start without root | Users 1000, 10001 and 999; `restricted` level | Batch A; Batch B for the charts | Open |
+| K1: variables that Kubernetes injects for Services stop the application | `enableServiceLinks: false` on every pod | Batch A (`service variables`, 3 checks); Batch B chart test | Proven in Batch A; open for the charts |
+| K2: the published images do not run natively on the development computer | Local ARM64 build, loaded by script, never pulled | Batch A (`images`, 7 checks, and the scan) | Closed for local use in Batch A. The ARM64 images have no gate finding since 2026-12-26; publishing them is a separate decision (ADR-0025) |
+| K3: client addresses can be forged, because the pod range is trusted | Default-deny policies; only the frontend reaches the backend | Batch A (`network policy`, 30 checks; `trusted proxy and rate limits`, 2); Batch B for the charts | Proven in Batch A; open for the charts |
+| K4: `runAsNonRoot` needs numeric users, and PostgreSQL must start without root | Users 1000, 10001 and 999; `restricted` level | Batch A (`no root`, 6 checks; `postgresql`, 4); Batch B for the charts | Proven in Batch A; open for the charts |
 | K5: product images are shared between worker and backend | One volume: the worker writes, the backend only reads | Batch B | Open |
 | K6: migrations may run late or twice | Separate data chart; one Job before each sync; a lock if needed | Batch B | Open |
 | K7: limits kept in process memory multiply with replicas | One replica each | Batch B, before any second replica | Open |
