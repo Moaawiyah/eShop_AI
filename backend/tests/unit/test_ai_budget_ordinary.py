@@ -100,3 +100,33 @@ def test_an_ordinary_request_is_answered(text: str) -> None:
     assert found.problem is None
     assert found.max_cents is not None
     assert found.min_cents is None
+
+
+@pytest.mark.parametrize(
+    ("text", "dollars"),
+    [
+        ("my wife wants a tv under $800", 800),
+        ("a laptop under $700 that is fast enough for school", 700),
+        ("I need a laptop under $800 because my old one died", 800),
+        ("I was wondering if you have laptops under $900", 900),
+        ("got $400, what phone should I get", 400),
+        ("my budget for headphones is 100", 100),
+        ("my boss pays up to $1000 for a monitor", 1000),
+        ("we were hoping for a tablet under $300", 300),
+    ],
+)
+def test_a_reason_or_a_polite_opening_is_not_evidence(text: str, dollars: int) -> None:
+    found = read_budget(text)
+    assert (found.max_cents, found.min_cents, found.problem) == (dollars * 100, None, None)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "is $500 enough for a decent laptop?", "$300 is not enough for a laptop",
+        "I got one for $400 last year", "my friend has a $900 laptop", "it was $900",
+        "my brother said $700",
+    ],
+)  # fmt: skip
+def test_real_evidence_still_asks(text: str) -> None:
+    assert read_budget(text).problem in ("direction", "amount")

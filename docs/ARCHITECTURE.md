@@ -1779,7 +1779,7 @@ flowchart TD
     or at any price?" (no amount, because of AC-041) and nothing is searched. It stays open: an unclear reply repeats it in a short form, a reply that
     names another product shows results and says that no price limit is applied.
   - With a limit already stored, a price in a remark that is not a wish keeps the limit and says
-    so. A new minimum above a stored maximum is asked about unless the message replaces it
+    so, unless it may be a lower maximum: that is asked about, never dropped. A new minimum above a stored maximum is asked about unless the message replaces it
     ("actually", "instead", "from now on"); a new maximum below a stored minimum replaces it.
   - Two competing amounts ("200 or 300"), an unreadable amount or more than eight amounts are asked
     about.

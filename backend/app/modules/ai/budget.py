@@ -42,6 +42,7 @@ class Budget:
     spans: tuple[tuple[int, int], ...] = ()
     ask_cents: int | None = None  # "direction": the amount that is the most or the least
     unwished: bool = False  # asked because the words around the amount are not a wish
+    doubted_cents: int | None = None  # the lowest amount asked about that may be a maximum
     again: bool = False  # the question of the last turn, still open
 
 
@@ -148,6 +149,9 @@ def read_budget(text: str) -> Budget:
             spans=spans,
             ask_cents=cents if alone else None,
             unwished=sorted_.unwished,
+            doubted_cents=min(
+                (c for c, r in sorted_.doubts if r is None or r.side != "min"), default=None
+            ),
         )
     maximum, two_maxima = _limit(sorted_.applied, "max")
     minimum, two_minima = _limit(sorted_.applied, "min")

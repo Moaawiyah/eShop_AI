@@ -128,3 +128,46 @@ def test_a_stored_record_has_the_new_field_only_while_a_question_is_open() -> No
     assert asked is not None
     assert '"asked_price_cents":100000' in asked.model_dump_json()
     assert StoredIntent.model_validate_json(asked.model_dump_json()) == asked
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I was wondering if you have any under $900", "my wife wants one under $900",
+        "my dad has a budget of $900", "find one under $900 that is fast enough for school",
+        "got anything good enough for students under $900?", "my company covers up to $900",
+        "my old one died so it has to be under $900", "got $900 to spend", "my budget is $900",
+        "I had another think, under $900", "is there one under $900 that won't break",
+        "I need one under $900 because my old one died",
+    ],
+)  # fmt: skip
+def test_a_lower_maximum_replaces_the_stored_one(text: str) -> None:
+    chat = Chat()
+    chat.say("laptops under $1500")
+    turn = chat.say(text)
+    assert (turn.question, _limits(turn)) == (None, (90_000, None))
+    assert turn.shown
+    assert max(p.price_cents for p in turn.shown) <= 90_000
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I don't trust laptops under $900", "a friend said $900 is the right price",
+        "my old $900 laptop was nice", "stuff under $900 never lasts",
+    ],
+)  # fmt: skip
+def test_a_doubtful_lower_amount_is_asked_about_not_dropped(text: str) -> None:
+    """Keeping $1500 here could show products over a budget the shopper just wrote."""
+    chat = Chat()
+    chat.say("laptops under $1500")
+    turn = chat.say(text)
+    assert (bool(turn.question), bool(turn.shown)) == (True, False)
+
+
+@pytest.mark.parametrize("text", ["everything is over $1000", "these are all over $1600"])
+def test_a_complaint_still_keeps_the_limit(text: str) -> None:
+    chat = Chat()
+    chat.say("laptops under $1500")
+    turn = chat.say(text)
+    assert (turn.question, _limits(turn)) == (None, (150_000, None))

@@ -16,7 +16,8 @@ COMPARATIVE = re.compile(
     rf"{_ARTICLE} ?$"
 )
 MAX_BEFORE = re.compile(
-    r"\b(?:up to|upto|max|maximum|within|budget|limit|ceiling|cap|at most|around|about|roughly"
+    r"\b(?:up to|upto|max|maximum|within|budget(?: for (?:\w+ ){1,3}?is)?"
+    r"|limit|ceiling|cap|at most|around|about|roughly"
     r"|spend|afford|keep it (?:to|at)|stretch to|go up to|go to|top out at|max out at|pay)"
     rf"{_ARTICLE} ?$"
 )

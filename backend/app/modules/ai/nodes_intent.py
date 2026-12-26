@@ -92,7 +92,9 @@ def _price_turn(
         return said, notes
     old_max, old_min = previous.budget_cents, previous.min_budget_cents
     limited = old_max is not None or old_min is not None
-    if said.unwished and limited and not _replaces(previous, text):  # a complaint
+    # a doubtful amount below the stored maximum may be a tighter budget: ask, never drop it
+    tighter = said.doubted_cents is not None and not (old_max and said.doubted_cents >= old_max)
+    if said.unwished and limited and not tighter and not _replaces(previous, text):  # a complaint
         return Budget(spans=said.spans), {"kept_limit": True}
     crosses = said.max_cents is None and said.min_cents and old_max and old_max < said.min_cents
     if crosses and not _replaces(previous, text):

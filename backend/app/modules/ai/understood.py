@@ -17,19 +17,21 @@ from app.modules.ai.wording import mask
 
 _AGAINST = (
     # past or owned
-    r"\b(?:bought|paid|spent|got|had|was|were|saw|returned|died|owned|broke|used to)\b",
+    r"\b(?:bought|paid|spent|got|(?:was|were)(?! (?:wondering|thinking|looking|hoping)\b)"
+    r"|had(?! (?:a|another) (?:think|look)\b)|saw|returned|died|owned|broke|used to)\b",
     r"(?<!n't )(?<!not )\bcost me\b",  # "won't cost me over" is a wish
     r"\b(?:my|his|her|their) (?:old(?! (?:mum|mom|mother|dad|father))|last|previous|current)\b",
     r"\blast (?:year|month|week|time)\b",
     r"\b(?:(?:have|has) (?:a|an)|(?:my|his|her|their|your)) \$?\d(?![\d,]* ?(?:budget|limit|max))",
-    # someone else's price
+    # someone else's price; what they want or pay for is a wish
     r"\b(?:friends?|wife|husband|brother|sister|dad|mom|boss|company|work) "
-    r"(?:has|have|said|says|pays|covers|wants)\b",
+    r"(?:said|says|(?:has|have)(?! (?:a |an )?(?:\w+ )?(?:budget|limit|max)))\b",
     # opinion or rejection of that price class
     r"\b(?:trust|believe in|hate[ds]|hate(?! to)|junk|garbage|useless|rubbish|waste)\b",
     r"\b(?:terrible|awful|sucks?|regret)\b",
     r"\b(?:never (?:last|been|had)|luck with|not a fan|(?:don't|doesn't|do not) (?:like|last))\b",
-    r"\b(?:enough|won't do|better than|step up from|upgrade from|instead of|sick of|tired of)\b",
+    r"(?:\d|\b(?:dollars|bucks|not|never|isn't|aren't)) enough\b",
+    r"\b(?:won't do|better than|step up from|upgrade from|instead of|sick of|tired of)\b",
     r"\b(?:too many|no more (?:laptops|phones|tablets|monitors|headphones|tvs))\b|\d a lot\b",
     # the limit is lifted
     r"\b(?:no|not|isn't|don't|doesn't|won't)\b(?:(?!over|above|more|than)[^.,;!?]){0,30}"
@@ -49,7 +51,9 @@ _ASKING = re.compile(r"^\W*(?:which|what|is there|are there|do|does|can|could)\b
 # request shapes that would otherwise read as past, or not as plain
 _FRAMES = re.compile(
     r"\b(?:(?:do you|have you|you) (?:have|got|sell|stock)|got (?:any|anything)"
-    r"|(?:i've|i have|i) got(?= (?:\w+ )?\$?\d)|i (?:only )?have(?= \$?\d)|(?:have|has) to"
+    r""
+    r"|(?:(?:i've|i have|i) |(?<![a-z] ))got(?= (?:\w+ )?\$?\d)"
+    r"|i (?:only )?have(?= \$?\d)|(?:have|has) to"
     r"|i (?:was|am) (?:thinking|looking|hoping)|(?:is|are|isn't|aren't) there"
     r"|(?:can|can't|could|couldn't) you|could i (?:see|get|have)|why not|(?:haven't|havent) got"
     r"|(?<=[a-z] )that (?:is|are)|(?<![a-z] )got (?:a|an)\b|(?:what|which) has \w+ got"
@@ -99,7 +103,7 @@ _PLAIN = (
 )
 _NAME_BEFORE = frozenset(["", "a", "an", "the", "my", "any", "some", "show", "me", "find", "want"])
 _CLAUSE_BREAK = re.compile(
-    r"(?:[.!?;](?!\d)|,(?!\d)|\n| - |\bbut\b|\bso\b|\band (?=(?:i|now|we)\b))+"
+    r"(?:[.!?;](?!\d)|,(?!\d)|\n| - |\bbut\b|\bso\b|\bbecause\b|\band (?=(?:i|now|we)\b))+"
 )
 Clause = tuple[int, int, bool, bool, bool, bool]
 
