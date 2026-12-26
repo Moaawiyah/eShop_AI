@@ -620,8 +620,8 @@ Notes:
 ### 7.4 Local Kubernetes cluster (SHOP-085)
 
 One kind cluster with one node ([ADR-0027](adr/0027-local-kubernetes-topology.md)). It runs beside the Compose
-stacks and never touches them. So far it has run only the **proofs** of Batch A. The Helm charts (below) are written
-and checked without a cluster; their first run in the cluster is still open. Results of Batch A: [cluster-batch-a-2026-12.md](evaluations/cluster-batch-a-2026-12.md).
+stacks and never touches them. The Helm charts (below) run in it. Results: [the cluster](evaluations/cluster-batch-a-2026-12.md)
+(Batch A) and [the charts and Secrets](evaluations/cluster-batch-b-2026-12.md) (Batch B).
 
 | Command | What it does |
 |---|---|
@@ -630,7 +630,7 @@ and checked without a cluster; their first run in the cluster is still open. Res
 | `scripts/cluster.sh images` | Builds both images for this computer from the checked-out commit, scans them, loads them and the pinned PostgreSQL, Redis and Mailpit images. Nothing is published |
 | `scripts/cluster.sh secrets [--rotate GROUP]` | Creates the namespace `eshop` and the Secrets of the application (below) |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
-| `scripts/cluster.sh proofs` | Runs all Batch A checks in two throwaway namespaces and deletes them (about 2 minutes). `--keep` leaves them running, `--lifecycle` tests creating and deleting instead |
+| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 3 minutes). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 5 minutes), `--lifecycle` creating and deleting clusters. It uses the storefront port, so uninstall `eshop-app` first |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
 
 First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down` when you are done.
@@ -642,12 +642,10 @@ First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down
   that was created from the same checkout. A second worktree needs its own `ESHOP_CLUSTER_NAME` and `ESHOP_CLUSTER_PORT`.
   After an interrupted `up`, run `down`, then `up`. The storefront port (30080) and the Kubernetes API listen on `127.0.0.1` only.
 - **Images:** the tag is the commit, so commit changes in `backend/` and `frontend/` first. Any finding
-  of the gates stops the load, except CVE-2026-124747 in the ARM64 frontend image (ADR-0027). That one is fixed in Alpine since
-  December 2026, and the scan of 2026-12-26 found nothing. The official PostgreSQL, Redis and Mailpit images are
+  of the gates stops the load, and so does a scan that doesn't finish. The official PostgreSQL, Redis and Mailpit images are
   the versions Compose uses, pinned by the same digest. They are scanned too, but their findings are only reported,
   because no gate covers them. A Dependabot update of `compose.yaml` therefore also needs the new pin in `versions.env`
-  and, for a new tag, in `deployment/kubernetes/proofs/data.yaml` and
-  `deployment/helm/eshop-data/values.yaml`; a test fails until they match.
+  and, for a new tag, in `deployment/helm/eshop-data/values.yaml`; a test fails until they match.
 - **Updating a version:** change it in `versions.env` with its checksum or digest, then `down`, `up`, `images`, `proofs`.
 
 **What `APP_ENV=development` changes.** The cluster uses plain HTTP on `127.0.0.1`, which staging and production refuse.
@@ -669,8 +667,8 @@ trusted-proxy rule, log pseudonyms, and one Secret per component.
 
 #### Helm charts (SHOP-086)
 
-> Checked statically (`scripts/check_charts.sh`). **Not yet installed in a cluster**; the commands below are the plan
-> for that run. The frontend image must contain the `/healthz` route, or its pod never becomes ready.
+> Installed and proven in the local cluster on 2026-12-26 ([results](evaluations/cluster-batch-b-2026-12.md)), except
+> what needs pull request #194: the worker's `--live` check, two migrations at once and an older image on a newer database.
 
 Two charts in `deployment/helm/`, both in the namespace `eshop`. `eshop-data` holds PostgreSQL, Redis, Mailpit and
 the network rules that lead to them; `eshop-app` holds the migration, backend, worker, frontend and the volume for
@@ -682,6 +680,7 @@ scripts/cluster.sh secrets
 helm upgrade --install eshop-data deployment/helm/eshop-data --namespace eshop --wait
 helm upgrade --install eshop-app deployment/helm/eshop-app --namespace eshop --wait --timeout 15m \
   --values deployment/helm/eshop-app/values-local.yaml --set-string image.tag="$(cat .cluster/eshop/image-tag)"
+kubectl --namespace eshop exec deployment/backend -- python -m app.seed demo   # demo products
 kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://127.0.0.1:8025
 ```
 
@@ -693,6 +692,8 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
 - **Images** are never pulled: they must be on the node. Another registry needs images pinned by digest first.
 - **Settings** are written into the pods, not into a shared ConfigMap. If an update fails, an old pod that restarts
   still gets the settings of its own version. Secrets are the exception: every version reads the current ones.
+- **Failed update:** storefront and backend keep running on the old version. The worker doesn't: its old pod stops before
+  the new one starts, so mail and other jobs wait until the next good update.
 - **Migration:** a Job runs before every install and upgrade, at most 10 minutes (two attempts, which may each wait
   3 minutes). Give Helm more time than that. If it fails, the old version keeps running, and
   `kubectl -n eshop logs job/migrate` shows why.
@@ -737,8 +738,12 @@ The frontend and Mailpit have none. Rotation, which restarts the workloads that 
 | `secrets --rotate keys` | New keys. The worker restarts first and must be ready before the backend gets them, so it can open every mail that the backend seals. Old MFA and notification keys stay behind the new one, so existing data remains readable. Log references and assistant conversations start again |
 | `secrets --rotate all` | All of the above, for when all Secrets are lost |
 
+**Short interruption:** with 8 visitors, 13 to 37 of about 480 requests failed with 503 while the database passwords changed. With
+`redis` and `all`, everything that needs a session (sign-in, cart) answers 503 for about 10 seconds, the last 5 of them after
+the script has finished. `keys` interrupted nothing.
+
 **Lost MFA key:** `backend-secrets` is the only place that holds it. After `--rotate keys` the stored MFA secrets cannot be
-read, so staff cannot sign in with them. Create new accounts (section 8.0) or start with an empty cluster. If the
+read, so staff cannot sign in with them (503). Create new accounts (section 8.0) or start with an empty cluster. If the
 notification key is lost too, unsent mail stays unreadable.
 
 If a rotation stops halfway, run it again. Values that were exposed: recreate the cluster (`down`, `up`), which also
@@ -1115,8 +1120,8 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Seed demo data | `uv run python -m app.seed demo` (`backend/`; Compose: `docker compose run --rm backend python -m app.seed demo`) | **Available now** |
 | End-to-end tests | `npm test` in `tests/e2e/` against a running stack (section 10.4; ADR-0013) | **Available now** (storefront, account, cart, wishlist, simulated checkout, orders and the back office) |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
-| Local Kubernetes | `scripts/cluster.sh up`, `images`, `proofs`, `down` (section 7.4) | **Available now** (proofs only; Argo CD later in M8) |
-| Helm chart checks | `scripts/check_charts.sh` (section 7.4; no cluster needed) | **Available now** (installing the charts is not yet proven) |
+| Local Kubernetes | `scripts/cluster.sh up`, `images`, `proofs`, `down` (section 7.4) | **Available now** (Argo CD later in M8) |
+| Helm chart checks | `scripts/check_charts.sh` (section 7.4; no cluster needed) | **Available now** |
 
 A new module, or a new call between modules, needs the "Calls modules" column of ARCHITECTURE 3.3,
 the module's contract in `backend/pyproject.toml` and the digest in

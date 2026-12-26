@@ -85,6 +85,7 @@ class RenderedCharts(unittest.TestCase):
         for name, delay in (("backend", 5), ("worker", 0)):
             grace = PODS[name]["spec"]["template"]["spec"]["terminationGracePeriodSeconds"]
             self.assertGreaterEqual(grace, int(settings(name)["SHUTDOWN_TIMEOUT_SECONDS"]) + delay + 3 + 5, name)
+            self.assertGreaterEqual(grace, 40, name)  # measured in Batch A
 
     def test_nothing_local_is_built_into_the_templates(self) -> None:
         run = render.template("eshop-app", *render.CLOUD)
@@ -111,6 +112,12 @@ class SurroundingFiles(unittest.TestCase):
         for name in ("postgres", "redis", "mailpit"):
             image = render.pins()[f"{name.upper()}_IMAGE"].split("@")[0]
             self.assertEqual(container(name)["image"], f"eshop-local/{image}")
+
+    def test_the_frontend_has_the_memory_limit_of_compose(self) -> None:
+        compose = (render.REPO / "compose.yaml").read_text(encoding="utf-8")
+        found = re.findall(r"limits: \{memory: (\d+)M\}", compose)
+        self.assertEqual(found, ["768"])  # the only limit there; measured, docs/SECURITY.md section 9
+        self.assertEqual(container("frontend")["resources"]["limits"]["memory"], f"{found[0]}Mi")
 
     def test_init_scripts_are_those_of_compose(self) -> None:
         docker = render.REPO / "deployment" / "docker"

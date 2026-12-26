@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from functools import partial
 
-from .core import NAMESPACE, REPO, Report, Target, wait_until
-from .platform import query
+from .core import REPO, Report, Target, pins, wait_until
+from .platform import query, shell
+from .visitors import Visitors
 
 VERSIONS = REPO / "backend" / "migrations" / "versions"
 # Announces a body of 1 MiB and one byte but sends none, so the answer can only be about the size.
@@ -19,6 +21,22 @@ for name, value in {"Origin": origin, "Content-Type": "application/json", "Conte
 connection.endheaders()
 print(connection.getresponse().status)
 """
+REDIS = """
+import json, os, redis
+seen = {}
+def attempt(name, action):
+    try:
+        action(); seen[name] = "ok"
+    except redis.RedisError as error:
+        seen[name] = type(error).__name__
+mine = redis.Redis(host="redis", username="eshop_app", password=os.environ["REDIS_PASSWORD"])
+attempt("own key", lambda: mine.set("eshop:proof", "1", ex=5))
+attempt("other key", lambda: mine.set("proof", "1", ex=5))
+for command in (["FLUSHALL"], ["CONFIG", "GET", "*"], ["KEYS", "*"], ["ACL", "LIST"]):
+    attempt(command[0], lambda: mine.execute_command(*command))
+attempt("without password", lambda: redis.Redis(host="redis").ping())
+print(json.dumps(seen))
+"""
 EVENTS = ("auth.sign_in_failed", "auth.sign_in_locked", "access.denied")
 
 
@@ -28,11 +46,21 @@ def prove_schema(target: Target, report: Report) -> None:
     report.add("migration", "the Job brought the database to the newest migration", found == newest, found)
 
 
-def prove_body_limit(target: Target, report: Report) -> None:
-    places = (("client-a", f"frontend.{NAMESPACE}.svc.cluster.local", 3000), ("deployment/backend", "127.0.0.1", 8000))
-    for pod, host, port in places:
-        run = target.python(pod, TOO_LARGE, host, str(port), target.origin)
-        name = "frontend" if port == 3000 else "backend"
+def prove_redis(target: Target, report: Report) -> None:
+    """The access list of start-redis.sh, with the application's own password."""
+    seen = json.loads(target.python("deployment/backend", REDIS).stdout or "{}")
+    pinned = pins()["REDIS_IMAGE"].split(":")[1].split("-")[0]
+    version = shell(target, "redis", "redis-server --version").stdout
+    report.add("redis", "the pinned version runs", f"v={pinned} " in version, version.strip()[:40])
+    wanted = {"own key": "ok", "other key": "NoPermissionError", "FLUSHALL": "NoPermissionError", "CONFIG": "NoPermissionError",
+              "KEYS": "NoPermissionError", "ACL": "NoPermissionError", "without password": "AuthenticationError"}  # fmt: skip
+    report.add("redis", "the application may use only its own keys and no dangerous command", seen == wanted, str(seen))
+
+
+def prove_body_limit(target: Target, report: Report, visitors: Visitors) -> None:
+    answers = {"frontend": visitors.python(0, TOO_LARGE, visitors.node, "30080", target.origin),
+               "backend": target.python("deployment/backend", TOO_LARGE, "127.0.0.1", "8000", target.origin)}  # fmt: skip
+    for name, run in answers.items():
         report.add("request size", f"the {name} refuses a body over 1 MiB", run.stdout.strip() == "413",
                    run.stdout.strip() or run.stderr[-200:])  # fmt: skip
 

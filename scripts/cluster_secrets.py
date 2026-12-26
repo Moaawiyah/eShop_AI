@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 NAMESPACE = "eshop"
+NAMESPACES = (NAMESPACE, "eshop-proofs")  # the second is the throwaway one of `cluster.sh proofs`
 # Secret -> variable of the workload -> the value behind it. Workloads that share a value share its name here.
 HOLDERS: dict[str, dict[str, str]] = {
     "postgres-secrets": {"POSTGRES_PASSWORD": "superuser", "POSTGRES_APP_PASSWORD": "application role",
@@ -53,8 +54,8 @@ def generate(name: str) -> str:
 
 
 class Cluster:
-    def __init__(self, context: str) -> None:
-        self.command = ["kubectl", f"--context={context}", f"--namespace={NAMESPACE}"]
+    def __init__(self, context: str, namespace: str = NAMESPACE) -> None:
+        self.command = ["kubectl", f"--context={context}", f"--namespace={namespace}"]
         self.private: set[str] = set()  # every value seen, to keep it out of error messages
 
     def run(self, *args: str, stdin: str | None = None) -> str:
@@ -107,14 +108,18 @@ class Cluster:
 def current(existing: dict[str, dict[str, Any]], replacing: tuple[str, ...]) -> Values:
     """The value behind each name, from whichever Secret still holds it. Names in `replacing` may be unclear."""
     values: Values = {}
+    unclear: list[str] = []
     for secret, keys in HOLDERS.items():
         for key, name in keys.items():
             value = existing.get(secret, {}).get("values", {}).get(key, "")
             if value and name in SEALING and name in replacing:  # after an interrupted rotation: lose no key
                 values[name] = ",".join(dict.fromkeys([*filter(None, values.get(name, "").split(",")), *value.split(",")]))
             elif value and values.setdefault(name, value) != value and name not in replacing:
-                group = next(group for group, names in GROUPS.items() if name in names)
-                raise Refused(f"the Secrets disagree about '{name}' (see {secret}). Set a new one: --rotate {group}")
+                unclear.append(name)
+    if unclear:
+        groups = {next(group for group, names in GROUPS.items() if name in names) for name in unclear}
+        group = groups.pop() if len(groups) == 1 else "all"
+        raise Refused(f"the Secrets disagree about: {', '.join(dict.fromkeys(unclear))}. Set new values: --rotate {group}")
     return values
 
 
@@ -157,12 +162,13 @@ def ensure(cluster: Cluster, rotate: str | None, generate: Callable[[str], str] 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="cluster.sh secrets", description="Create missing Secrets; keep existing values.")
     parser.add_argument("--context", required=True, help=argparse.SUPPRESS)
+    parser.add_argument("--namespace", choices=NAMESPACES, default=NAMESPACE, help=argparse.SUPPRESS)
     parser.add_argument("--rotate", choices=sorted(GROUPS), help="set new values for this group and restart its users")
     options = parser.parse_args()
     if not re.fullmatch(r"kind-eshop(-[a-z0-9]+)?", options.context):
         parser.error("only for the local cluster of this project")
     try:
-        ensure(Cluster(options.context), options.rotate)
+        ensure(Cluster(options.context, options.namespace), options.rotate)
     except Refused as error:
         print(f"cluster.sh: {error}. Nothing changed.", file=sys.stderr)
         return 1

@@ -13,8 +13,8 @@
 > **Implementation status (2026-12-18, M7):** the modular monolith, the frontend, the worker, the
 > internal SDK, the Gatekeeper, the assistant (deterministic mock provider) and the local Docker
 > Compose stack are implemented; sections 2.5a, 10.4, 10.5 and 10.6 describe what runs today.
-> M8 has started: a local kind cluster with proofs exists (SHOP-085, ADR-0027), and the Helm charts are written
-> but have not run in a cluster yet (SHOP-086, section 10.5a). Argo CD, the observability stack, AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
+> M8 has started: a local kind cluster exists (SHOP-085, ADR-0027), and the Helm charts run in it
+> (SHOP-086, section 10.5a). Argo CD, the observability stack, AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
 > and are referenced by ID rather than repeated here.
 
 ## Status Legend
@@ -273,7 +273,7 @@ flowchart LR
 
 What `scripts/up.sh --seed` starts today (Docker Compose project `eshop`, ports bound to `127.0.0.1`,
 hardened images: non-root, read-only root file system, all capabilities dropped). Nothing here is
-deployed to a cloud account. The local kind cluster (ADR-0027) runs only proofs so far; the Helm charts have not run in it yet, and observability
+deployed to a cloud account. The same images also run in the local kind cluster with the Helm charts (ADR-0027, section 10.5a). Observability
 and AWS are planned.
 
 ```mermaid
@@ -2296,8 +2296,8 @@ promote by digest (section 10.3).
 
 ### 10.5a Helm Charts (SHOP-086)
 
-**Status:** written and checked without a cluster (`scripts/check_charts.sh`, also in CI). The first installation in
-kind is still open. Use: `docs/DEVELOPMENT.md` section 7.4.
+**Status:** checked in CI (`scripts/check_charts.sh`) and proven in the local cluster on 2026-12-26 with `scripts/cluster.sh proofs`
+([results](evaluations/cluster-batch-b-2026-12.md)). Use: `docs/DEVELOPMENT.md` section 7.4.
 
 | Chart | Content |
 |---|---|

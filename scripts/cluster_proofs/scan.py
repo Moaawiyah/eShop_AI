@@ -1,7 +1,6 @@
 """Reads the gate files of scripts/trivy_scan.sh for scripts/cluster.sh images (SHOP-085).
 
-python3 -m cluster_proofs.scan verdict DIR KNOWN   exit 0 only if KNOWN is the one and only finding
-python3 -m cluster_proofs.scan count DIR           number of findings per gate, for images the project doesn't build
+python3 -m cluster_proofs.scan DIR     number of findings per gate; fails when the scan did not finish
 """
 
 from __future__ import annotations
@@ -20,19 +19,8 @@ def findings(folder: Path, gate: str) -> set[str]:
     return found | {f"secret:{s['RuleID']}" for r in results for s in r.get("Secrets") or []}
 
 
-def only_known(folder: Path, known: str) -> tuple[bool, str]:
-    found = {item.split()[0] for gate in GATES for item in findings(folder, gate)}
-    if not found:
-        return False, "the scan failed without a finding"
-    return found == {known}, " ".join(sorted(found - {known}))
-
-
 def main(args: list[str]) -> int:
-    if args[0] == "verdict":
-        accepted, reason = only_known(Path(args[1]), args[2])
-        print(reason)
-        return 0 if accepted else 1
-    print(", ".join(f"{len(findings(Path(args[1]), gate))} {gate}" for gate in GATES))
+    print(", ".join(f"{len(findings(Path(args[0]), gate))} {gate}" for gate in GATES))
     return 0
 
 

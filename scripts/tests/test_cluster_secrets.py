@@ -214,6 +214,31 @@ class ClusterSecretsTests(unittest.TestCase):
         self.assertEqual(self.steps(calls), ["worker-secrets", "restart deployment/worker", "status deployment/worker",
                                              "backend-secrets", "restart deployment/backend", "status deployment/backend"])  # fmt: skip
 
+    def test_rotating_everything_changes_the_database_first_and_the_backend_last(self) -> None:
+        _, _, _, calls = self.changed("all", STUB_OBJECTS="data-postgres-0 backend worker redis")
+        restart = lambda name: [f"restart deployment/{name}", f"status deployment/{name}"]  # noqa: E731
+        self.assertEqual(self.verbs(calls)[0], "exec")
+        self.assertEqual(self.steps(calls)[1:], [
+            "postgres-secrets", "redis-secrets", "migrate-secrets", "worker-secrets",
+            *restart("redis"), *restart("worker"), "backend-secrets", *restart("backend")])  # fmt: skip
+
+    def test_the_hint_names_one_command_that_repairs_everything(self) -> None:
+        self.run_script()
+        items = json.loads((self.home / "secrets.json").read_text(encoding="utf-8"))
+        for key, expected in (("REDIS_PASSWORD", "--rotate redis"), ("POSTGRES_PASSWORD", "--rotate all")):
+            items["worker-secrets"]["data"][key] = base64.b64encode(b"another value").decode()
+            self.write(items)
+            code, output, calls = self.run_script(STUB_OBJECTS="data-postgres-0")
+            self.assertEqual((code, self.verbs(calls), expected in output), (1, [], True), output)
+        self.assertEqual(self.run_script("--rotate", "all", STUB_OBJECTS="data-postgres-0")[0], 0)
+        self.assertEqual(self.run_script(STUB_OBJECTS="data-postgres-0")[1].count("unchanged"), 5)
+
+    def test_the_proofs_have_their_own_namespace_and_no_other_is_possible(self) -> None:
+        for arguments, namespace in (((), "eshop"), (("--namespace", "eshop-proofs"), "eshop-proofs")):
+            _, _, calls = self.run_script(*arguments)
+            self.assertEqual({call[1] for call, _ in calls}, {f"--namespace={namespace}"})
+        self.assertEqual(self.run_script("--namespace", "kube-system")[::2], (2, []))
+
     def test_an_interrupted_rotation_loses_no_key(self) -> None:
         self.run_script()
         first = self.stored()["backend-secrets"]

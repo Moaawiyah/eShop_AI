@@ -25,10 +25,20 @@ def docker(*args: str) -> str:
 
 
 def inventory() -> dict[str, list[str]]:
-    """A container that crashes again and again changes between `running` and `restarting` by itself. Both count
-    as running here; `exited`, `paused` and a missing or new container still show up as a change."""
-    return {kind: sorted(line.replace(" restarting", " running") for line in docker(*command).splitlines())
-            for kind, command in LISTS.items()}  # fmt: skip
+    return {kind: sorted(docker(*command).splitlines()) for kind, command in LISTS.items()}
+
+
+def changes(before: dict[str, list[str]], after: dict[str, list[str]]) -> list[str]:
+    """A container that was already crashing again and again changes between `running` and `restarting` by itself.
+    Only for such a container both count as the same; one that starts to crash now is a change."""
+    looping = {line.removesuffix(" restarting") for line in before["containers"] if line.endswith(" restarting")}
+
+    def comparable(line: str) -> str:
+        name, _, state = line.rpartition(" ")
+        return f"{name} looping" if name in looping and state in ("running", "restarting") else line
+
+    return [line for kind in LISTS
+            for line in sorted({comparable(x) for x in before[kind]} ^ {comparable(x) for x in after[kind]})]  # fmt: skip
 
 
 def script(name: str, *args: str) -> tuple[int, str, float]:
@@ -91,7 +101,7 @@ def prove(report: Report) -> None:
     with ThreadPoolExecutor() as pool:
         codes = [code for code, _, _ in pool.map(lambda name: script(name, "down", "--yes"), PORTS)]
     after = inventory()
-    changed = [line for kind in LISTS for line in sorted(set(before[kind]) ^ set(after[kind]))]
+    changed = changes(before, after)
     counts = ", ".join(f"{len(items)} {kind}" for kind, items in after.items())
     report.add(PROOF, "deleting leaves every other Docker resource as it was", codes == [0, 0] and not changed,
                f"changed: {changed}"[:600] if changed else counts)  # fmt: skip
