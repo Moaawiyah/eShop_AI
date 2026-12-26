@@ -450,7 +450,7 @@ SHOP-022, SHOP-030).** `compose.yaml`
   (`backend/Dockerfile`, `frontend/Dockerfile`; build context is the app
   directory). `deployment/docker/` stays reserved for later stages.
 - Health checks are defined in the Dockerfiles (backend `/health/ready`,
-  frontend `/`). `docker compose ps` shows `starting`, then `healthy`; the
+  frontend `/healthz`). `docker compose ps` shows `starting`, then `healthy`; the
   frontend waits for a healthy backend, so it may take up to a minute.
 - `.env` is required from M2: Compose refuses to start without
   `POSTGRES_PASSWORD`, `POSTGRES_MIGRATION_PASSWORD` and
@@ -544,7 +544,7 @@ changes the command. The frontend is a Next.js `standalone` build.
 | Runtime contents | venv, `app/`, `migrations/`, `alembic.ini`; no pip, uv, compilers, tests or dev dependencies | `server.js`, traced `node_modules`, `.next/static`, `public/`, `server/*.cjs`; no npm, yarn, corepack, tests |
 | User | `10001:10001` | `node` (1000) |
 | Writable paths | `/tmp` (tmpfs) and the media volume (worker only; backend mounts it read-only) | `/tmp` and `/app/.next/cache` (tmpfs) |
-| Health check | `python -c urllib...` against `/health/ready`; the worker runs `python -m app.worker_health` (standard library only, about 0.1 s; the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine): the job-loop and the scheduler heartbeat must both be fresh | `node -e fetch(...)` against `/` |
+| Health check | `python -c urllib...` against `/health/ready`; the worker runs `python -m app.worker_health` (standard library only, about 0.1 s; the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine): the job-loop and the scheduler heartbeat must both be fresh | `node -e fetch(...)` against `/healthz` |
 | Shutdown | `STOPSIGNAL SIGTERM`; uvicorn drains for `SHUTDOWN_TIMEOUT_SECONDS` (20), the worker finishes or releases the current job; Compose `init: true` and `stop_grace_period: 30s` | SIGTERM; `stop_grace_period: 15s` |
 
 - Compose adds `read_only: true`, `cap_drop: [ALL]` and `no-new-privileges` to every

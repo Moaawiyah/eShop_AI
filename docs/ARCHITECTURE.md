@@ -1017,6 +1017,12 @@ a separate route group.
   `application/problem+json` when the backend is unreachable. `/health/*` is
   not exposed. In the cloud, the entry point routes by path (UD-02). This
   avoids cross-site cookies and broad CORS rules.
+- `GET /healthz` (SHOP-086) is the frontend's one probe route, for liveness
+  and readiness alike. It answers 200 `{"status":"ok"}` with `no-store`,
+  renders no page, calls nothing and skips the CSP middleware; other methods
+  get 405 (`OPTIONS` 204). Readiness deliberately ignores the backend: with
+  the backend down the frontend must stay in service to show its error
+  pages, and restarting it would repair nothing.
 - Server components call the backend's internal URL and forward the
   incoming session cookie only for authenticated pages; public catalog
   pages are fetched without credentials so they can be cached. Cookie
