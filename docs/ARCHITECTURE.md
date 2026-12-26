@@ -794,6 +794,19 @@ cookie, session, csrf, api_key or credential are replaced with
 `exc_frames` only, never the message. `LOG_LEVEL` and `LOG_FORMAT`
 (`json` or `console`) configure it.
 
+Frontend server logs (SHOP-086) use the same first six fields with
+`service: "eshop-frontend"`, one object per line on stdout, written by the
+preload `frontend/server/json-logs.cjs` (container and `npm start`, not
+`next dev`). The preload keeps a well-formed `X-Request-ID` or creates one
+with the backend's rule; the `/api/v1` proxy and server-side reads send it to
+the backend, so both sides log the same `correlation_id` (a cached public
+read carries the ID of the request that filled the cache). A failed proxy
+call logs `method`, `exc_type` and `code`, never the path or query. Whatever
+Next.js or React print is reduced: errors to `exc_type`, `exc_frames`, `code`
+and `digest`; the startup lines (version, listen address, ready time) are kept;
+all other text becomes `console output withheld`. The level is not
+configurable.
+
 ## 4. Internal SDK and Integrations
 
 Status: **Approved** ([ADR-0003](adr/0003-internal-sdk-and-provider-abstraction.md)); built in M5

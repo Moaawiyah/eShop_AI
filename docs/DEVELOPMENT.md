@@ -1403,6 +1403,15 @@ generated one); search the logs for it. Example JSON line:
 {"timestamp": "2026-11-28T12:55:21.787Z", "level": "INFO", "service": "eshop-backend", "logger": "app.api.access", "event": "request completed", "correlation_id": "my-test-request-01", "method": "GET", "route": "/api/v1/example/{id}", "status_code": 200, "response_aborted": false, "duration_ms": 0.166}
 ```
 
+### 12.2 Frontend Server Logs
+
+The container and `npm start` write one JSON object per line, with the
+backend's field names and `service: "eshop-frontend"` (ARCHITECTURE 3.8).
+`next dev` keeps Next.js's readable output. Search both services' logs for
+one `correlation_id` to follow a request. For an error, use `exc_type`,
+`exc_frames`, `code` and `digest` (the error page's digest); messages are
+deliberately absent, so reproduce under `next dev` to read them.
+
 ## 13. Branch Workflow
 
 Follow `CLAUDE.md` section 10 and [CONTRIBUTING.md](../CONTRIBUTING.md).

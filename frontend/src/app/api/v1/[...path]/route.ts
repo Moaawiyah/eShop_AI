@@ -1,5 +1,11 @@
 import { getServerConfig } from "@/lib/config/server";
 
+import { errorFields, formatLine } from "../../../../../server/log-format.cjs";
+import {
+  REQUEST_ID_HEADER,
+  resolveRequestId,
+} from "../../../../../server/request-id.cjs";
+
 import { bodyLimit, declaresMoreThan, limitBody } from "./body";
 import {
   badGateway,
@@ -41,8 +47,11 @@ function upstreamSignal(request: Request, path: string[]): AbortSignal {
   ]);
 }
 
-async function proxy(request: Request, { params }: Context): Promise<Response> {
-  const { path } = await params;
+async function forward(
+  request: Request,
+  path: string[],
+  requestId: string,
+): Promise<Response> {
   if (!isSafeSegments(path)) return badRequest();
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
@@ -56,9 +65,12 @@ async function proxy(request: Request, { params }: Context): Promise<Response> {
       path,
       new URL(request.url).search,
     );
+    const outgoing = filterHeaders(request.headers, REQUEST_HEADERS);
+    // One ID follows the request into the backend's logs; a malformed one is replaced.
+    outgoing.set(REQUEST_ID_HEADER, requestId);
     const upstream = await fetch(url, {
       method: request.method,
-      headers: filterHeaders(request.headers, REQUEST_HEADERS),
+      headers: outgoing,
       body: body?.stream,
       // Required by Node when streaming a request body.
       ...(body ? { duplex: "half" } : {}),
@@ -76,13 +88,37 @@ async function proxy(request: Request, { params }: Context): Promise<Response> {
       headers.append("set-cookie", cookie);
     }
     return new Response(upstream.body, { status: upstream.status, headers });
-  } catch {
+  } catch (error) {
     if (body?.exceeded()) return tooLarge();
     if (body?.fragmented()) return tooFragmented();
-    // Short message only: URLs and errors may contain internal details.
-    console.error("API proxy: backend request failed");
+    logFailure(request.method, requestId, error);
     return badGateway();
   }
+}
+
+/** No path or query: both may carry search text or identifiers. No error message either. */
+function logFailure(method: string, requestId: string, error: unknown): void {
+  const { exc_type, code } = errorFields(error);
+  process.stdout.write(
+    formatLine({
+      level: "ERROR",
+      logger: "frontend.proxy",
+      event: "backend request failed",
+      correlationId: requestId,
+      extra: { method, exc_type, code },
+    }),
+  );
+}
+
+async function proxy(request: Request, { params }: Context): Promise<Response> {
+  const { path } = await params;
+  const requestId = resolveRequestId(request.headers.get(REQUEST_ID_HEADER));
+  const response = await forward(request, path, requestId);
+  // The backend's answer echoes the ID; the proxy's own answers need it added.
+  if (!response.headers.has(REQUEST_ID_HEADER)) {
+    response.headers.set(REQUEST_ID_HEADER, requestId);
+  }
+  return response;
 }
 
 export {

@@ -28,6 +28,11 @@ class FrontendImageTests(unittest.TestCase):
         placeholders = sorted((REPO / "frontend/public/demo/placeholders").glob("*.svg"))
         self.assertEqual(len(placeholders), 8)
 
+    def test_server_starts_with_the_json_log_preload_first(self) -> None:
+        dockerfile = (REPO / "frontend/Dockerfile").read_text(encoding="utf-8")
+        command = dockerfile.rsplit("\nCMD ", 1)[1]
+        self.assertLess(command.index("json-logs.cjs"), command.index("trusted-proxy.cjs"))
+
 
 if __name__ == "__main__":
     unittest.main()

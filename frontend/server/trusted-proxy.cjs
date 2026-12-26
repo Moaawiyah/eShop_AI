@@ -54,10 +54,19 @@ function refuseBody(response) {
   );
 }
 
+/** The logs never hold the message, so the code says which setting stopped the start. */
+function trustedProxies(value) {
+  try {
+    return parseTrustedProxies(value);
+  } catch (error) {
+    throw Object.assign(error, { code: "ERR_TRUSTED_PROXY_ADDRESSES" });
+  }
+}
+
 function install() {
   if (http.Server.prototype[INSTALLED]) return;
   // Throws at startup on `*` or a malformed entry.
-  const isTrusted = parseTrustedProxies(process.env.TRUSTED_PROXY_ADDRESSES);
+  const isTrusted = trustedProxies(process.env.TRUSTED_PROXY_ADDRESSES);
   const originalEmit = http.Server.prototype.emit;
 
   http.Server.prototype.emit = function emit(event, ...args) {

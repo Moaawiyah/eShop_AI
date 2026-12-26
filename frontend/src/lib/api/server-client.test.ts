@@ -107,4 +107,17 @@ describe("calls limited per visitor", () => {
     expect(chain.has("x-forwarded-for")).toBe(false);
     expect((await sent({})).has("x-forwarded-for")).toBe(false);
   });
+
+  it("sends the current request ID to the backend, and none outside a request", async () => {
+    const key = Symbol.for("eshop.requestId");
+    const api = createServerApi();
+    await api.get("/api/v1/categories");
+    Object.assign(globalThis, { [key]: () => "page-request-id" });
+    await api.get("/api/v1/categories");
+    const sent = fetchMock.mock.calls.map((call) =>
+      new Headers(call[1]?.headers).get("x-request-id"),
+    );
+    expect(sent).toEqual([null, "page-request-id"]);
+    delete (globalThis as { [key: symbol]: unknown })[key];
+  });
 });
