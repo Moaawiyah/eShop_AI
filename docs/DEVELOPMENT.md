@@ -627,8 +627,10 @@ and checked without a cluster; their first run in the cluster is still open. Res
 |---|---|
 | `scripts/cluster.sh tools [--install]` | Checks kind, Helm and `kubectl` against `deployment/kubernetes/versions.env`. `--install` downloads kind and Helm from their official releases into `~/.local/bin` after a checksum check |
 | `scripts/cluster.sh up` | Creates the cluster (about 30 s). If it exists, starts it when stopped and changes nothing else |
-| `scripts/cluster.sh images` | Builds both images for this computer from the checked-out commit, scans them, loads them and the pinned PostgreSQL, Redis and Mailpit images. Nothing is published |
+| `scripts/cluster.sh images [COMMIT]` | Builds both images for this computer from the checked-out or the given commit, scans them, loads them and the pinned PostgreSQL, Redis, Mailpit and Argo CD images. Nothing is published |
 | `scripts/cluster.sh secrets [--rotate GROUP]` | Creates the namespace `eshop` and the Secrets of the application (below) |
+| `scripts/cluster.sh deploy` | Everything from zero: `up`, `images`, `secrets`, Argo CD and the application as `main` describes it ([GITOPS.md](GITOPS.md)). Not yet run |
+| `scripts/cluster.sh argocd COMMAND` | Argo CD: `install`, `promote`, `check`, `verify`, `sync`, `status`, `ui`, `uninstall` ([GITOPS.md](GITOPS.md)). Not yet run |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
 | `scripts/cluster.sh proofs` | Runs all Batch A checks in two throwaway namespaces and deletes them (about 2 minutes). `--keep` leaves them running, `--lifecycle` tests creating and deleting instead |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
@@ -752,7 +754,7 @@ drops the old MFA and notification keys.
 | Grafana | 3001 | M8 |
 | Prometheus | 9090 | M8 |
 | OpenTelemetry Collector (OTLP gRPC / HTTP) | 4317 / 4318 | M8 |
-| Argo CD UI (port-forward) | 8080 | M8 |
+| Argo CD web page (`scripts/cluster.sh argocd ui`, only while it runs) | 8080, bound to 127.0.0.1 | M8 (SHOP-087) |
 | Storefront in the local Kubernetes cluster | 30080, bound to 127.0.0.1 | M8 (SHOP-085) |
 
 If a port is in use, override it in `.env`; never change the defaults in
@@ -1111,7 +1113,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Seed demo data | `uv run python -m app.seed demo` (`backend/`; Compose: `docker compose run --rm backend python -m app.seed demo`) | **Available now** |
 | End-to-end tests | `npm test` in `tests/e2e/` against a running stack (section 10.4; ADR-0013) | **Available now** (storefront, account, cart, wishlist, simulated checkout, orders and the back office) |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
-| Local Kubernetes | `scripts/cluster.sh up`, `images`, `proofs`, `down` (section 7.4) | **Available now** (proofs only; Argo CD later in M8) |
+| Local Kubernetes | `scripts/cluster.sh up`, `images`, `proofs`, `down` (section 7.4) | **Available now** (proofs only; `deploy` and `argocd` are written but not yet run) |
 | Helm chart checks | `scripts/check_charts.sh` (section 7.4; no cluster needed) | **Available now** (installing the charts is not yet proven) |
 
 A new module, or a new call between modules, needs the "Calls modules" column of ARCHITECTURE 3.3,

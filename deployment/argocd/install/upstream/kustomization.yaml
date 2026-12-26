@@ -1,0 +1,6 @@
+# `install.yaml` is manifests/install.yaml of the pinned Argo CD version (deployment/kubernetes/versions.env). It is not
+# in Git: scripts/cluster.sh argocd downloads it, checks its checksum and puts it into a copy of this folder.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources: [install.yaml]

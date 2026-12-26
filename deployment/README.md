@@ -8,6 +8,7 @@ Container and orchestration assets. Local-first: nothing here deploys to a cloud
 | `docker/redis/` | Redis start script that writes the ACL file to tmpfs (SHOP-030) | Implemented |
 | `compose/` | Compose overlays: `compose.test.yaml` (disposable PostgreSQL and Redis for integration tests), `compose.perf.yaml` (PE-1 limits, isolated perf database and volume); used through `scripts/up.sh` (SHOP-076) | Implemented |
 | `kubernetes/` | `versions.env` (pinned tools and images), `kind-cluster.yaml`, `namespace.yaml` (the application's namespace), and `proofs/`: the manifests of the Batch A checks. Used through `scripts/cluster.sh` (SHOP-085, `docs/DEVELOPMENT.md` section 7.4) | Implemented |
+| `argocd/` | Argo CD: the changes to the official manifest (`install/`), the projects, both Applications (`apps/`) and a Git server for tests (`local-source.yaml`). Used through `scripts/cluster.sh argocd` (`docs/GITOPS.md`). Check with `scripts/check_argocd.sh` | Checked without a cluster; not yet installed in one (M8, SHOP-087) |
 | `helm/` | Charts `eshop-data` (PostgreSQL, Redis, Mailpit) and `eshop-app` (migration, backend, worker, frontend), and `shared/` with the templates both use through symbolic links. Check with `scripts/check_charts.sh` | Checked without a cluster; not yet installed in one (M8, SHOP-086) |
 
 The Dockerfiles live next to the applications (`backend/Dockerfile`, `frontend/Dockerfile`)

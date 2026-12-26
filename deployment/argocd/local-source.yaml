@@ -1,0 +1,68 @@
+# For tests before a merge only: `scripts/cluster.sh argocd install --local REF`. A Git server inside the cluster that
+# holds one branch, `local`, which the script copies from this computer. Read only (git daemon accepts no push),
+# reachable by the repo server alone, no volume: it is empty after a restart and then the script fills it again.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: git-source
+  namespace: argocd
+  labels: {app.kubernetes.io/part-of: eshop-gitops, app.kubernetes.io/name: git-source}
+spec:
+  enableServiceLinks: false
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    seccompProfile: {type: RuntimeDefault}
+  terminationGracePeriodSeconds: 5
+  containers:
+    - name: git
+      image: eshop-local/quay.io/argoproj/argocd:v3.6.7  # brings git; no further image
+      imagePullPolicy: Never
+      command: [sh, -c]
+      args:
+        - git init --quiet --bare /srv/git/eshop.git && exec git daemon --reuseaddr --base-path=/srv/git --export-all --port=9418 /srv/git
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      ports: [{name: git, containerPort: 9418}]
+      readinessProbe: {tcpSocket: {port: 9418}, periodSeconds: 2, timeoutSeconds: 3}
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {cpu: 500m, memory: 128Mi}
+      volumeMounts:
+        - {name: srv, mountPath: /srv/git}
+        - {name: tmp, mountPath: /tmp}
+  volumes:
+    - {name: srv, emptyDir: {sizeLimit: 256Mi}}
+    - {name: tmp, emptyDir: {sizeLimit: 128Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: git-source, namespace: argocd, labels: {app.kubernetes.io/part-of: eshop-gitops}}
+spec:
+  selector: {app.kubernetes.io/name: git-source}
+  ports: [{name: git, port: 9418, targetPort: 9418}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: git-source-in, namespace: argocd, labels: {app.kubernetes.io/part-of: eshop-gitops}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: git-source}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: argocd-repo-server}}}]
+      ports: [{port: 9418, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: repo-server-to-git-source, namespace: argocd, labels: {app.kubernetes.io/part-of: eshop-gitops}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: argocd-repo-server}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: git-source}}}]
+      ports: [{port: 9418, protocol: TCP}]

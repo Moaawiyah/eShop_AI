@@ -1,0 +1,107 @@
+"""Installing and removing Argo CD itself: the pinned manifest with the changes of deployment/argocd/install."""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from chart_checks.render import pins
+from cluster_proofs.core import REPO, Target
+from cluster_secrets import HOLDERS
+
+from . import images
+from .applications import APPLICATIONS, FOLDER, NAMESPACE, exists, live
+from .source import LOCAL_REPOSITORY, Refused, Source
+
+RUNNING = ("deployment/argocd-redis", "deployment/argocd-repo-server", "statefulset/argocd-application-controller")
+MANIFEST = "https://raw.githubusercontent.com/argoproj/argo-cd/{commit}/manifests/install.yaml"
+
+
+def upstream(cache: Path) -> Path:
+    """The official manifest, downloaded once. Its checksum is checked every time."""
+    pin = pins()
+    file = cache / f"argocd-{pin['ARGOCD_VERSION']}.yaml"
+    if not file.is_file():
+        cache.mkdir(parents=True, exist_ok=True)
+        url = MANIFEST.format(commit=pin["ARGOCD_COMMIT"])
+        subprocess.run(["curl", "-fsSL", "--retry", "3", "--proto", "=https", "--proto-redir", "=https",
+                        "-o", str(file), url], check=True)  # fmt: skip
+    if hashlib.sha256(file.read_bytes()).hexdigest() != pin["ARGOCD_MANIFEST_SHA256"]:
+        file.unlink()
+        raise Refused("checksum mismatch of the Argo CD manifest: nothing installed")
+    return file
+
+
+def manifests(cache: Path, folder: Path = FOLDER / "install") -> str:
+    with tempfile.TemporaryDirectory() as temporary:
+        build = Path(temporary) / "install"
+        shutil.copytree(folder, build)
+        shutil.copy(upstream(cache), build / "upstream" / "install.yaml")
+        return subprocess.run(["kubectl", "kustomize", str(build)], capture_output=True, text=True, check=True).stdout
+
+
+def check_ready(target: Target) -> None:
+    """Everything Argo CD cannot bring by itself. Nothing is changed before this passes."""
+    pin = pins()
+    images.require(target, [f"eshop-local/{pin[key].split('@')[0]}" for key in ("ARGOCD_IMAGE", "REDIS_IMAGE")],
+                   "Load them first: scripts/cluster.sh images")  # fmt: skip
+    found = target.kubectl("-n", "eshop", "get", "secrets", "-o", "name").stdout.split()
+    if missing := [name for name in HOLDERS if f"secret/{name}" not in found]:
+        raise Refused(f"these Secrets are missing: {', '.join(missing)}. Create them: scripts/cluster.sh secrets")
+
+
+def install(target: Target) -> None:
+    text = manifests(target.state)
+    # Server side: one of the definitions is too large for the annotation that a normal `apply` writes. It also leaves
+    # alone what Argo CD wrote into its own Secret.
+    def apply(manifest: str) -> None:
+        target.kubectl("apply", "--server-side", "--force-conflicts", "--field-manager=eshop-cluster", "-f", "-", stdin=manifest)
+
+    apply((FOLDER / "install" / "namespace.yaml").read_text(encoding="utf-8"))
+    name = "argocd-redis"
+    if not target.kubectl("-n", NAMESPACE, "get", "secret", name, "--ignore-not-found", "-o", "name").stdout:
+        target.create({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": name, "namespace": NAMESPACE},
+                       "stringData": {"auth": secrets.token_hex(24)}})  # fmt: skip
+    apply(text)
+    target.kubectl("wait", "--for=condition=Established", "--timeout=60s",
+                   "crd/applications.argoproj.io", "crd/appprojects.argoproj.io")  # fmt: skip
+    for workload in RUNNING:
+        target.kubectl("-n", NAMESPACE, "rollout", "status", workload, "--timeout=180s")
+
+
+def offer_local(target: Target, source: Source) -> None:
+    """Copies one commit with its history into the Git server of the cluster, or removes that server."""
+    file = str(FOLDER / "local-source.yaml")
+    if source.url != LOCAL_REPOSITORY:
+        target.kubectl("delete", "-f", file, "--ignore-not-found")
+        return
+    target.kubectl("apply", "-f", file)
+    target.kubectl("-n", NAMESPACE, "wait", "--for=condition=Ready", "pod/git-source", "--timeout=60s")
+    receive = ("cat >/tmp/bundle && git --git-dir=/srv/git/eshop.git fetch --quiet /tmp/bundle "
+               "+refs/eshop/local:refs/heads/local && rm /tmp/bundle")  # fmt: skip
+    kubectl = ["kubectl", f"--kubeconfig={target.state / 'kubeconfig'}", f"--context=kind-{target.cluster}",
+               "-n", NAMESPACE, "exec", "-i", "git-source", "--", "sh", "-c", receive]  # fmt: skip
+    subprocess.run(["git", "update-ref", "refs/eshop/local", source.commit], cwd=REPO, check=True)
+    try:  # a bundle needs a name for what it holds
+        with tempfile.TemporaryFile() as bundle:
+            subprocess.run(["git", "bundle", "create", "--quiet", "-", "refs/eshop/local"], cwd=REPO, stdout=bundle, check=True)
+            bundle.seek(0)
+            subprocess.run(kubectl, stdin=bundle, check=True, timeout=120)
+    finally:
+        subprocess.run(["git", "update-ref", "-d", "refs/eshop/local"], cwd=REPO, check=True)
+
+
+def uninstall(target: Target) -> None:
+    """Removes Argo CD and leaves the application running: the Applications go first, and without a cascade."""
+    if target.kubectl("get", "crd", "applications.argoproj.io", "--ignore-not-found", "-o", "name").stdout:
+        for name in APPLICATIONS:
+            if exists(target, name) and live(target, name)["metadata"].get("finalizers"):
+                raise Refused(f"{name} has a finalizer, so deleting it would delete the application. Remove the finalizer first")
+        for name in APPLICATIONS:
+            target.kubectl("-n", NAMESPACE, "delete", "application", name, "--cascade=orphan", "--ignore-not-found")
+    text = manifests(target.state)
+    target.kubectl("delete", "--ignore-not-found", "-f", "-", stdin=text, timeout=400)

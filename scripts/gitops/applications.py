@@ -1,0 +1,119 @@
+"""The projects and Applications of deployment/argocd: applying, waiting and starting a sync."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+from cluster_proofs.core import REPO, Target, wait_until
+
+from .source import BRANCH, LOCAL_BRANCH, REPOSITORY, Refused, Source
+
+FOLDER = REPO / "deployment" / "argocd"
+NAMESPACE = "argocd"
+# In this order: the migration of the second needs the database of the first. Seconds: longest wait for each.
+APPLICATIONS = {"eshop-data": 420, "eshop-app": 2100}  # three attempts of a migration, 10 minutes each
+REFRESH = "argocd.argoproj.io/refresh"
+Object = dict[str, Any]
+
+
+def committed(name: str) -> Object:
+    """The Application as it is in Git. kubectl reads the YAML; no cluster is asked."""
+    path = FOLDER / "apps" / f"{name}.yaml"
+    run = subprocess.run(["kubectl", "patch", "--local", "-f", str(path), "--type=merge", "-p", "{}", "-o", "json"],
+                         capture_output=True, text=True, check=True)  # fmt: skip
+    loaded: Object = json.loads(run.stdout)
+    return loaded
+
+
+def wanted(name: str, source: Source) -> Object:
+    """The committed Application; only for a test it follows something else than `main`."""
+    application = committed(name)
+    application["spec"]["source"] |= {"repoURL": source.url, "targetRevision": source.revision}
+    return application
+
+
+def live(target: Target, name: str) -> Object:
+    return target.get("application", name, namespace=NAMESPACE)
+
+
+def exists(target: Target, name: str) -> bool:
+    return bool(target.kubectl("-n", NAMESPACE, "get", "application", name, "--ignore-not-found", "-o", "name").stdout)
+
+
+def apply_projects(target: Target, source: Source, file: Path = FOLDER / "projects.yaml") -> None:
+    target.kubectl("apply", "-f", str(file))
+    if source.url != REPOSITORY:  # instead of the public repository, not in addition to it
+        patch = json.dumps({"spec": {"sourceRepos": [source.url]}})
+        target.kubectl("-n", NAMESPACE, "patch", "appproject", "eshop", "--type=merge", "-p", patch)
+
+
+def refresh(target: Target, name: str) -> None:
+    """Argo CD looks into Git now instead of within the next three minutes."""
+    target.kubectl("-n", NAMESPACE, "annotate", "application", name, f"{REFRESH}=normal", "--overwrite")
+    if not wait_until(lambda: REFRESH not in live(target, name)["metadata"].get("annotations", {}), 120):
+        raise Refused(f"Argo CD did not compare {name} with Git within 2 minutes: scripts/cluster.sh argocd status")
+
+
+def state(application: Object) -> tuple[str, str, str]:
+    """Sync status, health and the phase of the last sync, all for the source in the specification."""
+    status, source = application.get("status", {}), application["spec"]["source"]
+    compared = status.get("sync", {}).get("comparedTo", {}).get("source", {})
+    if (compared.get("repoURL"), compared.get("targetRevision")) != (source["repoURL"], source["targetRevision"]):
+        return "Unknown", "Unknown", "not compared yet"
+    operation = status.get("operationState", {})
+    revision = operation.get("syncResult", {}).get("revision") or operation.get("operation", {}).get("sync", {}).get("revision")
+    phase = operation.get("phase", "none")
+    if phase in ("Failed", "Error") and revision != status["sync"].get("revision"):
+        phase = "none"  # that was an older commit
+    return status["sync"].get("status", "Unknown"), status.get("health", {}).get("status", "Unknown"), phase
+
+
+def wait_for(target: Target, name: str, seconds: float, pause: float = 3) -> None:
+    deadline, shown = time.monotonic() + seconds, ""
+    while True:
+        application = live(target, name)
+        found = state(application)
+        if found == ("Synced", "Healthy", "Succeeded"):
+            print(f"    {name}: Synced, Healthy, commit {application['status']['sync']['revision'][:12]}", flush=True)
+            return
+        if (text := ", ".join(found)) != shown:
+            print(f"    {name}: {text}", flush=True)
+            shown = text
+        message = application.get("status", {}).get("operationState", {}).get("message", "")
+        if found[2] in ("Failed", "Error"):
+            raise Refused(f"the sync of {name} failed and is not repeated: {message[-400:]} (docs/GITOPS.md, recovery)")
+        if time.monotonic() > deadline:
+            raise Refused(f"{name} is not healthy after {seconds:.0f} s ({text}): {message[-400:]}")
+        time.sleep(pause)
+
+
+def deploy(target: Target, source: Source) -> None:
+    apply_projects(target, source)
+    for name, seconds in APPLICATIONS.items():
+        target.kubectl("apply", "-f", "-", stdin=json.dumps(wanted(name, source)))
+        refresh(target, name)
+        wait_for(target, name, seconds)
+
+
+def sync(target: Target, name: str) -> None:
+    """The same sync that Argo CD starts by itself. Needed after a failed one: it doesn't repeat a commit that failed."""
+    policy = committed(name)["spec"]["syncPolicy"]
+    operation = {"initiatedBy": {"username": "cluster.sh"}, "retry": policy["retry"],
+                 "sync": {"prune": policy["automated"]["prune"], "syncOptions": policy["syncOptions"]}}  # fmt: skip
+    refresh(target, name)
+    target.kubectl("-n", NAMESPACE, "patch", "application", name, "--type=merge", "-p", json.dumps({"operation": operation}))
+    # The old result stays visible until the controller starts.
+    wait_until(lambda: "operation" not in live(target, name) or state(live(target, name))[2] == "Running", 30)
+    wait_for(target, name, APPLICATIONS[name])
+
+
+def followed(application: Object) -> str:
+    source = application["spec"]["source"]
+    if (source["repoURL"], source["targetRevision"]) == (REPOSITORY, BRANCH):
+        return f"{BRANCH} on GitHub"
+    where = "this computer" if source["targetRevision"] == LOCAL_BRANCH else source["repoURL"]
+    return f"TEST SOURCE, not {BRANCH}: {source['targetRevision']} from {where}"

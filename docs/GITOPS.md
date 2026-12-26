@@ -1,0 +1,130 @@
+# GitOps with Argo CD (local cluster)
+
+> **Status (2026-12-26): written, not yet run in a cluster.** The manifests are checked in CI and the commands have unit
+> tests. Everything below that describes behaviour in the cluster is the plan for the first run (SHOP-087).
+
+Argo CD runs in the local kind cluster and makes it equal to the `main` branch on GitHub. To change what runs, you merge
+a pull request. Design and reasons: [ARCHITECTURE.md](ARCHITECTURE.md) section 10.5b and
+[ADR-0027](adr/0027-local-kubernetes-topology.md). Cluster basics: [DEVELOPMENT.md](DEVELOPMENT.md) section 7.4.
+
+## 1. First deployment
+
+One command creates everything from zero. It needs the tools of DEVELOPMENT 7.4 (`scripts/cluster.sh tools --install`).
+
+```bash
+scripts/cluster.sh deploy
+```
+
+It creates the cluster, builds, scans and loads the images of the tag in Git, creates the Secrets, installs Argo CD, and
+deploys first `eshop-data` and then, once the database is healthy, `eshop-app`. The storefront is then on
+`http://127.0.0.1:30080`. The command can be repeated. The steps one by one:
+
+```bash
+scripts/cluster.sh up
+scripts/cluster.sh images "$(scripts/cluster.sh argocd tag)"
+scripts/cluster.sh secrets
+scripts/cluster.sh argocd install
+scripts/cluster.sh argocd verify
+```
+
+| Command (`scripts/cluster.sh argocd ...`) | What it does |
+|---|---|
+| `status` | Source, sync and health of both Applications, and the pods of Argo CD |
+| `verify [--wait SECONDS]` | Compares the cluster with Git: commit, health, the definition of the Applications, and the image of every pod of backend, worker and frontend. Exit code 1 on any difference |
+| `ui` | Opens the web page on `http://127.0.0.1:8080` until Ctrl+C. User `admin`; the password is copied to the clipboard and never shown |
+| `sync APPLICATION` | Starts a sync by hand, needed after a failed one |
+| `uninstall` | Removes Argo CD. The application and its data stay |
+
+## 2. Releasing a new version (promotion)
+
+Argo CD cannot build or load images, and Kubernetes never pulls them here. So the images come first and the tag second.
+
+1. The code is merged to `main`. Take that commit.
+2. `scripts/cluster.sh argocd promote COMMIT` builds both images from the commit, scans them, loads them into the cluster,
+   checks that they are there, and only then writes the tag into `deployment/helm/eshop-app/values-image.yaml`. It refuses
+   a commit that is not on `main`.
+3. Commit this one line on a branch and open a pull request. Before merging, `scripts/cluster.sh argocd check` confirms
+   that the images of the tag in the checkout are in the cluster.
+4. After the merge, Argo CD notices the change within about three minutes: it runs the migration, then replaces the pods.
+   `scripts/cluster.sh argocd verify --wait 900` asks it to look at once and waits for the result.
+
+Change `eshop-data` (database, Redis, network rules) in a separate pull request and wait for it to be healthy. Both
+Applications follow the same commit, so in one pull request they would change at the same time.
+
+## 3. What is automatic
+
+| Setting | `eshop-data` | `eshop-app` |
+|---|---|---|
+| Sync after a merge | Yes | Yes |
+| Undo manual changes (self-heal) | Yes | Yes |
+| Remove what is no longer in Git (prune) | **No** | Yes, except the volume with the product images |
+| Repeats of a failed sync | 3 | 2 (a migration may take 10 minutes) |
+
+The database volume is not in Git at all; the StatefulSet creates it. Argo CD has no right to delete a volume or the
+StatefulSet, whatever Git or the web page says. Redis has no volume: it is a cache and session store, and a restart
+signs everybody out.
+
+**Drift:** if you change something by hand, Argo CD sets it back within seconds. That repair does not run the migration.
+Something you add by hand, with a name that is not in Git, is not touched and not shown.
+
+**Secrets** are not in Git. `scripts/cluster.sh secrets` creates and rotates them. Argo CD can neither read nor delete
+them. After a rotation the script restarts the workloads by itself; Argo CD does not see that as a difference.
+
+## 4. When something goes wrong
+
+| Situation | What happens | What to do |
+|---|---|---|
+| The migration fails | Nothing else is changed, the old version keeps running. After the repeats Argo CD stops trying this commit | `kubectl -n eshop logs job/migrate`. Merge a fix, or revert. If the cause was outside Git: `argocd sync eshop-app` |
+| `ErrImageNeverPull` | The tag was merged without its images. The old pods keep running, except the worker, which stops before its successor starts | `scripts/cluster.sh images TAG`; the pods start by themselves |
+| The new version never becomes healthy | Backend and frontend: the old pod keeps serving. The worker has no old pod | Roll back (section 5) |
+| GitHub cannot be reached | Everything keeps running; nothing new is deployed | Wait |
+| The database is down during a sync | The migration waits a minute, twice, and the sync is repeated | Repair the database, then `argocd sync eshop-app` if it gave up |
+| An Application was changed in the cluster | Argo CD does not repair its own Applications; `verify` reports it | `argocd install` |
+| Everything is broken | | `scripts/cluster.sh down`, then `scripts/cluster.sh deploy`. **This deletes the database** |
+
+## 5. Rollback
+
+Revert the pull request that changed the tag, and merge the revert. Argo CD then deploys the older images.
+
+- The older images must still be in the cluster. They are, unless the cluster was recreated since. Check on the branch
+  of the revert: `scripts/cluster.sh argocd check`. If they are missing: `scripts/cluster.sh images TAG`.
+- **A rollback does not undo migrations** (FR-DEV-018). The older image finds a database that is newer than itself. Its
+  migration changes nothing, writes both revisions to the log and succeeds (`MIGRATION_ALLOW_NEWER_DATABASE`). This works
+  only if the older code can use the newer schema, which is why schema changes are made in two steps (expand, contract).
+- Do not use the rollback button of the web page. It is refused while automatic sync is on, and Git would still name the
+  newer version.
+
+The rehearsal and the full runbook are SHOP-091.
+
+## 6. Testing a change before the merge
+
+The committed files always name `main`. For a test, the script changes the source while it applies them:
+
+```bash
+scripts/cluster.sh deploy --revision feat/SHOP-087-argocd   # a pushed branch
+scripts/cluster.sh deploy --local HEAD                       # a commit of this computer, nothing is pushed
+scripts/cluster.sh argocd verify --local HEAD
+scripts/cluster.sh argocd install                            # back to main
+```
+
+`--local` starts a small Git server in the cluster and copies the commit into it. Only Argo CD can reach it, it accepts no
+pushes, and it disappears with the next `install` without `--local`. Repeat `argocd install --local REF` for every new commit.
+While a test source is used, `status` says so and `verify` without the same option fails. For images of an unmerged commit:
+`argocd promote COMMIT --allow-unmerged`. The Applications and the project come from the checkout, not from the branch.
+
+## 7. Never do this
+
+- Never put a Secret, password or token into Git or into chart values.
+- Never merge a tag before `argocd check` passes, and never edit the tag by hand.
+- Never use `kubectl apply`, `kubectl edit` or `helm upgrade` on the application while Argo CD runs. It is undone, or it
+  hides a difference.
+- Never delete an Application in a way that also deletes its objects (a finalizer, or "foreground" in other tools).
+- Never open the web page to other computers, turn on anonymous access or create an API token.
+- Never widen the project, the rights in `deployment/argocd/install/access.yaml` or the network rules just to make a sync pass.
+  A new kind of object is a reviewed change in all of these places; `tests/argocd` compares them.
+
+## 8. Updating Argo CD
+
+Change version, commit, checksum and digest in `deployment/kubernetes/versions.env` and the image tag in
+`deployment/argocd/local-source.yaml`, then run `scripts/check_argocd.sh`. In the cluster: `images`, `argocd uninstall`,
+`argocd install`. The application keeps running meanwhile. Read the upgrade notes and the security advisories of Argo CD first.

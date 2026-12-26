@@ -14,7 +14,7 @@
 > internal SDK, the Gatekeeper, the assistant (deterministic mock provider) and the local Docker
 > Compose stack are implemented; sections 2.5a, 10.4, 10.5 and 10.6 describe what runs today.
 > M8 has started: a local kind cluster with proofs exists (SHOP-085, ADR-0027), and the Helm charts are written
-> but have not run in a cluster yet (SHOP-086, section 10.5a). Argo CD, the observability stack, AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
+> but have not run in a cluster yet (SHOP-086, section 10.5a). Argo CD is written and checked statically, but has not run yet either (SHOP-087, section 10.5b). The observability stack, AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
 > and are referenced by ID rather than repeated here.
 
 ## Status Legend
@@ -376,7 +376,7 @@ sequenceDiagram
   participant CFG as Deployment config in Git
   participant ARGO as Argo CD
   participant K8S as Kubernetes cluster
-  Note over ARGO,K8S: Approved for kind (M8, ADR-0027), where a script loads the images. Cloud use depends on UD-01.
+  Note over ARGO,K8S: Approved for kind (M8, ADR-0027), where a script loads the images and the tag is set by hand (section 10.5b). Cloud use depends on UD-01.
   Dev->>GH: Merge pull request
   GH->>CI: Run main pipeline
   CI->>REG: Push image tagged with commit SHA
@@ -2216,7 +2216,7 @@ Design: streaming reports a turn; it does not change it.
 | Terraform | Offline `fmt`/`validate`, M9 | Approved foundation, M9; environments, M10 | Approved tool; resources need approval |
 | Kubernetes | kind, M8 ([ADR-0027](adr/0027-local-kubernetes-topology.md)) | Cloud only if UD-01 selects Kubernetes | Approved (local) |
 | Helm | Charts, M8 (SHOP-086: written and checked in CI, not yet run in the cluster) | Per-environment values, M10 | Approved |
-| Argo CD | kind, M8 | Cloud only if Kubernetes-based | Approved (local) |
+| Argo CD | kind, M8 (SHOP-087: written and checked in CI, not yet run in the cluster) | Cloud only if Kubernetes-based | Approved (local) |
 | Monitoring and alerts | Health checks, M1 | Prometheus, Grafana, Alertmanager, M8 ([ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
 | Logging | Structured JSON with correlation IDs, M1 | `kubectl logs` in M8, no aggregation (ADR-0028); CloudWatch Logs, M10 | Approved |
 | Tracing | — | OpenTelemetry and Jaeger, M8, off by default (ADR-0028) | Approved (local) |
@@ -2302,6 +2302,25 @@ kind is still open. Use: `docs/DEVELOPMENT.md` section 7.4.
   an update, and a second backend and frontend pod add 1,280 MiB during it.
 - **Shared files:** `deployment/helm/shared/` and the database start scripts are used through symbolic links, so there
   is one copy of each. All links stay inside the repository.
+
+### 10.5b GitOps with Argo CD (SHOP-087)
+
+**Status:** written and checked without a cluster (`scripts/check_argocd.sh`, part of the CI job `Helm charts`). It has
+not run in kind yet. Use: [GITOPS.md](GITOPS.md).
+
+| Part | Decision and reason |
+|---|---|
+| Installation | The official manifest of v3.6.7, pinned by commit and checksum, changed with kustomize (`deployment/argocd/install/`). No single sign-on, notifications or ApplicationSet controller |
+| Parts that run | Controller, repo server and Redis. The web server has 0 replicas and runs only during `argocd ui`: deploying does not need it |
+| Redis | The image that the application uses, not the one of upstream: one image fewer to load, scan and update |
+| Memory | Requests 240 MiB, limits 832 MiB; the web page adds 64 and 192 MiB while it is open. Estimates until measured |
+| Applications | `eshop-data` and `eshop-app`, both from `main` of the public repository, read without credentials |
+| No parent Application | The script applies the project and both Applications. A merged commit can change what runs, but not what Argo CD is allowed to do, and the script can wait for the database before it creates `eshop-app` |
+| Order later on | Both Applications follow the same commit at the same time. The migration waits for PostgreSQL itself, and a failed sync is repeated twice |
+| Automatic sync | On for both, with repair of manual changes. A repair touches only the changed objects and does not run the migration |
+| Removing (prune) | On for `eshop-app`, off for `eshop-data`. The database's StatefulSet and the product image volume are also protected by an annotation and by missing rights |
+| Image tag | One line in `deployment/helm/eshop-app/values-image.yaml`, written by `argocd promote` after the images are in the cluster |
+| Tests before a merge | The same files with another source: a pushed branch, or a commit of this computer through a small read-only Git server in the cluster |
 
 ### 10.6 CI/CD Pipeline (SHOP-080)
 

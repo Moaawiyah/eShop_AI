@@ -1308,7 +1308,7 @@ for that job. Controlled failing pull requests for every blocking category are l
 
 **Status:** Docker and Compose implemented. Kubernetes proven in a local test cluster by `scripts/cluster.sh proofs`
 (SHOP-085, [ADR-0027](adr/0027-local-kubernetes-topology.md)). The Helm charts (SHOP-086) bring the same controls;
-they are checked in CI and have not run in the cluster yet. Nothing runs in a cloud.
+they are checked in CI and have not run in the cluster yet. The same is true for Argo CD (SHOP-087). Nothing runs in a cloud.
 
 | Area | Control | Milestone |
 |---|---|---|
@@ -1320,7 +1320,9 @@ they are checked in CI and have not run in the cluster yet. Nothing runs in a cl
 | Kubernetes network | Default deny in both directions, one rule per allowed connection. **The backend trusts `X-Forwarded-For` from the whole pod range, so the rule that only the frontend reaches the backend is a security control:** without it any pod could choose its own client address and avoid the sign-in limits. Policies don't bind the node itself, so whoever controls the node (or Docker) can still do that. CI compares every policy of the charts literally with a list written by hand from ADR-0027 (`scripts/chart_checks/network.py`), so any other peer, port or address range fails. That shows what the charts ask for; whether the cluster enforces it was proven for the Batch A proofs only | M8 (SHOP-085 proofs; SHOP-086 charts) |
 | Local cluster | API and storefront port on `127.0.0.1` only; own kubeconfig (mode 600, git-ignored); tools checked by checksum, images pinned by digest; the project's own images are scanned before loading and never published; findings in the official PostgreSQL and Redis images are reported, not gated | M8 (SHOP-085) |
 | Secrets in Kubernetes | Local: one Secret per workload with only what it needs, from random values, never in Git, in Helm values or in the output; the values reach `kubectl` through standard input, not as arguments (SHOP-092). The frontend and Mailpit have none, and only the migration has the migration role. Stored unencrypted in the node, so for throwaway values only (ADR-0027). Cloud: a managed secrets service (SHOP-093, SHOP-100) | M8 (SHOP-085 proofs; SHOP-092) |
-| GitOps | Argo CD deploys only from Git; no manual cluster changes (FR-DEV-013) | M8 |
+| GitOps | Argo CD deploys only from Git, and manual changes are undone (FR-DEV-013). Written and checked in CI, not yet run in the cluster. **Kubernetes rights are the limit, not Argo CD's own settings:** in the namespace `eshop` it can write the seven kinds of the charts, cannot read or change Secrets, cannot delete volumes or the database's StatefulSet, and has no rights in the rest of the cluster. Its project allows one repository, one namespace and the same kinds; the project `default` is closed. Repository access is read-only without credentials | M8 (SHOP-087) |
+| Argo CD itself | Manifest pinned by commit and checksum, images by digest, namespace on the `restricted` level, default deny in both directions; only the repo server reaches the internet, on port 443 and public addresses only. Kustomize and Jsonnet are off. The web server runs only during `argocd ui`, reachable through a port-forward on `127.0.0.1`; no anonymous access, no API tokens, sessions of 8 hours, and the admin password goes to the clipboard, never to the screen. Whoever can merge to `main` decides what runs | M8 (SHOP-087) |
+| Findings in the Argo CD image | v3.6.7 is the newest release (checked 2026-12-26) and fixes all advisories published for Argo CD. Trivy reports 1 critical and 34 high findings in the bundled libraries and tools. The critical one, CVE-2026-37236 in grpc-gateway, bypasses method rules of a proxy in front of the server; there is no such proxy, and the server is normally off. Reported, not gated, like the other upstream images | M8 (SHOP-087) |
 
 ## 17. AWS IAM and Least Privilege
 

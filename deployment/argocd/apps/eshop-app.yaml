@@ -1,0 +1,27 @@
+# Migration, backend, worker and frontend. The migration is a hook of the chart: it runs before every sync to a new
+# commit, waits for PostgreSQL, and if it fails nothing else changes.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: eshop-app
+  namespace: argocd
+  # No finalizer: deleting this Application leaves everything running.
+spec:
+  project: eshop
+  source:
+    repoURL: https://github.com/Moaawiyah/eShop_AI.git
+    targetRevision: main
+    path: deployment/helm/eshop-app
+    helm:
+      releaseName: eshop-app
+      valueFiles: [values-local.yaml, values-image.yaml]
+  destination: {server: https://kubernetes.default.svc, namespace: eshop}
+  revisionHistoryLimit: 5
+  syncPolicy:
+    automated:
+      enabled: true
+      selfHeal: true
+      prune: true  # except the volume with the product images (annotation in the chart, and Argo CD has no right to)
+    syncOptions: [FailOnSharedResource=true, PruneLast=true]
+    # A migration may take 10 minutes, so few attempts. `refresh`: a fix that is merged meanwhile is used at once.
+    retry: {limit: 2, refresh: true, backoff: {duration: 30s, factor: 2, maxDuration: 3m}}

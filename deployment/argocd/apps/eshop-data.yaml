@@ -1,0 +1,23 @@
+# PostgreSQL, Redis, Mailpit and their network rules. Installed first; scripts/cluster.sh argocd waits until it is healthy.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: eshop-data
+  namespace: argocd
+  # No finalizer: deleting this Application leaves everything running.
+spec:
+  project: eshop
+  source:
+    repoURL: https://github.com/Moaawiyah/eShop_AI.git
+    targetRevision: main
+    path: deployment/helm/eshop-data
+    helm: {releaseName: eshop-data}
+  destination: {server: https://kubernetes.default.svc, namespace: eshop}
+  revisionHistoryLimit: 5
+  syncPolicy:
+    automated:
+      enabled: true
+      selfHeal: true
+      prune: false  # a template that disappears from Git by mistake never removes the database
+    syncOptions: [FailOnSharedResource=true]
+    retry: {limit: 3, refresh: true, backoff: {duration: 20s, factor: 2, maxDuration: 2m}}

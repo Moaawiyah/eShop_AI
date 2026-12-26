@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+data:
+  # One local admin, for the web page only. No other accounts and no API tokens (they would need `apiKey` here).
+  admin.enabled: "true"
+  accounts.admin: login
+  users.anonymous.enabled: "false"
+  users.session.duration: 8h
+  exec.enabled: "false"
+  statusbadge.enabled: "false"
+  # The project uses Helm charts only. Recent critical findings in Argo CD were in the other two.
+  helm.enable: "true"
+  kustomize.enable: "false"
+  jsonnet.enable: "false"
+  # Watch only what the application consists of; everything else, Secrets included, is invisible.
+  resource.inclusions: |
+    - apiGroups: [""]
+      kinds: [ConfigMap, Service, PersistentVolumeClaim, Pod]
+    - apiGroups: [apps]
+      kinds: [Deployment, StatefulSet, ReplicaSet]
+    - apiGroups: [batch]
+      kinds: [Job]
+    - apiGroups: [networking.k8s.io]
+      kinds: [NetworkPolicy]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cmd-params-cm
+data:
+  # Two Applications: little parallel work, and less memory.
+  controller.status.processors: "2"
+  controller.operation.processors: "2"
+  controller.kubectl.parallelism.limit: "2"
+  reposerver.parallelism.limit: "1"
+  reposerver.enable.git.submodule: "false"
+  controller.log.format: json
+  reposerver.log.format: json
+  server.log.format: json
+  # Plain HTTP inside the port-forward, which is itself encrypted and ends on 127.0.0.1. Nothing else reaches the server.
+  server.insecure: "true"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-rbac-cm
+data:
+  policy.default: ""  # an account without a role may do nothing

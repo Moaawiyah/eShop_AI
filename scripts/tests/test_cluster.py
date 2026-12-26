@@ -193,10 +193,20 @@ class ScriptTests(unittest.TestCase):
 
     def test_a_cluster_of_someone_else_or_another_definition_is_left_alone(self) -> None:
         for mark, expected in (("", "not created by this script"), (OTHER, "another folder (/elsewhere)")):
-            for command in (("up",), ("images",), ("status",), ("secrets",), ("proofs",), ("down", "--yes")):
+            for command in (("up",), ("images",), ("images", "0123abc"), ("status",), ("secrets",), ("proofs",), ("down", "--yes"),
+                            ("argocd", "status"), ("argocd", "uninstall", "--yes")):  # fmt: skip
                 code, output = self.run_script(*command, STUB_CLUSTER="abc\n", STUB_MARK=mark)
                 self.assertEqual((code, expected in output), (1, True), (command, output))
         self.assertEqual(self.deletions(), [])
+
+    def test_deploy_and_images_check_their_input_before_they_start(self) -> None:
+        for args in (("deploy", "--nonsense"), ("deploy", "--revision", "-x"), ("deploy", "--local", "no-such-commit")):
+            self.assertNotEqual(self.run_script(*args)[0], 0, args)
+        self.assertEqual(self.log.read_text(encoding="utf-8"), "")
+        for commit, expected in (("HEAD", "is not a commit"), ("--help", "is not a commit"), ("0123456789abcdef", "unknown here")):
+            code, output = self.run_script("images", commit, STUB_CLUSTER="abc\n", STUB_MARK=OWN)
+            self.assertEqual((code, expected in output), (1, True), output)
+        self.assertNotIn("buildx", self.log.read_text(encoding="utf-8"))
 
     def test_kubectl_never_uses_the_home_folder(self) -> None:
         self.run_script("status", STUB_CLUSTER="abc\n", STUB_MARK=OWN)

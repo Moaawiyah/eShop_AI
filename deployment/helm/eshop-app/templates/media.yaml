@@ -5,7 +5,9 @@ kind: PersistentVolumeClaim
 metadata:
   name: media
   labels: {{- include "eshop.labels" (dict "root" . "component" "media") | nindent 4 }}
-  annotations: {helm.sh/resource-policy: keep}  # removing the chart keeps the images, like the database
+  annotations:  # neither Helm nor Argo CD removes the images, like the database
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   accessModes: [ReadWriteOnce]
   {{- with .Values.media.storageClassName }}

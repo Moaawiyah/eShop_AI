@@ -1,0 +1,85 @@
+# What Argo CD may do to the application (SHOP-087). Kubernetes enforces this, whatever a manifest in Git, a project
+# setting or a click in the web page says:
+# - no access to Secrets: it can neither read, show, change nor delete them;
+# - no `delete` for volumes and for the database's StatefulSet;
+# - nothing outside the namespace `eshop`, no cluster-wide objects, no roles.
+# The kinds are those of AppProject `eshop`, of `resource.inclusions` and of the charts; tests/argocd compares them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-deploy
+  namespace: eshop
+  labels: {app.kubernetes.io/part-of: eshop-gitops}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps, services]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [apps]
+    resources: [statefulsets]
+    verbs: [get, list, watch, create, update, patch]
+  # Only to show what belongs to a Deployment or Job, and whether it is healthy.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-deploy
+  namespace: eshop
+  labels: {app.kubernetes.io/part-of: eshop-gitops}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: argocd-deploy}
+subjects: [{kind: ServiceAccount, name: argocd-application-controller, namespace: argocd}]
+---
+# The web page shows the state of single objects. No logs: use kubectl.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-view
+  namespace: eshop
+  labels: {app.kubernetes.io/part-of: eshop-gitops}
+rules:
+  - {apiGroups: [""], resources: [configmaps, services, persistentvolumeclaims, pods], verbs: [get]}
+  - {apiGroups: [apps], resources: [deployments, replicasets, statefulsets], verbs: [get]}
+  - {apiGroups: [batch], resources: [jobs], verbs: [get]}
+  - {apiGroups: [networking.k8s.io], resources: [networkpolicies], verbs: [get]}
+  - {apiGroups: [""], resources: [events], verbs: [list]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-view
+  namespace: eshop
+  labels: {app.kubernetes.io/part-of: eshop-gitops}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: argocd-view}
+subjects: [{kind: ServiceAccount, name: argocd-server, namespace: argocd}]
+---
+# Limits Argo CD to one namespace of its own cluster. This is a setting, not a secret: Argo CD reads it from this kind
+# of object, and without a credential in `config` it uses the short-lived token of its own pod.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: in-cluster
+  namespace: argocd
+  labels: {app.kubernetes.io/part-of: eshop-gitops, argocd.argoproj.io/secret-type: cluster}
+type: Opaque
+stringData:
+  name: in-cluster
+  server: https://kubernetes.default.svc
+  namespaces: eshop
+  config: "{}"

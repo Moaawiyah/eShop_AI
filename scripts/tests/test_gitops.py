@@ -1,0 +1,289 @@
+"""The commands of `scripts/cluster.sh argocd` (SHOP-087) against a cluster that exists only in memory.
+
+The manifests themselves are tested in tests/argocd; the behaviour in a real cluster needs the live run.
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import copy
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from gitops import applications, images, install, source, verify, web
+
+TAG, OLD = "a" * 12, "b" * 12
+MAIN = source.Source(source.REPOSITORY, "main", "c" * 40)
+LOCAL = source.Source(source.LOCAL_REPOSITORY, "local", "d" * 40)
+
+
+def healthy(name: str, at: source.Source = MAIN) -> dict[str, Any]:
+    application = applications.wanted(name, at)
+    application["status"] = {
+        "sync": {"status": "Synced", "revision": at.commit,
+                 "comparedTo": {"source": copy.deepcopy(application["spec"]["source"])}},
+        "health": {"status": "Healthy"},
+        "operationState": {"phase": "Succeeded", "syncResult": {"revision": at.commit}},
+    }  # fmt: skip
+    return application
+
+
+def pod(component: str, tag: str = TAG, digest: str = "sha256:1") -> dict[str, Any]:
+    image = f"eshop-local/{verify.WORKLOADS[component]}:{tag}"
+    return {"metadata": {"name": f"{component}-1"}, "spec": {"containers": [{"image": image}]},
+            "status": {"containerStatuses": [{"imageID": f"docker.io/x@{digest}", "ready": True}]}}  # fmt: skip
+
+
+class FakeTarget:
+    """Answers like the cluster and remembers what was asked of it."""
+
+    cluster, state = "eshop-unittest", Path("/nonexistent")
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.live = {name: healthy(name) for name in applications.APPLICATIONS}
+        self.pods = {name: [pod(name)] for name in verify.WORKLOADS}
+        self.loaded = {f"eshop-local/{c}:{TAG}": "sha256:1" for c in images.COMPONENTS}
+        self.answers: dict[str, str] = {}
+
+    def kubectl(self, *args: str, stdin: str | None = None, check: bool = True, timeout: float = 0) -> Any:
+        self.calls.append(" ".join(args) + (f" <<{json.loads(stdin)['metadata']['name']}" if stdin and stdin[0] == "{" else ""))
+        out = next((text for key, text in self.answers.items() if key in self.calls[-1]), "")
+        return subprocess.CompletedProcess(args, 0, stdout=out, stderr="")
+
+    def get(self, kind: str, *args: str, namespace: str = "") -> dict[str, Any]:
+        if kind == "application":
+            self.calls.append(f"read {args[0]}")
+            return copy.deepcopy(self.live[args[0]])
+        if kind == "secret":
+            return {"data": {"password": base64.b64encode(b"hunter2-secret").decode()}}
+        return {"items": copy.deepcopy(self.pods[args[1].split("=")[1]])}
+
+    def create(self, manifest: dict[str, Any], *, check: bool = True) -> None:
+        self.calls.append(f"create {manifest['metadata']['name']}")
+
+    def node_exec(self, *args: str) -> str:
+        if args[-1] not in self.loaded:
+            raise subprocess.CalledProcessError(1, args)
+        return json.dumps({"status": {"id": "sha256:config", "repoDigests": [f"docker.io/x@{self.loaded[args[-1]]}"]}})
+
+
+class Base(unittest.TestCase):
+    def setUp(self) -> None:
+        self.target: Any = FakeTarget()
+        self.output = io.StringIO()
+        silence = contextlib.redirect_stdout(self.output)
+        silence.__enter__()
+        self.addCleanup(silence.__exit__, None, None, None)
+
+    def refused(self, text: str) -> Any:
+        return self.assertRaisesRegex(source.Refused, text)
+
+
+class SourceTests(Base):
+    def test_only_one_quoted_tag_is_accepted(self) -> None:
+        self.assertEqual(source.read_tag(f'image:\n  tag: "{TAG}"\n'), TAG)
+        for text in ("", "image:\n  tag: latest\n", f"image:\n  tag: {TAG}\n", f'  tag: "{TAG}"\n  tag: "{OLD}"\n'):
+            with self.subTest(text=text), self.refused("no single image tag"):
+                source.read_tag(text)
+
+    def test_a_name_can_never_become_an_option_of_git(self) -> None:
+        for name in ("--upload-pack=x", "-x", "a b", "a;b", "a:b", "+main"):
+            with self.subTest(name=name), self.refused("is not a branch"):
+                source.resolve(name)
+
+    def test_a_test_source_changes_nothing_but_the_source(self) -> None:
+        for name in applications.APPLICATIONS:
+            before, after = applications.committed(name), applications.wanted(name, LOCAL)
+            self.assertEqual((after["spec"]["source"].pop("repoURL"), after["spec"]["source"].pop("targetRevision")),
+                             (source.LOCAL_REPOSITORY, "local"))  # fmt: skip
+            del before["spec"]["source"]["repoURL"], before["spec"]["source"]["targetRevision"]
+            self.assertEqual(before, after)
+
+
+class PromotionTests(Base):
+    def promote(self, *, merged: bool = True, build: int = 0, **options: bool) -> str:
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "values.yaml"
+            file.write_text(f'# why\nimage:\n  tag: "{OLD}"\n', encoding="utf-8")
+            full = TAG + "a" * 28
+            answers = {"rev-parse": full, "merge-base": full if merged else "e" * 40}
+            effect = subprocess.CalledProcessError(build, "x") if build else None
+            with mock.patch.object(images, "git", lambda *a: answers.get(a[0], "")), \
+                    mock.patch.object(images.subprocess, "run", side_effect=effect) as run:  # fmt: skip
+                try:
+                    images.promote(self.target, TAG, allow_unmerged=options.get("allow_unmerged", False), file=file)
+                finally:
+                    self.builds, self.text = [call.args[0][1:] for call in run.call_args_list], file.read_text(encoding="utf-8")
+            return self.text
+
+    def test_the_tag_is_written_after_the_images_are_in_the_cluster(self) -> None:
+        self.assertEqual(self.promote(), f'# why\nimage:\n  tag: "{TAG}"\n')
+        self.assertEqual(self.builds, [["images", TAG]])
+
+    def test_nothing_is_written_when_something_fails(self) -> None:
+        with self.refused("nobody reviewed it"):
+            self.promote(merged=False)
+        self.assertEqual((self.builds, OLD in self.text), ([], True))
+        with self.assertRaises(subprocess.CalledProcessError):  # the build or the scan
+            self.promote(build=1)
+        self.assertIn(OLD, self.text)
+        self.target.loaded.popitem()
+        with self.refused("not in the cluster: eshop-local/frontend"):
+            self.promote()
+        self.assertIn(OLD, self.text)
+
+    def test_an_unmerged_commit_needs_the_option(self) -> None:
+        self.assertIn(TAG, self.promote(merged=False, allow_unmerged=True))
+
+
+class DeploymentTests(Base):
+    def test_the_database_is_healthy_before_the_application_is_created(self) -> None:
+        applications.deploy(self.target, MAIN)
+        steps = [c for c in self.target.calls if "<<" in c or c.startswith("read")]
+        self.assertEqual(steps[0], "apply -f - <<eshop-data")
+        self.assertLess(steps.index("read eshop-data"), steps.index("apply -f - <<eshop-app"))
+        self.target.calls.clear()
+        self.target.live["eshop-data"]["status"]["health"]["status"] = "Progressing"
+        with mock.patch.dict(applications.APPLICATIONS, {"eshop-data": 0}), self.refused("eshop-data is not healthy"):
+            applications.deploy(self.target, MAIN)
+        self.assertNotIn("apply -f - <<eshop-app", self.target.calls)
+
+    def test_the_project_allows_a_test_source_only_when_asked(self) -> None:
+        applications.apply_projects(self.target, MAIN)
+        self.assertEqual(len(self.target.calls), 1)
+        applications.apply_projects(self.target, LOCAL)
+        self.assertIn(json.dumps([source.LOCAL_REPOSITORY]), self.target.calls[-1])
+
+    def test_an_old_result_is_not_taken_for_the_new_one(self) -> None:
+        application = healthy("eshop-app")
+        application["spec"]["source"]["targetRevision"] = "other"
+        self.assertEqual(applications.state(application)[0], "Unknown")
+        application = healthy("eshop-app")
+        application["status"]["operationState"] = {"phase": "Failed", "syncResult": {"revision": "older"}}
+        self.assertEqual(applications.state(application)[2], "none")
+        application["status"]["operationState"]["syncResult"]["revision"] = MAIN.commit
+        self.assertEqual(applications.state(application)[2], "Failed")
+
+    def test_a_failed_sync_ends_the_wait_at_once(self) -> None:
+        self.target.live["eshop-app"]["status"]["operationState"] |= {"phase": "Failed", "message": "job migrate failed"}
+        with self.refused("failed and is not repeated: job migrate failed"):
+            applications.wait_for(self.target, "eshop-app", 5)
+
+    def test_a_sync_by_hand_has_the_limits_of_the_automatic_one(self) -> None:
+        applications.sync(self.target, "eshop-data")
+        patch = next(c for c in self.target.calls if '"operation"' in c)
+        operation = json.loads(patch[patch.index("{"):])["operation"]
+        self.assertIs(operation["sync"]["prune"], False)
+        self.assertEqual(operation["retry"]["limit"], 3)
+
+
+class VerifyTests(Base):
+    def problems(self, at: source.Source = MAIN) -> list[str]:
+        with mock.patch.object(verify, "tag_at", return_value=TAG):
+            return verify.problems(self.target, at)
+
+    def test_a_cluster_like_git(self) -> None:
+        self.assertEqual(self.problems(), [])
+
+    def test_every_difference_is_found(self) -> None:
+        live, pods = self.target.live, self.target.pods
+        cases = [
+            ("is not healthy", "Degraded", lambda: live["eshop-app"]["status"]["health"].update(status="Degraded")),
+            ("not synced", "OutOfSync", lambda: live["eshop-data"]["status"]["sync"].update(status="OutOfSync")),
+            ("older commit", "Git is at cccc", lambda: live["eshop-app"]["status"]["sync"].update(revision="f" * 40)),
+            ("self-heal off", "definition was changed",
+             lambda: live["eshop-app"]["spec"]["syncPolicy"]["automated"].update(selfHeal=False)),
+            ("parameter override", "other values", lambda: live["eshop-app"]["spec"]["source"]["helm"].update(parameters=[1])),
+            ("older image", f"Git says {TAG}", lambda: pods.update(worker=[pod("worker", OLD)])),
+            ("same tag, other content", "not the one that is loaded",
+             lambda: pods.update(backend=[pod("backend", TAG, "sha256:2")])),
+            ("no pod", "frontend: no pod", lambda: pods.update(frontend=[])),
+            ("second, older pod", "backend-1: runs", lambda: pods["backend"].append(pod("backend", OLD))),
+        ]  # fmt: skip
+        for name, expected, change in cases:
+            with self.subTest(name):
+                self.setUp()
+                live, pods = self.target.live, self.target.pods
+                change()
+                found = self.problems()
+                self.assertTrue([text for text in found if expected in text], found)
+
+    def test_a_test_source_is_never_reported_as_main(self) -> None:
+        self.target.live = {name: healthy(name, LOCAL) for name in applications.APPLICATIONS}
+        self.assertTrue([text for text in self.problems() if "TEST SOURCE" in text])
+        self.assertEqual(self.problems(LOCAL), [])
+
+
+class InstallTests(Base):
+    def test_a_changed_manifest_is_refused_and_removed(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / f"argocd-{install.pins()['ARGOCD_VERSION']}.yaml"
+            file.write_text("kind: Namespace\n", encoding="utf-8")
+            with self.refused("checksum mismatch"):
+                install.upstream(Path(folder))
+            self.assertFalse(file.exists())
+
+    def test_nothing_starts_without_images_and_secrets(self) -> None:
+        with self.refused("cluster.sh images"):
+            install.check_ready(self.target)
+        pin = install.pins()
+        self.target.loaded = {f"eshop-local/{pin[key].split('@')[0]}": "x" for key in ("ARGOCD_IMAGE", "REDIS_IMAGE")}
+        self.target.answers = {"get secrets": "secret/postgres-secrets\n"}
+        with self.refused("missing: redis-secrets, migrate-secrets"):
+            install.check_ready(self.target)
+        self.target.answers = {"get secrets": "\n".join(f"secret/{name}" for name in install.HOLDERS)}
+        install.check_ready(self.target)
+        self.assertFalse([c for c in self.target.calls if not c.startswith("-n eshop get")])
+
+    def test_the_redis_password_is_created_once(self) -> None:
+        with mock.patch.object(install, "manifests", return_value="---"):
+            install.install(self.target)
+            self.assertIn("create argocd-redis", self.target.calls)
+            self.target.calls.clear()
+            self.target.answers = {"get secret argocd-redis": "secret/argocd-redis"}
+            install.install(self.target)
+        self.assertNotIn("create argocd-redis", self.target.calls)
+
+    def test_uninstall_leaves_the_application(self) -> None:
+        self.target.answers = {"get crd": "x", "get application": "x"}
+        with mock.patch.object(install, "manifests", return_value="---"):
+            install.uninstall(self.target)
+            removed = [c for c in self.target.calls if "delete" in c]
+            self.assertEqual(len([c for c in removed if "--cascade=orphan" in c]), 2)
+            self.assertIn("delete --ignore-not-found", removed[-1])  # Argo CD itself goes last
+            self.target.calls.clear()
+            self.target.live["eshop-data"]["metadata"]["finalizers"] = ["resources-finalizer.argocd.argoproj.io"]
+            with self.refused("would delete the application"):
+                install.uninstall(self.target)
+        self.assertFalse([c for c in self.target.calls if "delete" in c])
+
+
+class WebTests(Base):
+    def test_the_page_stops_with_the_command_and_the_password_is_never_shown(self) -> None:
+        for tool in ("/usr/bin/pbcopy", None):
+            self.target.calls.clear()
+            effects = [None, KeyboardInterrupt] if tool else [KeyboardInterrupt]  # the clipboard, then the port-forward
+            with mock.patch.object(web.shutil, "which", return_value=tool), \
+                    mock.patch.object(web.subprocess, "run", side_effect=effects) as run:  # fmt: skip
+                web.serve(self.target, 8080)
+            self.assertIn("--address=127.0.0.1", run.call_args.args[0])
+            self.assertIn("--replicas=1", self.target.calls[0])
+            self.assertIn("--replicas=0", self.target.calls[-1])
+        shown = self.output.getvalue()
+        self.assertIn("clipboard", shown)
+        self.assertNotIn("hunter2", shown)
+        self.assertNotIn(base64.b64encode(b"hunter2-secret").decode(), shown)
+
+
+if __name__ == "__main__":
+    unittest.main()
