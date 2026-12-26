@@ -12,6 +12,7 @@ from sqlalchemy import Engine, text
 from app.core.settings import Settings
 from app.database.engine import Database
 from app.platform.jobs import JobContext, JobStatus, hold_lease
+from app.platform.jobs.keepalive import keep_lease
 from app.platform.jobs.retry import utc_now
 from tests.integration.idempotency_support import take_over
 from tests.integration.jobs_support import FakeClock, Harness
@@ -183,3 +184,21 @@ async def test_a_lost_lease_is_never_renewed(
         await database.dispose()
     assert leases[0] == leases[1]
     assert (detail.job.status, detail.job.attempts) == (JobStatus.RUNNING, 2)
+
+
+async def test_a_renewal_without_an_answer_is_given_up_in_time_for_the_next() -> None:
+    """A silent database never reports an error, so the call itself has a limit."""
+    lease = 3.0
+    calls: list[float] = []
+    started = asyncio.get_running_loop().time()
+
+    async def extend() -> bool:
+        calls.append(asyncio.get_running_loop().time() - started)
+        if len(calls) == 1:
+            await asyncio.Event().wait()
+        return False  # ends the renewal
+
+    async with asyncio.timeout(lease):
+        await keep_lease(extend, lease, {})
+    assert len(calls) == 2
+    assert calls[1] < 0.8 * lease

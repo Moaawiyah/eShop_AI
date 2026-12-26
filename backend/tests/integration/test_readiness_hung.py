@@ -13,9 +13,11 @@ from contextlib import asynccontextmanager
 
 import pytest
 from httpx2 import Response
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
+from app.core.readiness import CHECK_LIMIT_SECONDS
 from app.core.settings import Settings
+from app.database.engine import PING_TIMEOUT_SECONDS, Database
 from tests.integration.auth_support import CsrfClient, running_app
 from tests.redis_fault_proxy import FaultProxy, fault_proxy
 
@@ -91,3 +93,44 @@ async def test_many_probes_share_one_check_and_readiness_returns(
             while status != 200:
                 await asyncio.sleep(0.05)
                 status = (await client.get("/health/ready")).status_code
+
+
+async def test_a_busy_pool_is_not_an_outage(database_settings: Settings, migrated: Engine) -> None:
+    """Customers wait for connections, but the database answers: load must not end the traffic."""
+    async with fault_proxy((database_settings.postgres_host, database_settings.postgres_port)) as p:
+        settings = database_settings.model_copy(
+            update={"postgres_host": "127.0.0.1", "postgres_port": p.port}
+        )
+        async with running_app(settings) as (app, client):
+            app.state.readiness.mark_ready()
+
+            async def customer() -> None:
+                async with app.state.database.session() as session:
+                    await session.execute(text("SELECT pg_sleep(0.3)"))
+
+            customers = [asyncio.create_task(customer()) for _ in range(80)]
+            await asyncio.sleep(0.2)
+            answers = []
+            for _ in range(6):
+                answers.append((await probe(client)).status_code)
+                await asyncio.sleep(0.1)
+            assert not all(task.done() for task in customers)
+            await asyncio.gather(*customers)
+            assert answers == [200] * 6
+            assert p.accepted <= 11  # 5 + 5 for requests and one for the check (risk K8)
+
+
+async def test_the_check_gives_up_before_the_readiness_limit(
+    database_settings: Settings, migrated: Engine
+) -> None:
+    assert PING_TIMEOUT_SECONDS < CHECK_LIMIT_SECONDS
+    async with fault_proxy() as silent:  # never answers
+        database = Database(
+            database_settings.model_copy(
+                update={"postgres_host": "127.0.0.1", "postgres_port": silent.port}
+            )
+        )
+        started = time.monotonic()
+        assert await database.ping() is False
+        assert 0.5 < time.monotonic() - started < 2
+        await database.dispose()

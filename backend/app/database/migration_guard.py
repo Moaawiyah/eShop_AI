@@ -1,8 +1,9 @@
 """One migration run at a time, started only when PostgreSQL answers (ADR-0027, risk K6).
 
 Used by `migrations/env.py`. Two runs can overlap when a deployment is repeated or a Job is
-restarted. The lock belongs to the transaction that also holds every schema change, so success, a
-failed migration and a killed process all release it, and the next run reads the revision only
+restarted. The lock belongs to the transaction that also holds every schema change, so success and a
+failed migration release it; after a killed process the server does so when the statement that is
+running ends. And the next run reads the revision only
 after it has the lock. A migration that leaves this transaction (`autocommit_block`, needed for
 CREATE INDEX CONCURRENTLY) would lose the lock halfway; a test forbids it.
 """
@@ -10,7 +11,9 @@ CREATE INDEX CONCURRENTLY) would lose the lock halfway; a test forbids it.
 from __future__ import annotations
 
 import logging
+import re
 import time
+from collections.abc import Collection
 
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import OperationalError
@@ -22,6 +25,8 @@ LOCK_WAIT_SECONDS = 120
 CONNECT_WAIT_SECONDS = 60.0
 CONNECT_RETRY_SECONDS = 1.0
 LOCK_NOT_AVAILABLE = "55P03"
+QUERY_CANCELED = "57014"
+REVISION = re.compile(r"[0-9]{4}")  # this project numbers its migrations
 
 
 class MigrationNotStartedError(RuntimeError):
@@ -35,25 +40,32 @@ def connect_when_ready(engine: Engine, wait_seconds: float = CONNECT_WAIT_SECOND
     waiting cannot help, so that fails at once.
     """
     deadline = time.monotonic() + wait_seconds
-    waiting = False
+    waiting = full = False
     while True:
         try:
             return engine.connect()
         except OperationalError as error:
-            if _refused_after_authentication(error):
+            full = _connection_limit_reached(error)
+            if not full and _refused_after_authentication(error):
                 raise MigrationNotStartedError(
                     "PostgreSQL refused the migration role or does not have the database; "
                     "nothing was changed"
                 ) from None
             if time.monotonic() + CONNECT_RETRY_SECONDS > deadline:
+                reason = "is at its connection limit" if full else "did not accept a connection"
                 raise MigrationNotStartedError(
-                    f"PostgreSQL did not accept a connection within {wait_seconds:.0f} s; "
-                    "nothing was changed"
+                    f"PostgreSQL {reason} (waited {wait_seconds:.0f} s); nothing was changed"
                 ) from None
         if not waiting:
             logger.info("Waiting for PostgreSQL")
             waiting = True
         time.sleep(CONNECT_RETRY_SECONDS)
+
+
+def _connection_limit_reached(error: OperationalError) -> bool:
+    """Of the role, the database or the server. libpq gives no SQLSTATE for a failed connection."""
+    message = str(error.orig)
+    return "too many" in message or "remaining connection slots" in message
 
 
 def _refused_after_authentication(error: OperationalError) -> bool:
@@ -74,9 +86,31 @@ def lock_migrations(connection: Connection, wait_seconds: float = LOCK_WAIT_SECO
     try:
         connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": LOCK_KEY})
     except OperationalError as error:
-        if getattr(error.orig, "sqlstate", None) != LOCK_NOT_AVAILABLE:
+        state = getattr(error.orig, "sqlstate", None)
+        if state == QUERY_CANCELED:
+            raise MigrationNotStartedError(
+                "The wait for another migration run was cancelled (the statement_timeout of the "
+                "migration role, or an administrator); this run changed nothing"
+            ) from None
+        if state != LOCK_NOT_AVAILABLE:
             raise
         raise MigrationNotStartedError(
             f"Another migration run did not finish within {wait_seconds:.0f} s; "
             "this run changed nothing"
         ) from None
+
+
+def newer_revision(
+    current: Collection[str], known: Collection[str], heads: Collection[str]
+) -> str | None:
+    """The database's revision, if a later release than this image wrote it.
+
+    Only a single, unknown revision numbered after this image's single head counts. Everything
+    else (no revision, several, a foreign or an older ID, a split history) stays an error.
+    """
+    if len(current) != 1 or len(heads) != 1:
+        return None
+    (revision,), (head,) = current, heads
+    if revision in known or not REVISION.fullmatch(revision) or not REVISION.fullmatch(head):
+        return None
+    return revision if revision > head else None

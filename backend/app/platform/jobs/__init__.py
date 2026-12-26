@@ -2,9 +2,9 @@
 
 Public interface: `JobQueue` (enqueue, get, list, retry, discard, cancel), `JobRegistry`,
 `hold_lease` (fencing of handler transactions), `Worker`, `WorkerPulse` and `HeartbeatReporter`
-(signs of life), `Scheduler`, `RetryPolicy`, the error types and the read models. The ORM models
-and `JobRepository` are private. Platform code never imports modules; handlers are registered by
-the composition root (`app.handlers`).
+(signs of life, with `LoopTurns`), `Scheduler`, `RetryPolicy`, the error types and the read
+models. The ORM models and `JobRepository` are private. Platform code never imports modules;
+handlers are registered by the composition root (`app.handlers`).
 """
 
 from app.platform.jobs.errors import (
@@ -17,6 +17,7 @@ from app.platform.jobs.errors import (
 )
 from app.platform.jobs.fencing import hold_lease
 from app.platform.jobs.heartbeats import HeartbeatReporter, WorkerPulse, WorkerState
+from app.platform.jobs.keepalive import LOOP_CALL_SECONDS, LoopTurns
 from app.platform.jobs.queue import JobQueue
 from app.platform.jobs.registry import JobContext, JobHandler, JobRegistry, JobResult
 from app.platform.jobs.repository import JobRepository
@@ -34,6 +35,7 @@ from app.platform.jobs.views import (
 )
 
 __all__ = [
+    "LOOP_CALL_SECONDS",
     "AttemptOutcome",
     "AttemptView",
     "EnqueueResult",
@@ -53,6 +55,7 @@ __all__ = [
     "JobStatus",
     "JobView",
     "LeaseLostError",
+    "LoopTurns",
     "PermanentJobError",
     "RetryPolicy",
     "ScheduleSpec",

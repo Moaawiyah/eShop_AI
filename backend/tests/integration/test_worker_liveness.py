@@ -50,7 +50,7 @@ def running(engine: Engine, job_type: str) -> bool:
 
 @contextmanager
 def worker(settings: Settings, folder: Path, **extra: str) -> Iterator[subprocess.Popen[bytes]]:
-    environment = {**_environment(folder / "beat", settings), "JOB_LEASE_SECONDS": "5", **extra}
+    environment = {**_environment(folder / "beat", settings), "JOB_LEASE_SECONDS": "15", **extra}
     log = folder / "worker.log"
     with log.open("a") as handle:
         process = subprocess.Popen(
@@ -82,18 +82,18 @@ def test_a_long_job_is_healthy_and_a_blocked_process_is_not(
 ) -> None:
     beat = tmp_path / "beat"
     with worker(database_settings, tmp_path):
-        enqueue(clean_tables, "demo.long", 9)
+        enqueue(clean_tables, "demo.long", 20)
         wait_for(lambda: running(clean_tables, "demo.long"))
-        time.sleep(7)  # longer than the lease and the health limit used below
+        time.sleep(17)  # longer than the lease and the health limit used below
         assert running(clean_tables, "demo.long")
-        assert fresh(beat, 4)
+        assert fresh(beat, 7)
         wait_for(lambda: not running(clean_tables, "demo.long"))
         enqueue(clean_tables, "demo.blocked", 60)
         wait_for(lambda: running(clean_tables, "demo.blocked"))
-        time.sleep(5)
-        assert not fresh(beat, 4)
+        time.sleep(8)
+        assert not fresh(beat, 7)
         age = heartbeat(clean_tables).age.total_seconds()
-        assert age > 4  # the Watchdog sees the same
+        assert age > 7  # the Watchdog sees the same
 
 
 def test_a_killed_worker_goes_stale_and_its_job_is_taken_over(

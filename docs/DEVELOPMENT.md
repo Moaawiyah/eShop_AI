@@ -503,7 +503,7 @@ docker inspect --format '{{json .State.Health}}' "$(docker compose ps -q backend
 port, a read-only root file system with `/tmp` as tmpfs for the heartbeat
 file, and a healthcheck. It starts after `migrate` finishes and Redis is
 healthy. Settings (all in `.env.example`): `JOB_POLL_INTERVAL_SECONDS`,
-`JOB_LEASE_SECONDS`, `JOB_MAX_ATTEMPTS` (5), `JOB_BACKOFF_BASE_SECONDS` (5),
+`JOB_LEASE_SECONDS` (60, at least 15), `JOB_MAX_ATTEMPTS` (5), `JOB_BACKOFF_BASE_SECONDS` (5),
 `JOB_BACKOFF_CAP_SECONDS` (900), `JOB_MAX_TOTAL_DURATION_SECONDS`,
 `JOB_SCHEDULE_MISSED_WINDOW_SECONDS`, `WORKER_HEARTBEAT_FILE`,
 `WORKER_HEALTH_MAX_AGE_SECONDS`, `SCHEDULE_SESSION_CLEANUP_ENABLED` and
@@ -663,10 +663,28 @@ committed files for personal convenience.
   `uv run alembic revision -m "short description" --rev-id 0003` (`backend/`).
 - Migrations follow expand/contract so the previous release keeps working. They run in one transaction under
   a lock, so do not use `autocommit_block` or `CREATE INDEX CONCURRENTLY` (ARCHITECTURE 7).
+- An older image normally refuses a database that a newer release has migrated ("Can't locate revision").
+  For a rollback set `MIGRATION_ALLOW_NEWER_DATABASE=true` (default `false`): `alembic upgrade head` then
+  changes nothing, logs one warning with the unknown revision and ends with success. This is safe because of
+  expand/contract (FR-DEV-018). It covers only `upgrade head` and a single unknown revision with a higher number
+  than the image's own head; an empty version table, several heads, other IDs and other commands still fail.
+- If every run ends with "Another migration run did not finish", look for the holder of the lock. It is
+  usually a run that still works, or one whose process was killed while a long statement goes on in the server, so check `state` and `xact_start` first. As the superuser, in the
+  application database (`docker compose exec postgres psql -U postgres -d eshop`):
+
+  ```sql
+  SELECT a.pid, a.usename, a.client_addr, a.state, a.xact_start, left(a.query, 80) AS query
+  FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+  WHERE l.locktype = 'advisory' AND l.granted AND a.datname = current_database()
+    AND (l.classid::bigint << 32 | l.objid::bigint) = x'6553686F704D4947'::bigint;
+  SELECT pg_terminate_backend(<pid>);  -- rolls that run back completely and frees the lock
+  ```
 - The application connects with a 5-second statement timeout
   (`DATABASE_STATEMENT_TIMEOUT_MS`); readiness (`/health/ready`) returns 503
   while PostgreSQL is unreachable, liveness stays 200. Readiness answers within about a second even when
-  PostgreSQL or Redis is silent (limit 0.8 s for all checks together).
+  PostgreSQL or Redis is silent (limit 0.8 s for all checks together). Requests to a silent PostgreSQL get a
+  503 after at most the statement timeout plus 1 s. Keep that sum and `DATABASE_CONNECT_TIMEOUT_SECONDS`
+  clearly below the 10 s of the frontend proxy (ARCHITECTURE 12.5).
 - Integration tests (`backend/tests/integration/`) run against `eshop_test`
   using the credentials from `.env`, rebuild it with downgrade and upgrade,
   and refuse any database whose name does not end in `_test`. Without a
@@ -959,7 +977,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Backend type check | `uv run mypy app` (`backend/`) | **Available now** |
 | Backend import contracts | `uv run lint-imports` (`backend/`; contracts in `pyproject.toml`) | **Available now** |
 | Run the background worker | `uv run python -m app.worker` (`backend/`; needs PostgreSQL migrated to head and Redis; Compose runs it as the `worker` service) | **Available now** |
-| Worker health probe | `uv run python -m app.worker --healthcheck` or `python -m app.worker_health` (exit 0 while the job-loop and scheduler heartbeat files are fresh; the Compose healthcheck uses the latter) | **Available now** |
+| Worker health probe | `uv run python -m app.worker --healthcheck` or `python -m app.worker_health` (exit 0 while the job-loop and scheduler heartbeat files are fresh; the Compose healthcheck uses the latter); `python -m app.worker_health --live` (exit 0 while both loops go round, also without PostgreSQL) | **Available now** |
 | Inspect jobs | `docker compose exec postgres psql -U postgres -d eshop -c "select id, job_type, status, attempts from jobs order by id desc limit 20"` (dead letters: `where dead_lettered_at is not null`) | **Available now** |
 | Install frontend dependencies | `npm ci` (`frontend/`) | **Available now** |
 | Run the frontend | `npm run dev` (`frontend/`; http://127.0.0.1:3000, status page `/status`) | **Available now** |

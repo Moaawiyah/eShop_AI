@@ -1,12 +1,13 @@
 """Background worker entry point: `python -m app.worker` (ADR-0016, SHOP-052).
 
-Runs the job loop and the schedule tick in one process, without FastAPI. SIGTERM and SIGINT
-stop claiming new jobs, let the current one finish for up to SHUTDOWN_TIMEOUT_SECONDS, then
-release it back to the queue. Health signal: the job loop (also during a long job) touches a
-heartbeat file and the schedule loop touches a second one after each tick; the Compose
-healthcheck (`python -m app.worker_health`) and `python -m app.worker --healthcheck` share one rule
-(app/worker_health.py) and exit 0 only while both files are fresh. Other processes
-read the same beat from the table `worker_heartbeats` (app/platform/jobs/heartbeats.py).
+Runs the job loop and the schedule tick in one process, without FastAPI. SIGTERM and SIGINT stop
+claiming new jobs, let the current one finish for up to SHUTDOWN_TIMEOUT_SECONDS, then release it
+back to the queue. Health signal: the job loop (also during a long job) touches a heartbeat file
+and the schedule loop touches a second one after each tick; the Compose healthcheck (`python -m
+app.worker_health`) and `python -m app.worker --healthcheck` share one rule (app/worker_health.py)
+and exit 0 only while both files are fresh. A third file needs no database (`worker_health
+--live`). Other processes read the same beat from the table `worker_heartbeats`
+(app/platform/jobs/heartbeats.py).
 """
 
 from __future__ import annotations
@@ -31,16 +32,18 @@ from app.database.engine import Database
 from app.database.redis import RedisStore
 from app.handlers import build_registry, build_schedules
 from app.platform.jobs import (
+    LOOP_CALL_SECONDS,
     HeartbeatReporter,
     JobQueue,
     JobRepository,
+    LoopTurns,
     RetryPolicy,
     Scheduler,
     Worker,
     WorkerPulse,
 )
 from app.platform.jobs.retry import utc_now
-from app.worker_health import healthy, scheduler_heartbeat_path
+from app.worker_health import healthy, live_heartbeat_path, scheduler_heartbeat_path
 
 logger = logging.getLogger(__name__)
 SCHEDULER_TICK_SECONDS = 15.0
@@ -55,11 +58,11 @@ def retry_policy(settings: Settings) -> RetryPolicy:
     )
 
 
-def heartbeat_writer(path: Path) -> Callable[[], None]:
-    def beat() -> None:
+def heartbeat_writer(path: Path) -> Callable[..., None]:
+    def beat(at: float | None = None) -> None:
         try:
             path.touch()
-            os.utime(path)
+            os.utime(path, None if at is None else (at, at))
         except OSError:
             logger.warning("Heartbeat file not writable")
 
@@ -71,15 +74,20 @@ async def schedule_loop(
     stop: asyncio.Event,
     tick_seconds: float,
     on_tick: Callable[[], None] | None = None,
+    on_turn: Callable[[], None] | None = None,
 ) -> None:
-    """Tick the scheduler until `stop`; `on_tick` (its heartbeat) runs after each good tick."""
+    """Tick the scheduler until `stop`; `on_tick` (its heartbeat) runs after each good tick,
+    `on_turn` after every tick, because each one ends by itself."""
     while not stop.is_set():
         try:
-            await scheduler.tick()
+            async with asyncio.timeout(LOOP_CALL_SECONDS):
+                await scheduler.tick()
             if on_tick is not None:
                 on_tick()
         except Exception:  # a failed tick is retried on the next one
             logger.exception("Schedule tick failed")
+        if on_turn is not None:
+            on_turn()
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
 
@@ -89,7 +97,9 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
     database, redis = Database(settings), RedisStore(settings)
     ingestor = build_image_ingestor(settings, redis)
     policy = retry_policy(settings)
-    pulse = WorkerPulse(heartbeat_writer(Path(settings.worker_heartbeat_file)))
+    claim_file = Path(settings.worker_heartbeat_file)
+    turns = LoopTurns(heartbeat_writer(live_heartbeat_path(claim_file)), ("jobs", "schedules"))
+    pulse = WorkerPulse(heartbeat_writer(claim_file), on_turn=lambda: turns.turn("jobs"))
     repository = JobRepository(database.sessions, policy, utc_now, random.uniform)
     worker = Worker(
         repository,
@@ -106,15 +116,18 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
         build_schedules(settings),
         missed_window_seconds=settings.job_schedule_missed_window_seconds,
     )
-    scheduler_beat = heartbeat_writer(
-        scheduler_heartbeat_path(Path(settings.worker_heartbeat_file))
-    )
     pulse.beat()
     reporting = asyncio.create_task(reporter.run())
     tasks = [
         asyncio.create_task(worker.run(stop)),
         asyncio.create_task(
-            schedule_loop(scheduler, stop, SCHEDULER_TICK_SECONDS, on_tick=scheduler_beat)
+            schedule_loop(
+                scheduler,
+                stop,
+                SCHEDULER_TICK_SECONDS,
+                on_tick=heartbeat_writer(scheduler_heartbeat_path(claim_file)),
+                on_turn=lambda: turns.turn("schedules"),
+            )
         ),
     ]
     try:

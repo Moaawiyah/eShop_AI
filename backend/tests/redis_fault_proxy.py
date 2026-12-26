@@ -1,4 +1,4 @@
-"""A loopback TCP proxy in front of the test Redis that can go silent like a paused server.
+"""A loopback TCP proxy before a test Redis or PostgreSQL that goes silent like a paused server.
 
 While hung it still accepts connections and reads what clients send, but nothing is forwarded
 and nothing is answered. Without an upstream it is a server that never answers at all.
@@ -16,15 +16,21 @@ class FaultProxy:
     def __init__(self, upstream: tuple[str, int] | None) -> None:
         self._upstream = upstream
         self.hung = upstream is None
+        self.lose_answers = False  # requests still arrive, nothing comes back
         self.stall_next = False  # swallow one request only, on whichever connection sends it
         self.port = 0
         self.accepted = 0
         self._trigger: tuple[bytes, int] | None = None
+        self._losing: bytes | None = None
         self._writers: set[asyncio.StreamWriter] = set()
 
     def hang_on(self, marker: bytes, occurrence: int = 1) -> None:
         """Go silent from the `occurrence`-th client request that contains `marker`."""
         self._trigger = (marker, occurrence)
+
+    def lose_answers_on(self, marker: bytes) -> None:
+        """Forward the client request that contains `marker`, but no answer from then on."""
+        self._losing = marker
 
     def cut_all(self) -> None:
         """Drop every open connection; new ones work."""
@@ -32,6 +38,8 @@ class FaultProxy:
             writer.close()
 
     def _observe(self, data: bytes) -> None:
+        if self._losing is not None and self._losing in data:
+            self._losing, self.lose_answers = None, True
         if self._trigger is None or self._trigger[0] not in data:
             return
         marker, left = self._trigger
@@ -48,7 +56,8 @@ class FaultProxy:
                     if self.stall_next:
                         self.stall_next = False
                         continue
-                if writer is not None and not self.hung:
+                lost = self.lose_answers and not client
+                if writer is not None and not self.hung and not lost:
                     writer.write(data)
                     await writer.drain()
 

@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 
 logger = logging.getLogger(__name__)
@@ -17,6 +18,8 @@ logger = logging.getLogger(__name__)
 RETRY_SECONDS = 1.0  # after a failed renewal; far below the lease, so several tries fit into it
 MIN_CALL_SECONDS, MAX_CALL_SECONDS = 1.0, 10.0
 MAX_BEAT_SECONDS = 10.0
+# For a claim or a schedule tick: far above what the server allows them, below the shutdown time.
+LOOP_CALL_SECONDS = 15.0
 
 
 async def keep_lease(
@@ -71,6 +74,27 @@ async def beat_while_busy(
         beat()
         await asyncio.sleep(interval)
     logger.error("Job runs too long, the worker counts as hung", extra=info)
+
+
+class LoopTurns:
+    """When each loop of the worker last went round, whatever the outcome of the turn.
+
+    Reports the time of the slowest loop: one stuck loop makes the whole worker look old.
+    """
+
+    def __init__(
+        self,
+        report: Callable[[float], None],
+        loops: Sequence[str],
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._report = report
+        self._clock = clock
+        self._last = dict.fromkeys(loops, clock())
+
+    def turn(self, loop: str) -> None:
+        self._last[loop] = self._clock()
+        self._report(min(self._last.values()))
 
 
 @asynccontextmanager

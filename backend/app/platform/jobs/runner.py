@@ -10,7 +10,12 @@ from datetime import timedelta
 from app.core.context import reset_request_id, set_request_id
 from app.platform.jobs.errors import LeaseLostError, PermanentJobError
 from app.platform.jobs.heartbeats import WorkerPulse, WorkerState
-from app.platform.jobs.keepalive import beat_while_busy, keep_lease, running_beside
+from app.platform.jobs.keepalive import (
+    LOOP_CALL_SECONDS,
+    beat_while_busy,
+    keep_lease,
+    running_beside,
+)
 from app.platform.jobs.registry import JobContext, JobHandler, JobRegistry, JobResult
 from app.platform.jobs.repository import ClaimedJob, JobRepository
 from app.platform.jobs.retry import describe_error
@@ -42,7 +47,8 @@ class Worker:
 
     async def run_once(self) -> bool:
         """Claim and execute one due job; False when nothing was due."""
-        job = await self._repository.claim(self.worker_id, self._lease)
+        async with asyncio.timeout(LOOP_CALL_SECONDS):  # the server's silence is no error
+            job = await self._repository.claim(self.worker_id, self._lease)
         if job is None:
             return False
         token = set_request_id(job.correlation_id or f"job-{job.id}")
@@ -64,6 +70,7 @@ class Worker:
             except Exception:  # database outage: keep the loop alive and retry
                 logger.exception("Worker iteration failed")
                 busy = False
+                self._pulse.turn()  # not healthy, but the loop goes round
             if not busy:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), timeout=self._poll)
@@ -124,13 +131,14 @@ class Worker:
             await self._failed(job, error, permanent=False, info=info)
         else:
             outcome = result or JobResult()
-            owned = await self._repository.succeed(
-                job.id,
-                self.worker_id,
-                partial=outcome.partial,
-                summary=outcome.summary,
-                attempt=job.attempt,
-            )
+            async with asyncio.timeout(self._lease.total_seconds()):
+                owned = await self._repository.succeed(
+                    job.id,
+                    self.worker_id,
+                    partial=outcome.partial,
+                    summary=outcome.summary,
+                    attempt=job.attempt,
+                )
             logger.info("Job finished" if owned else "Job lease lost", extra=info)
 
     async def _give_back(self, job: ClaimedJob, info: dict[str, object]) -> None:
@@ -146,9 +154,14 @@ class Worker:
     async def _failed(
         self, job: ClaimedJob, error: BaseException, *, permanent: bool, info: dict[str, object]
     ) -> None:
-        status = await self._repository.fail(
-            job.id, self.worker_id, describe_error(error), permanent=permanent, attempt=job.attempt
-        )
+        async with asyncio.timeout(self._lease.total_seconds()):  # without an answer it is lost
+            status = await self._repository.fail(
+                job.id,
+                self.worker_id,
+                describe_error(error),
+                permanent=permanent,
+                attempt=job.attempt,
+            )
         logger.warning(
             "Job failed",
             extra={

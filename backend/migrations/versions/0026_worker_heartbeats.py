@@ -2,7 +2,8 @@
 
 `worker_heartbeats` has one row per worker process: when it started, when its job loop last
 reported and whether it is idle, busy or was stopped cleanly. Readers in other containers (the
-Watchdog, ADR-0028) use it because they cannot see the worker's heartbeat files. No personal data.
+Watchdog, ADR-0028) use it because they cannot see the worker's heartbeat files. It
+holds no customer data; `worker_id` contains the host name, like `jobs.locked_by`.
 
 The application role gets SELECT, INSERT, UPDATE and DELETE through the default privileges set up
 by `database.sql`, like the job tables (0016). The previous release does not use the table.

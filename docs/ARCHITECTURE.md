@@ -680,10 +680,19 @@ one fails the build until the test is changed too.
   successful tick; `python -m app.worker_health` (the Compose healthcheck, standard library only) and
   `python -m app.worker --healthcheck` share one rule (`app/worker_health.py`) and fail when either file is
   older than `WORKER_HEALTH_MAX_AGE_SECONDS`, so a long job stays healthy and a dead scheduler does not.
+  `python -m app.worker_health --live` answers another question: would a restart help? It reads a third file
+  (`<file>.live`) that carries the time of the last turn of the slower of the two loops. A turn that ends with a
+  database error counts, a running job counts for up to an hour, a blocked process or stuck loop does not. No
+  turn can wait forever: a claim or a tick is cancelled after 15 s, the recording of an outcome after the length
+  of the lease, and then the idle connections are replaced as well. A worker that is idle, busy or just started
+  while PostgreSQL is away is therefore unhealthy but alive, and works again when the database returns.
+  Use it for a liveness probe, and the command without the option for readiness.
   During a job two separate tasks run (`app/platform/jobs/keepalive.py`). The *beat* needs no database, so a
-  long job, a job that holds its own row lock and a database outage all count as busy; a blocked process, or a
+  long job, a job that holds its own row lock and a job during a database outage all beat on (the check without
+  `--live` still fails in an outage, because the schedule tick fails); a blocked process, or a
   job that runs for more than an hour, counts as hung. The *lease renewal* survives database errors and lock
-  waits: it retries after a second, or at once after a lock wait, and only ever renews a lease that this worker
+  waits: each call is limited to a third of the lease (at most 10 s), so one lost call is made up for in time
+  (`JOB_LEASE_SECONDS` is at least 15); it retries after a second, or at once after a lock wait, and only ever renews a lease that this worker
   and attempt still own. For other containers the same beat is stored every 15 s in `worker_heartbeats`
   (migration `0026`, one row per worker process: `worker_id`, `started_at`, `last_beat_at`, `state` idle, busy or
   stopped, `state_since`). It is the time of the beat, not of the write, so a hung worker goes stale there
@@ -735,6 +744,10 @@ one fails the build until the test is changed too.
   the guest-cart merge, whose failure must not affect the sign-in) starts only after the
   request's session has released its connection. `tests/integration/test_connection_pool.py`
   checks this.
+- Connection budget (risk K8): an API process opens at most 11 connections, 10 in the pool and one that only the
+  readiness check uses, so that load on the pool is never taken for an outage. A worker opens at most 10, a
+  migration run one. The kernel drops a connection whose other side is gone after about a minute
+  (`database/urls.py`, Linux).
 - No network I/O inside a database transaction. The in-process payment
   simulator is the only exception because it performs no I/O.
 - Audit events are written in the same transaction as the change they
@@ -1067,9 +1080,10 @@ a database readiness check ([ADR-0011](adr/0011-postgresql-search-and-data-acces
 
 **Migration runs** (`migrations/env.py`, `app/database/migration_guard.py`) exclude each other with a PostgreSQL
 advisory lock inside the transaction that holds all schema changes. A second run waits up to 120 s, then reads
-the revision and has nothing left to do. A failed or killed run rolls back completely and frees the lock, so the
-previous release keeps working. Before that a run waits up to 60 s for PostgreSQL to accept connections; wrong
-credentials or a missing database fail at once. Migrations must therefore stay inside the transaction (no
+the revision and has nothing left to do. A failed or killed run rolls back completely, so the
+previous release keeps working. A failed run frees the lock at once; after a killed process (`kill -9`) the server
+notices only when the statement that is running ends, and the lock stays held until then. Before that a run waits up to 60 s for PostgreSQL to accept connections; a reached
+connection limit is waited for as well, wrong credentials or a missing database fail at once. Migrations must therefore stay inside the transaction (no
 `autocommit_block`, no `CREATE INDEX CONCURRENTLY`; a test checks this).
 
 ### 7.1 Conceptual Entity Relationship Diagram
@@ -2421,6 +2435,7 @@ The complete threat model is maintained in [SECURITY.md](SECURITY.md)
 | Failure | Behaviour |
 |---|---|
 | PostgreSQL unavailable | Readiness fails (within about 1 s, also when the server accepts connections but never answers); API returns a 503 problem with `Retry-After`; no partial writes |
+| PostgreSQL silent (accepts, never answers: a paused server, a dead network path) | `database/silence.py`, API only. No wait for an answer or a free connection lasts longer than `DATABASE_STATEMENT_TIMEOUT_MS` plus 1 s (6 s by default), a new connection attempt no longer than `DATABASE_CONNECT_TIMEOUT_SECONDS` (5 s). The request then gets the 503, before the frontend proxy gives up at 10 s; this holds for a warm pool, a cold pool and a server that goes silent during a request, as long as the work before took less than about 4 s. Afterwards the old pool is replaced and new connections are refused at once; every 2 s one request tries again, so recovery needs no restart. **Writes:** without a COMMIT nothing was saved. If the answer to COMMIT is lost, the change may have been saved: the 503 says so, and only the `Idempotency-Key` of an order makes repeating it safe (the repeat returns the stored order). Seeders, commands, migrations and worker jobs have no such limit, because one of their waits can cover many statements (the worker limits only its own short calls, section 3.6) |
 | Redis unavailable | Readiness stays up (Redis is a non-critical check, logged); public catalog reads continue; the assistant answers 503 with `Retry-After` like every unsafe request (no keyword fallback, since the session comes first); sign-in and registration rate limiting fails closed (503), catalog rate limiting fails open with an alert; session-dependent requests return 503 with `Retry-After` (sessions are in Redis, ADR-0012) |
 | Redis hanging (accepts, never answers) | Readiness stays up and answers within about 1 s. Every client (`database/redis.py`) has one retry after 0.25 s and a `REDIS_TIMEOUT_SECONDS` (2 s) limit per attempt, so a call fails after about 4.3 s (6.3 s if new connections are not accepted either, or Redis stops for good inside a watched transaction) and the rows above apply below the frontend's 10 s limit: search and media answer 200, sign-in, registration, cart and checkout answer 503 with `Retry-After`. Best-effort calls after that do not add up: the sign-in rate limit refund and the session check under the guest cart lock each get 2 s in all. **Exception:** if Redis answers only some commands (an intermittent fault), storing the session at sign-in starts again after each lost watch, up to 16 times (`modules/auth/session_cap.py`), so a sign-in can take about 32 s in the backend and the frontend gives up at 10 s; no session is issued without a completed write. The background job that revokes sessions has no limit on such restarts. If Redis stops in the middle of an assistant message, the calls of that turn add up: up to about 13 s, or 17 s for a streamed answer. A dropped connection or one lost reply is survived; a longer refusal of connections now fails instead of being waited out |
 | LLM provider unavailable or budget exhausted | Assistant returns a fallback message; keyword search remains available |

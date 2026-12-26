@@ -43,9 +43,18 @@ class Pulse:
 
 
 class WorkerPulse:
-    """In-memory state of this worker; `on_beat` also touches the heartbeat file."""
+    """In-memory state of this worker; `on_beat` also touches the heartbeat file.
 
-    def __init__(self, on_beat: Callable[[], None] | None = None, clock: Clock = utc_now) -> None:
+    A beat needs a good iteration or a running job; `on_turn` also runs after a failed one.
+    """
+
+    def __init__(
+        self,
+        on_beat: Callable[[], None] | None = None,
+        clock: Clock = utc_now,
+        on_turn: Callable[[], None] | None = None,
+    ) -> None:
+        self.turn = on_turn or (lambda: None)
         self._on_beat = on_beat or (lambda: None)
         self._clock = clock
         self.started_at = clock()
@@ -54,6 +63,7 @@ class WorkerPulse:
     def beat(self) -> None:
         self.current = Pulse(self.current.state, self.current.state_since, self._clock())
         self._on_beat()
+        self.turn()
 
     def enter(self, state: WorkerState) -> None:
         if state is not self.current.state:

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -65,9 +67,15 @@ def scripts_with(folder: Path, then: str) -> Path:
 
 
 class Run:
-    """One `alembic upgrade head` process."""
+    """One `alembic` process, by default `upgrade head`."""
 
-    def __init__(self, settings: Settings, ini: Path = ALEMBIC_INI, **changed: str) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        ini: Path = ALEMBIC_INI,
+        command: tuple[str, ...] = ("upgrade", "head"),
+        **changed: str,
+    ) -> None:
         self.environment = {
             **os.environ,
             "POSTGRES_HOST": settings.postgres_host,
@@ -78,7 +86,7 @@ class Run:
             **changed,
         }
         self.process = subprocess.Popen(  # noqa: S603 - fixed command
-            [sys.executable, "-m", "alembic", "-c", str(ini), "upgrade", "head"],
+            [sys.executable, "-m", "alembic", "-c", str(ini), *command],
             cwd=BACKEND_DIR,
             env=self.environment,
             stdout=subprocess.PIPE,
@@ -208,8 +216,162 @@ def test_a_run_waits_for_a_server_that_starts_later(
     assert "Waiting for PostgreSQL" in output
 
 
+ENDS_TRANSACTION = re.compile(
+    r"(^|;)\s*(commit|rollback|abort|prepare\s+transaction)\b(?!\s+to\b)|^\s*end\s*;?\s*$",
+    re.IGNORECASE,
+)
+
+
+def leaves_the_transaction(source: str) -> bool:
+    """Reads the SQL in the string literals, not the prose of docstrings and comments."""
+    if re.search(r"autocommit|concurrently|\.(commit|rollback)\(", source, re.IGNORECASE):
+        return True
+    tree = ast.parse(source)
+    prose = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+    return any(
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in prose
+        and ENDS_TRANSACTION.search(re.sub(r"--.*|/\*.*?\*/", "", node.value)) is not None
+        for node in ast.walk(tree)
+    )
+
+
 def test_no_migration_leaves_the_locked_transaction() -> None:
     for path in (BACKEND_DIR / "migrations" / "versions").glob("*.py"):
-        source = path.read_text().lower()
-        assert "autocommit" not in source, path.name
-        assert "concurrently" not in source, path.name
+        assert not leaves_the_transaction(path.read_text()), path.name
+
+
+@pytest.mark.parametrize(
+    ("line", "found"),
+    [
+        ('op.execute("COMMIT")', True),
+        ('op.execute(sa.text("SELECT 1; commit;"))', True),
+        ('op.execute("""\n  -- done\n  ROLLBACK""")', True),
+        ('op.execute("END")', True),
+        ("op.get_bind().commit()", True),
+        ("with op.get_context().autocommit_block(): pass", True),
+        ('op.execute("CREATE INDEX CONCURRENTLY i ON t (a)")', True),
+        ('op.execute("ROLLBACK TO SAVEPOINT s")', False),
+        ('op.execute("DO $$ BEGIN PERFORM 1; END $$")', False),
+        ('"""Commit is not used here."""', False),
+    ],
+)
+def test_the_check_reads_sql_and_not_prose(line: str, found: bool) -> None:
+    assert leaves_the_transaction(line) is found
+
+
+def test_the_statement_limit_of_the_role_ends_the_wait_clearly(migrated: Engine) -> None:
+    with migrated.begin() as holder:
+        lock_migrations(holder)
+        with migrated.connect() as second, second.begin():
+            second.execute(text("SET LOCAL statement_timeout = '300ms'"))
+            with pytest.raises(MigrationNotStartedError, match=r"cancelled.*statement_timeout"):
+                lock_migrations(second)
+
+
+def test_a_migration_does_not_queue_behind_a_long_transaction(
+    before_head: Engine, database_settings: Settings, tmp_path: Path
+) -> None:
+    """Its waiting ALTER TABLE would block every customer query on that table."""
+    ini = scripts_with(tmp_path, "count(*) FROM users")
+    with before_head.connect() as other, other.begin():
+        other.execute(text("LOCK TABLE users IN ACCESS EXCLUSIVE MODE"))
+        started = time.monotonic()
+        code, output = Run(database_settings, ini).finish()
+        assert time.monotonic() - started < 25  # 5 s plus the start of the process
+    assert code != 0
+    assert "lock timeout" in output
+    assert revision(before_head) == "0024"
+
+
+NEWER = "Database is at revision 9999, newer than this image"
+
+
+@pytest.fixture
+def newer_database(before_head: Engine) -> Engine:
+    """The database of a later release: this image does not know its revision."""
+    run_alembic(before_head, "upgrade", "head")
+    with before_head.begin() as conn:
+        conn.execute(text("UPDATE alembic_version SET version_num = '9999'"))
+    return before_head
+
+
+def test_an_older_image_accepts_a_newer_database_only_when_allowed(
+    newer_database: Engine, database_settings: Settings
+) -> None:
+    code, output = Run(database_settings).finish()
+    assert code != 0  # the default stays strict
+    assert "Can't locate revision identified by '9999'" in output
+    tables = set(inspect(newer_database).get_table_names())
+    code, output = Run(database_settings, MIGRATION_ALLOW_NEWER_DATABASE="true").finish()
+    assert code == 0, output
+    assert output.count(NEWER) == 1
+    assert "Running upgrade" not in output
+    assert revision(newer_database) == "9999"
+    assert set(inspect(newer_database).get_table_names()) == tables
+
+
+@pytest.mark.parametrize("versions", [["9999", "9998"], ["0011x"], ["0000"]])
+def test_other_unknown_states_still_fail(
+    versions: list[str], newer_database: Engine, database_settings: Settings
+) -> None:
+    """Several heads, an ID that is not ours, and one older than this image."""
+    with newer_database.begin() as conn:
+        conn.execute(text("DELETE FROM alembic_version"))
+        for version in versions:
+            conn.execute(text("INSERT INTO alembic_version VALUES (:v)"), {"v": version})
+    try:
+        code, output = Run(database_settings, MIGRATION_ALLOW_NEWER_DATABASE="true").finish()
+        assert code != 0, output
+        assert "newer than this image" not in output
+    finally:
+        with newer_database.begin() as conn:
+            conn.execute(text("DELETE FROM alembic_version"))
+            conn.execute(text("INSERT INTO alembic_version VALUES ('9999')"))
+
+
+def test_an_empty_version_table_still_fails(
+    newer_database: Engine, database_settings: Settings
+) -> None:
+    """The first migration then meets the existing tables."""
+    with newer_database.begin() as conn:
+        conn.execute(text("DELETE FROM alembic_version"))
+    try:
+        code, output = Run(database_settings, MIGRATION_ALLOW_NEWER_DATABASE="true").finish()
+        assert code != 0, output
+        assert "newer than this image" not in output
+    finally:
+        with newer_database.begin() as conn:
+            conn.execute(text("INSERT INTO alembic_version VALUES ('9999')"))
+
+
+def test_a_broken_history_in_the_image_still_fails(
+    newer_database: Engine, database_settings: Settings, tmp_path: Path
+) -> None:
+    ini = scripts_with(tmp_path, SLOW)
+    second = tmp_path / "migrations" / "versions" / "9998_second_head.py"
+    second.write_text(EXTRA.format(head=head(), then="1").replace('"9999"', '"9998"'))
+    (tmp_path / "migrations" / "versions" / "9999_probe.py").write_text(
+        EXTRA.format(head=head(), then="1").replace('"9999"', '"9997"')
+    )
+    code, output = Run(database_settings, ini, MIGRATION_ALLOW_NEWER_DATABASE="true").finish()
+    assert code != 0, output
+    assert "newer than this image" not in output
+
+
+def test_a_known_revision_is_upgraded_as_usual(
+    before_head: Engine, database_settings: Settings
+) -> None:
+    code, output = Run(database_settings, MIGRATION_ALLOW_NEWER_DATABASE="true").finish()
+    assert (code, revision(before_head)) == (0, head()), output
+
+
+@pytest.mark.parametrize("command", [("downgrade", "0025"), ("upgrade", "0025"), ("check",)])
+def test_the_setting_covers_only_upgrade_head(
+    command: tuple[str, ...], newer_database: Engine, database_settings: Settings
+) -> None:
+    allowed = {"MIGRATION_ALLOW_NEWER_DATABASE": "true"}
+    code, output = Run(database_settings, command=command, **allowed).finish()
+    assert code != 0, output
+    assert "newer than this image" not in output

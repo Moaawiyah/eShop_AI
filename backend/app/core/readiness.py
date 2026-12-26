@@ -9,7 +9,7 @@ instead of disappearing (ARCHITECTURE 12.5). PostgreSQL is critical
 An orchestrator probe gives up after a second or two, so the answer never waits
 for a dependency: all checks run side by side and share one limit. A check that
 exceeds it counts as failed but is left to finish, because abandoning a silent
-PostgreSQL connection takes the driver about 10 s. Until then later probes join
+PostgreSQL connection takes the driver a moment. Until then later probes join
 it, so there is never more than one check (and one connection) per dependency.
 """
 

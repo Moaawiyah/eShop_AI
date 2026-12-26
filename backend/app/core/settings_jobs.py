@@ -14,7 +14,8 @@ from app.core.worker_heartbeat import DEFAULT_HEARTBEAT_FILE
 
 class JobSettings(BaseSettings):
     job_poll_interval_seconds: float = Field(default=2.0, ge=0.05, le=60)
-    job_lease_seconds: int = Field(default=60, ge=5, le=3600)
+    # Below 15 s a single lost renewal could end the lease while its job still runs.
+    job_lease_seconds: int = Field(default=60, ge=15, le=3600)
     job_max_attempts: int = Field(default=5, ge=1, le=20)
     job_backoff_base_seconds: float = Field(default=5.0, ge=0.1, le=3600)
     job_backoff_cap_seconds: float = Field(default=900.0, ge=1, le=86_400)

@@ -9,6 +9,7 @@ for PostgreSQL (`app/database/migration_guard.py`).
 
 from __future__ import annotations
 
+import logging
 from logging.config import fileConfig
 
 from alembic import context
@@ -20,6 +21,7 @@ from app.database.migration_guard import (
     MigrationNotStartedError,
     connect_when_ready,
     lock_migrations,
+    newer_revision,
 )
 from app.database.urls import migration_url
 from app.model_registry import metadata
@@ -32,12 +34,38 @@ target_metadata = metadata
 LOCK_TIMEOUT = "5s"  # fail fast instead of queueing behind long-running transactions
 
 
+def database_is_newer() -> bool:
+    """A rollback runs `upgrade head` of an older image; allowed only by the setting."""
+    command = getattr(config.cmd_opts, "cmd", None)
+    is_upgrade = command is not None and command[0].__name__ == "upgrade"
+    if not (is_upgrade and getattr(config.cmd_opts, "revision", None) == "head"):
+        return False
+    if not get_settings().migration_allow_newer_database:
+        return False
+    scripts = context.script
+    revision = newer_revision(
+        context.get_context().get_current_heads(),
+        {script.revision for script in scripts.walk_revisions()},
+        scripts.get_heads(),
+    )
+    if revision is None:
+        return False
+    logging.getLogger("alembic.guard").warning(
+        "Database is at revision %s, newer than this image (%s); nothing was changed",
+        revision,
+        scripts.get_current_head(),
+    )
+    return True
+
+
 def run_with(connection: Connection) -> None:
     """Run inside Alembic's transaction; executing SQL before it would open an
     outer transaction that Alembic never commits."""
     context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
     with context.begin_transaction():
         lock_migrations(connection)  # before Alembic reads the current revision
+        if database_is_newer():
+            return
         context.execute(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'")
         context.run_migrations()
 
