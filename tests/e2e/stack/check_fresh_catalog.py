@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Fresh-stack regression check for the home page (SHOP-083). Standard library only.
 
-The frontend caches the category tree for 60 seconds, and its container health check renders the
-home page before any data exists. On a NEW stack, give this script the command that loads the data:
+The frontend caches the category tree for 60 seconds, and any visit before the data is loaded
+renders the home page with an empty catalog. On a NEW stack, give this script the command that loads
+the data:
 
     python3 stack/check_fresh_catalog.py docker compose run --rm backend python -m app.seed demo
 

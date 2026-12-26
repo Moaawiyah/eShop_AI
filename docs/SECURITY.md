@@ -1089,6 +1089,13 @@ secrets with a cryptographically secure generator, for example
   (implemented in `backend/app/core/redaction.py` and applied by the
   formatters in `backend/app/core/logging.py`; exception messages are never
   logged).
+- The frontend server (SHOP-086) writes the same JSON fields through
+  `frontend/server/json-logs.cjs`. Next.js and React print request URLs with
+  queries and error messages, so nothing they print is passed through: errors
+  become type, stack frames, code and digest, and unknown text is withheld.
+  `X-Request-ID` from the browser is untrusted and is replaced unless it has
+  the backend's form (8 to 64 of `A-Za-z0-9._-`). `next build` and `next dev`
+  output is not covered.
 - Security events identify accounts by `account_ref`: the first 12 hex characters of
   HMAC-SHA256 over the normalized email under the server-side `LOG_PSEUDONYM_KEY` (SHOP-082 L-3),
   so a log reader cannot confirm a guessed address. Staging and production refuse to start
