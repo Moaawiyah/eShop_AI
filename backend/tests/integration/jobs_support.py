@@ -16,6 +16,7 @@ from app.platform.jobs import (
     JobRepository,
     RetryPolicy,
     Worker,
+    WorkerPulse,
 )
 
 START = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
@@ -53,6 +54,7 @@ class Harness:
         name: str = "w1",
         lease_seconds: float = 30,
         on_beat: Callable[[], None] | None = None,
+        max_job_seconds: float = 3600,
     ) -> Worker:
         return Worker(
             self.repository,
@@ -60,7 +62,8 @@ class Harness:
             worker_id=name,
             lease_seconds=lease_seconds,
             poll_interval_seconds=0.05,
-            on_beat=on_beat,
+            pulse=WorkerPulse(on_beat, self.clock),
+            max_job_seconds=max_job_seconds,
         )
 
     def handle(self, job_type: str, handler: JobHandler) -> None:

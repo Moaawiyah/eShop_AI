@@ -2,10 +2,11 @@
 
 Runs the job loop and the schedule tick in one process, without FastAPI. SIGTERM and SIGINT
 stop claiming new jobs, let the current one finish for up to SHUTDOWN_TIMEOUT_SECONDS, then
-release it back to the queue. Health signal: the job loop (and the lease keep-alive of a long job)
-touches a heartbeat file and the schedule loop touches a second one after each tick; the Compose
+release it back to the queue. Health signal: the job loop (also during a long job) touches a
+heartbeat file and the schedule loop touches a second one after each tick; the Compose
 healthcheck (`python -m app.worker_health`) and `python -m app.worker --healthcheck` share one rule
-(app/worker_health.py) and exit 0 only while both files are fresh.
+(app/worker_health.py) and exit 0 only while both files are fresh. Other processes
+read the same beat from the table `worker_heartbeats` (app/platform/jobs/heartbeats.py).
 """
 
 from __future__ import annotations
@@ -29,7 +30,15 @@ from app.core.settings import Settings, get_settings
 from app.database.engine import Database
 from app.database.redis import RedisStore
 from app.handlers import build_registry, build_schedules
-from app.platform.jobs import JobQueue, JobRepository, RetryPolicy, Scheduler, Worker
+from app.platform.jobs import (
+    HeartbeatReporter,
+    JobQueue,
+    JobRepository,
+    RetryPolicy,
+    Scheduler,
+    Worker,
+    WorkerPulse,
+)
 from app.platform.jobs.retry import utc_now
 from app.worker_health import healthy, scheduler_heartbeat_path
 
@@ -80,7 +89,7 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
     database, redis = Database(settings), RedisStore(settings)
     ingestor = build_image_ingestor(settings, redis)
     policy = retry_policy(settings)
-    beat = heartbeat_writer(Path(settings.worker_heartbeat_file))
+    pulse = WorkerPulse(heartbeat_writer(Path(settings.worker_heartbeat_file)))
     repository = JobRepository(database.sessions, policy, utc_now, random.uniform)
     worker = Worker(
         repository,
@@ -88,8 +97,9 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
         worker_id=f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}",
         lease_seconds=settings.job_lease_seconds,
         poll_interval_seconds=settings.job_poll_interval_seconds,
-        on_beat=beat,
+        pulse=pulse,
     )
+    reporter = HeartbeatReporter(database.sessions, worker.worker_id, pulse)
     scheduler = Scheduler(
         database.sessions,
         JobQueue(policy),
@@ -99,7 +109,8 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
     scheduler_beat = heartbeat_writer(
         scheduler_heartbeat_path(Path(settings.worker_heartbeat_file))
     )
-    beat()
+    pulse.beat()
+    reporting = asyncio.create_task(reporter.run())
     tasks = [
         asyncio.create_task(worker.run(stop)),
         asyncio.create_task(
@@ -109,9 +120,10 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
     try:
         await stop.wait()
         _, pending = await asyncio.wait(tasks, timeout=settings.shutdown_timeout_seconds)
-        for task in pending:  # grace period over: the running job is released
+        for task in (*pending, reporting):  # grace period over: the running job is released
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.gather(*tasks, reporting, return_exceptions=True)
+        await reporter.farewell()
     finally:
         if ingestor is not None:
             await ingestor.aclose()
