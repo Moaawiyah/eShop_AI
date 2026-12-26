@@ -431,7 +431,8 @@ SHOP-022, SHOP-030).** `compose.yaml`
   values it needs, never the whole `.env`.
 - `migrate`: a one-shot container from the backend image that runs
   `alembic upgrade head` as the migration role after PostgreSQL is healthy,
-  then exits with code 0. The backend starts only after it succeeded.
+  then exits with code 0. The backend starts only after it succeeded. Two runs at once are safe: the second
+  waits up to 120 s for the first. A run waits up to 60 s for PostgreSQL, then fails with one clear line.
 - `redis` (`redis:8.12.1-trixie`, pinned by digest in `compose.yaml`, port 6379): sessions and rate-limit
   counters (ADR-0012). `deployment/docker/redis/start-redis.sh` writes an ACL
   file to tmpfs at start-up: the default user is disabled and `REDIS_USER`
@@ -512,7 +513,9 @@ healthy. Settings (all in `.env.example`): `JOB_POLL_INTERVAL_SECONDS`,
 `RATE_LIMIT_MEDIA_PER_MINUTE` (600) and `INTEGRATION_LOOPBACK_PORTS` (empty). The cleanup schedules
 touch local data only and default to enabled; a schedule that calls an
 external source must default to disabled. Stop it with
-`docker compose stop worker` (graceful, exits 0).
+`docker compose stop worker` (graceful, exits 0). To see all workers, also from another container:
+`SELECT worker_id, state, state_since, now() - last_beat_at AS age FROM worker_heartbeats ORDER BY last_beat_at DESC;`
+(stored every 15 s; `worker_id` contains the host name).
 
 **Mail catcher and password reset (SHOP-057).** The `mailpit` service (pinned
 `axllent/mailpit` image, [ADR-0019](adr/0019-local-mail-catcher.md)) receives
@@ -544,7 +547,7 @@ changes the command. The frontend is a Next.js `standalone` build.
 | Runtime contents | venv, `app/`, `migrations/`, `alembic.ini`; no pip, uv, compilers, tests or dev dependencies | `server.js`, traced `node_modules`, `.next/static`, `public/`, `server/*.cjs`; no npm, yarn, corepack, tests |
 | User | `10001:10001` | `node` (1000) |
 | Writable paths | `/tmp` (tmpfs) and the media volume (worker only; backend mounts it read-only) | `/tmp` and `/app/.next/cache` (tmpfs) |
-| Health check | `python -c urllib...` against `/health/ready`; the worker runs `python -m app.worker_health` (standard library only, about 0.1 s; the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine): the job-loop and the scheduler heartbeat must both be fresh | `node -e fetch(...)` against `/` |
+| Health check | `python -c urllib...` against `/health/ready`; the worker runs `python -m app.worker_health` (standard library only, about 0.1 s; the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine): the job-loop and the scheduler heartbeat must both be fresh. A job beats for up to one hour, then the worker counts as hung | `node -e fetch(...)` against `/` |
 | Shutdown | `STOPSIGNAL SIGTERM`; uvicorn drains for `SHUTDOWN_TIMEOUT_SECONDS` (20), the worker finishes or releases the current job; Compose `init: true` and `stop_grace_period: 30s` | SIGTERM; `stop_grace_period: 15s` |
 
 - Compose adds `read_only: true`, `cap_drop: [ALL]` and `no-new-privileges` to every
@@ -658,10 +661,12 @@ committed files for personal convenience.
   (`backend/migrations/versions/`, numbered revision IDs such as `0002`);
   never edit an applied migration. New revision:
   `uv run alembic revision -m "short description" --rev-id 0003` (`backend/`).
-- Migrations follow expand/contract so the previous release keeps working.
+- Migrations follow expand/contract so the previous release keeps working. They run in one transaction under
+  a lock, so do not use `autocommit_block` or `CREATE INDEX CONCURRENTLY` (ARCHITECTURE 7).
 - The application connects with a 5-second statement timeout
   (`DATABASE_STATEMENT_TIMEOUT_MS`); readiness (`/health/ready`) returns 503
-  while PostgreSQL is unreachable, liveness stays 200.
+  while PostgreSQL is unreachable, liveness stays 200. Readiness answers within about a second even when
+  PostgreSQL or Redis is silent (limit 0.8 s for all checks together).
 - Integration tests (`backend/tests/integration/`) run against `eshop_test`
   using the credentials from `.env`, rebuild it with downgrade and upgrade,
   and refuse any database whose name does not end in `_test`. Without a
@@ -1371,7 +1376,7 @@ runner. Results and the method are in `docs/evaluations/performance-baseline-202
 | `/health/ready` returns 503 while `/health/live` is 200 | PostgreSQL is unreachable or rejects the credentials: `docker compose ps postgres`, then `docker compose logs postgres`; the backend log shows `Database readiness check failed` (details are not logged) |
 | `docker compose up` stops with `required variable POSTGRES_PASSWORD is missing` | Create `.env` from `.env.example` (section 2.2) |
 | `password authentication failed` after editing `.env` | Roles keep the passwords they were created with; run `ALTER ROLE ... PASSWORD` as `postgres`, or recreate the volume with `docker compose down -v` (deletes local data) |
-| `migrate` exits with a non-zero code | `docker compose logs migrate`; fix the migration or the credentials, then `docker compose up -d` again |
+| `migrate` exits with a non-zero code | `docker compose logs migrate`; the last line says whether PostgreSQL did not answer, refused the role, or another run held the lock (nothing was changed in these cases). Otherwise fix the migration, then `docker compose up -d` again |
 | Integration tests are all skipped | PostgreSQL is not running or `.env` is missing; start it with `docker compose up -d postgres` |
 | `permission denied for schema public` | DDL was attempted as the application role; run migrations with `uv run alembic upgrade head`, which uses the migration role |
 | Sign-in works but requests fail with 403 | Missing CSRF header or mismatched origin; check the browser's request headers |

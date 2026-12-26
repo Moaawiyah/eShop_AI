@@ -675,11 +675,19 @@ one fails the build until the test is changed too.
   each worker ticks, the unique slot row lets exactly one fire). SIGTERM or
   SIGINT stop new claims, let the current job finish for up to
   `SHUTDOWN_TIMEOUT_SECONDS`, then release it back to the queue without
-  counting the attempt. Health: the job loop (and the lease keep-alive of a
-  long job) touches a heartbeat file and the schedule loop touches a second one (`<file>.scheduler`) after each
+  counting the attempt (at most 3 s; if PostgreSQL does not answer, the lease expires instead).
+  Health: the job loop (also while a job runs) touches a heartbeat file and the schedule loop touches a second one (`<file>.scheduler`) after each
   successful tick; `python -m app.worker_health` (the Compose healthcheck, standard library only) and
   `python -m app.worker --healthcheck` share one rule (`app/worker_health.py`) and fail when either file is
-  older than `WORKER_HEALTH_MAX_AGE_SECONDS`, so a long job stays healthy and a dead scheduler does not. Handlers are registered only
+  older than `WORKER_HEALTH_MAX_AGE_SECONDS`, so a long job stays healthy and a dead scheduler does not.
+  During a job two separate tasks run (`app/platform/jobs/keepalive.py`). The *beat* needs no database, so a
+  long job, a job that holds its own row lock and a database outage all count as busy; a blocked process, or a
+  job that runs for more than an hour, counts as hung. The *lease renewal* survives database errors and lock
+  waits: it retries after a second, or at once after a lock wait, and only ever renews a lease that this worker
+  and attempt still own. For other containers the same beat is stored every 15 s in `worker_heartbeats`
+  (migration `0026`, one row per worker process: `worker_id`, `started_at`, `last_beat_at`, `state` idle, busy or
+  stopped, `state_since`). It is the time of the beat, not of the write, so a hung worker goes stale there
+  too; `stopped` means a clean shutdown. A starting worker removes rows older than 7 days. Handlers are registered only
   in `app/handlers.py`; `app.platform` never imports modules. Cleanup jobs:
   `cleanup.sessions` removes dangling members of the Redis per-user session index
   (`eshop:user-sessions:<id>`; the session records themselves expire by TTL and no
@@ -1056,6 +1064,13 @@ Status: PostgreSQL **Approved**
 engine (psycopg 3) and per-request sessions, Alembic with numbered
 revisions, separate migration and application roles, statement timeout and
 a database readiness check ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)).
+
+**Migration runs** (`migrations/env.py`, `app/database/migration_guard.py`) exclude each other with a PostgreSQL
+advisory lock inside the transaction that holds all schema changes. A second run waits up to 120 s, then reads
+the revision and has nothing left to do. A failed or killed run rolls back completely and frees the lock, so the
+previous release keeps working. Before that a run waits up to 60 s for PostgreSQL to accept connections; wrong
+credentials or a missing database fail at once. Migrations must therefore stay inside the transaction (no
+`autocommit_block`, no `CREATE INDEX CONCURRENTLY`; a test checks this).
 
 ### 7.1 Conceptual Entity Relationship Diagram
 
@@ -1596,7 +1611,7 @@ Status: **Proposed** conventions, confirmed in SHOP-010 and SHOP-026.
 
 | Group | Base path | Examples | Access |
 |---|---|---|---|
-| Health (implemented, SHOP-013) | `/health` | `GET /health/live` (always `200 {"status":"ok"}`), `GET /health/ready` (`200 {"status":"ready"}` after start-up, `503 {"status":"not_ready"}` before start-up and once shutdown begins; and while PostgreSQL is unreachable, SHOP-023; Redis checks arrive in M3, Watchdog checks in M8) | Public |
+| Health (implemented, SHOP-013) | `/health` | `GET /health/live` (always `200 {"status":"ok"}`), `GET /health/ready` (`200 {"status":"ready"}` after start-up, `503 {"status":"not_ready"}` before start-up and once shutdown begins; and while PostgreSQL is unreachable, SHOP-023; Redis is checked but tolerated; the checks run side by side with a common limit of 0.8 s, so the answer comes within about a second even when a dependency is silent) | Public |
 | Config (implemented, SHOP-016) | `/api/v1/config` | `GET /config/public-flags` (`200 {"ai_assistant": false, "ai_assistant_streaming": false}`; allow-listed flags only, `Cache-Control: no-store`) | Public |
 | Auth (implemented, SHOP-031) | `/api/v1/auth` | `GET /csrf` (creates a guest session when needed; `{csrf_token}`), `GET /session` (`{authenticated, user}`), `POST /register` (202, identical response whether or not the email exists), `POST /sign-in` (new session; generic 401), `POST /sign-out` (204), `POST /password` (204; revokes all sessions, issues a fresh one), `GET /sessions` (own active sessions: `id`, `created_at`, `last_seen_at`, `device`, `current`; SHOP-048), `DELETE /sessions/{id}` (204; 404 for unknown or foreign IDs), `POST /sessions/revoke-others` (`{revoked}`). `GET /mfa`, `POST /mfa/enroll`, `POST /mfa/confirm`, `POST /mfa/verify` (pre-auth, pending-sign-in cookie), `POST /mfa/disable`, `POST /mfa/recovery-codes` (body `{code}`), `POST /reauthenticate` (SHOP-047; `POST /sign-in` may answer `{mfa_required: true}` without a session). Operation IDs `auth_*`; all responses `Cache-Control: no-store` | Public or session |
 | Profile (implemented, SHOP-038) | `/api/v1/me` | `GET /me` (`profile_get`), `PATCH /me` (`profile_update`, `display_name` only), `GET/POST /me/addresses` (`addresses_list`, `addresses_create`; at most 10, the first is the default, `409 address_limit_reached`), `PATCH/DELETE /me/addresses/{address_id}` (`addresses_update`, `addresses_delete`; another customer's address is `404`) | Customer |
@@ -2405,9 +2420,9 @@ The complete threat model is maintained in [SECURITY.md](SECURITY.md)
 
 | Failure | Behaviour |
 |---|---|
-| PostgreSQL unavailable | Readiness fails; API returns a 503 problem with `Retry-After`; no partial writes |
+| PostgreSQL unavailable | Readiness fails (within about 1 s, also when the server accepts connections but never answers); API returns a 503 problem with `Retry-After`; no partial writes |
 | Redis unavailable | Readiness stays up (Redis is a non-critical check, logged); public catalog reads continue; the assistant answers 503 with `Retry-After` like every unsafe request (no keyword fallback, since the session comes first); sign-in and registration rate limiting fails closed (503), catalog rate limiting fails open with an alert; session-dependent requests return 503 with `Retry-After` (sessions are in Redis, ADR-0012) |
-| Redis hanging (accepts, never answers) | Every client (`database/redis.py`) has one retry after 0.25 s and a `REDIS_TIMEOUT_SECONDS` (2 s) limit per attempt, so a call fails after about 4.3 s (6.3 s if new connections are not accepted either, or Redis stops for good inside a watched transaction) and the rows above apply below the frontend's 10 s limit: search and media answer 200, sign-in, registration, cart and checkout answer 503 with `Retry-After`. Best-effort calls after that do not add up: the sign-in rate limit refund and the session check under the guest cart lock each get 2 s in all. **Exception:** if Redis answers only some commands (an intermittent fault), storing the session at sign-in starts again after each lost watch, up to 16 times (`modules/auth/session_cap.py`), so a sign-in can take about 32 s in the backend and the frontend gives up at 10 s; no session is issued without a completed write. The background job that revokes sessions has no limit on such restarts. If Redis stops in the middle of an assistant message, the calls of that turn add up: up to about 13 s, or 17 s for a streamed answer. A dropped connection or one lost reply is survived; a longer refusal of connections now fails instead of being waited out |
+| Redis hanging (accepts, never answers) | Readiness stays up and answers within about 1 s. Every client (`database/redis.py`) has one retry after 0.25 s and a `REDIS_TIMEOUT_SECONDS` (2 s) limit per attempt, so a call fails after about 4.3 s (6.3 s if new connections are not accepted either, or Redis stops for good inside a watched transaction) and the rows above apply below the frontend's 10 s limit: search and media answer 200, sign-in, registration, cart and checkout answer 503 with `Retry-After`. Best-effort calls after that do not add up: the sign-in rate limit refund and the session check under the guest cart lock each get 2 s in all. **Exception:** if Redis answers only some commands (an intermittent fault), storing the session at sign-in starts again after each lost watch, up to 16 times (`modules/auth/session_cap.py`), so a sign-in can take about 32 s in the backend and the frontend gives up at 10 s; no session is issued without a completed write. The background job that revokes sessions has no limit on such restarts. If Redis stops in the middle of an assistant message, the calls of that turn add up: up to about 13 s, or 17 s for a streamed answer. A dropped connection or one lost reply is survived; a longer refusal of connections now fails instead of being waited out |
 | LLM provider unavailable or budget exhausted | Assistant returns a fallback message; keyword search remains available |
 | Redis partially failing (assistant) | Assistant message limits and stream slots fail open to the keyword fallback (no LLM call, at most one catalog search), bounded per process (`AI_DEGRADED_*`: excess gets a fast 503 `assistant_busy`); the Gatekeeper fails closed, so no provider spend is possible |
 | External data source failing | Bounded retries, then dead-letter; circuit breaker (ADV); catalog unaffected |
