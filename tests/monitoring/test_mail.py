@@ -21,6 +21,9 @@ TIMES = (("group_wait: 30s", "group_wait: 3s"), ("group_interval: 5m", "group_in
 EFFECTS = [{"alertname": name, "severity": "warning"} for name in ("HighErrorRate", "MetricsSourceFailing", "ScheduleOverdue", "DeadLettersGrowing")]
 EFFECTS += [{"alertname": "HighLatency", "area": area, "severity": "warning"} for area in ("catalog", "checkout")]
 EFFECTS += [{"alertname": "PodRestarting", "namespace": "eshop", "container": name, "severity": "warning"} for name in ("backend", "worker")]
+WORKER = [{"alertname": "TargetDown", "job": "worker", "severity": "critical"}, {"alertname": "WorkerStale", "state": "hung", "severity": "critical"},
+          {"alertname": "ScheduleOverdue", "schedule": "session_cleanup", "severity": "warning"},
+          *({"alertname": "WatchdogFinding", "component": name, "severity": "warning"} for name in ("queue", "jobs"))]  # fmt: skip
 OUTAGE = {"alertname": "DependencyDown", "dependency": "database", "severity": "critical"}
 
 
@@ -100,6 +103,15 @@ class MailTests(unittest.TestCase):
         subjects = stack.settled(2)
         self.assertEqual(len(subjects), 2, subjects)
         self.assertIn("[RESOLVED] DependencyDown", subjects[1])
+
+    def test_a_stopped_worker_is_one_mail_and_hides_nothing_else(self) -> None:
+        """The waiting queue is its effect; a used-up budget is not."""
+        stack = Stack(self)
+        stack.send(*WORKER, {"alertname": "WatchdogFinding", "component": "gatekeeper", "severity": "warning"})
+        subjects = stack.settled(2)
+        self.assertEqual(len(subjects), 2, subjects)
+        self.assertIn("[FIRING:1] TargetDown", subjects[0])
+        self.assertIn("[FIRING:1] WatchdogFinding (gatekeeper", subjects[1])
 
     def test_without_the_outage_each_problem_is_one_mail(self) -> None:
         """So the silence above comes from the outage. Two routes or two pods of one alert are still one mail."""

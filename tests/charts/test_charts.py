@@ -136,6 +136,19 @@ class RenderedCharts(unittest.TestCase):
         self.assertEqual(found["WATCHDOG_POSTGRES_USER"], ROLES["watchdog role"])
         self.assertEqual(set(HOLDERS["watchdog-secrets"]), {"WATCHDOG_POSTGRES_PASSWORD", "WATCHDOG_REDIS_PASSWORD"})
 
+    def test_the_watchdog_asks_the_metrics_port_of_the_api(self) -> None:
+        """Only the frontend may call port 8000: the backend trusts the address that its callers forward (risk K3)."""
+        port = settings("backend")["METRICS_PORT"]
+        self.assertEqual(settings("watchdog")["WATCHDOG_API_URL"], f"http://backend-metrics:{port}")
+        self.assertIn(("watchdog", "backend", int(port)), network.CONNECTIONS)
+        self.assertEqual([source for source, target, port in network.CONNECTIONS if (target, port) == ("backend", 8000)], ["frontend"])
+
+    def test_nothing_switches_on_another_exporter(self) -> None:
+        """With tracing on, the application refuses to start when any OTEL_* setting exists."""
+        run = render.template("eshop-app", *render.LOCAL["eshop-app"], "--set", "tracing.enabled=true")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertNotIn("OTEL_", run.stdout)
+
     def test_time_to_stop_covers_the_work(self) -> None:
         for name, delay in (("backend", 5), ("worker", 0)):
             grace = PODS[name]["spec"]["template"]["spec"]["terminationGracePeriodSeconds"]
@@ -196,9 +209,6 @@ class SurroundingFiles(unittest.TestCase):
         """A misspelled name would be ignored by the application without a word."""
         used = {key for name in ("backend", "worker", "migrate", "watchdog")
                 for key in {*settings(name), *HOLDERS[f"{name}-secrets"]}}  # fmt: skip
-        # JOIN SHOP-090: these fields come with app/core/settings_watchdog.py. Remove the two lines after that merge.
-        if not (render.REPO / "backend" / "app" / "core" / "settings_watchdog.py").exists():
-            used = {key for key in used if not key.startswith("WATCHDOG_")}
         self.assertEqual(used - declared_settings() - LIBRARY_SWITCHES, set())
         code = [path for folder in ("src", "server") for path in (render.REPO / "frontend" / folder).rglob("*.*s")]
         source = "".join(path.read_text(encoding="utf-8") for path in code if ".test." not in path.name)

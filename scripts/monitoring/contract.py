@@ -23,7 +23,7 @@ OTHERS: dict[str, Labels] = {
     "prometheus_notifications_errors_total": {"alertmanager": None},
     "prometheus_notifications_alertmanagers_discovered": {},
     "prometheus_rule_evaluation_failures_total": {"rule_group": None},
-    "ALERTS": {"alertname": None, "alertstate": frozenset({"firing", "pending"}), "severity": None, "schedule": None},
+    "ALERTS": {"alertname": None, "alertstate": frozenset({"firing", "pending"}), "severity": None, "schedule": None, "state": None},
     "argocd_app_info": {"name": None, "sync_status": None, "health_status": None},
     "kube_deployment_spec_replicas": {"namespace": None, "deployment": None},
     "kube_deployment_status_replicas_available": {"namespace": None, "deployment": None},
@@ -35,14 +35,6 @@ OTHERS: dict[str, Labels] = {
     "kube_pod_container_status_last_terminated_reason": WORKLOAD | {"reason": None},
     "kube_pod_container_resource_limits": WORKLOAD | {"resource": frozenset({"cpu", "memory"}), "unit": None, "node": None},
 }
-# JOIN SHOP-090: the Watchdog brings these into the contract. Used only until then; remove after that merge.
-PENDING: dict[str, Labels] = {
-    "eshop_watchdog_state": {
-        "component": frozenset({"database", "redis", "api", "worker", "queue", "jobs", "dead_letters", "schedules", "gatekeeper"}),
-        "state": frozenset({"ok", "degraded", "failed", "unknown"})},
-    "eshop_watchdog_answer_seconds": {"dependency": frozenset({"database", "redis", "api"})},
-    "eshop_watchdog_last_round_timestamp_seconds": {},
-}  # fmt: skip
 
 TEXT = r'"(?:[^"\\]|\\.)*"'
 CLAUSE = re.compile(r"\b(by|without|on|ignoring|group_left|group_right)\s*\(([^)]*)\)")
@@ -65,7 +57,7 @@ def application() -> dict[str, Labels]:
     """Series -> labels, with the three series of a histogram."""
     module = catalog()
     found: dict[str, Labels] = {}
-    groups = [getattr(module, name, ()) for name in ("API_METRICS", "WORKER_METRICS", "WATCHDOG_METRICS")]
+    groups = [getattr(module, name) for name in ("API_METRICS", "WORKER_METRICS", "WATCHDOG_METRICS")]
     for metric in (metric for group in groups for metric in group):
         if metric.kind == "histogram":
             bounds = frozenset(str(float(b)) for b in metric.buckets) | {"+Inf"}
@@ -73,7 +65,7 @@ def application() -> dict[str, Labels]:
             found[f"{metric.name}_bucket"] = {**metric.labels, "le": bounds}
         else:
             found[metric.name] = dict(metric.labels)
-    return found if hasattr(module, "WATCHDOG_METRICS") else found | PENDING
+    return found
 
 
 def used(query: str) -> tuple[dict[str, list[tuple[str, str, str]]], set[str]]:

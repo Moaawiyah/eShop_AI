@@ -11,7 +11,7 @@ from .rules import COMPONENT
 
 POD_RANGE = "10.244.0.0/16"  # of the local cluster; compared with kind-cluster.yaml in tests/charts
 CONNECTIONS = (
-    ("frontend", "backend", 8000), ("watchdog", "backend", 8000),
+    ("frontend", "backend", 8000), ("watchdog", "backend", 9464),
     ("watchdog", "postgres", 5432), ("watchdog", "redis", 6379),
     ("backend", "postgres", 5432), ("worker", "postgres", 5432), ("migrate", "postgres", 5432),
     ("backend", "redis", 6379), ("worker", "redis", 6379), ("worker", "mailpit", 1025),

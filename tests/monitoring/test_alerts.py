@@ -82,7 +82,10 @@ class PrometheusTests(unittest.TestCase):
             ("probes count as requests", '{route!~"/health/.*"}[5m]', "[5m]"),
             ("a first burst is not seen", "and on (job) (up{job=\"api\"} offset 5m)", "and on (job) (up{job=\"nobody\"} offset 5m)"),
             ("a target that is gone", 'or absent(up{job="api"}) == 1', ""),
-            ("missing numbers look healthy", 'and on () min(eshop_sample_ok{source="database"}) == 0', "and on () vector(0) == 1"),
+            ("missing numbers look healthy", 'unless on () max(eshop_sample_ok{source="database"}) == 1', "and on () vector(0) == 1"),
+            ("a missing Watchdog looks healthy", "or absent(eshop_watchdog_last_round_timestamp_seconds) == 1", ""),
+            ("a stopped worker looks like one that never started", "unless on () eshop_worker_last_beat_age_seconds", ""),
+            ("a retry hides a new dead letter", "eshop_jobs_dead_lettered_last_hour", "eshop_jobs_dead_letters"),
             ("only the counter of the import", 'eshop_jobs_finished_total{job_type="import_products"', 'eshop_jobs_finished_total{job_type="other"'),
             ("one idle process hides a full one", "max by (job) (eshop_db_pool", "min by (job) (eshop_db_pool"),
         ):  # fmt: skip

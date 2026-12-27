@@ -479,7 +479,7 @@
   {
    "type": "bargauge",
    "title": "Budgets used",
-   "description": "Of the daily budgets since 00:00 UTC. A budget of 0 (no spending allowed) is not shown.",
+   "description": "Of the budgets of this day or month (UTC). A budget of 0 (no spending allowed) is not shown.",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"

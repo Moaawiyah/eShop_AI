@@ -52,10 +52,11 @@ reached through **one port on `127.0.0.1`**. No ingress controller, no registry,
 
 - Every namespace of the application starts with "deny everything" in both directions. One rule per connection:
   host to frontend; frontend to backend; backend, worker, migration and Watchdog to PostgreSQL; backend, worker and
-  Watchdog to Redis; worker and Alertmanager to Mailpit; Prometheus to metrics ports; backend and worker to the
+  Watchdog to Redis; worker and Alertmanager to Mailpit; Prometheus to metrics ports; Watchdog to the metrics port of the
+  backend (ADR-0028, never to its public port); backend and worker to the
   OpenTelemetry Collector; all to the cluster DNS.
 - The backend trusts the **pod range** for `X-Forwarded-For`. This is safe only because the policy lets nobody but
-  the frontend reach it. A change to that policy is a security change.
+  the frontend reach its public port. A change to that policy is a security change.
 
 ### Workloads and secrets
 

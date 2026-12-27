@@ -19,7 +19,7 @@ PROOF = "alerts"
 HEARTBEAT_PROOF = "heartbeat"
 NAMES = (*CAUSES, HEARTBEAT_PROOF)
 MAIL_SECONDS = 60  # Alertmanager waits 30 s for more alerts of the same name
-END_SECONDS = 1500  # 15 minutes looking back, 5 until the next mail of the same name, and a margin
+END_SECONDS = 1500  # 15 minutes looking back, 5 until the next mail of the same name, and a margin (dead letters: causes.py)
 
 
 def firing(target: Target) -> set[str]:

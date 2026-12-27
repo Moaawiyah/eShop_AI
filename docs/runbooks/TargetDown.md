@@ -8,7 +8,7 @@ Prometheus gets no metrics from a process, or a process that must exist is not k
 
 ## Trigger and end
 
-Fires after 1 minute (API, worker) or 2 minutes (Watchdog, kube-state-metrics, Alertmanager, Prometheus, Argo CD when it is installed). For the API and the worker it ends 6 minutes after they answer again, so that their late effects stay silent.
+Fires after 1 minute (API, worker) or 2 minutes (kube-state-metrics, Alertmanager, Prometheus, Argo CD when it is installed). For the API and the worker it ends 6 minutes after they answer again, so that their late effects stay silent. A missing Watchdog is [WatchdogStale](WatchdogStale.md).
 
 ## Impact
 

@@ -37,7 +37,7 @@ SERVICES = {name: (f"{name}.{NAMESPACE}.svc.cluster.local", port) for name, port
              ("backend-metrics", 9464), ("worker-metrics", 9465), ("watchdog-metrics", 9466))}  # fmt: skip
 ALLOWED = [(FRONTEND, "backend"), (BACKEND, "postgres"), (BACKEND, "redis"), (WORKER, "postgres"), (WORKER, "redis"),
            (WORKER, "mailpit"), ("as-migrate", "postgres"),
-           (WATCHDOG, "postgres"), (WATCHDOG, "redis"), (WATCHDOG, "backend")]  # fmt: skip
+           (WATCHDOG, "postgres"), (WATCHDOG, "redis"), (WATCHDOG, "backend-metrics")]  # fmt: skip
 SOURCES = (FRONTEND, BACKEND, WORKER, WATCHDOG, "as-migrate", "stranger", "talker")
 
 

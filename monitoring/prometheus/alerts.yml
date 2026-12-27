@@ -1,7 +1,8 @@
 # Alerts (SHOP-089, FR-DEV-016, ADR-0028). Each has a page in docs/runbooks/ and tests in tests/ that make it fire and end.
 # Missing data never fires by accident: a comparison without data is empty. That data is missing is an alert of its own
-# (TargetDown, MetricsSourceFailing). When the numbers of the database disappear, an alert that needs them keeps firing: a
-# mail "resolved" would be wrong. `min`, `max` and `sum` hide which process reported a number of the whole system.
+# (TargetDown, WatchdogStale, MetricsSourceFailing). The numbers of the whole system (queue, dead letters, workers, schedules,
+# server connections, budgets) come only from the Watchdog. While they are missing, for whatever reason, an alert that needs
+# them keeps firing: a mail "resolved" would be wrong (`unless ... eshop_sample_ok{source="database"} == 1`).
 # Severity: critical = customers notice it or alerting is broken; warning = look today; none = the alert that always fires.
 groups:
   - name: eshop
@@ -36,8 +37,7 @@ groups:
           runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/TargetDown.md
       - alert: TargetDown
         expr: |-
-          up{job!~"api|worker"} == 0
-          or absent(up{job="watchdog"}) == 1
+          up{job!~"api|worker|watchdog"} == 0
           or absent(up{job="kube-state-metrics"}) == 1
           or absent(up{job="alertmanager"}) == 1
         for: 2m
@@ -71,23 +71,37 @@ groups:
         annotations:
           summary: "The database connections of {{ $labels.job }} are used up"
           description: "More than 90% of the connections that {{ $labels.job }} may open have been in use for 1 minute."
-          impact: "Requests and jobs wait for a connection. The numbers about worker, queue and connections may be missing."
+          impact: "Requests and jobs wait for a connection. The numbers of the Watchdog stay correct: it has its own connections."
           action: "Look for slow or blocked statements in PostgreSQL before you make the pool larger."
           runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/DatabasePoolSaturated.md
+      # A worker that was stopped (scaled down, failed update) says goodbye, so it is TargetDown and not one of these two.
       - alert: WorkerStale
         expr: |-
-          max(eshop_worker_last_beat_age_seconds) > 90
+          max(eshop_workers_silent) > 0
           or
-          (absent_over_time(eshop_worker_last_beat_age_seconds[10m]) == 1 and on () max(sum_over_time(eshop_sample_ok{source="database"}[10m])) >= 38)
+          (max(eshop_watchdog_state{component="worker", state="failed"}) == 1 and on () max(eshop_workers_alive) > 0)
           or
-          (max (ALERTS{alertname="WorkerStale", alertstate="firing"}) == 1 and on () min(eshop_sample_ok{source="database"}) == 0)
+          (max (ALERTS{alertname="WorkerStale", state="hung", alertstate="firing"}) == 1 unless on () max(eshop_sample_ok{source="database"}) == 1)
         for: 1m
-        labels: {severity: critical}
+        labels: {severity: critical, state: hung}
         annotations:
-          summary: "The worker gives no sign of life"
-          description: "No worker has written a sign of life for more than 90 seconds, or there has not been one for 10 minutes after the installation."
+          summary: "A worker hangs"
+          description: "A worker that was not stopped has written no sign of life for 90 seconds, or it writes one but the waiting jobs do not move."
           impact: "Mail, imports, price updates and clean-up wait in the queue."
-          action: "Look at the worker pod. After a failed update it stays down until the next good one: roll back."
+          action: "Look at the worker pod and its log. Kubernetes restarts a stuck worker after about 2 minutes."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/WorkerStale.md
+      - alert: WorkerStale
+        expr: |-
+          (max(eshop_workers_alive) == 0 unless on () eshop_worker_last_beat_age_seconds)
+          or
+          (max (ALERTS{alertname="WorkerStale", state="never_started", alertstate="firing"}) == 1 unless on () max(eshop_sample_ok{source="database"}) == 1)
+        for: 10m
+        labels: {severity: critical, state: never_started}
+        annotations:
+          summary: "No worker has ever started"
+          description: "This database has never seen a sign of life of a worker, 10 minutes after the Watchdog began to look."
+          impact: "Mail, imports, price updates and clean-up have never run."
+          action: "Look at the worker pod: does it start, and does it use the same database?"
           runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/WorkerStale.md
       # Effects. At least 2 minutes, and no window above 5, so that they are gone before the cause is.
       - alert: HighErrorRate
@@ -183,7 +197,7 @@ groups:
         expr: |-
           max(eshop_db_server_connections) / max(eshop_db_server_connections_limit) > 0.8
           or
-          (max (ALERTS{alertname="DatabaseConnectionsHigh", alertstate="firing"}) == 1 and on () min(eshop_sample_ok{source="database"}) == 0)
+          (max (ALERTS{alertname="DatabaseConnectionsHigh", alertstate="firing"}) == 1 unless on () max(eshop_sample_ok{source="database"}) == 1)
         for: 2m
         labels: {severity: warning}
         annotations:
@@ -207,9 +221,9 @@ groups:
           runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/PodRestarting.md
       - alert: ScheduleOverdue
         expr: |-
-          (max by (schedule) (eshop_schedule_overdue) == 1 and on () max(eshop_worker_last_beat_age_seconds) < 90)
+          (max by (schedule) (eshop_schedule_overdue) == 1 and on () max(eshop_workers_alive) > 0)
           or
-          (max by (schedule) (ALERTS{alertname="ScheduleOverdue", alertstate="firing"}) == 1 and on () min(eshop_sample_ok{source="database"}) == 0)
+          (max by (schedule) (ALERTS{alertname="ScheduleOverdue", alertstate="firing"}) == 1 unless on () max(eshop_sample_ok{source="database"}) == 1)
         for: 5m
         labels: {severity: warning}
         annotations:
@@ -227,7 +241,18 @@ groups:
           summary: "The Watchdog reports a problem: {{ $labels.component }}"
           description: "The Watchdog has seen {{ $labels.component }} as degraded or failed for 2 minutes."
           impact: "queue, jobs: work is late. gatekeeper: a budget is nearly used up, then the assistant answers with keyword search."
-          action: "The Watchdog dashboard shows which limit was passed; the Watchdog log has the reason."
+          action: "The Watchdog dashboard shows the component; search the Watchdog log for \"Watchdog state changed\": it has the reason."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/WatchdogFinding.md
+      - alert: WatchdogFinding
+        expr: |-
+          max by (component) (eshop_watchdog_state{component="api", state="failed"}) == 1
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "The API does not answer its visitors"
+          description: "The API is not ready on its public port, or has not answered there, for 2 minutes. Its metrics may still arrive."
+          impact: "The shop is probably down."
+          action: "Search the Watchdog log for \"Watchdog state changed\" and the API log for errors. Kubernetes restarts an API that hangs."
           runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/WatchdogFinding.md
       - alert: MetricsSourceFailing
         expr: |-
@@ -238,20 +263,21 @@ groups:
           summary: "The numbers of {{ $labels.source }} are missing"
           description: "The source {{ $labels.source }} has not been readable for 2 minutes, so its metrics are absent."
           impact: "Alerts that need these numbers cannot fire."
-          action: "Search the log of the API and the Watchdog for \"Metrics source\"."
+          action: "dependencies: search the API log for \"Metrics source\". database, budgets: search the Watchdog log for \"Watchdog state changed\"."
           runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/MetricsSourceFailing.md
       - alert: WatchdogStale
         expr: |-
           time() - max(eshop_watchdog_last_round_timestamp_seconds) > 120
+          or absent(eshop_watchdog_last_round_timestamp_seconds) == 1
         for: 2m
         labels: {severity: warning}
         annotations:
           summary: "The Watchdog has stopped checking"
-          description: "The process answers, but its last complete round is more than 2 minutes old."
-          impact: "Problems with queue, schedules and budgets are not noticed."
-          action: "Look at its log and restart the pod."
+          description: "The Watchdog does not run, or its last complete round is more than 2 minutes old."
+          impact: "The shop is not affected. A hanging worker, dead letters, late schedules and used-up budgets are not noticed."
+          action: "Look at the Watchdog pod and its log, then restart it: it keeps no data."
           runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/WatchdogStale.md
-      # Lost work. Looks back 15 minutes: silent during an outage, reported after it. Ends by itself.
+      # Lost work. Looks back 15 minutes or an hour: silent during an outage, reported after it. Ends by itself.
       - alert: ImportFailed
         expr: |-
           sum(increase(eshop_imports_total{outcome="failed"}[15m])) > 0
@@ -265,11 +291,13 @@ groups:
           runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/ImportFailed.md
       - alert: DeadLettersGrowing
         expr: |-
-          delta(max(eshop_jobs_dead_letters)[15m:15s]) > 0
+          max(eshop_jobs_dead_lettered_last_hour) > 0
+          or
+          (max (ALERTS{alertname="DeadLettersGrowing", alertstate="firing"}) == 1 unless on () max(eshop_sample_ok{source="database"}) == 1)
         labels: {severity: warning}
         annotations:
           summary: "Jobs failed for good"
-          description: "The number of dead letters grew in the last 15 minutes."
+          description: "At least one job failed for good in the last hour. A retry or discard does not end this alert, time does."
           impact: "This work is not done until somebody retries it."
           action: "Open the dead letters in the back office, read the error, then retry or discard."
           runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/DeadLettersGrowing.md

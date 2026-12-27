@@ -12,7 +12,7 @@ Fires after 1 minute, judged for each process on its own. Ends 6 minutes after t
 
 ## Impact
 
-Requests are slow or answered with 503. After 2 seconds without a free connection the numbers of the database are missing too (worker, dead letters, server connections): do not read a gap as good news.
+Requests are slow or answered with 503. The numbers of the Watchdog (worker, queue, server connections) stay correct, because it has its own connections.
 
 ## What to do
 

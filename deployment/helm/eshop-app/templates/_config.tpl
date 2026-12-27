@@ -64,7 +64,7 @@ TRACING_SAMPLE_RATIO: {{ .Values.tracing.sampleRatio | quote }}
 {{- define "eshop.watchdogConfig" -}}
 WATCHDOG_POSTGRES_USER: eshop_watchdog
 WATCHDOG_REDIS_USER: eshop_watchdog
-WATCHDOG_API_URL: http://backend:8000
+WATCHDOG_API_URL: http://backend-metrics:9464  # `/ready` there; port 8000 is for the frontend only
 WATCHDOG_PORT: "9466"
 LLM_PROVIDER: mock
 {{- end }}

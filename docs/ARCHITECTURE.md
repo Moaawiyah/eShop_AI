@@ -2503,10 +2503,10 @@ in kind yet. Use, memory, connections and proofs: [MONITORING.md](MONITORING.md)
 | Installation | Plain manifests and settings in `monitoring/`, applied by `scripts/cluster.sh monitoring up`. Not by Argo CD: it would need rights in more namespaces |
 | Targets | Fixed Services for metrics only (`backend-metrics`, `worker-metrics`, `watchdog-metrics`), so Prometheus needs no right in Kubernetes and the public Service of the backend does not offer the metrics port |
 | kube-state-metrics | Two Roles instead of a ClusterRole: list and watch pods, Deployments and StatefulSets in `eshop` and `monitoring`. Ten metrics are exported |
-| Alerts | 17, tested with promtool. Causes silence their effects in Alertmanager; one alert always fires |
+| Alerts | 17 names, tested with promtool. Causes silence their effects in Alertmanager; one alert always fires |
 | Contract | A test reads `catalog.py` and refuses alerts and dashboards with an unknown metric, label or value |
 | Traces | Collector and Jaeger in a separate folder, off by default. The Collector keeps only the attributes of section 5.2 |
-| Watchdog | Its pod, Secret and network rules are in the chart `eshop-app`; the process is SHOP-090 |
+| Watchdog | Its pod, Secret and network rules are in the chart `eshop-app`; the process is in section 5.3. It asks the API on `backend-metrics:9464`; port 8000 accepts the frontend only |
 
 ### 10.6 CI/CD Pipeline (SHOP-080)
 

@@ -16,6 +16,6 @@ Alerts that need these numbers cannot fire.
 
 ## What to do
 
-1. Is [DependencyDown](DependencyDown.md) or [DatabasePoolSaturated](DatabasePoolSaturated.md) firing too? Solve that first.
-2. `kubectl -n eshop logs deployment/backend --since=15m | grep "Metrics source"`, and the same for `deployment/watchdog`.
+1. Is [DependencyDown](DependencyDown.md) firing too? Solve that first.
+2. `dependencies`: `kubectl -n eshop logs deployment/backend --since=15m | grep "Metrics source"`. `database`, `budgets`: Search the Watchdog log: `kubectl -n eshop logs deployment/watchdog --since=1h | grep "Watchdog state changed"`.
 3. Only one source fails while the database works: a missing right after a migration.

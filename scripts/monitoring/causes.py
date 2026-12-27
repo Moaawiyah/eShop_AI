@@ -1,6 +1,6 @@
 """How each problem is caused in the throwaway copy of the shop, and how it ends (SHOP-089). Real causes: nothing here writes
-a metric. Not covered, with the reason: AiProviderErrors (the mock provider has no way to fail), WatchdogFinding and
-WatchdogStale (limits and process come with SHOP-090), HighLatency of the assistant."""
+a metric. Not covered: AiProviderErrors and HighLatency of the assistant, because the mock provider has no way to fail or
+to be slow; a worker that never started and an API that hangs. Their rules are tested with promtool only."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from cluster_proofs.browser import Browser
 from cluster_proofs.core import NAMESPACE, Target
 
 PRODUCTS = "/api/v1/products?page_size=1"
+SLOTS = "SELECT (schedule_name, slot_start)"  # all that the Watchdog may read of that table (migration 0028)
 # Ends when its input ends, so nothing stays behind when the proof is interrupted.
 HOLD = """
 import os, sys, psycopg
@@ -34,23 +35,19 @@ with psycopg.connect(host="postgres", dbname="eshop", user="eshop_app", password
 """
 
 
-def sql(target: Target, statement: str, *, check: bool = True) -> None:
+def sql(target: Target, statement: str) -> None:
     """As the superuser, inside the pod of PostgreSQL."""
     target.kubectl("-n", NAMESPACE, "exec", "statefulset/postgres", "--", "psql", "-U", "postgres", "-d", "eshop",
-                   "-v", "ON_ERROR_STOP=1", "-qc", statement, check=check)  # fmt: skip
+                   "-v", "ON_ERROR_STOP=1", "-qc", statement)  # fmt: skip
 
 
 @contextmanager
-def without(target: Target, right: str, table: str) -> Iterator[None]:
-    """Takes a right from the application and the Watchdog. The Watchdog's role may not exist (before SHOP-090), and
-    afterwards it can read the whole table instead of some columns: this database is thrown away."""
-    for role in ("eshop_app", "eshop_watchdog"):
-        sql(target, f"REVOKE {right} ON {table} FROM {role}", check=role == "eshop_app")
+def without(target: Target, right: str, table: str, role: str = "eshop_app") -> Iterator[None]:
+    sql(target, f"REVOKE {right} ON {table} FROM {role}")
     try:
         yield
     finally:
-        sql(target, f"GRANT {right} ON {table} TO eshop_app")
-        sql(target, f"GRANT SELECT ON {table} TO eshop_watchdog", check=False)
+        sql(target, f"GRANT {right} ON {table} TO {role}")
 
 
 @contextmanager
@@ -100,10 +97,23 @@ def scaled_down(target: Target, workload: str) -> Iterator[None]:
 
 @contextmanager
 def failed_import(target: Target) -> Iterator[None]:
-    """A job for an import that does not exist, with one attempt."""
+    """A job for an import that does not exist, with one attempt. The alert about dead letters looks back an hour; at the
+    end this one becomes older, so that the next proof does not have to wait for it."""
     sql(target, "INSERT INTO jobs (job_type, payload, status, attempts, max_attempts, run_at) "
                 "VALUES ('import_products', '{}', 'queued', 0, 1, now())")  # fmt: skip
-    yield
+    try:
+        yield
+    finally:
+        sql(target, "UPDATE jobs SET dead_lettered_at = dead_lettered_at - interval '2 hours' WHERE dead_lettered_at IS NOT NULL")
+
+
+@contextmanager
+def stopped_worker(target: Target) -> Iterator[None]:
+    """With a harmless job that nobody takes, so the Watchdog finds a waiting queue after 5 minutes."""
+    with scaled_down(target, "deployment/worker"):
+        sql(target, "INSERT INTO jobs (job_type, payload, status, attempts, max_attempts, run_at) "
+                    "VALUES ('cleanup.sessions', '{}', 'queued', 0, 3, now())")  # fmt: skip
+        yield
 
 
 @contextmanager
@@ -150,13 +160,14 @@ CAUSES: dict[str, Cause] = {  # effects first: a cause stays for 6 minutes and w
     "too many connections": Cause(("DatabaseConnectionsHigh",), lambda t: python(t, HOLD, "78"), 300),
     "slow catalog": Cause(("HighLatency",), slow_catalog, 600),
     "failing catalog": Cause(("HighErrorRate",), failing_catalog, 360),
-    "missing numbers": Cause(("MetricsSourceFailing",), lambda t: without(t, "SELECT", "job_schedule_slots"), 300),
+    "missing numbers": Cause(("MetricsSourceFailing",), lambda t: without(t, SLOTS, "job_schedule_slots", "eshop_watchdog"), 300),
+    "Watchdog away": Cause(("WatchdogStale",), lambda t: scaled_down(t, "deployment/watchdog"), 240),
     "restarted worker": Cause(("PodRestarting",), killed_worker, 300),
     "missed schedule": Cause(("ScheduleOverdue",), missed_schedule, 600),
     "no sign of life": Cause(("WorkerStale",), lambda t: without(t, "INSERT, UPDATE", "worker_heartbeats"), 300),
     "mail catcher away": Cause(("MonitoringPipelineFailing",), lambda t: scaled_down(t, "deployment/mailpit"), 420, ("none",)),
     "full pool": Cause(("DatabasePoolSaturated",), full_pool, 300),
-    "worker away": Cause(("TargetDown", "WorkerStale"), lambda t: scaled_down(t, "deployment/worker"), 360, ("TargetDown",)),
+    "worker away": Cause(("TargetDown", "WatchdogFinding"), stopped_worker, 660, ("TargetDown",)),  # one outage, one mail
     "Redis away": Cause(("DependencyDown",), lambda t: scaled_down(t, "deployment/redis"), 240),
     "database away": Cause(("DependencyDown",), lambda t: scaled_down(t, "statefulset/postgres"), 240),
 }

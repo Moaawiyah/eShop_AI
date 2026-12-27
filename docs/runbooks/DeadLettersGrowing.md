@@ -8,7 +8,7 @@ Jobs failed on their last attempt and are not repeated any more.
 
 ## Trigger and end
 
-Fires at once when the number grew within 15 minutes. Ends 15 minutes later, also when nobody has looked: the dashboard shows the number until somebody decides.
+Fires at once and ends an hour after the last one, also when nobody has looked: the dashboard shows the number until somebody decides. A retry or discard does not end it sooner. A second one within the hour sends no second mail.
 
 ## Impact
 

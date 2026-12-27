@@ -41,7 +41,7 @@
   {
    "type": "stat",
    "title": "Last sign of life",
-   "description": "Age of the newest sign of life of any worker. Several workers: one healthy worker hides a stuck one.",
+   "description": "Age of the newest sign of life of any worker. One that hangs beside a healthy one is in the next panel.",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -49,7 +49,7 @@
    "gridPos": {
     "x": 0,
     "y": 0,
-    "w": 6,
+    "w": 5,
     "h": 4
    },
    "fieldConfig": {
@@ -113,16 +113,84 @@
   },
   {
    "type": "stat",
-   "title": "Dead letters",
-   "description": "Jobs that failed for good and wait for a decision in the back office.",
+   "title": "Workers that hang",
+   "description": "Without a sign of life for 90 seconds, neither stopped nor replaced.",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
    },
    "gridPos": {
-    "x": 6,
+    "x": 5,
     "y": 0,
-    "w": 6,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "No data",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "auto",
+    "textMode": "auto",
+    "wideLayout": true,
+    "orientation": "auto",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "editorMode": "code",
+     "expr": "max(eshop_workers_silent)",
+     "legendFormat": "hanging",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "id": 2
+  },
+  {
+   "type": "stat",
+   "title": "Dead letters",
+   "description": "Jobs that failed for good. waiting: need a decision in the back office. last hour: new ones, also when they were retried since.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 9,
+    "y": 0,
+    "w": 7,
     "h": 4
    },
    "fieldConfig": {
@@ -172,25 +240,37 @@
      },
      "editorMode": "code",
      "expr": "max(eshop_jobs_dead_letters)",
-     "legendFormat": "dead letters",
+     "legendFormat": "waiting",
+     "instant": false,
+     "range": true
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "editorMode": "code",
+     "expr": "max(eshop_jobs_dead_lettered_last_hour)",
+     "legendFormat": "last hour",
      "instant": false,
      "range": true
     }
    ],
-   "id": 2
+   "id": 3
   },
   {
    "type": "stat",
    "title": "Overdue schedules",
-   "description": "Schedules whose last planned run is missing. On a new installation until the worker's first round.",
+   "description": "Schedules whose last planned run is missing. No data until a first run is due.",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
    },
    "gridPos": {
-    "x": 12,
+    "x": 16,
     "y": 0,
-    "w": 6,
+    "w": 4,
     "h": 4
    },
    "fieldConfig": {
@@ -245,7 +325,7 @@
      "range": true
     }
    ],
-   "id": 3
+   "id": 4
   },
   {
    "type": "stat",
@@ -256,9 +336,9 @@
     "uid": "prometheus"
    },
    "gridPos": {
-    "x": 18,
+    "x": 20,
     "y": 0,
-    "w": 6,
+    "w": 4,
     "h": 4
    },
    "fieldConfig": {
@@ -314,7 +394,7 @@
      "range": true
     }
    ],
-   "id": 4
+   "id": 5
   },
   {
    "type": "timeseries",
@@ -430,7 +510,7 @@
      "range": true
     }
    ],
-   "id": 5
+   "id": 6
   },
   {
    "type": "timeseries",
@@ -606,7 +686,7 @@
      "range": true
     }
    ],
-   "id": 6
+   "id": 7
   },
   {
    "type": "timeseries",
@@ -619,7 +699,7 @@
    "gridPos": {
     "x": 0,
     "y": 12,
-    "w": 12,
+    "w": 8,
     "h": 8
    },
    "fieldConfig": {
@@ -676,7 +756,81 @@
      "range": true
     }
    ],
-   "id": 7
+   "id": 8
+  },
+  {
+   "type": "timeseries",
+   "title": "Longest wait of a due job",
+   "description": "The Watchdog reports a wait of 300 seconds (dashed).",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 12,
+    "w": 8,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "thresholdsStyle": {
+       "mode": "dashed"
+      }
+     },
+     "unit": "s",
+     "noValue": "No data",
+     "min": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 300
+       }
+      ]
+     },
+     "color": {
+      "mode": "palette-classic"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "editorMode": "code",
+     "expr": "max(eshop_jobs_oldest_due_age_seconds)",
+     "legendFormat": "wait",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "id": 9
   },
   {
    "type": "timeseries",
@@ -687,9 +841,9 @@
     "uid": "prometheus"
    },
    "gridPos": {
-    "x": 12,
+    "x": 16,
     "y": 12,
-    "w": 12,
+    "w": 8,
     "h": 8
    },
    "fieldConfig": {
@@ -807,7 +961,7 @@
      "range": true
     }
    ],
-   "id": 8
+   "id": 10
   }
  ]
 }

@@ -1,13 +1,13 @@
 {{- /* The connections of the storefront (ADR-0027). Those to the data services and the DNS are in `eshop-data`. */ -}}
 {{ include "eshop.defaultDeny" . }}
 ---
-# Risk K3: the backend trusts the forwarded address of its callers, so only these two may call it, and visitors reach
-# neither the Watchdog nor its requests. Another `to: backend` connection is a security change.
+# Risk K3: the backend trusts the forwarded address of its callers on port 8000, so nobody but the frontend may call it.
+# Another connection to that port is a security change.
 {{ include "eshop.connection" (dict "from" "frontend" "to" "backend" "port" 8000) }}
 ---
-{{ include "eshop.connection" (dict "from" "watchdog" "to" "backend" "port" 8000) }}
+# The metrics port (SHOP-089): Prometheus, and the Watchdog, which asks `/ready` there (ADR-0028).
+{{ include "eshop.connection" (dict "from" "watchdog" "to" "backend" "port" 9464) }}
 ---
-# Metrics (SHOP-089): Prometheus and nobody else.
 {{ include "eshop.monitoring" (dict "side" "Ingress" "component" "backend" "peer" "prometheus" "port" 9464) }}
 ---
 {{ include "eshop.monitoring" (dict "side" "Ingress" "component" "worker" "peer" "prometheus" "port" 9465) }}

@@ -4,8 +4,8 @@ Prometheus, Alertmanager, Grafana and kube-state-metrics beside the shop in kind
 ([ADR-0028](adr/0028-local-observability-and-watchdog.md)). Local only: no cloud, no public page, no message leaves the computer.
 
 **Status:** written and checked without a cluster (`scripts/check_monitoring.sh`, part of the CI job `Helm charts`). **It has not
-run in kind yet**, and the live proofs of section 6 are open. The Watchdog process (SHOP-090) is a separate change; until it is
-merged, its pod cannot start and `TargetDown` for `watchdog` is expected.
+run in kind yet**, and the live proofs of section 6 are open. The Watchdog
+(SHOP-090, [ARCHITECTURE](ARCHITECTURE.md) section 5.3) is part of the shop's chart and was not started in kind either.
 
 ## 1. Commands
 
@@ -56,6 +56,8 @@ Everything is closed by default; one rule on each side for each line (`scripts/m
 | From | To | Port |
 |---|---|---|
 | Prometheus | API, worker, Watchdog (namespace `eshop`) | 9464, 9465, 9466 |
+| Watchdog | API, metrics port (`/ready`), never port 8000 | 9464 |
+| Watchdog | PostgreSQL, Redis | 5432, 6379 |
 | Prometheus | Argo CD's controller, only when it is installed | 8082 |
 | Prometheus | Alertmanager, kube-state-metrics | 9093, 8080 |
 | Grafana | Prometheus | 9090 |
@@ -81,6 +83,10 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
 
 - **Missing data** never looks healthy and never fires by accident. A target that disappears is `TargetDown`; a source that
   cannot be read is `MetricsSourceFailing`; alerts that need the lost numbers keep their state.
+- **The Watchdog is the only source** for workers, queue, dead letters, schedules, server connections and budgets. When it is
+  missing or stuck, that is one alert, `WatchdogStale`.
+- **Three cases of a missing worker:** stopped is `TargetDown` (`worker`), hanging is `WorkerStale` (`hung`), and one that has
+  never run is `WorkerStale` (`never_started`, after 10 minutes).
 - **One outage, one mail.** Alerts about a cause (`DependencyDown`, `TargetDown`, `DatabasePoolSaturated`, `WorkerStale`) silence
   those about their effects. Causes fire after 1 minute, effects after 2 or more. Lost work (`ImportFailed`,
   `DeadLettersGrowing`) is reported after the outage.
@@ -88,8 +94,7 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
 - **The alert that always fires**, `AlertingHeartbeat`, shows that alerting works. Nothing outside the cluster watches for it:
   when the whole computer is off, nobody is told.
 - **Limits:** a replaced Alertmanager pod forgets what it has sent. During an outage it can then repeat mails and also send some
-  about the effects. The worker alert uses the newest sign of life, so with several workers a healthy one hides a stuck one (the chart
-  runs one).
+  about the effects. `DeadLettersGrowing` ends an hour after the last dead letter; another one within that hour sends no second mail.
 
 **Changing a rule:** change the rule, its test in `monitoring/prometheus/tests/` and its page, then run
 `scripts/check_monitoring.sh`. The tests list everything that fires, at the start and at the end of each case.
@@ -98,15 +103,16 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
 
 | Proof | State |
 |---|---|
-| Rules fire and end (promtool), and the tests notice six kinds of broken rules | In CI |
-| One outage with eight effects is one mail, and one at its end: real Alertmanager and Mailpit in containers | In CI |
+| Rules fire and end (promtool), and the tests notice nine kinds of broken rules | In CI |
+| One outage with eight effects is one mail, and one at its end; a stopped worker is one mail and hides nothing else: real Alertmanager and Mailpit in containers | In CI |
 | Dashboards load and every query answers; Grafana refuses anonymous visitors; pages load nothing from other hosts | By hand on 2026-12-27, containers with invented numbers and no internet |
 | The Collector drops attributes, events, scopes and messages that are not on its list | By hand on 2026-12-27, one trace with forbidden values |
 | Real causes in the cluster: alert, mail, recovery (`monitoring proofs`) | **Written, not run** |
 
 `monitoring proofs` installs a throwaway copy of the shop and needs the cluster without the real one, like
 `scripts/cluster.sh proofs`. It takes more than an hour, because every alert has to end before the next cause. Without a live
-cause: `AiProviderErrors` (the mock provider cannot fail), `WatchdogFinding` and `WatchdogStale` (SHOP-090).
+cause, tested with promtool only: `AiProviderErrors` and a slow assistant (the mock provider cannot fail or be slow), a worker that
+never started, and an API that hangs.
 
 ## 7. Removing
 

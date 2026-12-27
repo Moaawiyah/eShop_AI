@@ -9,7 +9,7 @@ spec:
   selector: {{- include "eshop.selector" $ctx | nindent 4 }}
   ports: [{name: http, port: 8000, targetPort: 8000}]
 ---
-# For Prometheus only (network-policies.yaml), and apart from the port that visitors reach through the frontend.
+# For Prometheus and the Watchdog only (network-policies.yaml), and apart from the port that visitors reach through the frontend.
 apiVersion: v1
 kind: Service
 metadata:

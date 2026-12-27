@@ -2,7 +2,7 @@
 # - alerts of the same name are one mail, however many pods or routes they name;
 # - an alert about a cause silences the alerts about its effects. Causes fire after 1 minute and stay for 6 more, effects
 #   need at least 2 minutes and look back 5 at most. So a cause is always there first and leaves last.
-# Lost work (ImportFailed, DeadLettersGrowing) looks back 15 minutes: silent during the outage, reported after it.
+# Lost work (ImportFailed: 15 minutes, DeadLettersGrowing: an hour) looks back further: silent during the outage, reported after it.
 global:
   smtp_smarthost: mailpit.eshop.svc.cluster.local:1025
   smtp_from: alerts@eshop.example.test
@@ -35,15 +35,19 @@ inhibit_rules:
   - source_matchers: [alertname = DependencyDown, dependency = redis]
     target_matchers: [alertname = PodRestarting, container = redis]
   - source_matchers: [alertname = DatabasePoolSaturated]
-    target_matchers: ['alertname =~ "HighErrorRate|HighLatency|MetricsSourceFailing"']
+    target_matchers: ['alertname =~ "HighErrorRate|HighLatency"']
   - source_matchers: [alertname = TargetDown, job = api]
     target_matchers: ['alertname =~ "HighErrorRate|HighLatency"']
   - source_matchers: [alertname = TargetDown, job = api]
     target_matchers: [alertname = PodRestarting, container =~ "backend|frontend"]
+  - source_matchers: [alertname = TargetDown, job = api]
+    target_matchers: [alertname = WatchdogFinding, component = api]
   # A stopped worker is one message, not also a late schedule and a growing queue. A stuck one still answers Prometheus.
   - source_matchers: [alertname = TargetDown, job = worker]
-    target_matchers: ['alertname =~ "WorkerStale|ScheduleOverdue|WatchdogFinding"']
+    target_matchers: ['alertname =~ "WorkerStale|ScheduleOverdue"']
   - source_matchers: [alertname = WorkerStale]
-    target_matchers: ['alertname =~ "ScheduleOverdue|WatchdogFinding"']
+    target_matchers: [alertname = ScheduleOverdue]
+  - source_matchers: ['alertname =~ "TargetDown|WorkerStale"', 'job =~ "worker|"']
+    target_matchers: [alertname = WatchdogFinding, component =~ "queue|jobs"]
   - source_matchers: ['alertname =~ "TargetDown|WorkerStale"', 'job =~ "worker|"']
     target_matchers: [alertname = PodRestarting, container = worker]
