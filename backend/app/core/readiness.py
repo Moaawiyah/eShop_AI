@@ -81,12 +81,16 @@ class Readiness:
         """Lifecycle ready and every critical check passes within the limit."""
         if not self._ready:
             return False
+        results = await self.results()
+        return all(results[name] for name in self.critical_check_names)
+
+    async def results(self) -> dict[str, bool]:
+        """Every check's result within the limit (also read by the metrics, SHOP-088)."""
         if not self._checks:
-            return True
-        running = {check.start(): check for check in self._checks.values()}
+            return {}
+        running = {check.start(): name for name, check in self._checks.items()}
         done, _ = await asyncio.wait(running, timeout=self._limit)
-        return all(
-            task in done and not task.cancelled() and task.result()
-            for task, check in running.items()
-            if check.critical
-        )
+        return {
+            name: task in done and not task.cancelled() and task.result()
+            for task, name in running.items()
+        }
