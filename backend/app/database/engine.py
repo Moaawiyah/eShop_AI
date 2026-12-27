@@ -12,8 +12,11 @@ import logging
 from sqlalchemy import text
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import QueuePool
 
 from app.core.settings import Settings
+from app.core.telemetry import tracing
+from app.database.query_spans import trace_queries
 from app.database.silence import SilenceGuard
 from app.database.urls import application_url, connect_args
 
@@ -47,6 +50,9 @@ class Database:
                 "async_creator_fn": guard.connect,
             },
         )
+        if tracing.enabled():
+            trace_queries(self.engine.sync_engine)
+        self._pool_limit = settings.database_pool_size + settings.database_max_overflow
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
         # Load on the pool above is no outage, so readiness never queues behind it. One connection
         # at most, opened by the first check and kept, so it also works when the server is full.
@@ -64,6 +70,12 @@ class Database:
     def session(self) -> AsyncSession:
         """A new session; the caller closes it (`async with`)."""
         return self.sessions()
+
+    def pool_usage(self) -> tuple[int, int, int]:
+        """`(in use, idle, limit)` of the pool, from memory (metrics, any thread)."""
+        pool = self.engine.sync_engine.pool
+        assert isinstance(pool, QueuePool)  # noqa: S101 - what an async engine always uses
+        return pool.checkedout(), pool.checkedin(), self._pool_limit
 
     async def ping(self) -> bool:
         """True when `SELECT 1` succeeds within the timeout; never raises.

@@ -25,6 +25,7 @@ checkout = [
   "app/modules/orders/router.py",
   "app/modules/orders/schemas.py",
   "app/modules/orders/service.py",
+  "app/modules/orders/telemetry.py",
   "app/modules/orders/transitions.py",
   "app/modules/payments/*",
 ]

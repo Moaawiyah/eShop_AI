@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import time
 from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime
 
@@ -38,6 +39,7 @@ from app.modules.imports.fuzzy import candidates_of
 from app.modules.imports.issues import Analysis, IssueKind, RowIssue
 from app.modules.imports.models import ImportJob
 from app.modules.imports.repository import ImportRepository
+from app.modules.imports.telemetry import import_finished
 from app.modules.imports.validation import RowValidator
 from app.platform.jobs import (
     JobContext,
@@ -72,7 +74,7 @@ class ImportRun:
 
     async def run(self, context: JobContext) -> JobResult:
         """Run the import linked to the queue job of `context`; returns its result."""
-        payload = context.payload
+        payload, started = context.payload, time.perf_counter()
         async with self._sessions() as session, session.begin():
             await hold_lease(session, context)
             repository = ImportRepository(session)
@@ -107,7 +109,7 @@ class ImportRun:
         for start in range(0, len(analysis.upserts), self._batch):
             batch = analysis.upserts[start : start + self._batch]
             await self._write(context, import_id, source, batch, policy)
-        return await self._finish(context, import_id, analysis.total_rows)
+        return await self._finish(context, import_id, analysis.total_rows, started)
 
     async def _record(
         self,
@@ -169,6 +171,7 @@ class ImportRun:
         issues = [RowIssue(0, IssueKind.INVALID, None, reason)]
         await self._record(context, import_id, issues, failed=1)
         await self._status(context, import_id, "failed", total=0)
+        import_finished("failed", {}, 0)
 
     async def _status(
         self,
@@ -185,7 +188,9 @@ class ImportRun:
                 import_id, status, total_rows=total, finished_at=self._clock() if finished else None
             )
 
-    async def _finish(self, context: JobContext, import_id: int, total: int) -> JobResult:
+    async def _finish(
+        self, context: JobContext, import_id: int, total: int, started: float
+    ) -> JobResult:
         async with self._sessions() as session, session.begin():
             await hold_lease(session, context)
             repository = ImportRepository(session)
@@ -205,6 +210,7 @@ class ImportRun:
             await repository.set_status(
                 import_id, status, total_rows=total, finished_at=self._clock()
             )
+        import_finished(status, counts, time.perf_counter() - started)
         if status == "failed":
             raise PermanentJobError("No row of the file could be imported.")
         return JobResult(partial=status == "partially_succeeded", summary=counts)
@@ -215,6 +221,8 @@ class ImportRun:
             job = await ImportRepository(session).job_by_job_id(context.job_id)
         if job is not None:
             await self._status(context, job.id, "failed" if final else "queued", finished=final)
+            if final:
+                import_finished("failed", {}, 0)
 
 
 FINISHED = ("succeeded", "partially_succeeded")

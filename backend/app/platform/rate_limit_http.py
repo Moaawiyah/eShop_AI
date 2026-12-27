@@ -15,6 +15,8 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.core.errors import AppError
 from app.core.security_events import security_event
+from app.core.telemetry import metrics
+from app.core.telemetry.catalog import RATE_LIMITED
 from app.platform.client_network import client_network
 from app.platform.rate_limit import RateDecision, RateLimiter, RateRule, RateRules
 
@@ -73,6 +75,8 @@ def _refuse(checks: list[tuple[RateRule, str]], decisions: list[RateDecision], r
     denied = [(rule, d) for (rule, _), d in zip(checks, decisions, strict=True) if not d.allowed]
     if denied:
         retry_after = max(d.retry_after_seconds for _, d in denied)
+        for rule, _ in denied:
+            metrics.count(RATE_LIMITED, rule=rule.scope)
         security_event(
             "rate_limited",
             scope=",".join(rule.scope for rule, _ in denied),

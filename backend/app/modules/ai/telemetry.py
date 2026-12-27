@@ -3,7 +3,7 @@
 One `ai_turn` event per assistant turn: counts, latencies, provider metadata, outcome and an
 estimated cost. Never prompts, replies, user text, product text, customer data, IP addresses,
 session IDs or credentials: the event type has no field for them and the log sink drops every
-key outside `ALLOWED_FIELDS`. Prometheus counters (SHOP-088) will be another `AiTelemetry`.
+key outside `ALLOWED_FIELDS`. `MetricsTelemetry` counts the same events (SHOP-088).
 
 Field names avoid the log redaction markers (`token`, `session`, `hash`): the JSON logger would
 replace such values, so tokens are `usage_*` and the conversation is a `conversation_ref`.
@@ -21,6 +21,12 @@ from dataclasses import asdict, dataclass
 from typing import Any, Protocol
 
 from app.core.context import get_request_id
+from app.core.telemetry import metrics
+from app.core.telemetry.catalog import (
+    ASSISTANT_DURATION,
+    ASSISTANT_FALLBACKS,
+    ASSISTANT_TURNS,
+)
 from app.modules.ai.service import TurnMeta, TurnObserver
 from app.platform.gatekeeper.budget import is_mock_provider
 
@@ -79,6 +85,28 @@ class StructuredLogTelemetry:
 
     def record(self, event: AiTurnEvent) -> None:
         telemetry_logger.info(EVENT, extra=event.log_fields())
+
+
+class MetricsTelemetry:
+    """Counts the turns. The provider's calls, tokens and errors are counted where they happen
+    (`app.integrations.llm`), because one turn can make several calls."""
+
+    def record(self, event: AiTurnEvent) -> None:
+        metrics.count(ASSISTANT_TURNS, outcome=event.outcome)
+        metrics.observe(ASSISTANT_DURATION, event.latency_ms / 1000)
+        if event.fallback_reason is not None:
+            metrics.count(ASSISTANT_FALLBACKS, reason=event.fallback_reason)
+
+
+class CombinedTelemetry:
+    """Hands each event to several sinks."""
+
+    def __init__(self, *sinks: AiTelemetry) -> None:
+        self._sinks = sinks
+
+    def record(self, event: AiTurnEvent) -> None:
+        for sink in self._sinks:
+            sink.record(event)
 
 
 class InMemoryTelemetry:

@@ -42,6 +42,7 @@ from app.modules.orders.errors import (
 from app.modules.orders.models import Order, OrderItem
 from app.modules.orders.repository import OrdersRepository
 from app.modules.orders.schemas import OrderResponse, PlaceOrderRequest
+from app.modules.orders.telemetry import observed_checkout
 from app.modules.payments import PaymentAuthorizer, PaymentOutcome, PaymentResult, PaymentsService
 from app.modules.users import AddressBook
 
@@ -78,6 +79,12 @@ class CheckoutService:
         self._payments = PaymentsService(session)
 
     async def place_order(self, user_id: int, key: str, body: PlaceOrderRequest) -> PlacedOrder:
+        with observed_checkout() as checkout:
+            placed = await self._place_once(user_id, key, body)
+            checkout.placed(placed.order, created=placed.created)
+            return placed
+
+    async def _place_once(self, user_id: int, key: str, body: PlaceOrderRequest) -> PlacedOrder:
         digest = request_hash(body.model_dump(mode="json"))
         try:
             return await self._place(user_id, key, digest, body)
