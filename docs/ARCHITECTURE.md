@@ -563,7 +563,8 @@ backend/
     handlers.py        composition root for job handlers and schedules (SHOP-052)
     api/               router assembly (/api/v1), shared dependencies,
                        middleware, exception handlers, OpenAPI settings
-    core/              settings, logging, error types, security primitives
+    core/              settings, logging, error types, security primitives,
+                       telemetry facade (section 5.2)
     database/          PostgreSQL engine and sessions, Redis client,
                        declarative base, Alembic environment
     modules/
@@ -964,8 +965,8 @@ settles them (used by the LLM wrapper and the assistant since M6). `apply_fallba
 caller's handler for the hint (`cached`, `mock`, `skip`, `degraded_message`).
 `InboundLimits` is a facade over the existing ADR-0014 rate limiter (same
 counters and fail modes) listing every inbound limit. Policies come only from
-typed settings, so request input cannot raise a budget. Not yet built:
-consumption view for operators (FR-PLAT-005, ADV).
+typed settings, so request input cannot raise a budget. Use and budgets are
+metrics (section 5.2); the dashboard for operators is SHOP-089 (FR-PLAT-005, ADV).
 
 **Three distinct control planes:**
 
@@ -974,6 +975,80 @@ consumption view for operators (FR-PLAT-005, ADV).
 | Application-level protection | Protect the application from abuse and invalid use | Input validation, authorization, CSRF, Gatekeeper inbound rate limits, idempotency | API and modules |
 | Infrastructure monitoring | Detect failures and degradation | Health and readiness checks, Watchdog, metrics, traces, logs, alerts | Platform and DevOps |
 | AI usage controls | Bound AI cost and behaviour | Gatekeeper token budgets, per-request limits (NFR-AI-010 to 017), tool allow-lists, feature flags, mock-by-default | AI module and Gatekeeper |
+
+### 5.2 Metrics and Traces (SHOP-088, ADR-0028, implemented)
+
+Both are off by default. Code reports through `app/core/telemetry/` (`metrics.count`, `tracing.span`, ...), which
+does nothing until the composition root (`bootstrap_telemetry*.py`) installs the implementation in
+`app/platform/telemetry/`. Two import contracts keep the Prometheus and OpenTelemetry libraries inside that package.
+Monitoring itself (Prometheus, Collector, dashboards, alerts) is SHOP-089.
+
+**Who serves what.** Each process has its own port for `GET /metrics`, never on the public API or the storefront:
+
+- **API** (`METRICS_PORT`, 9464): its own requests, assistant, Gatekeeper decisions and business events, plus the
+  numbers of the whole system: queue, dead letters, worker beat, schedules, PostgreSQL connections, budgets. They are
+  here because they matter most when the worker is down.
+- **Worker** (`WORKER_METRICS_PORT`, 9465): the jobs and imports it ran.
+
+**System numbers** are read by a timer (`METRICS_SAMPLE_INTERVAL_SECONDS`, 15 s), not during a scrape, with a limit
+of 2 s for each source (`dependencies`, `database`, `budgets`). When a source fails, its metrics are absent and
+`eshop_sample_ok` is 0; an old value would look healthy. With more than one API process each reports the same
+system numbers: use `max`, not `sum`.
+
+**The contract.** Names, labels and values are defined in `app/core/telemetry/catalog.py`; dashboards and alerts
+depend on them. A value outside its closed set is reported as `other`. No label holds a user, address, product,
+search text, message or record ID.
+
+| Metric | Type | Labels | Meaning | Process |
+|---|---|---|---|---|
+| `eshop_db_pool_connections` | gauge | `state` (idle, in_use) | Connections of this process's database pool | both, own numbers |
+| `eshop_db_pool_limit` | gauge | none | Most connections this process's pool may open | both, own numbers |
+| `eshop_gatekeeper_checks_total` | counter | `provider`, `check` (request, tokens), `result` | Gatekeeper decisions; result is allowed or the reason of the denial (budgets: *budget*) | both, own numbers |
+| `eshop_http_requests_total` | counter | `method`, `route`, `status_class` (1xx, 2xx, 3xx, 4xx, 5xx) | Finished HTTP requests; errors are status_class 5xx (also responses cut off by an error) | API |
+| `eshop_http_request_duration_seconds` | histogram | `method`, `route` | Time from the first byte of the request to the end of the response | API |
+| `eshop_http_requests_in_progress` | gauge | none | HTTP requests being answered now | API |
+| `eshop_db_server_connections` | gauge | none | Client connections of the whole PostgreSQL server | API |
+| `eshop_db_server_connections_limit` | gauge | none | max_connections of the PostgreSQL server | API |
+| `eshop_dependency_up` | gauge | `dependency` (database, redis) | 1 when the API's last readiness check of the dependency succeeded, else 0 | API |
+| `eshop_sample_ok` | gauge | `source` (budgets, database, dependencies) | 1 when the last reading of the source worked; when 0, its metrics are absent | API |
+| `eshop_jobs_queue_depth` | gauge | `state` (due, running, scheduled) | Jobs that are due, wait for a later time (retries included) or are running | API |
+| `eshop_jobs_dead_letters` | gauge | none | Jobs that failed for good and were not discarded | API |
+| `eshop_worker_last_beat_age_seconds` | gauge | none | Seconds since the newest sign of life of any worker; absent when there never was one | API |
+| `eshop_schedule_overdue` | gauge | `schedule` | 1 when the schedule's current slot has not fired in time, else 0; enabled schedules only | API |
+| `eshop_assistant_turns_total` | counter | `outcome` (cancelled, error, fallback, no_match, ok, refused) | Assistant turns by outcome | API |
+| `eshop_assistant_turn_duration_seconds` | histogram | none | Time of one assistant turn (NFR-PERF-007 asks for 1 s with the mock provider) | API |
+| `eshop_assistant_fallbacks_total` | counter | `reason` (ai_disabled, budget_exhausted, invalid_output, provider_unavailable, rate_limited, timeout) | Turns answered by keyword search instead of the model | API |
+| `eshop_llm_requests_total` | counter | `provider`, `outcome` | Calls that reached the model provider; provider errors are all but ok and cancelled | API |
+| `eshop_llm_request_duration_seconds` | histogram | `provider` | Time of one provider call | API |
+| `eshop_llm_tokens_total` | counter | `provider`, `kind` (cache_read, cache_write, input, output) | Tokens the provider reported | API |
+| `eshop_assistant_tool_calls_total` | counter | `tool`, `outcome` | Tool calls by outcome; denials are the outcomes that start with denied_ | API |
+| `eshop_gatekeeper_budget_used` | gauge | `provider`, `budget` (spend_day_cents, tokens_day) | Use of the model provider's budgets since 00:00 UTC, reservations included | API |
+| `eshop_gatekeeper_budget_limit` | gauge | `provider`, `budget` (spend_day_cents, tokens_day) | The daily budgets; 0 means that nothing may be spent | API |
+| `eshop_rate_limited_total` | counter | `rule` | Requests refused with 429, once per rule that refused | API |
+| `eshop_checkouts_total` | counter | `outcome` | Submitted checkouts: success is paid; replayed is a repeated submission | API |
+| `eshop_payments_total` | counter | `outcome` (approved, declined, processing_error) | Simulated payment attempts of new orders | API |
+| `eshop_inventory_adjustments_total` | counter | `reason` (correction, damaged, lost, received, returned) | Saved back-office stock adjustments | API |
+| `eshop_jobs_finished_total` | counter | `job_type`, `outcome` | Ends of job executions; failed means dead-lettered, retried means it runs again | worker |
+| `eshop_job_duration_seconds` | histogram | `job_type` | Run time of one job execution | worker |
+| `eshop_imports_total` | counter | `outcome` (failed, partially_succeeded, succeeded) | Finished product imports | worker |
+| `eshop_import_rows_total` | counter | `result` (created, failed, skipped, updated) | Rows of finished product imports | worker |
+| `eshop_import_rows_per_second` | histogram | none | Rows per second of one import of at least 100 rows (NFR-PERF-009 asks for 16.7) | worker |
+
+Value sets that are fixed at start-up: `route` (route templates, `unmatched`), `job_type`, `schedule`, `tool`,
+`provider`, `rule` (names of the rate limits). Errors are `status_class="5xx"`, denied tool calls the outcomes that
+start with `denied_`, budget denials the results that contain `budget`. `eshop_schedule_overdue` allows 120 s. The
+libraries add `process_*` (CPU, memory, open files; Linux only).
+
+**Traces.** OpenTelemetry spans go to a Collector (OTLP over HTTP, `TRACING_OTLP_ENDPOINT`), for a share of the
+requests (`TRACING_SAMPLE_RATIO`). Spans: the request, each SQL statement and Redis command inside it, assistant steps,
+tools and model calls, and the job, which continues the trace of the request that enqueued it
+(`jobs.trace_context`, migration `0027`). Health probes, the worker's polling and `traceparent` headers of clients
+are left out. Log lines of a recorded trace carry `trace_id`; spans carry the correlation ID.
+
+The only attributes: `eshop.correlation_id`, `http.request.method`, `http.route`, `http.response.status_code`, `db.system.name`, `db.operation.name`, `eshop.job.type`, `eshop.job.attempt`, `eshop.assistant.step`, `gen_ai.tool.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `eshop.outcome`, `error.type`.
+
+**A missing, slow or broken Collector** costs spans only. A queue of 2,048 spans is sent by one background thread;
+when it is full, spans are dropped. An export has 3 s, the shutdown 2 s. The log gets one line a minute at most.
 
 ## 6. Frontend Architecture
 
@@ -2157,7 +2232,7 @@ one `AiTurnEvent` per turn (including the keyword fallbacks for a disabled flag
 or a Redis outage) and passes it to the port. `StructuredLogTelemetry` emits the
 event `ai_turn` through the JSON logger (logger `app.ai.telemetry`); the
 `correlation_id` comes from the request context. `InMemoryTelemetry` serves
-tests. Prometheus counters (SHOP-088, M8) will be another implementation.
+tests. `MetricsTelemetry` counts the same events for Prometheus (SHOP-088, section 5.2).
 
 Fields (an explicit allow-list, unknown keys are dropped): `provider`, `model`,
 `mode`, `outcome` (`ok`, `refused`, `no_match`, `fallback`, and for streamed turns `cancelled`, `error`), `intent`,
@@ -2264,9 +2339,9 @@ Design: streaming reports a turn; it does not change it.
 | Kubernetes | kind, M8 ([ADR-0027](adr/0027-local-kubernetes-topology.md)) | Cloud only if UD-01 selects Kubernetes | Approved (local) |
 | Helm | Charts, M8 | Per-environment values, M10 | Approved |
 | Argo CD | kind, M8 | Cloud only if Kubernetes-based | Approved (local) |
-| Monitoring and alerts | Health checks, M1 | Prometheus, Grafana, Alertmanager, M8 ([ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
+| Monitoring and alerts | Health checks, M1; application metrics, M8 (SHOP-088, implemented) | Prometheus, Grafana, Alertmanager, M8 ([ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
 | Logging | Structured JSON with correlation IDs, M1 | `kubectl logs` in M8, no aggregation (ADR-0028); CloudWatch Logs, M10 | Approved |
-| Tracing | — | OpenTelemetry and Jaeger, M8, off by default (ADR-0028) | Approved (local) |
+| Tracing | Application spans over OTLP, M8, off by default (SHOP-088, implemented) | Collector and Jaeger, M8 (ADR-0028) | Approved (local) |
 | Rollback | Revert-based, M7 | Rehearsed Argo CD or Helm rollback, M8; cloud runbooks, M10 | Proposed |
 
 ### 10.2 Environments
