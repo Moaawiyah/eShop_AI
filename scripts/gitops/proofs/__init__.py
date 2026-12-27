@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from cluster_proofs.core import Report, Target
 
-from .. import verify
+from .. import admission, verify
 from ..source import LOCAL_REPOSITORY, Refused, Source
-from . import attempts, isolation, rights
+from . import attempts, isolation, limits, rights
 from .commits import Commits
 
 
@@ -20,9 +20,15 @@ def prove(target: Target, source: Source) -> Report:
         raise Refused(f"start from a healthy cluster, scripts/cluster.sh argocd install --local REF: {'; '.join(found[:3])}")
     report = Report()
     rights.prove(target, report)
-    with Commits(target, source.commit) as commits:
-        attempts.prove(target, report, commits)
-        isolation.prove(target, report, commits)
+    limits.prove(target, report)
+    try:
+        # The way of an approved change: first its line in the rules, then the commit. No commit could add the line.
+        admission.apply(target, admission.text({limits.NAME: limits.SPEC}))
+        with Commits(target, source.commit) as commits:
+            attempts.prove(target, report, commits)
+            isolation.prove(target, report, commits)
+    finally:
+        admission.apply(target)
     left = verify.problems(target, source)
     report.add("clean up", "the cluster runs the given commit again", not left, "; ".join(left[:3]))
     return report

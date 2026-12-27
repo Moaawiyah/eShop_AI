@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from chart_checks import network
+from chart_checks import network, services
 from chart_checks.render import HELM, REPO
 from gitops import render, rules_apps
 
@@ -31,7 +31,8 @@ class Applied(unittest.TestCase):
         shutil.copytree(REPO / "deployment" / "docker", self.root / "deployment" / "docker")  # the charts link to files there
 
     def differences(self) -> list[str]:
-        return network.differences([d for application in render.applications() for d in render.applied(application, self.root)])
+        documents = [d for application in render.applications() for d in render.applied(application, self.root)]
+        return network.differences(documents) + services.differences(documents)
 
     def replace(self, file: str, old: str, new: str) -> None:
         path = self.charts / file
@@ -80,6 +81,26 @@ class Applied(unittest.TestCase):
         self.setUp()
         self.replace("shared/_network.tpl", "policyTypes: [Ingress, Egress]", "policyTypes: [Ingress]")
         self.refused("eshop-app-default-deny: differs")
+
+    def test_another_service(self) -> None:
+        backend, ports = "eshop-app/templates/backend.yaml", "ports: [{name: http, port: 8000, targetPort: 8000}]"
+        for old, new in (
+            (ports, ports.replace("port: 8000,", "port: 8001,")),
+            (ports, ports.replace("targetPort: 8000", "targetPort: 9100")),
+            (ports, f"{ports}\n  type: LoadBalancer"),
+            (ports, f"{ports}\n  externalIPs: [203.0.113.7]"),
+            (ports, f"{ports}\n  clusterIP: None"),
+            ('selector: {{- include "eshop.selector" $ctx | nindent 4 }}\n  ports', "selector: {app.kubernetes.io/component: postgres}\n  ports"),
+        ):  # fmt: skip
+            with self.subTest(new=new):
+                self.setUp()
+                self.replace(backend, old, new)
+                self.refused("backend: differs from the approved Service")
+        self.setUp()
+        extra = "apiVersion: v1\nkind: Service\nmetadata: {name: extra, namespace: kube-system}\nspec: {ports: [{port: 80}]}\n"
+        (self.charts / "eshop-data" / "templates" / "extra.yaml").write_text(extra, encoding="utf-8")
+        for expected in ("more or fewer", "extra: differs", "extra: in another namespace"):
+            self.refused(expected)
 
     def test_a_wider_rule(self) -> None:
         for expected, file, old, new in (

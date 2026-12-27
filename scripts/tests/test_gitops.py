@@ -199,8 +199,19 @@ class DeploymentTests(Base):
 
 class VerifyTests(Base):
     def problems(self, at: source.Source = MAIN) -> list[str]:
-        with mock.patch.object(verify, "tag_at", return_value=TAG):
+        with (
+            mock.patch.object(verify, "tag_at", return_value=TAG),
+            mock.patch.object(verify.admission, "problems", return_value=self.rules),
+            mock.patch.object(verify.admission, "unapproved", return_value=self.unapproved),
+        ):
             return verify.problems(self.target, at)
+
+    rules: tuple[str, ...] = ()
+    unapproved: tuple[str, ...] = ()
+
+    def test_the_rules_of_the_api_server_are_part_of_it(self) -> None:
+        self.rules, self.unapproved = ("a rule is missing",), ("a Service is not approved",)
+        self.assertEqual(self.problems(), ["a rule is missing", "a Service is not approved"])
 
     def test_a_cluster_like_git(self) -> None:
         self.assertEqual(self.problems(), [])

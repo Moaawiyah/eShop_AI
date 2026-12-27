@@ -9,6 +9,7 @@ from typing import Any
 from .render import Document
 from .rules import COMPONENT
 
+GROUP = "networking.k8s.io"
 POD_RANGE = "10.244.0.0/16"  # of the local cluster; compared with kind-cluster.yaml in tests/charts
 CONNECTIONS = (
     ("frontend", "backend", 8000),

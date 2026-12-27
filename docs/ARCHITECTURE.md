@@ -2372,7 +2372,8 @@ not run in kind yet. Use: [GITOPS.md](GITOPS.md).
 | Automatic sync | On for both, with repair of manual changes. A repair touches only the changed objects and does not run the migration |
 | Failed update | No automatic return to the old version. If the migration succeeded but the new pods don't start, backend and frontend stay on the old version and the worker is down until the revert is merged. Argo CD does not repeat anything, because the cluster already matches Git ([GITOPS.md](GITOPS.md) section 4) |
 | Removing (prune) | On for `eshop-app`, off for `eshop-data`. The database's StatefulSet and the product image volume are also protected by an annotation and by missing rights |
-| Rights | Exactly listed and compared in CI, only in the namespaces `eshop` and `argocd`; the owner accepted the right on NetworkPolicies for the local cluster on 2026-12-27 ([SECURITY.md](SECURITY.md) section 16.1) |
+| Rights | Exactly listed and compared in CI, only in the namespaces `eshop` and `argocd`; the owner accepted the rights on NetworkPolicies and Services for the local cluster on 2026-12-27 ([SECURITY.md](SECURITY.md) section 16.1) |
+| Rules of the API server | In `eshop` it refuses every Service, address list and NetworkPolicy that is not approved, for everybody (`deployment/kubernetes/admission.yaml`). Built into Kubernetes; the script applies them, and Argo CD has no right on them |
 | Image tag | One line in `deployment/helm/eshop-app/values-image.yaml`, written by `argocd promote` after the images are in the cluster |
 | Tests before a merge | The same files with another source: a pushed branch, or a commit of this computer through a small read-only Git server in the cluster |
 

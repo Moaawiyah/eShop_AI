@@ -5,8 +5,9 @@
 #   scripts/check_argocd.sh [<out-dir>]     (reports; default: a temporary folder)
 #
 # 1. download the official manifest and check its checksum   2. validate everything against Kubernetes and against
-# Argo CD's own definitions   3. the project's rules and their negative tests (tests/argocd). Step 2 also has to refuse
-# a manifest that was broken on purpose.
+# Argo CD's own definitions   3. the project's rules and their negative tests (tests/argocd)   4. the rules of the API server
+# for Services and network policies, asked of a real one (tests/admission)   5. the two exceptions in Trivy. Step 2 also has
+# to refuse a manifest that was broken on purpose.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -40,21 +41,25 @@ if report="$(conform "$out/broken" 2>&1)"; then die "kubeconform accepted a miss
 
 say "Project rules and their negative tests"
 python3 -m unittest discover -s "$ROOT/tests/argocd"
-say "Trivy: the exception for KSV-0056 covers one rule in one file"
-access=deployment/argocd/install/access.yaml
+say "Rules of the API server, asked of Kubernetes $KUBERNETES_VERSION (tests/admission)"
+python3 -m unittest discover -s "$ROOT/tests/admission"
+say "Trivy: each exception for KSV-0056 covers one rule in one file"
 blocked() { # folder, rule: the scan has to fail, with exactly this rule
   if "$ROOT/scripts/trivy_scan.sh" config "$out/trivy" "$1" >/dev/null 2>&1; then die "Trivy accepted $1"; fi
   found="$(jq -r '[.Results[]?.Misconfigurations[]?.ID] | unique | join(" ")' "$out/trivy/trivy.json")"
   [[ "$found" = "$2" ]] || die "Trivy reports '$found' for $1 instead of $2"
 }
 case_with() { rm -rf "$out/scan/$1"; mkdir -p "$out/scan/$1/$(dirname "$2")"; cp "$ROOT/$access" "$out/scan/$1/$2"; }
-case_with exact "$access"
-"$ROOT/scripts/trivy_scan.sh" config "$out/trivy" "$out/scan/exact" >/dev/null 2>&1 || die "Trivy refuses the file with the exception"
-case_with other-file deployment/argocd/install/access-copy.yaml
-blocked "$out/scan/other-file" KSV-0056
-case_with other-folder deployment/other/install/access.yaml
-blocked "$out/scan/other-folder" KSV-0056
-case_with other-rule "$access"
-sed 's/resources: \[deployments\]/resources: ["*"]/' "$ROOT/$access" >"$out/scan/other-rule/$access"
-blocked "$out/scan/other-rule" KSV-0112
+for name in access access-services; do
+  access="deployment/argocd/install/$name.yaml"
+  case_with exact "$access"
+  "$ROOT/scripts/trivy_scan.sh" config "$out/trivy" "$out/scan/exact" >/dev/null 2>&1 || die "Trivy refuses $access in spite of its exception"
+  case_with other-file "deployment/argocd/install/$name-copy.yaml"
+  blocked "$out/scan/other-file" KSV-0056
+  case_with other-folder "deployment/other/install/$name.yaml"
+  blocked "$out/scan/other-folder" KSV-0056
+  case_with other-rule "$access"
+  sed -E 's/resources: \[(deployments|services)\]/resources: ["*"]/' "$ROOT/$access" >"$out/scan/other-rule/$access"
+  blocked "$out/scan/other-rule" KSV-0112
+done
 say "All Argo CD checks passed (reports: $out)"

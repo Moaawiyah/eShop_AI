@@ -6,7 +6,7 @@ from typing import Any
 
 from cluster_proofs.core import COMPONENT, Target
 
-from . import applications, images
+from . import admission, applications, images
 from .source import Source, tag_at
 
 APPLICATION_NAMESPACE = "eshop"
@@ -52,6 +52,7 @@ def problems(target: Target, source: Source) -> list[str]:
             found.append(f"{name}: {', '.join(state)}")
         if (revision := application.get("status", {}).get("sync", {}).get("revision", "")) != source.commit:
             found.append(f"{name}: uses commit {revision[:12] or '(none)'}, Git is at {source.commit[:12]}")
+    found += [*admission.problems(target), *admission.unapproved(target)]
     tag = tag_at(source.commit)
     for component in WORKLOADS:
         found += pod_problems(target, component, tag)

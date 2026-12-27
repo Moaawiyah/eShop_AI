@@ -32,6 +32,7 @@ scripts/cluster.sh argocd verify
 | `status` | Source, sync and health of both Applications, and the pods of Argo CD |
 | `verify [--wait SECONDS]` | Compares the cluster with Git: commit, health, the definition of the Applications, and the image of every pod of backend, worker and frontend. Exit code 1 on any difference |
 | `ui` | Opens the web page on `http://127.0.0.1:8080` until Ctrl+C. User `admin`; the password is copied to the clipboard and never shown |
+| `admission` | Applies the rules of the API server for Services and network policies (section 2.1). `secrets` and `install` do it too |
 | `sync APPLICATION` | Starts a sync by hand, needed after a failed one |
 | `proofs --local REF` | Tries forbidden changes and connections, on a test source only (section 6) |
 | `uninstall` | Removes Argo CD. The application and its data stay |
@@ -51,6 +52,23 @@ Argo CD cannot build or load images, and Kubernetes never pulls them here. So th
 
 Change `eshop-data` (database, Redis, network rules) in a separate pull request and wait for it to be healthy. Both
 Applications follow the same commit, so in one pull request they would change at the same time.
+
+### 2.1 Changing a Service or a network connection
+
+The API server refuses every Service and NetworkPolicy that is not approved ([SECURITY.md](SECURITY.md) section 16.1). A commit
+alone therefore cannot add one. In one pull request, change:
+
+1. the chart,
+2. the hand-written list: `APPROVED` in `scripts/chart_checks/services.py`, or `scripts/chart_checks/network.py` for a connection.
+
+The rules of the API server are made from these lists, and CI fails while a list and the charts differ. A connection has one
+peer, in `eshop` or in one named namespace, and one TCP port. A policy of another shape needs its own rule in
+`deployment/kubernetes/admission.yaml`; until then the script refuses to make the rules.
+
+After the review and before the merge, run `scripts/cluster.sh argocd admission` on the branch. Then merge. In between, the old
+objects keep working, but changes to them are refused, and `verify` reports them. If you merged first, the sync fails; run the
+command and then `scripts/cluster.sh argocd sync APPLICATION`. A rollback goes the same way: first the rules of the older
+commit, then the revert.
 
 ## 3. What is automatic
 
@@ -139,9 +157,10 @@ While a test source is used, `status` says so and `verify` without the same opti
 scripts/cluster.sh argocd proofs --local HEAD
 ```
 
-It asks Kubernetes for every right of Argo CD and tries forbidden changes through throwaway Applications: a policy in another
-namespace, a Secret, roles, another repository. Then it watches forbidden connections during a sync, the repair of deleted and
-widened policies, and a rollback. It works with commits in a throwaway copy, and ends with the given commit deployed again.
+It asks Kubernetes for every right of Argo CD and tries forbidden changes, directly and through throwaway Applications: Services
+and policies that are not approved, another namespace, a Secret, roles, another repository. Then it watches forbidden connections,
+also to PostgreSQL and Redis, during a sync with a changed Service, the repair of manual changes, and a rollback. It checks that
+the published ports are bound to 127.0.0.1. While it runs, the rules allow one more connection, between pods that don't exist. It works with commits in a throwaway copy, and ends with the given commit deployed again.
 What it accepts and why: [SECURITY.md](SECURITY.md) section 16.1.
 
 ## 7. Never do this
@@ -154,7 +173,7 @@ What it accepts and why: [SECURITY.md](SECURITY.md) section 16.1.
   hides a difference.
 - Never delete an Application in a way that also deletes its objects (a finalizer, or "foreground" in other tools).
 - Never open the web page to other computers, turn on anonymous access or create an API token.
-- Never widen the project, the rights in `deployment/argocd/install/access*.yaml` or the network rules just to make a sync pass.
+- Never widen the project, the rights in `deployment/argocd/install/access*.yaml`, `deployment/kubernetes/admission.yaml` or the network rules just to make a sync pass.
   A new kind of object is a reviewed change in all of these places; `tests/argocd` compares them.
 
 ## 8. Updating Argo CD

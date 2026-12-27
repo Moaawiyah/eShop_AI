@@ -61,7 +61,7 @@ def load(path: Path, today: date) -> tuple[list[Waiver], list[str]]:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     errors: list[str] = []
     active: list[Waiver] = []
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, ...]] = set()
     for index, entry in enumerate(data.get("exceptions", []), start=1):
         label = f"exception #{index} ({entry.get('id', '?')})"
         missing = [k for k in ("id", "scanner", "justification", "owner", "expires")
@@ -80,7 +80,9 @@ def load(path: Path, today: date) -> tuple[list[Waiver], list[str]]:
             errors.append(f"{label}: scanner must be one of {sorted(SCANNERS)}")
         if len(entry["justification"].strip()) < MIN_JUSTIFICATION:
             errors.append(f"{label}: justification is too short to be reviewable")
-        key = (entry["scanner"], entry["id"])
+        key: tuple[str, ...] = (entry["scanner"], entry["id"])
+        if entry.get("kind") == "misconfiguration":  # one entry covers one file, so another file needs its own
+            key += (str(entry.get("paths")),)
         if key in seen:
             errors.append(f"{label}: duplicate for scanner {entry['scanner']}")
         seen.add(key)

@@ -27,8 +27,9 @@ Usage: scripts/cluster.sh COMMAND [OPTIONS]
   images [COMMIT]     build, scan and load the images of a commit, by default the checked-out one, and the
                       pinned images of PostgreSQL, Redis, Mailpit and Argo CD (nothing is published)
   secrets [--rotate postgres|redis|keys|all]
-                      create the namespace and the missing Secrets of the application from random values;
-                      existing values are kept. --rotate sets new ones for a group and restarts its users
+                      create the network rules of the API server, the namespace, and the missing Secrets of the
+                      application from random values; existing values are kept.
+                      --rotate sets new ones for a group and restarts its users
   deploy [--revision BRANCH | --local REF]
                       everything from zero: up, images, secrets, Argo CD, and the application as Git describes it
   argocd COMMAND      install, promote, check, verify, sync, status, proofs, ui, uninstall (argocd --help, docs/GITOPS.md)
@@ -228,7 +229,7 @@ images() {
 
 secrets() {
   need_cluster
-  kube apply -f "$K8S/namespace.yaml" >/dev/null
+  gitops admission  # the rules of the API server come before the namespace, so nothing can slip in
   say "Secrets of the application (values are never shown)"
   python3 "$ROOT/scripts/cluster_secrets.py" --context "kind-$NAME" "$@"
 }

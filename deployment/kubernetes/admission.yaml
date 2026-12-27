@@ -1,0 +1,200 @@
+# What the API server itself refuses in the namespace `eshop` (SHOP-087, owner's decisions of 2026-12-27, docs/SECURITY.md
+# 16.1): for everybody, the administrator included, on every change. Built into Kubernetes, no further program.
+# Applied by scripts/cluster.sh before anything is installed. Argo CD has no right on these objects, so a merged commit
+# cannot change them. scripts/gitops/admission.py fills in the approved objects, so this file cannot be applied as it is:
+#   @SERVICES@     from scripts/chart_checks/services.py
+#   @CONNECTIONS@  from scripts/chart_checks/network.py
+#   @REVISION@     checksum of the result, so the script can wait until exactly this version is in force
+# To approve a Service or connection, change only those lists (docs/GITOPS.md section 2.1).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: eshop-services, labels: {app.kubernetes.io/part-of: eshop-admission}}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: eshop}}
+    resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [services]}
+  variables:
+    - name: approved
+      expression: "@SERVICES@"
+    - name: name
+      expression: "object.metadata.name"
+    - name: known
+      expression: "variables.name in variables.approved"
+    - name: port
+      expression: "variables.known ? int(variables.approved[variables.name]['port']) : 0"
+  validations:
+    - expression: "variables.known"
+      message: "eshop admission @REVISION@: this Service name is not approved"
+    - expression: "object.spec.type == (variables.name == 'frontend' ? 'NodePort' : 'ClusterIP')"
+      message: "eshop admission @REVISION@: only `frontend` may be a NodePort, every other Service is a ClusterIP"
+    - expression: >-
+        !variables.known || (has(object.spec.selector) && object.spec.selector ==
+        {'app.kubernetes.io/component': variables.approved[variables.name]['component'],
+        'app.kubernetes.io/name': variables.approved[variables.name]['chart']})
+      message: "eshop admission @REVISION@: the selector is not the approved one"
+    - expression: >-
+        !variables.known || (has(object.spec.ports) && size(object.spec.ports) == 1 && object.spec.ports.all(p,
+        p.port == variables.port && p.protocol == 'TCP' && has(p.targetPort) &&
+        type(p.targetPort) == int && p.targetPort == variables.port))
+      message: "eshop admission @REVISION@: the port is not the approved one"
+    - expression: >-
+        !has(object.spec.ports) || object.spec.ports.all(p,
+        variables.name == 'frontend' ? has(p.nodePort) && p.nodePort == 30080 : !has(p.nodePort) || p.nodePort == 0)
+      message: "eshop admission @REVISION@: the port of the node is not the approved one"
+    - expression: >-
+        (!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0) &&
+        (!has(object.spec.externalName) || object.spec.externalName == '') &&
+        (!has(object.spec.loadBalancerIP) || object.spec.loadBalancerIP == '') && !has(object.spec.loadBalancerClass) &&
+        (!has(object.spec.loadBalancerSourceRanges) || size(object.spec.loadBalancerSourceRanges) == 0)
+      message: "eshop admission @REVISION@: no address outside the cluster is allowed"
+    - expression: >-
+        (!has(object.spec.clusterIP) || object.spec.clusterIP != 'None') &&
+        (!has(object.spec.publishNotReadyAddresses) || !object.spec.publishNotReadyAddresses ||
+        (variables.known && variables.approved[variables.name]['notReady'] == 'yes'))
+      message: "eshop admission @REVISION@: a Service without an address of its own, or with pods that are not ready, is not allowed"
+    # The network rule for visitors and the sign-in limits need the real address of the caller.
+    - expression: "variables.name != 'frontend' || (has(object.spec.externalTrafficPolicy) && object.spec.externalTrafficPolicy == 'Local')"
+      message: "eshop admission @REVISION@: `frontend` must keep the address of the visitor (externalTrafficPolicy: Local)"
+---
+# The addresses behind a Service come from Kubernetes only. By hand they could lead `postgres` to any pod or address.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: eshop-endpoints, labels: {app.kubernetes.io/part-of: eshop-admission}}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: eshop}}
+    resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [endpoints]}
+      - {apiGroups: [discovery.k8s.io], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [endpointslices]}
+  validations:
+    - expression: >-
+        request.userInfo.username in ['system:serviceaccount:kube-system:endpoint-controller',
+        'system:serviceaccount:kube-system:endpointslice-controller',
+        'system:serviceaccount:kube-system:endpointslicemirroring-controller']
+      message: "eshop admission @REVISION@: only Kubernetes itself writes the addresses of a Service"
+---
+# Only the approved policies, each with exactly its content. A connection has one peer and one TCP port; the other four are
+# written out below.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: eshop-network-policies, labels: {app.kubernetes.io/part-of: eshop-admission}}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: eshop}}
+    resourceRules:
+      - {apiGroups: [networking.k8s.io], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [networkpolicies]}
+  variables:
+    - name: approved
+      expression: "@CONNECTIONS@"
+    - name: name
+      expression: "object.metadata.name"
+    - name: connection
+      expression: "variables.name in variables.approved"
+    - name: wanted
+      expression: "variables.connection ? variables.approved[variables.name] : {'pods': '', 'way': '', 'namespace': '', 'peer': '', 'port': '0'}"
+    - name: inward
+      expression: "variables.wanted['way'] == 'Ingress'"
+    - name: labels
+      expression: "has(object.spec.podSelector.matchLabels) ? object.spec.podSelector.matchLabels : {}"
+    - name: closed  # which directions the policy closes, apart from its rules
+      expression: "has(object.spec.policyTypes) ? object.spec.policyTypes : []"
+    - name: ingress
+      expression: "has(object.spec.ingress) ? size(object.spec.ingress) : 0"
+    - name: egress
+      expression: "has(object.spec.egress) ? size(object.spec.egress) : 0"
+  validations:
+    - expression: >-
+        variables.connection ||
+        variables.name in ['eshop-data-default-deny', 'eshop-app-default-deny', 'all-to-dns', 'outside-to-frontend-in']
+      message: "eshop admission @REVISION@: this network policy name is not approved"
+    - expression: "!has(object.spec.podSelector.matchExpressions)"
+      message: "eshop admission @REVISION@: network policies choose their pods by the component label only"
+    - expression: >-
+        !variables.connection || (variables.labels == {'app.kubernetes.io/component': variables.wanted['pods']} &&
+        variables.closed == [variables.wanted['way']] &&
+        variables.ingress == (variables.inward ? 1 : 0) && variables.egress == (variables.inward ? 0 : 1))
+      message: "eshop admission @REVISION@: this connection applies to other pods or directions than approved"
+    - expression: >-
+        !variables.connection || !variables.inward || object.spec.ingress.all(r,
+        has(r.from) && size(r.from) == 1 && r.from.all(p, !has(p.ipBlock) && has(p.podSelector) &&
+        (variables.wanted['namespace'] == '' ? !has(p.namespaceSelector) : has(p.namespaceSelector) &&
+        !has(p.namespaceSelector.matchExpressions) && has(p.namespaceSelector.matchLabels) &&
+        p.namespaceSelector.matchLabels == {'kubernetes.io/metadata.name': variables.wanted['namespace']}) &&
+        !has(p.podSelector.matchExpressions) && has(p.podSelector.matchLabels) &&
+        p.podSelector.matchLabels == {'app.kubernetes.io/component': variables.wanted['peer']}) &&
+        has(r.ports) && size(r.ports) == 1 && r.ports.all(p, !has(p.endPort) && p.protocol == 'TCP' && has(p.port) &&
+        type(p.port) == int && p.port == int(variables.wanted['port'])))
+      message: "eshop admission @REVISION@: this connection lets in more or other callers than approved"
+    - expression: >-
+        !variables.connection || variables.inward || object.spec.egress.all(r,
+        has(r.to) && size(r.to) == 1 && r.to.all(p, !has(p.ipBlock) && has(p.podSelector) &&
+        (variables.wanted['namespace'] == '' ? !has(p.namespaceSelector) : has(p.namespaceSelector) &&
+        !has(p.namespaceSelector.matchExpressions) && has(p.namespaceSelector.matchLabels) &&
+        p.namespaceSelector.matchLabels == {'kubernetes.io/metadata.name': variables.wanted['namespace']}) &&
+        !has(p.podSelector.matchExpressions) && has(p.podSelector.matchLabels) &&
+        p.podSelector.matchLabels == {'app.kubernetes.io/component': variables.wanted['peer']}) &&
+        has(r.ports) && size(r.ports) == 1 && r.ports.all(p, !has(p.endPort) && p.protocol == 'TCP' && has(p.port) &&
+        type(p.port) == int && p.port == int(variables.wanted['port'])))
+      message: "eshop admission @REVISION@: this connection leads to more or other targets than approved"
+    - expression: >-
+        !variables.name.endsWith('-default-deny') || (size(variables.labels) == 0 && size(variables.closed) == 2 &&
+        'Ingress' in variables.closed && 'Egress' in variables.closed && variables.ingress == 0 && variables.egress == 0)
+      message: "eshop admission @REVISION@: the default deny must close every pod in both directions"
+    - expression: >-
+        variables.name != 'all-to-dns' || (size(variables.labels) == 0 && variables.closed == ['Egress'] &&
+        variables.ingress == 0 && variables.egress == 1 && object.spec.egress.all(r,
+        has(r.to) && size(r.to) == 1 && r.to.all(p, !has(p.ipBlock) && has(p.namespaceSelector) && has(p.podSelector) &&
+        !has(p.namespaceSelector.matchExpressions) && !has(p.podSelector.matchExpressions) &&
+        has(p.namespaceSelector.matchLabels) && has(p.podSelector.matchLabels) &&
+        p.namespaceSelector.matchLabels == {'kubernetes.io/metadata.name': 'kube-system'} &&
+        p.podSelector.matchLabels == {'k8s-app': 'kube-dns'}) &&
+        has(r.ports) && size(r.ports) == 2 && r.ports.all(p, !has(p.endPort) && p.protocol in ['UDP', 'TCP'] && has(p.port) && type(p.port) == int && p.port == 53)))
+      message: "eshop admission @REVISION@: `all-to-dns` may lead to the cluster DNS only"
+    - expression: >-
+        variables.name != 'outside-to-frontend-in' || (variables.labels == {'app.kubernetes.io/component': 'frontend'} &&
+        variables.closed == ['Ingress'] && variables.egress == 0 && variables.ingress == 1 && object.spec.ingress.all(r,
+        has(r.from) && size(r.from) == 1 && r.from.all(p, has(p.ipBlock) && p.ipBlock.cidr == '0.0.0.0/0' &&
+        has(p.ipBlock.except) && p.ipBlock.except == ['10.244.0.0/16']) &&
+        has(r.ports) && size(r.ports) == 1 && r.ports.all(p, !has(p.endPort) && p.protocol == 'TCP' && has(p.port) &&
+        type(p.port) == int && p.port == 3000)))
+      message: "eshop admission @REVISION@: `outside-to-frontend-in` may let visitors reach the storefront only"
+---
+# Argo CD may remove a connection, but never the rule that closes everything.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: eshop-default-deny, labels: {app.kubernetes.io/part-of: eshop-admission}}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: eshop}}
+    resourceRules:
+      - {apiGroups: [networking.k8s.io], apiVersions: [v1], operations: [DELETE], resources: [networkpolicies]}
+  validations:
+    - expression: >-
+        !request.userInfo.username.startsWith('system:serviceaccount:argocd:') ||
+        !oldObject.metadata.name.endsWith('-default-deny')
+      message: "eshop admission @REVISION@: Argo CD may not delete the default deny"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: eshop-services, labels: {app.kubernetes.io/part-of: eshop-admission}}
+spec: {policyName: eshop-services, validationActions: [Deny]}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: eshop-endpoints, labels: {app.kubernetes.io/part-of: eshop-admission}}
+spec: {policyName: eshop-endpoints, validationActions: [Deny]}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: eshop-network-policies, labels: {app.kubernetes.io/part-of: eshop-admission}}
+spec: {policyName: eshop-network-policies, validationActions: [Deny]}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: eshop-default-deny, labels: {app.kubernetes.io/part-of: eshop-admission}}
+spec: {policyName: eshop-default-deny, validationActions: [Deny]}

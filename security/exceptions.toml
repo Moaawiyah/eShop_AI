@@ -42,3 +42,12 @@ paths         = ["deployment/argocd/install/access.yaml"]
 justification = "Argo CD manages the NetworkPolicies of the application: without the right to change them it could neither deploy a new connection nor restore the default deny after a manual change. Approved by the owner on 2026-12-27 for M8 Batch C and the local kind cluster only; not valid for AWS, EKS, staging or production. Limits: one Role in the namespace eshop, no rights in other namespaces or in the whole cluster, none on Secrets or RBAC objects. scripts/gitops/rules_access.py compares every right exactly and scripts/chart_checks/network.py every policy, both in CI. Conditions and remaining risk: docs/SECURITY.md section 16.1. Remove when Argo CD no longer manages NetworkPolicies or when this installation is used for anything but the local cluster. Do not renew without a new review and the owner's approval."
 owner         = "Moaawiyah"
 expires       = 2027-03-12
+
+[[exceptions]]
+id            = "KSV-0056"
+scanner       = "trivy"
+kind          = "misconfiguration"
+paths         = ["deployment/argocd/install/access-services.yaml"]
+justification = "Argo CD deploys the five Services of the application: without the right to create and change them it could neither deploy them nor repair a manual change. Approved by the owner on 2026-12-27 for M8 Batch C and the local kind cluster only; not valid for AWS, EKS, staging or production. Limits: one Role in the namespace eshop with get, list, watch, create and patch, no delete, no rights in other namespaces or in the whole cluster, none on Secrets or RBAC objects. The API server itself refuses every other Service, port, selector, type or external address (deployment/kubernetes/admission.yaml), on which Argo CD has no right; tests/admission proves this in CI. Conditions and remaining risk: docs/SECURITY.md section 16.1. Remove when Argo CD no longer manages Services or when this installation is used for anything but the local cluster. Do not renew without a new review and the owner's approval."
+owner         = "Moaawiyah"
+expires       = 2027-03-12

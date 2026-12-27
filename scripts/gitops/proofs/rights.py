@@ -5,22 +5,26 @@ from __future__ import annotations
 import json
 from concurrent.futures import ThreadPoolExecutor
 from itertools import product
-from typing import Any
 
 from cluster_proofs.core import Report, Target
 
+from ..admission import policy
 from ..rules_access import ACCOUNTS, CONTROLLER, NETWORK, ROLES, SERVER
 
 PROOF = "rights"
 VERBS = ("get", "list", "create", "update", "patch", "delete", "deletecollection")
 KINDS = [
-    ("", kind) for kind in ("configmaps", "secrets", "services", "persistentvolumeclaims", "pods", "serviceaccounts", "events")
+    ("", kind) for kind in ("configmaps", "secrets", "services", "persistentvolumeclaims", "pods", "serviceaccounts", "events",
+                         "endpoints")
 ]
 KINDS += [("apps", kind) for kind in ("deployments", "statefulsets", "replicasets", "daemonsets")] + [("batch", "jobs")]
-KINDS += [(NETWORK, "networkpolicies"), (NETWORK, "ingresses")]
+KINDS += [(NETWORK, "networkpolicies"), (NETWORK, "ingresses"), ("discovery.k8s.io", "endpointslices")]
 KINDS += [("rbac.authorization.k8s.io", kind) for kind in ("roles", "rolebindings")]
 CLUSTER = [("", "namespaces"), ("", "nodes"), ("", "persistentvolumes"), (NETWORK, "ingressclasses"),
            ("apiextensions.k8s.io", "customresourcedefinitions"),
+           *(("admissionregistration.k8s.io", kind) for kind in (
+               "validatingadmissionpolicies", "validatingadmissionpolicybindings", "mutatingadmissionpolicies",
+               "mutatingadmissionpolicybindings", "validatingwebhookconfigurations", "mutatingwebhookconfigurations")),
            ("rbac.authorization.k8s.io", "clusterroles"), ("rbac.authorization.k8s.io", "clusterrolebindings")]  # fmt: skip
 Question = tuple[str, str, str, str, str]  # account, namespace, group, resource, verb
 
@@ -51,12 +55,6 @@ def answer(target: Target, question: Question) -> bool | None:
     return {"yes": True, "no": False}.get(text.split()[0] if text.split() else "")
 
 
-def policy(name: str, namespace: str) -> dict[str, Any]:
-    """Applies to no pod, so it changes nothing even where it is allowed."""
-    return {"apiVersion": f"{NETWORK}/v1", "kind": "NetworkPolicy", "metadata": {"name": name, "namespace": namespace},
-            "spec": {"podSelector": {"matchLabels": {"proof": "nobody"}}, "policyTypes": ["Ingress"]}}  # fmt: skip
-
-
 def prove(target: Target, report: Report) -> None:
     asked = questions()
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -68,8 +66,10 @@ def prove(target: Target, report: Report) -> None:
         report.add(PROOF, f"{name} in {space or 'the whole cluster'}: exactly the agreed rights", not wrong,
                    ", ".join(wrong[:5]) or f"{allowed} of {len(mine)} allowed")  # fmt: skip
     for space, wanted in (("eshop", True), ("argocd", False), ("default", False), ("kube-system", False)):
-        run = target.kubectl("create", "--dry-run=server", "-f", "-", account(CONTROLLER), check=False,
-                             stdin=json.dumps(policy("proof-direct", space)))  # fmt: skip
+        # An approved policy, so that in `eshop` only the rights decide.
+        approved = policy("worker-to-redis-in") | {"metadata": {"name": "worker-to-redis-in", "namespace": space}}
+        run = target.kubectl("apply", "--server-side", "--force-conflicts", "--dry-run=server", "-f", "-", account(CONTROLLER),
+                             check=False, stdin=json.dumps(approved))  # fmt: skip
         good = run.returncode == 0 if wanted else run.returncode != 0 and "forbidden" in run.stderr.lower()
         report.add(
             PROOF,

@@ -105,6 +105,15 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(text.count("containerPort:"), 1)
         self.assertEqual(text.count("listenAddress: 127.0.0.1"), 1)
         self.assertEqual(text.count("role:"), 1)
+        # Nothing else that could open a port: the only addresses are this computer and the two ranges inside the cluster.
+        settings = "\n".join(line.partition(" #")[0] for line in text.splitlines() if not line.lstrip().startswith("#"))
+        self.assertEqual(set(re.findall(r"\d+\.\d+\.\d+\.\d+", settings)), {"127.0.0.1", "10.244.0.0", "10.96.0.0"})
+        self.assertNotRegex(settings, r"::|hostNetwork|kubeadmConfigPatches|networking\.k8s")
+
+    def test_the_rules_of_the_api_server_come_before_the_namespace_and_the_secrets(self) -> None:
+        body = SCRIPT.read_text(encoding="utf-8").split("\nsecrets() {")[1].split("\n}")[0]
+        self.assertLess(body.index("gitops admission"), body.index("cluster_secrets.py"))
+        self.assertNotIn("namespace.yaml", body)  # admission.apply creates it after the rules
 
     def test_the_application_namespace_refuses_unsafe_pods(self) -> None:
         text = (K8S / "namespace.yaml").read_text(encoding="utf-8")
