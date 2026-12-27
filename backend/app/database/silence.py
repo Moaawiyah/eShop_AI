@@ -10,9 +10,11 @@ triggers it, and psycopg itself waits forever. Two rules bound a request:
   time finds out whether the server is back, so the others do not each wait for it.
 
 Only the API sets a limit. Worker, seeder and commands wait as long as the server works: one of
-their waits can cover many statements (psycopg's pipeline). The worker limits its own short calls
-instead (`platform/jobs`). When such a call is cancelled, or a limit is reached, the idle
-connections are suspects too: after lost packets each of them would cost the same wait again.
+their waits can cover many statements (psycopg's pipeline). One `executemany` batch is a single
+wait, for the API too: the whole batch has to be answered within one limit. The worker limits its
+own short calls instead (`platform/jobs`). When such a call is cancelled, or a limit is reached,
+the idle connections are suspects too: after lost packets each of them would cost the same wait
+again.
 """
 
 from __future__ import annotations
