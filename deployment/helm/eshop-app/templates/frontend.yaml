@@ -4,6 +4,7 @@ kind: Service
 metadata:
   name: frontend
   labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false"}  # Argo CD has no right to delete a Service
 spec:
   type: {{ .Values.frontend.service.type }}
   {{- if eq .Values.frontend.service.type "NodePort" }}

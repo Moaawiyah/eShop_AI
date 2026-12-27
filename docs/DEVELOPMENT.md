@@ -633,7 +633,7 @@ stacks and never touches them. The Helm charts (below) run in it. Results: [the 
 | `scripts/cluster.sh images [COMMIT]` | Builds both images for this computer from the checked-out or the given commit, scans them, loads them and the pinned PostgreSQL, Redis, Mailpit and Argo CD images. Nothing is published |
 | `scripts/cluster.sh secrets [--rotate GROUP]` | Creates the namespace `eshop` and the Secrets of the application (below) |
 | `scripts/cluster.sh deploy` | Everything from zero: `up`, `images`, `secrets`, Argo CD and the application as `main` describes it ([GITOPS.md](GITOPS.md)). Not yet run |
-| `scripts/cluster.sh argocd COMMAND` | Argo CD: `install`, `promote`, `check`, `verify`, `sync`, `status`, `ui`, `uninstall` ([GITOPS.md](GITOPS.md)). Not yet run |
+| `scripts/cluster.sh argocd COMMAND` | Argo CD: `install`, `promote`, `check`, `verify`, `sync`, `status`, `proofs`, `ui`, `uninstall` ([GITOPS.md](GITOPS.md)). Not yet run |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
 | `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 3 minutes). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 5 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. Refuses while the application is installed (see Before the proofs) |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |

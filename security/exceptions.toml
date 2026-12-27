@@ -12,8 +12,9 @@
 # justification = "Why this is not exploitable here and what removes the exception."
 # owner         = "github-login"          # accountable person
 # expires       = 2027-01-31              # TOML date; renew only through review
-# kind          = "secret"                # trivy only, optional: "vulnerability" (default) or "secret"
-# paths         = ["**/site-packages/x/**"]  # required for kind = "secret": limits the exception to these files
+# kind          = "secret"                # trivy only, optional: "vulnerability" (default), "secret" or "misconfiguration"
+# paths         = ["**/site-packages/x/**"]  # required for kind = "secret": limits the exception to these files;
+#                                           # for kind = "misconfiguration": exactly one file, no wildcards
 #
 # Never put secrets, tokens or personal data in this file.
 
@@ -32,3 +33,12 @@ scanner       = "pip-audit"
 justification = "Pillow 13.0.0 (GHSA-rr9w-vmjp-9cg9): an integer divide or modulo by -1 in ImageMath crashes the process on a mode I image. No fixed release exists (checked 2026-12-22; the fix is merged upstream, pull request 10641). Not reachable, confirmed by an independent security review: no code uses ImageMath, and image bytes reach Pillow only through the re-encode step of the worker, which is off by default, takes the format from the magic bytes, accepts only JPEG, PNG and WebP, and pins the decoder to that format, so a TIFF is never decoded. Regression tests in backend/tests/unit/test_image_reencode.py enforce this. Remove together with the upgrade as soon as a fixed Pillow is released. Do not renew automatically: renewal needs a new review and the owner's approval."
 owner         = "Moaawiyah"
 expires       = 2027-01-21
+
+[[exceptions]]
+id            = "KSV-0056"
+scanner       = "trivy"
+kind          = "misconfiguration"
+paths         = ["deployment/argocd/install/access.yaml"]
+justification = "Argo CD manages the NetworkPolicies of the application: without the right to change them it could neither deploy a new connection nor restore the default deny after a manual change. Approved by the owner on 2026-12-27 for M8 Batch C and the local kind cluster only; not valid for AWS, EKS, staging or production. Limits: one Role in the namespace eshop, no rights in other namespaces or in the whole cluster, none on Secrets or RBAC objects. scripts/gitops/rules_access.py compares every right exactly and scripts/chart_checks/network.py every policy, both in CI. Conditions and remaining risk: docs/SECURITY.md section 16.1. Remove when Argo CD no longer manages NetworkPolicies or when this installation is used for anything but the local cluster. Do not renew without a new review and the owner's approval."
+owner         = "Moaawiyah"
+expires       = 2027-03-12

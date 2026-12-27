@@ -1,9 +1,10 @@
 # What Argo CD may do to the application (SHOP-087). Kubernetes enforces this, whatever a manifest in Git, a project
 # setting or a click in the web page says:
 # - no access to Secrets: it can neither read, show, change nor delete them;
-# - no `delete` for volumes and for the database's StatefulSet;
+# - no `delete` for volumes, the database's StatefulSet and ConfigMaps;
 # - nothing outside the namespace `eshop`, no cluster-wide objects, no roles.
-# The kinds are those of AppProject `eshop`, of `resource.inclusions` and of the charts; tests/argocd compares them.
+# `kubectl apply` inside Argo CD needs get, create and patch, its view of the namespace needs list and watch. Every other
+# verb has its reason here. scripts/gitops/rules_access.py holds the same list by hand; a difference fails in CI.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -12,23 +13,17 @@ metadata:
   labels: {app.kubernetes.io/part-of: eshop-gitops}
 rules:
   - apiGroups: [""]
-    resources: [configmaps, services]
-    verbs: [get, list, watch, create, update, patch, delete]
-  - apiGroups: [apps]
-    resources: [deployments]
-    verbs: [get, list, watch, create, update, patch, delete]
-  - apiGroups: [batch]
-    resources: [jobs]
-    verbs: [get, list, watch, create, update, patch, delete]
-  - apiGroups: [networking.k8s.io]
-    resources: [networkpolicies]
-    verbs: [get, list, watch, create, update, patch, delete]
-  - apiGroups: [""]
-    resources: [persistentvolumeclaims]
-    verbs: [get, list, watch, create, update, patch]
+    resources: [configmaps, persistentvolumeclaims]
+    verbs: [get, list, watch, create, patch]
   - apiGroups: [apps]
     resources: [statefulsets]
-    verbs: [get, list, watch, create, update, patch]
+    verbs: [get, list, watch, create, patch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, patch, delete]  # delete: a rollback removes a workload that the old version lacks
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, create, update, patch, delete]  # the migration is replaced before every sync
   # Only to show what belongs to a Deployment or Job, and whether it is healthy.
   - apiGroups: [""]
     resources: [pods]
@@ -37,6 +32,20 @@ rules:
     resources: [replicasets]
     verbs: [get, list, watch]
 ---
+# Trivy KSV-0056, accepted by the owner on 2026-12-27 for the local kind cluster only (docs/SECURITY.md 16.1). The exception
+# is for this file, so no other right on networking may be added here.
+# `delete`: when a connection disappears from Git, the rule that allowed it has to go too.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-network-policies
+  namespace: eshop
+  labels: {app.kubernetes.io/part-of: eshop-gitops}
+rules:
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch, create, patch, delete]
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
@@ -44,6 +53,15 @@ metadata:
   namespace: eshop
   labels: {app.kubernetes.io/part-of: eshop-gitops}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: argocd-deploy}
+subjects: [{kind: ServiceAccount, name: argocd-application-controller, namespace: argocd}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-network-policies
+  namespace: eshop
+  labels: {app.kubernetes.io/part-of: eshop-gitops}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: argocd-network-policies}
 subjects: [{kind: ServiceAccount, name: argocd-application-controller, namespace: argocd}]
 ---
 # The web page shows the state of single objects. No logs: use kubectl.

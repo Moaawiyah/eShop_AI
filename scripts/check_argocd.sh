@@ -40,4 +40,21 @@ if report="$(conform "$out/broken" 2>&1)"; then die "kubeconform accepted a miss
 
 say "Project rules and their negative tests"
 python3 -m unittest discover -s "$ROOT/tests/argocd"
+say "Trivy: the exception for KSV-0056 covers one rule in one file"
+access=deployment/argocd/install/access.yaml
+blocked() { # folder, rule: the scan has to fail, with exactly this rule
+  if "$ROOT/scripts/trivy_scan.sh" config "$out/trivy" "$1" >/dev/null 2>&1; then die "Trivy accepted $1"; fi
+  found="$(jq -r '[.Results[]?.Misconfigurations[]?.ID] | unique | join(" ")' "$out/trivy/trivy.json")"
+  [[ "$found" = "$2" ]] || die "Trivy reports '$found' for $1 instead of $2"
+}
+case_with() { rm -rf "$out/scan/$1"; mkdir -p "$out/scan/$1/$(dirname "$2")"; cp "$ROOT/$access" "$out/scan/$1/$2"; }
+case_with exact "$access"
+"$ROOT/scripts/trivy_scan.sh" config "$out/trivy" "$out/scan/exact" >/dev/null 2>&1 || die "Trivy refuses the file with the exception"
+case_with other-file deployment/argocd/install/access-copy.yaml
+blocked "$out/scan/other-file" KSV-0056
+case_with other-folder deployment/other/install/access.yaml
+blocked "$out/scan/other-folder" KSV-0056
+case_with other-rule "$access"
+sed 's/resources: \[deployments\]/resources: ["*"]/' "$ROOT/$access" >"$out/scan/other-rule/$access"
+blocked "$out/scan/other-rule" KSV-0112
 say "All Argo CD checks passed (reports: $out)"

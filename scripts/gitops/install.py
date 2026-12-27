@@ -80,18 +80,25 @@ def offer_local(target: Target, source: Source) -> None:
         return
     target.kubectl("apply", "-f", file)
     target.kubectl("-n", NAMESPACE, "wait", "--for=condition=Ready", "pod/git-source", "--timeout=60s")
+    send(target, source.commit)
+
+
+def send(target: Target, commit: str, repository: Path = REPO) -> None:
+    """Replaces the branch `local` in the Git server of the cluster, also with an older or unrelated commit."""
     receive = ("cat >/tmp/bundle && git --git-dir=/srv/git/eshop.git fetch --quiet /tmp/bundle "
                "+refs/eshop/local:refs/heads/local && rm /tmp/bundle")  # fmt: skip
     kubectl = ["kubectl", f"--kubeconfig={target.state / 'kubeconfig'}", f"--context=kind-{target.cluster}",
                "-n", NAMESPACE, "exec", "-i", "git-source", "--", "sh", "-c", receive]  # fmt: skip
-    subprocess.run(["git", "update-ref", "refs/eshop/local", source.commit], cwd=REPO, check=True)
+    subprocess.run(["git", "update-ref", "refs/eshop/local", commit], cwd=repository, check=True)
     try:  # a bundle needs a name for what it holds
         with tempfile.TemporaryFile() as bundle:
-            subprocess.run(["git", "bundle", "create", "--quiet", "-", "refs/eshop/local"], cwd=REPO, stdout=bundle, check=True)
+            subprocess.run(
+                ["git", "bundle", "create", "--quiet", "-", "refs/eshop/local"], cwd=repository, stdout=bundle, check=True
+            )
             bundle.seek(0)
             subprocess.run(kubectl, stdin=bundle, check=True, timeout=120)
     finally:
-        subprocess.run(["git", "update-ref", "-d", "refs/eshop/local"], cwd=REPO, check=True)
+        subprocess.run(["git", "update-ref", "-d", "refs/eshop/local"], cwd=repository, check=True)
 
 
 def uninstall(target: Target) -> None:

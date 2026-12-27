@@ -10,7 +10,7 @@ from pathlib import Path
 
 from cluster_proofs.core import REPO, Target
 
-from . import applications, images, install, verify, web
+from . import applications, images, install, proofs, verify, web
 from .source import TAG_FILE, Refused, read_tag, resolve, tag_at
 
 
@@ -29,6 +29,8 @@ def parser() -> argparse.ArgumentParser:
         source.add_argument("--local", metavar="REF", help="for a test: follow a commit of this computer, without pushing")
         if name == "verify":
             command.add_argument("--wait", type=int, default=0, metavar="SECONDS", help="repeat until it is true, after a merge")
+    commands.add_parser("proofs", help="prove the limits of Argo CD in the cluster; needs a test source").add_argument(
+        "--local", metavar="REF", required=True, help="the commit that is deployed now with install --local")  # fmt: skip
     promote = commands.add_parser("promote", help="build, scan and load the images of a commit, then write its tag")
     promote.add_argument("commit")
     promote.add_argument("--allow-unmerged", action="store_true", help="for a test: the commit is not on main")
@@ -60,6 +62,11 @@ def run(target: Target, args: argparse.Namespace) -> int:
             time.sleep(10)
         print("\n".join(f"FAIL {text}" for text in found) or "==> The cluster runs what Git says")
         return 1 if found else 0
+    elif args.command == "proofs":
+        report = proofs.prove(target, resolve(None, args.local))
+        report.write(target.state / "proofs-argocd.json")
+        print(f"{len(report.checks) - len(report.failed)} of {len(report.checks)} checks passed")
+        return 1 if report.failed else 0
     elif args.command == "promote":
         tag = images.promote(target, args.commit, allow_unmerged=args.allow_unmerged)
         print(f"==> {TAG_FILE} now names {tag}. Commit it alone and open a pull request; after the merge run: "

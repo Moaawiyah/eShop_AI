@@ -122,3 +122,20 @@ Watchdog process (ADR-0028). The architecture contracts stay as they are.
 - The memory rule above is met, or a second replica or node is needed.
 - Alpine fixes CVE-2026-124747: publish ARM64 and deploy the published images by digest.
 - HTTPS or several host names are needed locally: add a gateway.
+
+## Amendment 2026-12-27: Argo CD may change NetworkPolicies in `eshop` (SHOP-087)
+
+Decided by the project owner on 2026-12-27, for M8 Batch C and the local kind cluster only. Not valid for AWS, EKS, staging or
+production.
+
+- **Decision:** Argo CD may create, change and delete NetworkPolicies in the namespace `eshop`. The Trivy finding KSV-0056 for this
+  right is accepted until 2027-03-12, for the file `deployment/argocd/install/access.yaml` only.
+- **Reason:** the policies are part of the application that Argo CD deploys. Without this right it could not restore the default
+  deny after a manual change.
+- **Limits:** roles in one namespace, no ClusterRole, no rights on Secrets, roles, other namespaces or cluster networking. The
+  default deny and the rules for backend, PostgreSQL and Redis stay as decided above. The project allows one repository, one
+  namespace and seven kinds of objects. CI compares every right and every policy exactly.
+- **Alternative:** the setup script creates the policies. A merged pull request could then no longer add a connection, and manual
+  changes would stay unnoticed.
+- **Remaining risk, exact rights and conditions for the end:** `docs/SECURITY.md` section 16.1.
+- **Open:** the same rule reports the right to change Services. This decision doesn't cover it.

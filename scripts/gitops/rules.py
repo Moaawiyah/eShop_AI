@@ -7,21 +7,13 @@ from typing import Any
 
 from chart_checks.render import Document, pins
 
+from .rules_access import access_problems
 from .rules_apps import application_problems, project_problems
 
 OWN = "eshop-local/"
 WORKLOADS = {"argocd-application-controller": 1, "argocd-repo-server": 1, "argocd-redis": 1, "argocd-server": 0}
 KINDS = {"Namespace", "CustomResourceDefinition", "ServiceAccount", "Role", "RoleBinding", "ConfigMap", "Secret",
          "Service", "Deployment", "StatefulSet", "NetworkPolicy"}  # fmt: skip
-READ, WRITE = {"get", "list", "watch"}, {"create", "update", "patch"}
-# Kind -> what Argo CD may do with it in the namespace of the application. No Secrets, no `delete` for data.
-DEPLOY = {
-    "configmaps": READ | WRITE | {"delete"}, "services": READ | WRITE | {"delete"},
-    "deployments": READ | WRITE | {"delete"}, "jobs": READ | WRITE | {"delete"},
-    "networkpolicies": READ | WRITE | {"delete"}, "persistentvolumeclaims": READ | WRITE,
-    "statefulsets": READ | WRITE, "pods": READ, "replicasets": READ,
-}  # fmt: skip
-VIEW = {kind: {"get"} for kind in DEPLOY} | {"events": {"list"}}
 SETTINGS = {
     "argocd-cm": {"users.anonymous.enabled": "false", "accounts.admin": "login", "exec.enabled": "false",
                   "kustomize.enable": "false", "jsonnet.enable": "false", "statusbadge.enabled": "false"},
@@ -29,12 +21,13 @@ SETTINGS = {
 }  # fmt: skip
 CLUSTER = {"name": "in-cluster", "server": "https://kubernetes.default.svc", "namespaces": "eshop", "config": "{}"}
 CONTROLLER, REPO, REDIS, SERVER = WORKLOADS
+NAME = "app.kubernetes.io/name"
 PRIVATE = ["10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"]
 # Policy -> (pods it applies to, direction, who or where, ports). Anything else is refused.
-Peers = list[tuple[Any, tuple[int, ...]]]
+Peers = list[tuple[Any, tuple[int | str, ...]]]
 POLICIES: dict[str, tuple[set[str], str, Peers]] = {
     "default-deny": (set(), "Ingress, Egress", []),
-    "all-to-dns": (set(), "Egress", [("dns", (53, 53))]),
+    "all-to-dns": (set(), "Egress", [("dns", ("UDP 53", 53))]),
     "redis-in": ({REDIS}, "Ingress", [({CONTROLLER, REPO, SERVER}, (6379,))]),
     "repo-server-in": ({REPO}, "Ingress", [({CONTROLLER, SERVER}, (8081,))]),
     "controller-and-server-out": ({CONTROLLER, SERVER}, "Egress", [
@@ -44,12 +37,21 @@ POLICIES: dict[str, tuple[set[str], str, Peers]] = {
 
 
 def selected(selector: dict[str, Any]) -> set[str]:
-    names = set()
-    if label := selector.get("matchLabels", {}).get("app.kubernetes.io/name"):
-        names.add(label)
+    names = {value if key == NAME else "?" for key, value in selector.get("matchLabels", {}).items()}
     for expression in selector.get("matchExpressions", []):
-        names |= set(expression["values"]) if expression["operator"] == "In" else {"?"}
+        names |= set(expression["values"]) if (expression["key"], expression["operator"]) == (NAME, "In") else {"?"}
     return names
+
+
+def port(item: dict[str, Any]) -> int | str:
+    """The number for TCP; anything else, such as a range of ports, as a text that matches no agreed rule by accident."""
+    number: int = item.get("port", 0)
+    plain = item.keys() <= {"port", "protocol"}
+    return (
+        number
+        if plain and item.get("protocol", "TCP") == "TCP"
+        else f"{item.get('protocol', 'TCP')} {number}{'' if plain else ' ?'}"
+    )
 
 
 def peer(item: dict[str, Any]) -> Any:
@@ -67,33 +69,13 @@ def policy_problems(documents: list[Document]) -> list[str]:
     for policy in (d for d in documents if d["kind"] == "NetworkPolicy"):
         spec = policy["spec"]
         rules = [("from", r) for r in spec.get("ingress", [])] + [("to", r) for r in spec.get("egress", [])]
-        peers = [(peer(r[side][0]) if len(r.get(side, [])) == 1 else "?", tuple(p["port"] for p in r.get("ports", [])))
+        peers = [(peer(r[side][0]) if len(r.get(side, [])) == 1 else "?", tuple(port(p) for p in r.get("ports", [])))
                  for side, r in rules]  # fmt: skip
+        if policy["metadata"].get("namespace") != "argocd":  # those of the application come from the charts
+            return [f"network policy {policy['metadata']['name']}: outside the namespace of Argo CD"]
         found[policy["metadata"]["name"]] = (selected(spec["podSelector"]), ", ".join(spec["policyTypes"]), peers)
     return [f"network policy {name}: not the agreed one" for name in sorted(found.keys() | POLICIES.keys())
             if found.get(name) != POLICIES.get(name)]  # fmt: skip
-
-
-def rights(role: Document) -> dict[str, set[str]]:
-    found: dict[str, set[str]] = {}
-    for rule in role["rules"]:
-        for resource in rule.get("resources", ["?"]):
-            found.setdefault(resource, set()).update(rule["verbs"])
-    return found
-
-
-def access_problems(documents: list[Document]) -> list[str]:
-    roles = {(d["metadata"]["namespace"], d["metadata"]["name"]): d for d in documents if d["kind"] == "Role"}
-    expected = {("eshop", "argocd-deploy"), ("eshop", "argocd-view"), ("argocd", CONTROLLER), ("argocd", SERVER)}
-    problems = [] if roles.keys() == expected else ["roles: more or fewer than agreed"]
-    for name, wanted in (("argocd-deploy", DEPLOY), ("argocd-view", VIEW)):
-        if ("eshop", name) in roles and rights(roles["eshop", name]) != wanted:
-            problems.append(f"{name}: other rights in the application's namespace than agreed")
-    for rule in roles.get(("argocd", SERVER), {}).get("rules", []):
-        writes = set(rule["verbs"]) - READ
-        if "delete" in writes or ("applications" in rule["resources"] and "create" in writes):
-            problems.append(f"{SERVER}: could create or delete Applications or settings")
-    return problems
 
 
 def pod_problems(workload: Document) -> list[str]:

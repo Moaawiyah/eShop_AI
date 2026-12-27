@@ -116,20 +116,6 @@ class Broken(unittest.TestCase):
         for name in rules.WORKLOADS:
             self.expect("StatefulSet" if name.endswith("controller") else "Deployment", name, cases)
 
-    def test_access(self) -> None:
-        def rule(group: str, resource: str, *verbs: str) -> Change:
-            return lambda role: role["rules"].append({"apiGroups": [group], "resources": [resource], "verbs": list(verbs)})
-
-        for name in ("argocd-deploy", "argocd-view"):
-            self.expect("Role", name, [
-                ("other rights", rule("", "secrets", "get")), ("other rights", rule("*", "*", "*")),
-                ("other rights", rule("", "persistentvolumeclaims", "delete")),
-                ("other rights", rule("apps", "statefulsets", "delete")),
-                ("more or fewer", lambda role: role["metadata"].update(namespace="kube-system")),
-            ])  # fmt: skip
-        self.expect("Role", "argocd-server", [("could create or delete", rule("argoproj.io", "applications", "create")),
-                                              ("could create or delete", rule("", "secrets", "delete"))])  # fmt: skip
-
     def test_settings_and_objects(self) -> None:
         def data(key: str, value: str) -> Change:
             return lambda document: document["data"].update({key: value})
@@ -159,6 +145,10 @@ class Broken(unittest.TestCase):
                 ("not the agreed", first("from", "ingress", lambda peers: peers.append({"namespaceSelector": {}}))),
                 ("not the agreed", lambda p: p["spec"]["ingress"][0].pop("from")),
                 ("not the agreed", lambda p: p["spec"]["ingress"][0].pop("ports")),
+                ("not the agreed", lambda p: p["spec"]["ingress"][0]["ports"][0].update(endPort=65535)),
+                ("not the agreed", lambda p: p["spec"]["ingress"][0]["ports"][0].update(protocol="UDP")),
+                ("not the agreed", lambda p: p["spec"]["podSelector"].update(matchLabels={"other": "label"})),
+                ("outside the namespace", lambda p: p["metadata"].update(namespace="eshop")),
             ])  # fmt: skip
         self.expect("NetworkPolicy", "repo-server-out", [
             ("not the agreed", first("to", "egress", lambda peers: peers[0]["ipBlock"].pop("except"))),

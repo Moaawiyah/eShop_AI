@@ -33,6 +33,7 @@ scripts/cluster.sh argocd verify
 | `verify [--wait SECONDS]` | Compares the cluster with Git: commit, health, the definition of the Applications, and the image of every pod of backend, worker and frontend. Exit code 1 on any difference |
 | `ui` | Opens the web page on `http://127.0.0.1:8080` until Ctrl+C. User `admin`; the password is copied to the clipboard and never shown |
 | `sync APPLICATION` | Starts a sync by hand, needed after a failed one |
+| `proofs --local REF` | Tries forbidden changes and connections, on a test source only (section 6) |
 | `uninstall` | Removes Argo CD. The application and its data stay |
 
 ## 2. Releasing a new version (promotion)
@@ -57,8 +58,11 @@ Applications follow the same commit, so in one pull request they would change at
 |---|---|---|
 | Sync after a merge | Yes | Yes |
 | Undo manual changes (self-heal) | Yes | Yes |
-| Remove what is no longer in Git (prune) | **No** | Yes, except the volume with the product images |
+| Remove what is no longer in Git (prune) | **No** | Yes, except the volume with the product images, Services and the default deny |
 | Repeats of a failed sync | 3 | 2 (a migration may take 10 minutes) |
+
+A Service or default-deny policy that disappears from Git stays, and the Application is then "OutOfSync". If it is really no
+longer wanted, delete it with `kubectl`.
 
 The database volume is not in Git at all; the StatefulSet creates it. Argo CD has no right to delete a volume or the
 StatefulSet, whatever Git or the web page says. Redis has no volume: it is a cache and session store, and a restart
@@ -129,6 +133,17 @@ pushes, and it disappears with the next `install` without `--local`. Repeat `arg
 While a test source is used, `status` says so and `verify` without the same option fails. For images of an unmerged commit:
 `argocd promote COMMIT --allow-unmerged`. The Applications and the project come from the checkout, not from the branch.
 
+**Proving the limits** (written, not yet run). After `deploy --local HEAD`:
+
+```bash
+scripts/cluster.sh argocd proofs --local HEAD
+```
+
+It asks Kubernetes for every right of Argo CD and tries forbidden changes through throwaway Applications: a policy in another
+namespace, a Secret, roles, another repository. Then it watches forbidden connections during a sync, the repair of deleted and
+widened policies, and a rollback. It works with commits in a throwaway copy, and ends with the given commit deployed again.
+What it accepts and why: [SECURITY.md](SECURITY.md) section 16.1.
+
 ## 7. Never do this
 
 - Never put a Secret, password or token into Git or into chart values.
@@ -139,7 +154,7 @@ While a test source is used, `status` says so and `verify` without the same opti
   hides a difference.
 - Never delete an Application in a way that also deletes its objects (a finalizer, or "foreground" in other tools).
 - Never open the web page to other computers, turn on anonymous access or create an API token.
-- Never widen the project, the rights in `deployment/argocd/install/access.yaml` or the network rules just to make a sync pass.
+- Never widen the project, the rights in `deployment/argocd/install/access*.yaml` or the network rules just to make a sync pass.
   A new kind of object is a reviewed change in all of these places; `tests/argocd` compares them.
 
 ## 8. Updating Argo CD

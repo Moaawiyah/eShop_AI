@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from chart_checks import render as charts
 from chart_checks import rules as chart_rules
-from gitops import applications, render, rules, rules_apps, source
+from gitops import applications, render, rules, rules_access, rules_apps, source
 
 INSTALL, PROJECTS, APPS = render.installation(), render.file("projects.yaml"), render.applications()
 KEEP = "Prune=false,Delete=false"
@@ -33,7 +33,9 @@ class Manifests(unittest.TestCase):
         watched = {kind.strip() for group in re.findall(r"kinds: \[(.+)\]", inclusions) for kind in group.split(",")}
         self.assertEqual(watched, used | {"Pod", "ReplicaSet"})
         irregular = {"NetworkPolicy": "networkpolicies"}
-        self.assertEqual({irregular.get(kind, f"{kind.lower()}s") for kind in watched}, set(rules.DEPLOY))
+        self.assertEqual({irregular.get(kind, f"{kind.lower()}s") for kind in watched},
+                         {resource for key, wanted in rules_access.ROLES.items() if key[0] == "eshop" and key[1] != "argocd-view"
+                          for _, resource, _, _ in wanted})  # fmt: skip
 
     def test_data_is_never_removed(self) -> None:
         """Three locks: the setting of the Application, the annotation, and no right to delete."""
@@ -42,7 +44,17 @@ class Manifests(unittest.TestCase):
             self.assertEqual(objects[key]["metadata"]["annotations"]["argocd.argoproj.io/sync-options"], KEEP)
         claims = [key for key in objects if key[0] == "PersistentVolumeClaim"]
         self.assertEqual(claims, [("PersistentVolumeClaim", "media")])  # a new volume needs the annotation too
-        self.assertNotIn("delete", rules.DEPLOY["persistentvolumeclaims"] | rules.DEPLOY["statefulsets"])
+        removable = {resource for (space, _), wanted in rules_access.ROLES.items() if space == "eshop"
+                     for _, resource, verb, _ in wanted if verb == "delete"}  # fmt: skip
+        self.assertEqual(removable, {"deployments", "jobs", "networkpolicies"})
+
+    def test_what_argocd_may_not_delete_it_never_tries_to(self) -> None:
+        """Otherwise the sync that removes it from Git would fail. `eshop-data` removes nothing at all."""
+        options = {(d["kind"], d["metadata"]["name"]): d["metadata"].get("annotations", {}).get("argocd.argoproj.io/sync-options", "")
+                   for d in charts.local("eshop-app")}  # fmt: skip
+        for (kind, name), value in options.items():
+            if kind not in ("Deployment", "Job", "NetworkPolicy") or name.endswith("-default-deny"):
+                self.assertIn("Prune=false", value, f"{kind} {name}")
 
     def test_the_tag_in_git_makes_a_valid_deployment(self) -> None:
         chart = charts.HELM / "eshop-app"

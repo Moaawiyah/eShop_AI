@@ -31,7 +31,7 @@ Usage: scripts/cluster.sh COMMAND [OPTIONS]
                       existing values are kept. --rotate sets new ones for a group and restarts its users
   deploy [--revision BRANCH | --local REF]
                       everything from zero: up, images, secrets, Argo CD, and the application as Git describes it
-  argocd COMMAND      install, promote, check, verify, sync, status, ui, uninstall (argocd --help, docs/GITOPS.md)
+  argocd COMMAND      install, promote, check, verify, sync, status, proofs, ui, uninstall (argocd --help, docs/GITOPS.md)
   status              node, pods, memory in use
   proofs [ARGS]       install the charts in throwaway namespaces and prove them (scripts/cluster_proofs);
                       --operations proves updates, rotations and recovery, --outages failing

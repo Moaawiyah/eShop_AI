@@ -2,7 +2,7 @@
 # Built and applied only by scripts/cluster.sh argocd, because the official manifest is not in Git (upstream/).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-resources: [upstream, namespace.yaml, access.yaml, network-policies.yaml]
+resources: [upstream, namespace.yaml, access.yaml, access-services.yaml, network-policies.yaml]
 patches:
   # No single sign-on, no notifications, no ApplicationSets.
   - target: {labelSelector: "app.kubernetes.io/component in (dex-server, notifications-controller, applicationset-controller)"}
@@ -10,7 +10,7 @@ patches:
       $patch: delete
       kind: Any
       metadata: {name: any}
-  # No rights in the whole cluster; access.yaml has the ones for the application's namespace.
+  # No rights in the whole cluster; access.yaml and access-services.yaml have the ones for the application's namespace.
   - target: {group: rbac.authorization.k8s.io, kind: ClusterRole}
     patch: |
       $patch: delete
@@ -39,6 +39,7 @@ patches:
       - {op: remove, path: /spec/template/spec/initContainers}
   - path: settings.yaml
   - path: server-access.yaml
+  - path: controller-access.yaml
   - path: workloads.yaml
 images:  # loaded into the node by scripts/cluster.sh images, which pulls them by digest
   - {name: quay.io/argoproj/argocd, newName: eshop-local/quay.io/argoproj/argocd}

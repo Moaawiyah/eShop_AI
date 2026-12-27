@@ -9,6 +9,7 @@ kind: NetworkPolicy
 metadata:
   name: {{ .Chart.Name }}-default-deny
   labels: {app.kubernetes.io/part-of: eshop}
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false,Delete=false"}  # stays even if it disappears from Git
 spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]

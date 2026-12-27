@@ -39,5 +39,16 @@ def file(name: str) -> list[Document]:
     return parse((FOLDER / name).read_text(encoding="utf-8"))
 
 
+def applied(application: Document, repository: Path = render.REPO) -> list[Document]:
+    """The objects that Argo CD applies for this Application: its chart with exactly its values files."""
+    source = application["spec"]["source"]
+    chart = repository / source["path"]
+    files = [part for name in source["helm"].get("valueFiles", []) for part in ("--values", str(chart / name))]
+    run = render.template(chart, *files)
+    if run.returncode != 0:
+        raise ValueError(run.stderr)
+    return render.parse(run.stdout)
+
+
 def applications() -> list[Document]:
     return file("apps/eshop-data.yaml") + file("apps/eshop-app.yaml")
