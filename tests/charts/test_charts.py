@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 import sys
 import unittest
@@ -26,6 +27,22 @@ def container(name: str) -> dict:
 def settings(name: str, pods: dict[str, render.Document] = PODS) -> dict[str, str]:
     """The settings of a workload that are not secret."""
     return {e["name"]: e["value"] for e in pods[name]["spec"]["template"]["spec"]["containers"][0]["env"]}
+
+
+# Not settings of the application: switches of the libraries that the assistant uses.
+LIBRARY_SWITCHES = {"LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2"}
+
+
+def declared_settings() -> set[str]:
+    """The names the backend reads: the fields of its Settings classes. Parsed, because this test runs without
+    the packages of the backend."""
+    names: set[str] = set()
+    for path in sorted((render.REPO / "backend" / "app" / "core").glob("settings*.py")):
+        classes = [node for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(node, ast.ClassDef)
+                   and node.name.endswith("Settings")]  # fmt: skip
+        fields = [item.target for node in classes for item in node.body if isinstance(item, ast.AnnAssign)]
+        names |= {field.id.upper() for field in fields if isinstance(field, ast.Name)}
+    return names
 
 
 class RenderedCharts(unittest.TestCase):
@@ -59,9 +76,12 @@ class RenderedCharts(unittest.TestCase):
             self.assertEqual(worker[probe]["exec"]["command"], ["python", "-m", "app.worker_health", "--live"])
         self.assertEqual(worker["readinessProbe"]["exec"]["command"], ["python", "-m", "app.worker_health"])
 
-    def test_readiness_of_the_backend(self) -> None:
-        probe = container("backend")["readinessProbe"]  # answers within about 1 s in every state
-        self.assertEqual((probe["timeoutSeconds"], probe["failureThreshold"]), (2, 3))
+    def test_the_backend_needs_the_database_only_to_start(self) -> None:
+        backend = container("backend")
+        paths = [backend[probe]["httpGet"]["path"] for probe in ("startupProbe", "readinessProbe", "livenessProbe")]
+        self.assertEqual(paths, ["/health/ready", "/health/live", "/health/live"])
+        start = backend["startupProbe"]  # an outage during the start must not become a chain of restarts
+        self.assertGreaterEqual(start["periodSeconds"] * start["failureThreshold"], 600)
 
     def test_the_root_helper_of_the_postgres_image_cannot_run(self) -> None:
         self.assertEqual(named(DATA, "ConfigMap", "postgres-no-gosu")["data"], {"gosu": ""})
@@ -85,6 +105,7 @@ class RenderedCharts(unittest.TestCase):
         for name, delay in (("backend", 5), ("worker", 0)):
             grace = PODS[name]["spec"]["template"]["spec"]["terminationGracePeriodSeconds"]
             self.assertGreaterEqual(grace, int(settings(name)["SHUTDOWN_TIMEOUT_SECONDS"]) + delay + 3 + 5, name)
+            self.assertGreaterEqual(grace, 40, name)  # measured in Batch A
 
     def test_nothing_local_is_built_into_the_templates(self) -> None:
         run = render.template("eshop-app", *render.CLOUD)
@@ -112,6 +133,12 @@ class SurroundingFiles(unittest.TestCase):
             image = render.pins()[f"{name.upper()}_IMAGE"].split("@")[0]
             self.assertEqual(container(name)["image"], f"eshop-local/{image}")
 
+    def test_the_frontend_has_the_memory_limit_of_compose(self) -> None:
+        compose = (render.REPO / "compose.yaml").read_text(encoding="utf-8")
+        found = re.findall(r"limits: \{memory: (\d+)M\}", compose)
+        self.assertEqual(found, ["768"])  # the only limit there; measured, docs/SECURITY.md section 9
+        self.assertEqual(container("frontend")["resources"]["limits"]["memory"], f"{found[0]}Mi")
+
     def test_init_scripts_are_those_of_compose(self) -> None:
         docker = render.REPO / "deployment" / "docker"
         files = {path.name: path for path in docker.glob("postgres/*/*") if path.suffix in (".sql", ".sh")}
@@ -131,12 +158,11 @@ class SurroundingFiles(unittest.TestCase):
 
     def test_every_setting_exists_in_the_application(self) -> None:
         """A misspelled name would be ignored by the application without a word."""
-        text = (render.REPO / ".env.example").read_text(encoding="utf-8")
-        known = set(re.findall(r"^([A-Z][A-Z0-9_]+)=", text, re.M)) | {"LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2"}
-        known.add("MIGRATION_ALLOW_NEWER_DATABASE")  # documented there with pull request 194
-        used = {key for name in ("backend", "worker", "migrate", "frontend") for key in settings(name)}
-        used |= {key for name in ("backend", "worker", "migrate") for key in HOLDERS[f"{name}-secrets"]}
-        self.assertEqual(used - known, set())
+        used = {key for name in ("backend", "worker", "migrate") for key in {*settings(name), *HOLDERS[f"{name}-secrets"]}}
+        self.assertEqual(used - declared_settings() - LIBRARY_SWITCHES, set())
+        code = [path for folder in ("src", "server") for path in (render.REPO / "frontend" / folder).rglob("*.*s")]
+        source = "".join(path.read_text(encoding="utf-8") for path in code if ".test." not in path.name)
+        self.assertEqual({key for key in settings("frontend") if not re.search(rf"\b{key}\b", source)}, set())
 
     def test_roles_are_the_same_on_both_sides(self) -> None:
         config, server, migrate = settings("backend"), settings("postgres"), settings("migrate")

@@ -1,4 +1,4 @@
-"""kubectl access and the proof report. Standard library only."""
+"""kubectl and Helm access and the proof report. Standard library only."""
 
 from __future__ import annotations
 
@@ -15,6 +15,17 @@ MANIFESTS = REPO / "deployment" / "kubernetes" / "proofs"
 NAMESPACE = "eshop-proofs"
 OUTSIDE = "eshop-proofs-outside"
 COMPONENT = "app.kubernetes.io/component"
+
+
+def pins() -> dict[str, str]:
+    """The pinned versions and images (versions.env)."""
+    lines = (MANIFESTS.parent / "versions.env").read_text(encoding="utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if line and not line.startswith("#"))
+
+
+def local_image(key: str) -> str:
+    """The name under which scripts/cluster.sh loads a pinned upstream image into the node."""
+    return "eshop-local/" + pins()[key].split("@")[0]
 
 
 @dataclass(frozen=True)
@@ -47,6 +58,14 @@ class Target:
             raise RuntimeError(f"kubectl {' '.join(args)}: {result.stderr.strip()[-800:]}")
         return result
 
+    def helm(self, *args: str, check: bool = True, timeout: float = 960) -> subprocess.CompletedProcess[str]:
+        command = ["helm", f"--kubeconfig={self.state / 'kubeconfig'}", f"--kube-context=kind-{self.cluster}",
+                   f"--namespace={NAMESPACE}", *args]  # fmt: skip
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+        if check and result.returncode != 0:
+            raise RuntimeError(f"helm {' '.join(args[:3])}: {result.stderr.strip()[-800:]}")
+        return result
+
     def get(self, *args: str, namespace: str = NAMESPACE) -> dict[str, Any]:
         loaded: dict[str, Any] = json.loads(self.kubectl("-n", namespace, "get", *args, "-o", "json").stdout)
         return loaded
@@ -56,14 +75,9 @@ class Target:
             ["docker", "exec", self.node, *args], capture_output=True, text=True, timeout=60, check=True
         ).stdout
 
-    def python(self, pod: str, code: str, *args: str, namespace: str = NAMESPACE) -> subprocess.CompletedProcess[str]:
-        """Runs Python inside a pod of the backend image."""
-        return self.kubectl("-n", namespace, "exec", pod, "--", "python", "-c", code, *args, check=False)
-
-    def apply(self, name: str) -> None:
-        text = (MANIFESTS / name).read_text(encoding="utf-8")
-        text = text.replace("@IMAGE_TAG@", self.image_tag).replace("@ORIGIN@", self.origin)
-        self.kubectl("apply", "-f", "-", stdin=text)
+    def python(self, pod: str, code: str, *args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
+        """Runs Python inside a pod of the backend image. A secret belongs into `stdin`, never into `args`."""
+        return self.kubectl("-n", NAMESPACE, "exec", "-i", pod, "--", "python", "-c", code, *args, stdin=stdin, check=False)
 
     def create(self, manifest: dict[str, Any], *, check: bool = True) -> subprocess.CompletedProcess[str]:
         """`create`, not `apply`: apply would copy a Secret into an annotation."""
@@ -83,6 +97,7 @@ class Report:
     checks: list[Check] = field(default_factory=list)
     measurements: dict[str, Any] = field(default_factory=dict)
     logs: list[str] = field(default_factory=list)  # of pods that a proof replaces; never written to the result file
+    private: set[str] = field(default_factory=set)  # secrets that a proof made or saw; only searched for, never written
 
     def add(self, proof: str, name: str, passed: bool, detail: str = "") -> bool:
         self.checks.append(Check(proof, name, passed, detail))

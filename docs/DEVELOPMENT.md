@@ -431,7 +431,8 @@ SHOP-022, SHOP-030).** `compose.yaml`
   values it needs, never the whole `.env`.
 - `migrate`: a one-shot container from the backend image that runs
   `alembic upgrade head` as the migration role after PostgreSQL is healthy,
-  then exits with code 0. The backend starts only after it succeeded.
+  then exits with code 0. The backend starts only after it succeeded. Two runs at once are safe: the second
+  waits up to 120 s for the first. A run waits up to 60 s for PostgreSQL, then fails with one clear line.
 - `redis` (`redis:8.12.2-trixie`, pinned by digest in `compose.yaml`, port 6379): sessions and rate-limit
   counters (ADR-0012). `deployment/docker/redis/start-redis.sh` writes an ACL
   file to tmpfs at start-up: the default user is disabled and `REDIS_USER`
@@ -450,7 +451,7 @@ SHOP-022, SHOP-030).** `compose.yaml`
   (`backend/Dockerfile`, `frontend/Dockerfile`; build context is the app
   directory). `deployment/docker/` stays reserved for later stages.
 - Health checks are defined in the Dockerfiles (backend `/health/ready`,
-  frontend `/`). `docker compose ps` shows `starting`, then `healthy`; the
+  frontend `/healthz`). `docker compose ps` shows `starting`, then `healthy`; the
   frontend waits for a healthy backend, so it may take up to a minute.
 - `.env` is required from M2: Compose refuses to start without
   `POSTGRES_PASSWORD`, `POSTGRES_MIGRATION_PASSWORD` and
@@ -502,7 +503,7 @@ docker inspect --format '{{json .State.Health}}' "$(docker compose ps -q backend
 port, a read-only root file system with `/tmp` as tmpfs for the heartbeat
 file, and a healthcheck. It starts after `migrate` finishes and Redis is
 healthy. Settings (all in `.env.example`): `JOB_POLL_INTERVAL_SECONDS`,
-`JOB_LEASE_SECONDS`, `JOB_MAX_ATTEMPTS` (5), `JOB_BACKOFF_BASE_SECONDS` (5),
+`JOB_LEASE_SECONDS` (60, at least 15), `JOB_MAX_ATTEMPTS` (5), `JOB_BACKOFF_BASE_SECONDS` (5),
 `JOB_BACKOFF_CAP_SECONDS` (900), `JOB_MAX_TOTAL_DURATION_SECONDS`,
 `JOB_SCHEDULE_MISSED_WINDOW_SECONDS`, `WORKER_HEARTBEAT_FILE`,
 `WORKER_HEALTH_MAX_AGE_SECONDS`, `SCHEDULE_SESSION_CLEANUP_ENABLED` and
@@ -512,7 +513,9 @@ healthy. Settings (all in `.env.example`): `JOB_POLL_INTERVAL_SECONDS`,
 `RATE_LIMIT_MEDIA_PER_MINUTE` (600) and `INTEGRATION_LOOPBACK_PORTS` (empty). The cleanup schedules
 touch local data only and default to enabled; a schedule that calls an
 external source must default to disabled. Stop it with
-`docker compose stop worker` (graceful, exits 0).
+`docker compose stop worker` (graceful, exits 0). To see all workers, also from another container:
+`SELECT worker_id, state, state_since, now() - last_beat_at AS age FROM worker_heartbeats ORDER BY last_beat_at DESC;`
+(stored every 15 s; `worker_id` contains the host name).
 
 **Mail catcher and password reset (SHOP-057).** The `mailpit` service (pinned
 `axllent/mailpit` image, [ADR-0019](adr/0019-local-mail-catcher.md)) receives
@@ -544,7 +547,7 @@ changes the command. The frontend is a Next.js `standalone` build.
 | Runtime contents | venv, `app/`, `migrations/`, `alembic.ini`; no pip, uv, compilers, tests or dev dependencies | `server.js`, traced `node_modules`, `.next/static`, `public/`, `server/*.cjs`; no npm, yarn, corepack, tests |
 | User | `10001:10001` | `node` (1000) |
 | Writable paths | `/tmp` (tmpfs) and the media volume (worker only; backend mounts it read-only) | `/tmp` and `/app/.next/cache` (tmpfs) |
-| Health check | `python -c urllib...` against `/health/ready`; the worker runs `python -m app.worker_health` (standard library only, about 0.1 s; the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine): the job-loop and the scheduler heartbeat must both be fresh | `node -e fetch(...)` against `/` |
+| Health check | `python -c urllib...` against `/health/ready`; the worker runs `python -m app.worker_health` (standard library only, about 0.1 s; the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine): the job-loop and the scheduler heartbeat must both be fresh. A job beats for up to one hour, then the worker counts as hung | `node -e fetch(...)` against `/healthz` |
 | Shutdown | `STOPSIGNAL SIGTERM`; uvicorn drains for `SHUTDOWN_TIMEOUT_SECONDS` (20), the worker finishes or releases the current job; Compose `init: true` and `stop_grace_period: 30s` | SIGTERM; `stop_grace_period: 15s` |
 
 - Compose adds `read_only: true`, `cap_drop: [ALL]` and `no-new-privileges` to every
@@ -620,8 +623,8 @@ Notes:
 ### 7.4 Local Kubernetes cluster (SHOP-085)
 
 One kind cluster with one node ([ADR-0027](adr/0027-local-kubernetes-topology.md)). It runs beside the Compose
-stacks and never touches them. So far it has run only the **proofs** of Batch A. The Helm charts (below) are written
-and checked without a cluster; their first run in the cluster is still open. Results of Batch A: [cluster-batch-a-2026-12.md](evaluations/cluster-batch-a-2026-12.md).
+stacks and never touches them. The Helm charts (below) run in it. Results: [the cluster](evaluations/cluster-batch-a-2026-12.md)
+(Batch A) and [the charts and Secrets](evaluations/cluster-batch-b-2026-12.md) (Batch B).
 
 | Command | What it does |
 |---|---|
@@ -632,7 +635,7 @@ and checked without a cluster; their first run in the cluster is still open. Res
 | `scripts/cluster.sh deploy` | Everything from zero: `up`, `images`, `secrets`, Argo CD and the application as `main` describes it ([GITOPS.md](GITOPS.md)). Not yet run |
 | `scripts/cluster.sh argocd COMMAND` | Argo CD: `install`, `promote`, `check`, `verify`, `sync`, `status`, `ui`, `uninstall` ([GITOPS.md](GITOPS.md)). Not yet run |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
-| `scripts/cluster.sh proofs` | Runs all Batch A checks in two throwaway namespaces and deletes them (about 2 minutes). `--keep` leaves them running, `--lifecycle` tests creating and deleting instead |
+| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 3 minutes). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 5 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. It uses the storefront port, so uninstall `eshop-app` first |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
 
 First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down` when you are done.
@@ -643,9 +646,11 @@ First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down
   `~/.kube`. It refuses names other than `eshop` or `eshop-<word>`, and it changes or deletes only a cluster
   that was created from the same checkout. A second worktree needs its own `ESHOP_CLUSTER_NAME` and `ESHOP_CLUSTER_PORT`.
   After an interrupted `up`, run `down`, then `up`. The storefront port (30080) and the Kubernetes API listen on `127.0.0.1` only.
-- **Images:** the tag is the commit, so commit changes in `backend/` and `frontend/` first. The ARM64 frontend image is
-  expected to show CVE-2026-124747; it may run here and must not be published. Any other finding stops the load. The official PostgreSQL, Redis and Mailpit images are
-  the versions Compose uses. They are scanned too, but their findings are only reported, because no gate covers them.
+- **Images:** the tag is the commit, so commit changes in `backend/` and `frontend/` first. Any finding
+  of the gates stops the load, and so does a scan that doesn't finish. The official PostgreSQL, Redis and Mailpit images are
+  the versions Compose uses, pinned by the same digest. They are scanned too, but their findings are only reported,
+  because no gate covers them. A Dependabot update of `compose.yaml` therefore also needs the new pin in `versions.env`
+  and, for a new tag, in `deployment/helm/eshop-data/values.yaml`; a test fails until they match.
 - **Updating a version:** change it in `versions.env` with its checksum or digest, then `down`, `up`, `images`, `proofs`.
 
 **What `APP_ENV=development` changes.** The cluster uses plain HTTP on `127.0.0.1`, which staging and production refuse.
@@ -667,8 +672,7 @@ trusted-proxy rule, log pseudonyms, and one Secret per component.
 
 #### Helm charts (SHOP-086)
 
-> Checked statically (`scripts/check_charts.sh`). **Not yet installed in a cluster**; the commands below are the plan
-> for that run. The frontend image must contain the `/healthz` route, or its pod never becomes ready.
+> Installed and proven in the local cluster on 2026-12-27 ([results](evaluations/cluster-batch-b-2026-12.md)).
 
 Two charts in `deployment/helm/`, both in the namespace `eshop`. `eshop-data` holds PostgreSQL, Redis, Mailpit and
 the network rules that lead to them; `eshop-app` holds the migration, backend, worker, frontend and the volume for
@@ -680,6 +684,7 @@ scripts/cluster.sh secrets
 helm upgrade --install eshop-data deployment/helm/eshop-data --namespace eshop --wait
 helm upgrade --install eshop-app deployment/helm/eshop-app --namespace eshop --wait --timeout 15m \
   --values deployment/helm/eshop-app/values-local.yaml --set-string image.tag="$(cat .cluster/eshop/image-tag)"
+kubectl --namespace eshop exec deployment/backend -- python -m app.seed demo   # demo products
 kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://127.0.0.1:8025
 ```
 
@@ -691,6 +696,17 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
 - **Images** are never pulled: they must be on the node. Another registry needs images pinned by digest first.
 - **Settings** are written into the pods, not into a shared ConfigMap. If an update fails, an old pod that restarts
   still gets the settings of its own version. Secrets are the exception: every version reads the current ones.
+- **Failed update:** if the migration fails, nothing else changes and the worker keeps running. If the migration succeeds
+  but the new pods don't start, storefront and backend keep running on the old version, and **the worker is down**: its
+  old pod stops before the new one starts. Mail and other jobs wait in the database; nothing is lost. What to do:
+  1. `kubectl -n eshop get pods` shows which pod doesn't start, `kubectl -n eshop describe pod <name>` and
+     `kubectl -n eshop logs <name>` show why.
+  2. Go back at once: the install command above with the last good tag (`helm -n eshop history eshop-app` and
+     `helm -n eshop get values eshop-app --revision <n>` show it). Look for the mistake afterwards.
+  3. `kubectl -n eshop rollout status deployment/worker` confirms that the worker runs again.
+
+  With `--rollback-on-failure` in the install command Helm does step 2 itself when `--timeout` ends. It then also removes
+  the failed pods and their logs, so the flag suits an update that nobody watches. Until then the worker is down either way.
 - **Migration:** a Job runs before every install and upgrade, at most 10 minutes (two attempts, which may each wait
   3 minutes). Give Helm more time than that. If it fails, the old version keeps running, and
   `kubectl -n eshop logs job/migrate` shows why.
@@ -735,8 +751,12 @@ The frontend and Mailpit have none. Rotation, which restarts the workloads that 
 | `secrets --rotate keys` | New keys. The worker restarts first and must be ready before the backend gets them, so it can open every mail that the backend seals. Old MFA and notification keys stay behind the new one, so existing data remains readable. Log references and assistant conversations start again |
 | `secrets --rotate all` | All of the above, for when all Secrets are lost |
 
+**Short interruption:** with 8 visitors, 13 to 48 of 480 to 570 requests failed with 503 while the database passwords changed. With
+`redis` and `all`, everything that needs a session (sign-in, cart) answers 503 for about 10 seconds, the last 5 of them after
+the script has finished. `keys` interrupted nothing.
+
 **Lost MFA key:** `backend-secrets` is the only place that holds it. After `--rotate keys` the stored MFA secrets cannot be
-read, so staff cannot sign in with them. Create new accounts (section 8.0) or start with an empty cluster. If the
+read, so staff cannot sign in with them (503). Create new accounts (section 8.0) or start with an empty cluster. If the
 notification key is lost too, unsent mail stays unreadable.
 
 If a rotation stops halfway, run it again. Values that were exposed: recreate the cluster (`down`, `up`), which also
@@ -784,10 +804,30 @@ committed files for personal convenience.
   (`backend/migrations/versions/`, numbered revision IDs such as `0002`);
   never edit an applied migration. New revision:
   `uv run alembic revision -m "short description" --rev-id 0003` (`backend/`).
-- Migrations follow expand/contract so the previous release keeps working.
+- Migrations follow expand/contract so the previous release keeps working. They run in one transaction under
+  a lock, so do not use `autocommit_block` or `CREATE INDEX CONCURRENTLY` (ARCHITECTURE 7).
+- An older image normally refuses a database that a newer release has migrated ("Can't locate revision").
+  For a rollback set `MIGRATION_ALLOW_NEWER_DATABASE=true` (default `false`): `alembic upgrade head` then
+  changes nothing, logs one warning with the unknown revision and ends with success. This is safe because of
+  expand/contract (FR-DEV-018). It covers only `upgrade head` and a single unknown revision with a higher number
+  than the image's own head; an empty version table, several heads, other IDs and other commands still fail.
+- If every run ends with "Another migration run did not finish", look for the holder of the lock. It is
+  usually a run that still works, or one whose process was killed while a long statement goes on in the server, so check `state` and `xact_start` first. As the superuser, in the
+  application database (`docker compose exec postgres psql -U postgres -d eshop`):
+
+  ```sql
+  SELECT a.pid, a.usename, a.client_addr, a.state, a.xact_start, left(a.query, 80) AS query
+  FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+  WHERE l.locktype = 'advisory' AND l.granted AND a.datname = current_database()
+    AND (l.classid::bigint << 32 | l.objid::bigint) = x'6553686F704D4947'::bigint;
+  SELECT pg_terminate_backend(<pid>);  -- rolls that run back completely and frees the lock
+  ```
 - The application connects with a 5-second statement timeout
   (`DATABASE_STATEMENT_TIMEOUT_MS`); readiness (`/health/ready`) returns 503
-  while PostgreSQL is unreachable, liveness stays 200.
+  while PostgreSQL is unreachable, liveness stays 200. Readiness answers within about a second even when
+  PostgreSQL or Redis is silent (limit 0.8 s for all checks together). Requests to a silent PostgreSQL get a
+  503 after at most the statement timeout plus 1 s. Keep that sum and `DATABASE_CONNECT_TIMEOUT_SECONDS`
+  clearly below the 10 s of the frontend proxy (ARCHITECTURE 12.5).
 - Integration tests (`backend/tests/integration/`) run against `eshop_test`
   using the credentials from `.env`, rebuild it with downgrade and upgrade,
   and refuse any database whose name does not end in `_test`. Without a
@@ -1080,7 +1120,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Backend type check | `uv run mypy app` (`backend/`) | **Available now** |
 | Backend import contracts | `uv run lint-imports` (`backend/`; contracts in `pyproject.toml`) | **Available now** |
 | Run the background worker | `uv run python -m app.worker` (`backend/`; needs PostgreSQL migrated to head and Redis; Compose runs it as the `worker` service) | **Available now** |
-| Worker health probe | `uv run python -m app.worker --healthcheck` or `python -m app.worker_health` (exit 0 while the job-loop and scheduler heartbeat files are fresh; the Compose healthcheck uses the latter) | **Available now** |
+| Worker health probe | `uv run python -m app.worker --healthcheck` or `python -m app.worker_health` (exit 0 while the job-loop and scheduler heartbeat files are fresh; the Compose healthcheck uses the latter); `python -m app.worker_health --live` (exit 0 while both loops go round, also without PostgreSQL) | **Available now** |
 | Inspect jobs | `docker compose exec postgres psql -U postgres -d eshop -c "select id, job_type, status, attempts from jobs order by id desc limit 20"` (dead letters: `where dead_lettered_at is not null`) | **Available now** |
 | Install frontend dependencies | `npm ci` (`frontend/`) | **Available now** |
 | Run the frontend | `npm run dev` (`frontend/`; http://127.0.0.1:3000, status page `/status`) | **Available now** |
@@ -1113,8 +1153,8 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Seed demo data | `uv run python -m app.seed demo` (`backend/`; Compose: `docker compose run --rm backend python -m app.seed demo`) | **Available now** |
 | End-to-end tests | `npm test` in `tests/e2e/` against a running stack (section 10.4; ADR-0013) | **Available now** (storefront, account, cart, wishlist, simulated checkout, orders and the back office) |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
-| Local Kubernetes | `scripts/cluster.sh up`, `images`, `proofs`, `down` (section 7.4) | **Available now** (proofs only; `deploy` and `argocd` are written but not yet run) |
-| Helm chart checks | `scripts/check_charts.sh` (section 7.4; no cluster needed) | **Available now** (installing the charts is not yet proven) |
+| Local Kubernetes | `scripts/cluster.sh up`, `images`, `proofs`, `down` (section 7.4) | **Available now** (`deploy` and `argocd` are written but not yet run) |
+| Helm chart checks | `scripts/check_charts.sh` (section 7.4; no cluster needed) | **Available now** |
 
 A new module, or a new call between modules, needs the "Calls modules" column of ARCHITECTURE 3.3,
 the module's contract in `backend/pyproject.toml` and the digest in
@@ -1498,7 +1538,7 @@ runner. Results and the method are in `docs/evaluations/performance-baseline-202
 | `/health/ready` returns 503 while `/health/live` is 200 | PostgreSQL is unreachable or rejects the credentials: `docker compose ps postgres`, then `docker compose logs postgres`; the backend log shows `Database readiness check failed` (details are not logged) |
 | `docker compose up` stops with `required variable POSTGRES_PASSWORD is missing` | Create `.env` from `.env.example` (section 2.2) |
 | `password authentication failed` after editing `.env` | Roles keep the passwords they were created with; run `ALTER ROLE ... PASSWORD` as `postgres`, or recreate the volume with `docker compose down -v` (deletes local data) |
-| `migrate` exits with a non-zero code | `docker compose logs migrate`; fix the migration or the credentials, then `docker compose up -d` again |
+| `migrate` exits with a non-zero code | `docker compose logs migrate`; the last line says whether PostgreSQL did not answer, refused the role, or another run held the lock (nothing was changed in these cases). Otherwise fix the migration, then `docker compose up -d` again |
 | Integration tests are all skipped | PostgreSQL is not running or `.env` is missing; start it with `docker compose up -d postgres` |
 | `permission denied for schema public` | DDL was attempted as the application role; run migrations with `uv run alembic upgrade head`, which uses the migration role |
 | Sign-in works but requests fail with 403 | Missing CSRF header or mismatched origin; check the browser's request headers |
@@ -1529,6 +1569,17 @@ generated one); search the logs for it. Example JSON line:
 ```json
 {"timestamp": "2026-11-28T12:55:21.787Z", "level": "INFO", "service": "eshop-backend", "logger": "app.api.access", "event": "request completed", "correlation_id": "my-test-request-01", "method": "GET", "route": "/api/v1/example/{id}", "status_code": 200, "response_aborted": false, "duration_ms": 0.166}
 ```
+
+### 12.2 Frontend Server Logs
+
+The container and `npm start` write one JSON object per line, with the
+backend's field names and `service: "eshop-frontend"` (ARCHITECTURE 3.8).
+`next dev` keeps Next.js's readable output. Search both services' logs for
+one `correlation_id` to follow a request. For an error, use `exc_type`,
+`exc_frames`, `code` and `digest` (the error page's digest); messages are
+deliberately absent, so reproduce under `next dev` to read them.
+An error whose message was changed after it was created has no `exc_frames`.
+Records are dropped, and the server keeps serving, when nothing reads stdout.
 
 ## 13. Branch Workflow
 

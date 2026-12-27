@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import subprocess
-from typing import Any
 
-from .core import COMPONENT, NAMESPACE, Report, Target, wait_until
+from .core import NAMESPACE, Report, Target, wait_until
+from .pods import pod
 
-USERS = {"postgres": 999, "redis": 999, "backend": 10001, "worker": 10001, "frontend": 1000}
+USERS = {"postgres": 999, "redis": 999, "backend": 10001, "worker": 10001, "frontend": 1000, "mailpit": 1000}
 MACHINE = {"arm64": "aarch64", "amd64": "x86_64"}
-LOCKED = {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}}
 
 
 def workload(component: str) -> str:
@@ -37,10 +36,13 @@ def prove_images(target: Target, report: Report) -> None:
 def prove_users(target: Target, report: Report) -> None:
     proof = "no root"
     for component, uid in USERS.items():
-        seen = shell(target, component, "id -u; grep CapEff /proc/1/status; touch /not-allowed 2>/dev/null; echo $?")
+        # The mount itself, not only a failed `touch`: another user than root could not write there anyway.
+        seen = shell(target, component, "id -u; grep CapEff /proc/1/status; touch /not-allowed 2>/dev/null; echo $?;"
+                                        "while read -r _ path _ flags _; do [ $path != / ] || echo $flags; done </proc/mounts")  # fmt: skip
         lines = seen.stdout.split("\n")
         ok = lines[0] == str(uid) and lines[1].split()[-1] == "0" * 16 and lines[2] != "0"
-        report.add(proof, f"{component} runs as {uid} without capabilities, read-only root", ok, " ".join(lines[:2]))
+        ok = ok and lines[3].split(",")[0] == "ro"
+        report.add(proof, f"{component} runs as {uid} without capabilities, read-only root", ok, " ".join([*lines[:2], lines[3][:2]]))
     refused = target.create(pod("as-root", run_as=0), check=False)
     report.add(proof, "Kubernetes refuses a pod that runs as root",
                refused.returncode != 0 and "restricted" in refused.stderr)  # fmt: skip
@@ -56,6 +58,9 @@ def prove_postgres(target: Target, report: Report) -> None:
     proof = "postgresql"
     version = query(target, "show server_version")
     report.add(proof, "initialized an empty volume and serves the application role", version.startswith("18."), version)
+    blocked = shell(target, "postgres", "gosu --version")  # it holds the image's known findings in Go
+    report.add(proof, "it started without the root helper gosu, which cannot run in the pod",
+               blocked.returncode != 0 and "ermission denied" in blocked.stderr, blocked.stderr.strip()[:120])  # fmt: skip
     role = query(target, "select rolsuper or rolcreatedb or rolcreaterole from pg_roles where rolname=current_user")
     report.add(proof, "the application role has no administration rights", role == "False", role)
     before = query(target, "select count(*) from products")
@@ -66,21 +71,6 @@ def prove_postgres(target: Target, report: Report) -> None:
     renewed = target.get("pod", "postgres-0")["metadata"]["uid"] != uid
     back = wait_until(lambda: query(target, "select count(*) from products") == before, 60)
     report.add(proof, "data survives replacing the pod", renewed and back and before not in ("", "0"), f"{before} products")
-
-
-def pod(name: str, *, run_as: int = 10001, image: str = "", links: bool = False, **container: Any) -> dict[str, Any]:
-    return {
-        "apiVersion": "v1", "kind": "Pod",
-        "metadata": {"name": name, "namespace": NAMESPACE, "labels": {COMPONENT: "stranger"}},
-        "spec": {
-            "restartPolicy": "Never", "enableServiceLinks": links, "automountServiceAccountToken": False,
-            "securityContext": {"runAsUser": run_as, "runAsNonRoot": run_as != 0,
-                                "seccompProfile": {"type": "RuntimeDefault"}},
-            "containers": [{"name": "probe", "image": image or "eshop-local/redis:8.12.2-trixie",
-                            "imagePullPolicy": "Never", "securityContext": LOCKED,
-                            "resources": {"limits": {"memory": "256Mi"}}, **container}],
-        },
-    }  # fmt: skip
 
 
 def prove_service_links(target: Target, report: Report) -> None:

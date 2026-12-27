@@ -16,9 +16,6 @@ NAME="${ESHOP_CLUSTER_NAME:-eshop}"
 PORT="${ESHOP_CLUSTER_PORT:-30080}"
 MARK=/etc/eshop-ai-cluster.yaml         # mount in the node that shows which folder created it (kind-cluster.yaml)
 MIN_MEMORY_MIB=7600                     # Docker at 8 GB reports about 7,930 MiB
-# The one known finding in the ARM64 frontend image (no fix in Alpine yet, SECURITY section 15). It may run
-# locally; scripts/publish_images.sh and CI still refuse to publish it.
-LOCAL_ONLY_FINDING="CVE-2026-124747"
 
 usage() {
   cat <<'EOF'
@@ -29,14 +26,16 @@ Usage: scripts/cluster.sh COMMAND [OPTIONS]
   up                  create the cluster, or start and check the existing one
   images [COMMIT]     build, scan and load the images of a commit, by default the checked-out one, and the
                       pinned images of PostgreSQL, Redis, Mailpit and Argo CD (nothing is published)
-  secrets [--rotate postgres|redis|keys]
+  secrets [--rotate postgres|redis|keys|all]
                       create the namespace and the missing Secrets of the application from random values;
                       existing values are kept. --rotate sets new ones for a group and restarts its users
   deploy [--revision BRANCH | --local REF]
                       everything from zero: up, images, secrets, Argo CD, and the application as Git describes it
   argocd COMMAND      install, promote, check, verify, sync, status, ui, uninstall (argocd --help, docs/GITOPS.md)
   status              node, pods, memory in use
-  proofs [ARGS]       run the Batch A proofs in throwaway namespaces (scripts/cluster_proofs)
+  proofs [ARGS]       install the charts in throwaway namespaces and prove them (scripts/cluster_proofs);
+                      --operations proves updates, rotations and recovery, --outages failing
+                      migrations and database outages, --lifecycle the cluster itself
   down [--yes]        delete the cluster and its data (asks first)
   -h, --help          this text
 
@@ -189,7 +188,7 @@ scan() { # image reference, output directory; always with the pinned scanner and
 read_scan() { PYTHONPATH="$ROOT/scripts" python3 -m cluster_proofs.scan "$@"; }
 
 images() {
-  local tag arch component ref out reason source="$ROOT"
+  local tag arch component ref out counts source="$ROOT"
   need_cluster
   trap 'rm -f "$STATE"/load.tar "$STATE"/scan-*/image.tar' EXIT
   if [[ -n "${1:-}" ]]; then  # another commit: from Git, so the files of this checkout play no part
@@ -208,13 +207,8 @@ images() {
     ref="eshop-local/$component:$tag" out="$STATE/scan-$component"
     say "Building $ref (linux/$arch)"
     docker buildx build --quiet --platform "linux/$arch" --provenance=false --sbom=false --load -t "$ref" "$source/$component" >/dev/null
-    if scan "$ref" "$out"; then
-      echo "    scan passed"
-    elif reason="$(read_scan verdict "$out" "$LOCAL_ONLY_FINDING" 2>&1)"; then
-      echo "    scan: only the known $LOCAL_ONLY_FINDING. This image may run here and must not be published."
-    else
-      die "the scan of $ref does not allow loading it: $reason ($out/scan.log)"
-    fi
+    scan "$ref" "$out" || die "the scan of $ref has findings or did not finish, so it is not loaded: $out/scan.log"
+    echo "    scan passed"
     load "$ref"
   done
   for ref in "$POSTGRES_IMAGE" "$REDIS_IMAGE" "$MAILPIT_IMAGE" "$ARGOCD_IMAGE"; do
@@ -223,7 +217,8 @@ images() {
     out="$STATE/scan-$(basename "${ref%%:*}")"
     # Upstream images, the same versions as in Compose. The project's gate doesn't cover them, so this only reports.
     scan "eshop-local/${ref%@*}" "$out" || true
-    say "Upstream image ${ref%@*}: $(read_scan count "$out") findings with a fix (reported, not a gate)"
+    counts="$(read_scan "$out" 2>/dev/null)" || die "the scan of ${ref%@*} did not finish, so it is not loaded: $out/scan.log"
+    say "Upstream image ${ref%@*}: $counts findings (critical: all, high: with a fix; reported, not a gate)"
     load "eshop-local/${ref%@*}"
   done
   if [[ "$source" != "$ROOT" ]]; then rm -rf "$source"; fi

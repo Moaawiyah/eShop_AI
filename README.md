@@ -15,9 +15,9 @@ observability, AWS and agentic AI. It runs **locally** in Docker with one comman
 > the defects found by the M0–M7 audit; `v0.1.0-portfolio` and `v0.2.0` stay available. Images are on GHCR for amd64:
 > `ghcr.io/moaawiyah/eshop-ai-backend` and `ghcr.io/moaawiyah/eshop-ai-frontend`; arm64 publishing is deferred
 > until Alpine ships the aarch64 busybox fix for CVE-2026-124747. Deferred: SHOP-009, SHOP-060,
-> SHOP-072, SHOP-074 (needs paid API approval) and SHOP-125. **M8 has started:** a local
-> Kubernetes cluster with proofs exists ([guide](docs/DEVELOPMENT.md), section 7.4), and the Helm charts and
-> Argo CD ([guide](docs/GITOPS.md)) are written but not yet run in it. **Planned, not built:** the observability stack, AWS staging and the DevOps AI assistant.
+> SHOP-072, SHOP-074 (needs paid API approval) and SHOP-125. **M8 has started:** the
+> application runs in a local Kubernetes cluster from Helm charts ([guide](docs/DEVELOPMENT.md), section 7.4). Argo CD
+> ([guide](docs/GITOPS.md)) is written and checked in CI, and has not run in it yet. **Planned, not built:** the observability stack, AWS staging and the DevOps AI assistant.
 
 ## Screenshots
 
@@ -54,9 +54,9 @@ pictures show the design on `main` (SHOP-127), which is newer than `v0.2.1`. Ful
   publishing workflow that runs only on version tags.
 
 - Local Kubernetes: one scripted kind cluster with pinned tools, and automated proofs for network policies, rootless
-  PostgreSQL, secret isolation and memory. Helm charts and a script for their secrets, checked in CI; the application
-  has not been installed with them yet (SHOP-086, SHOP-092). Argo CD, with rights in one namespace only and no access
-  to Secrets, is written and checked in CI, and has not run yet (SHOP-087).
+  PostgreSQL, secret isolation and memory. Helm charts, checked in CI, and a script that creates and rotates their
+  secrets (SHOP-086, SHOP-092). Argo CD, with rights in one namespace only and no access to Secrets, is written and
+  checked in CI, and has not run yet (SHOP-087).
 
 **Planned** (not implemented): Prometheus, Grafana and OpenTelemetry; Terraform and
 cost-approved AWS staging; DevOps AI assistant; semantic retrieval (deferred, ADR-0023); a real LLM provider

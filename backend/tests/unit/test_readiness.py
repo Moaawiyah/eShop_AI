@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
+
 import pytest
 
 from app.core.readiness import Readiness
@@ -79,5 +82,52 @@ async def test_a_failing_critical_check_fails_even_when_others_pass() -> None:
     readiness = Readiness()
     readiness.register_check("database", failing)
     readiness.register_check("redis", healthy, critical=False)
+    readiness.mark_ready()
+    assert await readiness.evaluate() is False
+
+
+@pytest.mark.anyio
+async def test_checks_run_side_by_side_within_one_limit() -> None:
+    async def slow() -> bool:
+        await asyncio.sleep(0.1)
+        return True
+
+    readiness = Readiness()
+    for name in ("a", "b", "c", "d"):
+        readiness.register_check(name, slow)
+    readiness.mark_ready()
+    started = time.monotonic()
+    assert await readiness.evaluate() is True
+    assert time.monotonic() - started < 0.35  # one after the other: 0.4 s
+
+
+@pytest.mark.anyio
+async def test_a_check_that_ignores_cancellation_cannot_hold_the_answer() -> None:
+    release = asyncio.Event()
+    calls = 0
+
+    async def stuck() -> bool:
+        nonlocal calls
+        calls += 1
+        await release.wait()
+        return True
+
+    readiness = Readiness(limit_seconds=0.05)
+    readiness.register_check("database", stuck)
+    readiness.mark_ready()
+    assert await readiness.evaluate() is False
+    assert await readiness.evaluate() is False
+    assert calls == 1  # the running check is joined, not started again
+    release.set()
+    assert await readiness.evaluate() is True
+
+
+@pytest.mark.anyio
+async def test_a_check_that_raises_counts_as_failed() -> None:
+    async def broken() -> bool:
+        raise RuntimeError("unexpected")
+
+    readiness = Readiness()
+    readiness.register_check("database", broken)
     readiness.mark_ready()
     assert await readiness.evaluate() is False

@@ -356,3 +356,50 @@ async def test_a_long_job_keeps_the_worker_heartbeat_fresh(harness: Harness) -> 
     assert len(beats) >= 3, "the keep-alive must beat while the handler is still running"
     gaps = [later - earlier for earlier, later in itertools.pairwise(beats)]
     assert max(gaps) < 0.3
+
+
+async def test_a_job_that_never_ends_stops_the_heartbeat(harness: Harness) -> None:
+    """A handler waiting forever does not block the event loop; only the time limit shows it."""
+    beats: list[float] = []
+    loop = asyncio.get_running_loop()
+
+    async def handler(_: JobContext) -> None:
+        await asyncio.sleep(1.2)
+
+    harness.handle("demo", handler)
+    job_id = await harness.enqueue()
+    started = loop.time()
+    worker = harness.worker(
+        lease_seconds=0.3, on_beat=lambda: beats.append(loop.time()), max_job_seconds=0.4
+    )
+    await worker.run_once()
+    assert beats
+    assert max(beats) - started < 0.9
+    assert (await harness.detail(job_id)).job.status == JobStatus.SUCCEEDED  # it is not cut off
+
+
+async def test_shutdown_does_not_wait_for_a_silent_database(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The release is given up after its limit; the job comes back when the lease expires."""
+    started = asyncio.Event()
+
+    async def handler(_: JobContext) -> None:
+        started.set()
+        await asyncio.sleep(60)
+
+    async def silent(*_: object) -> bool:
+        await asyncio.sleep(60)
+        return True
+
+    monkeypatch.setattr("app.platform.jobs.runner.RELEASE_SECONDS", 0.2)
+    monkeypatch.setattr(harness.repository, "release", silent)
+    harness.handle("demo", handler)
+    job_id = await harness.enqueue()
+    task = asyncio.create_task(harness.worker().run_once())
+    await started.wait()
+    task.cancel()
+    done, _ = await asyncio.wait({task}, timeout=5)
+    assert done
+    assert task.cancelled()
+    assert (await harness.detail(job_id)).job.status == JobStatus.RUNNING

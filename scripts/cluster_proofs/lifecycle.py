@@ -8,7 +8,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .core import REPO, Report, Target
+from .core import REPO, Report, Target, pins
 
 PROOF = "lifecycle"
 PORTS = {"eshop-lifecycle1": 30081, "eshop-lifecycle2": 30082}
@@ -26,6 +26,19 @@ def docker(*args: str) -> str:
 
 def inventory() -> dict[str, list[str]]:
     return {kind: sorted(docker(*command).splitlines()) for kind, command in LISTS.items()}
+
+
+def changes(before: dict[str, list[str]], after: dict[str, list[str]]) -> list[str]:
+    """A container that was already crashing again and again changes between `running` and `restarting` by itself.
+    Only for such a container both count as the same; one that starts to crash now is a change."""
+    looping = {line.removesuffix(" restarting") for line in before["containers"] if line.endswith(" restarting")}
+
+    def comparable(line: str) -> str:
+        name, _, state = line.rpartition(" ")
+        return f"{name} looping" if name in looping and state in ("running", "restarting") else line
+
+    return [line for kind in LISTS
+            for line in sorted({comparable(x) for x in before[kind]} ^ {comparable(x) for x in after[kind]})]  # fmt: skip
 
 
 def script(name: str, *args: str) -> tuple[int, str, float]:
@@ -54,9 +67,7 @@ def prove(report: Report) -> None:
     for name in PORTS:
         if script(name, "down", "--yes")[0] != 0:
             raise RuntimeError(f"cannot remove an earlier {name} cluster")
-    pins = dict(line.split("=", 1) for line in (REPO / "deployment/kubernetes/versions.env").read_text().splitlines()
-                if line and not line.startswith("#"))  # fmt: skip
-    docker("pull", "--quiet", pins["NODE_IMAGE"])  # `down` keeps images, so the first run must not count it as a rest
+    docker("pull", "--quiet", pins()["NODE_IMAGE"])  # `down` keeps images, so the first run must not count it as a rest
     before = inventory()
     with ThreadPoolExecutor() as pool:
         created = list(pool.map(lambda name: script(name, "up"), PORTS))
@@ -90,9 +101,9 @@ def prove(report: Report) -> None:
     with ThreadPoolExecutor() as pool:
         codes = [code for code, _, _ in pool.map(lambda name: script(name, "down", "--yes"), PORTS)]
     after = inventory()
-    changed = [kind for kind in LISTS if before[kind] != after[kind]]
+    changed = changes(before, after)
     counts = ", ".join(f"{len(items)} {kind}" for kind, items in after.items())
     report.add(PROOF, "deleting leaves every other Docker resource as it was", codes == [0, 0] and not changed,
-               f"changed: {changed}" if changed else counts)  # fmt: skip
+               f"changed: {changed}"[:600] if changed else counts)  # fmt: skip
     report.add(PROOF, "no local state is left", not first.state.exists() and not second.state.exists())
     report.add(PROOF, "deleting again is harmless", script(first.cluster, "down", "--yes")[0] == 0)

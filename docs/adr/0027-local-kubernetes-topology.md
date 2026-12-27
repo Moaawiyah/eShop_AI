@@ -39,6 +39,7 @@ reached through **one port on `127.0.0.1`**. No ingress controller, no registry,
 - Build for the computer's own architecture, tag with the commit, scan with the existing Trivy policy, load into
   the node. `imagePullPolicy: Never`: a missing image fails at once instead of pulling one for AMD64.
 - A local image may run with the one known finding, CVE-2026-124747. Any other finding of the gate stops the load.
+  *(Update 2026-12-26: Alpine has the fix, so this permission is gone. Every finding of the gate stops the load.)*
   The publishing gate and its exception list do not change, and these images are never published.
 
 ### Application environment

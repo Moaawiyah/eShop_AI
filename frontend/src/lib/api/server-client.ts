@@ -4,6 +4,11 @@ import { cookies, headers } from "next/headers";
 
 import { getServerConfig } from "@/lib/config/server";
 
+import {
+  currentRequestId,
+  REQUEST_ID_HEADER,
+} from "../../../server/request-id.cjs";
+
 import { createApiClient } from "./client";
 import { visitorAddress } from "./visitor-address";
 
@@ -19,6 +24,15 @@ export function cookieHeader(source: CookieSource): string {
     .join("; ");
 }
 
+/** Adds the ID of the request being served, so the backend logs the same one. */
+const fetchWithRequestId: typeof fetch = (input, init) => {
+  const id = currentRequestId();
+  if (!id) return fetch(input, init);
+  const headers = new Headers(init?.headers);
+  headers.set(REQUEST_ID_HEADER, id);
+  return fetch(input, { ...init, headers });
+};
+
 /**
  * Client for server components: calls the backend's internal URL (read at
  * request time). With a cookie source, the incoming request's cookies are
@@ -30,6 +44,7 @@ export function createServerApi(source?: CookieSource) {
   const cookie = source ? cookieHeader(source) : "";
   return createApiClient({
     baseUrl: () => getServerConfig().backendInternalUrl,
+    fetch: fetchWithRequestId,
     headers: cookie ? { cookie } : undefined,
   });
 }
@@ -51,6 +66,7 @@ export async function serverApiForVisitor() {
   const address = visitorAddress(await headers());
   return createApiClient({
     baseUrl: () => getServerConfig().backendInternalUrl,
+    fetch: fetchWithRequestId,
     headers: address ? { "x-forwarded-for": address } : undefined,
   });
 }

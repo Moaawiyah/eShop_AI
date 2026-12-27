@@ -10,8 +10,9 @@ from pathlib import Path
 
 import pytest
 
+from app.platform.jobs import LoopTurns
 from app.worker import heartbeat_writer, schedule_loop
-from app.worker_health import healthy, main, scheduler_heartbeat_path
+from app.worker_health import alive, healthy, live_heartbeat_path, main, scheduler_heartbeat_path
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
@@ -37,12 +38,29 @@ def test_the_container_check_and_the_cli_share_one_rule(
     claim = tmp_path / "beat"
     monkeypatch.setenv("WORKER_HEARTBEAT_FILE", str(claim))
     monkeypatch.setenv("WORKER_HEALTH_MAX_AGE_SECONDS", "30")
-    assert main() == 1
+    assert main([]) == 1
     claim.touch()
     scheduler_heartbeat_path(claim).touch()
-    assert main() == 0
+    assert main([]) == 0
     monkeypatch.setenv("WORKER_HEALTH_MAX_AGE_SECONDS", "not-a-number")
-    assert main() == 1
+    assert main([]) == 1
+
+
+def test_the_live_option_reads_only_the_live_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    claim = tmp_path / "beat"
+    monkeypatch.setenv("WORKER_HEARTBEAT_FILE", str(claim))
+    claim.touch()
+    scheduler_heartbeat_path(claim).touch()
+    assert main([]) == 0
+    assert main(["--live"]) == 1  # the worker never reported
+    live_heartbeat_path(claim).touch()
+    os.utime(claim, (1, 1))
+    os.utime(scheduler_heartbeat_path(claim), (1, 1))
+    assert (main(["--live"]), main([])) == (0, 1)  # an outage: alive, but not healthy
+    assert not alive(claim, -1)
+    assert main(["--lvie"]) == 2  # a typing error must not pass as the other check
 
 
 def test_the_container_check_runs_without_the_application(tmp_path: Path) -> None:
@@ -96,3 +114,26 @@ def test_a_scheduler_that_never_ticks_leaves_the_worker_unhealthy(tmp_path: Path
     claim = tmp_path / "beat"
     heartbeat_writer(claim)()  # the job loop is fine ...
     assert not healthy(claim, 30)  # ... but the scheduler never wrote its heartbeat
+
+
+def test_the_live_file_is_as_old_as_the_slowest_loop() -> None:
+    now = 100.0
+    reported: list[float] = []
+    turns = LoopTurns(reported.append, ("jobs", "schedules"), clock=lambda: now)
+    turns.turn("jobs")
+    now = 200.0
+    turns.turn("jobs")
+    assert reported == [100.0, 100.0]  # the other loop is stuck since the start
+    turns.turn("schedules")
+    assert reported[-1] == 200.0
+
+
+def test_a_failed_tick_still_counts_as_a_turn() -> None:
+    turns: list[int] = []
+    scheduler = _Scheduler([False])
+    stop = asyncio.Event()
+    scheduler.stop_after = (2, stop)
+    asyncio.run(
+        schedule_loop(scheduler, stop, 0.01, on_turn=lambda: turns.append(1))  # type: ignore[arg-type]
+    )
+    assert len(turns) == 2

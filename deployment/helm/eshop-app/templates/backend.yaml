@@ -35,9 +35,11 @@ spec:
           ports: [{name: http, containerPort: 8000}]
           # Keeps serving while the Service moves on to the new pod; otherwise an update answers 502.
           lifecycle: {preStop: {sleep: {seconds: 5}}}
-          startupProbe: {httpGet: {path: /health/live, port: 8000}, periodSeconds: 2, timeoutSeconds: 3, failureThreshold: 60}
-          # Answers within about 1 s even when a dependency hangs. Three misses in a row take the pod out.
-          readinessProbe: {httpGet: {path: /health/ready, port: 8000}, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3}
+          # A new pod gets visitors only after it has reached the database once, so an update with wrong settings never
+          # replaces the old pod. After that it stays in the Service during a database outage: it answers 503 at once,
+          # while a Service without pods lets every visitor wait 10 s for a 502. A start may wait 10 minutes.
+          startupProbe: {httpGet: {path: /health/ready, port: 8000}, periodSeconds: 2, timeoutSeconds: 3, failureThreshold: 300}
+          readinessProbe: {httpGet: {path: /health/live, port: 8000}, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3}
           livenessProbe: {httpGet: {path: /health/live, port: 8000}, periodSeconds: 10, timeoutSeconds: 3}
           resources: {{- include "eshop.resources" (dict "component" "backend" "resources" .Values.resources.backend) | nindent 12 }}
           volumeMounts:
