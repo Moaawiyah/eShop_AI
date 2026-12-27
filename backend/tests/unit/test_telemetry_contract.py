@@ -15,7 +15,14 @@ import pytest
 
 from app.core.settings import Settings
 from app.core.telemetry import catalog
-from app.core.telemetry.catalog import API_METRICS, KNOWN, WORKER_METRICS, Kind, Metric
+from app.core.telemetry.catalog import (
+    API_METRICS,
+    KNOWN,
+    WATCHDOG_METRICS,
+    WORKER_METRICS,
+    Kind,
+    Metric,
+)
 from app.integrations.mcp.audit import Outcome as ToolOutcome
 from app.modules.ai.schemas import FallbackReason
 from app.modules.ai.telemetry import _OUTCOMES
@@ -26,6 +33,7 @@ from tests.telemetry_support import ALL_METRICS
 ALLOWED_LABELS = {
     "method", "route", "status_class", "state", "dependency", "source", "job_type", "outcome",
     "schedule", "result", "reason", "provider", "kind", "tool", "check", "budget", "rule",
+    "component",
 }  # fmt: skip
 ALLOWED_ATTRIBUTES = {
     "eshop.correlation_id", "http.request.method", "http.route", "http.response.status_code",
@@ -55,6 +63,16 @@ def test_every_metric_of_the_module_is_served_by_a_process() -> None:
     assert declared == served
     both = {m.name for m in API_METRICS} & {m.name for m in WORKER_METRICS}
     assert both == {m.name for m in catalog.COMMON_METRICS}
+
+
+def test_the_numbers_of_the_whole_system_have_one_source() -> None:
+    """SHOP-090: only the Watchdog, so that nothing is counted twice and alerts work without the
+    API. `eshop_sample_ok` has different sources in each."""
+    watchdog = {m.name for m in WATCHDOG_METRICS}
+    assert watchdog & {m.name for m in (*API_METRICS, *WORKER_METRICS)} == {catalog.SAMPLE_OK.name}
+    whole = {catalog.JOBS_DEAD_LETTERS, catalog.WORKER_BEAT_AGE, catalog.WORKERS_ALIVE}
+    assert whole <= set(WATCHDOG_METRICS)
+    assert not any(m.name.startswith("eshop_gatekeeper_budget") for m in API_METRICS)
 
 
 @pytest.mark.parametrize("metric", ALL_METRICS, ids=lambda m: m.name)

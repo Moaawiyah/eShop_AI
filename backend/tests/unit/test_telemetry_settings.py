@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from app.bootstrap_telemetry import start_tracing
 from app.core.settings import Settings
 
 MakeSettings = Callable[..., Settings]
@@ -36,6 +37,26 @@ def test_everything_is_off_and_local_by_default(make_settings: MakeSettings) -> 
 def test_wrong_values_are_refused(make_settings: MakeSettings, values: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         make_settings(**values)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "OTEL_EXPORTER_OTLP_HEADERS",
+        "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+        "OTEL_EXPORTER_OTLP_CERTIFICATE",
+        "OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY",
+        "OTEL_SDK_DISABLED",
+    ],
+)
+def test_variables_of_the_library_are_refused_by_name_only(
+    make_settings: MakeSettings, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv(name, "hunter2")
+    assert start_tracing(make_settings(), "test") is None  # off: they mean nothing
+    with pytest.raises(ValueError, match=name) as error:
+        start_tracing(make_settings(tracing_enabled=True), "test")
+    assert "hunter2" not in str(error.value)
 
 
 def test_the_collector_address_is_a_base_url(make_settings: MakeSettings) -> None:

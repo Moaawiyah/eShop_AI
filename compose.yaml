@@ -38,6 +38,9 @@ services:
       # Optional: read-only role of the local MCP server (SHOP-082); not created when empty.
       MCP_POSTGRES_USER: ${MCP_POSTGRES_USER:-eshop_mcp_reader}
       MCP_POSTGRES_PASSWORD: ${MCP_POSTGRES_PASSWORD:-}
+      # Optional: read-only role of the Watchdog (SHOP-090); not created when empty.
+      WATCHDOG_POSTGRES_USER: ${WATCHDOG_POSTGRES_USER:-eshop_watchdog}
+      WATCHDOG_POSTGRES_PASSWORD: ${WATCHDOG_POSTGRES_PASSWORD:-}
     volumes:
       - postgres-data:/var/lib/postgresql
       - ./deployment/docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
@@ -71,6 +74,9 @@ services:
     environment:
       REDIS_USER: ${REDIS_USER:-eshop_app}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+      # Optional: user of the Watchdog, PING and the Gatekeeper's daily counters only (SHOP-090).
+      WATCHDOG_REDIS_USER: ${WATCHDOG_REDIS_USER:-eshop_watchdog}
+      WATCHDOG_REDIS_PASSWORD: ${WATCHDOG_REDIS_PASSWORD:-}
     volumes:
       - ./deployment/docker/redis:/opt/eshop/redis:ro
     ports:
@@ -135,6 +141,9 @@ services:
       # Name only (migration 0023 grants this role SELECT when it exists); never its password.
       MCP_POSTGRES_USER: ${MCP_POSTGRES_USER:-eshop_mcp_reader}
       MCP_POSTGRES_PASSWORD: ""
+      WATCHDOG_POSTGRES_USER: ${WATCHDOG_POSTGRES_USER:-eshop_watchdog}  # migration 0028, the same
+      WATCHDOG_POSTGRES_PASSWORD: ""
+      WATCHDOG_REDIS_PASSWORD: ""
     depends_on:
       postgres:
         condition: service_healthy
@@ -160,6 +169,8 @@ services:
       POSTGRES_MIGRATION_PASSWORD: ""
       POSTGRES_SUPERUSER_PASSWORD: ""
       MCP_POSTGRES_PASSWORD: ""  # only the local MCP process holds it (SHOP-082)
+      WATCHDOG_POSTGRES_PASSWORD: ""  # only the Watchdog holds its two passwords (SHOP-090)
+      WATCHDOG_REDIS_PASSWORD: ""
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_USER: ${REDIS_USER:-eshop_app}
@@ -205,6 +216,8 @@ services:
       POSTGRES_MIGRATION_PASSWORD: ""
       POSTGRES_SUPERUSER_PASSWORD: ""
       MCP_POSTGRES_PASSWORD: ""  # only the local MCP process holds it (SHOP-082)
+      WATCHDOG_POSTGRES_PASSWORD: ""  # only the Watchdog holds its two passwords (SHOP-090)
+      WATCHDOG_REDIS_PASSWORD: ""
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_USER: ${REDIS_USER:-eshop_app}

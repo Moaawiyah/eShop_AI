@@ -981,7 +981,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | In review: installed and proven in the cluster on 2026-12-27, 232 of 232 checks ([report](evaluations/cluster-batch-b-2026-12.md)) |
 | C | SHOP-087 | Argo CD | In progress: written and checked without a cluster; the run in the cluster is open |
 | D | SHOP-088 | Metrics and traces | Implemented, in review ([ARCHITECTURE section 5.2](ARCHITECTURE.md#52-metrics-and-traces-shop-088-adr-0028-implemented)) |
-| E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | SHOP-089 in progress: written and checked without a cluster ([MONITORING](MONITORING.md)); the run in the cluster and the live proofs of the alerts are open. SHOP-090 in progress |
+| E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | SHOP-089 in progress: written and checked without a cluster ([MONITORING](MONITORING.md)); the run in the cluster and the live proofs of the alerts are open. SHOP-090: application part implemented, in review ([ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-090-adr-0028-implemented)) |
 | F | SHOP-091 | Rollback rehearsal and runbook | Authorized |
 
 - **Kubernetes risk register** (found by the M8 readiness audit). The names in brackets are the proof groups
@@ -992,12 +992,12 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 |---|---|---|---|
 | K1: variables that Kubernetes injects for Services stop the application | `enableServiceLinks: false` on every pod | Batches A and B (`service variables`, 3 checks); chart test in CI | Proven for the charts |
 | K2: the published images do not run natively on the development computer | Local ARM64 build, loaded by script, never pulled | Batches A and B (`images`, 8 checks, and the scan) | Closed for local use. The ARM64 images have no gate finding since 2026-12-26; publishing them is a separate decision (ADR-0025) |
-| K3: client addresses can be forged, because the pod range is trusted | Default-deny policies; only the frontend reaches the backend, and with Batch E the Watchdog | Batches A and B (`network policy`, 62 checks; `trusted proxy and rate limits`, 2); exact comparison in CI | Proven for the charts |
+| K3: client addresses can be forged, because the pod range is trusted | Default-deny policies; only the frontend reaches the backend | Batches A and B (`network policy`, 62 checks; `trusted proxy and rate limits`, 2); exact comparison in CI | Proven for the charts |
 | K4: `runAsNonRoot` needs numeric users, and PostgreSQL must start without root | Users 1000, 10001 and 999; `restricted` level | Batches A and B (`no root`, 7 checks; `postgresql`, 4); chart test in CI | Proven for the charts |
 | K5: product images are shared between worker and backend | One volume: the worker writes, the backend only reads | Batch B (`product images`, 4 checks; `recovery`) | Proven on one node |
 | K6: migrations may run late or twice | Separate data chart; one Job before each sync; a lock if needed | Batch B (`migration`, `recovery`) | Proven: order, repetition, failure, two at once, an older image. The same with Argo CD is open (Batch C) |
 | K7: limits kept in process memory multiply with replicas | One replica each | Batch B, before any second replica (chart test) | One replica fixed in the charts and checked in CI. A second one needs shared limits first |
-| K8: database connections grow with processes and updates | 11 per API process (10 and one for readiness), 10 per worker, 1 per migration run; at most 80 of 100 | Batch B under load; alert in Batch E | At most 35 by the settings with the Watchdog, checked in CI; highest measured 15 (`database connections`), before the Watchdog. Alert written and tested, not yet run in the cluster |
+| K8: database connections grow with processes and updates | 11 per API process (10 and one for readiness), 10 per worker, 2 for the Watchdog (its role allows 3), 1 per migration run; at most 80 of 100 | Batch B under load; alert in Batch E | At most 35 by the settings with the Watchdog, checked in CI; highest measured 15 (`database connections`), before the Watchdog. Alert written and tested, not yet run in the cluster |
 
 - **Future observability improvement:** central ingestion of security log events (includes the
   MCP server's AI tool denials, SECURITY 7.3).

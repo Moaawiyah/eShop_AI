@@ -146,6 +146,9 @@ jobs:
         # test_search_synonyms, a-h 244, unit-api-search 242, i-z 280 - 102; all four end near 245 s.
         # The assistant files (about half of a-h, 8 s of catalog setup per test) are a shard of their
         # own: with them a-h reached the 12-minute limit after all its tests had passed.
+        # i-z grew to 11.7 minutes and reached the limit in the same way (SHOP-088), so it is split in two.
+        # The worker and Watchdog files start real processes and wait for them (about 6 of the 9 minutes
+        # p-z would need with SHOP-090), so they are a shard of their own.
         include:
           - name: imports-perf and seeding
             id: heavy-data
@@ -166,15 +169,24 @@ jobs:
             id: int-assistant
             sources: pytest.log pytest-console.log
             args: tests/integration/test_assistant*.py
-          - name: integration i-z
-            id: int-i-z
-            sources: pytest.log pytest-console.log worker.log
+          - name: integration i-o
+            id: int-i-o
+            sources: pytest.log pytest-console.log
             args: >-
-              tests/integration --ignore-glob='*/test_[a-h]*.py'
+              tests/integration --ignore-glob='*/test_[a-hp-z]*.py'
               --ignore=tests/integration/test_imports_perf.py
+          - name: integration p-v
+            id: int-p-v
+            sources: pytest.log pytest-console.log
+            args: >-
+              tests/integration --ignore-glob='*/test_[a-ow-z]*.py'
               --ignore=tests/integration/test_seeding.py
               --ignore=tests/integration/test_search_synonyms.py
               --ignore=tests/integration/test_search_acceptance.py
+          - name: integration w-z
+            id: int-w-z
+            sources: pytest.log pytest-console.log worker.log
+            args: tests/integration --ignore-glob='*/test_[a-v]*.py'
     defaults:
       run:
         working-directory: backend
@@ -190,6 +202,10 @@ jobs:
       POSTGRES_MIGRATION_PASSWORD: ci-migrator-not-secret
       MCP_POSTGRES_USER: eshop_mcp_reader
       MCP_POSTGRES_PASSWORD: ci-mcp-reader-not-secret
+      WATCHDOG_POSTGRES_USER: eshop_watchdog
+      WATCHDOG_POSTGRES_PASSWORD: ci-watchdog-not-secret
+      WATCHDOG_REDIS_USER: eshop_watchdog
+      WATCHDOG_REDIS_PASSWORD: ci-watchdog-redis-not-secret
       REDIS_HOST: localhost
       REDIS_PORT: "6379"
       REDIS_USER: eshop_app
@@ -226,6 +242,8 @@ jobs:
             -v app_user="$POSTGRES_USER" -f - < database.sql
           psql_in -v mcp_user="$MCP_POSTGRES_USER" -v mcp_password="$MCP_POSTGRES_PASSWORD" -f - < mcp_role.sql
           psql_in -v db="${POSTGRES_DB}_test" -v mcp_user="$MCP_POSTGRES_USER" -f - < mcp_access.sql
+          psql_in -v watchdog_user="$WATCHDOG_POSTGRES_USER" -v watchdog_password="$WATCHDOG_POSTGRES_PASSWORD" -f - < watchdog_role.sql
+          psql_in -v db="${POSTGRES_DB}_test" -v watchdog_user="$WATCHDOG_POSTGRES_USER" -f - < watchdog_access.sql
       - name: Tests with coverage (${{ matrix.name }})
         env:
           # SHOP-082: capture every log line and the secrets seen at run time (backend/tests/log_leak_capture.py).
@@ -375,6 +393,10 @@ jobs:
       POSTGRES_MIGRATION_PASSWORD: ci-migrator-not-secret
       MCP_POSTGRES_USER: eshop_mcp_reader
       MCP_POSTGRES_PASSWORD: ci-mcp-reader-not-secret
+      WATCHDOG_POSTGRES_USER: eshop_watchdog
+      WATCHDOG_POSTGRES_PASSWORD: ci-watchdog-not-secret
+      WATCHDOG_REDIS_USER: eshop_watchdog
+      WATCHDOG_REDIS_PASSWORD: ci-watchdog-redis-not-secret
       REDIS_HOST: localhost
       REDIS_PORT: "6379"
       REDIS_USER: eshop_app
@@ -409,6 +431,8 @@ jobs:
             -v app_user="$POSTGRES_USER" -f - < database.sql
           psql_in -v mcp_user="$MCP_POSTGRES_USER" -v mcp_password="$MCP_POSTGRES_PASSWORD" -f - < mcp_role.sql
           psql_in -v db="${POSTGRES_DB}_test" -v mcp_user="$MCP_POSTGRES_USER" -f - < mcp_access.sql
+          psql_in -v watchdog_user="$WATCHDOG_POSTGRES_USER" -v watchdog_password="$WATCHDOG_POSTGRES_PASSWORD" -f - < watchdog_role.sql
+          psql_in -v db="${POSTGRES_DB}_test" -v watchdog_user="$WATCHDOG_POSTGRES_USER" -f - < watchdog_access.sql
       - name: Lint the suites
         run: |
           uv run ruff check ../tests/ai

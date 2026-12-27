@@ -314,13 +314,39 @@ both off by default):
 | `METRICS_ENABLED` | `false` | Start the internal metrics server in the API and the worker |
 | `METRICS_HOST` | `127.0.0.1` | Listening address; `0.0.0.0` only in a container without a published port |
 | `METRICS_PORT`, `WORKER_METRICS_PORT` | `9464`, `9465` | Ports of the API and the worker; must differ from each other and from `BACKEND_PORT` |
-| `METRICS_SAMPLE_INTERVAL_SECONDS` | `15` | How often the API reads queue, connections and budgets (1 to 300) |
+| `METRICS_SAMPLE_INTERVAL_SECONDS` | `15` | How often the API checks its dependencies for the metrics (1 to 300) |
 | `TRACING_ENABLED` | `false` | Send traces to a Collector |
 | `TRACING_OTLP_ENDPOINT` | `http://127.0.0.1:4318` | Base URL of the Collector (OTLP over HTTP); `/v1/traces` is added |
 | `TRACING_SAMPLE_RATIO` | `0.1` | Share of the requests that are traced (0 to 1) |
 
-Try it: `METRICS_ENABLED=true uv run python -m app`, then `curl http://127.0.0.1:9464/metrics`. The API reports overdue
-schedules from its own `SCHEDULE_*` settings, so give the API and the worker the same values.
+With tracing on, start-up refuses `OTEL_*` variables: only the settings above apply.
+
+Try it: `METRICS_ENABLED=true uv run python -m app`, then `curl http://127.0.0.1:9464/metrics`.
+
+Watchdog (SHOP-090, [ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-090-adr-0028-implemented)), used only by
+`python -m app.watchdog`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `WATCHDOG_POSTGRES_USER`, `WATCHDOG_REDIS_USER` | `eshop_watchdog` | Its own accounts; it refuses to start (exit code 2) with those of another process |
+| `WATCHDOG_POSTGRES_PASSWORD`, `WATCHDOG_REDIS_PASSWORD` | none | Required; a missing one stops the start |
+| `WATCHDOG_API_URL` | `http://127.0.0.1:9464` | Base URL of the API's metrics port; `/ready` is added. The API needs `METRICS_ENABLED=true`, otherwise it is reported as failed |
+| `WATCHDOG_PORT` | `9466` | Port for `/metrics`, `/status` and `/health/live`, on `METRICS_HOST`; independent of `METRICS_ENABLED` |
+| `WATCHDOG_INTERVAL_SECONDS`, `WATCHDOG_LIMIT_SECONDS` | `15`, `3` | Pause between two rounds; limit of each question |
+| `WATCHDOG_ROUNDS_TO_CHANGE` | `3` | Rounds that must agree before a state changes (at least 2) |
+| `WATCHDOG_SLOW_SECONDS` | `1` | A slower answer is `degraded` |
+| `WATCHDOG_WORKER_SILENT_SECONDS` | `90` | Age from which a beat is stale; a worker writes one every 15 s |
+| `WATCHDOG_QUEUE_WAIT_SECONDS`, `WATCHDOG_QUEUE_DEPTH` | `300`, `100` | Longest wait of a due job; most due jobs |
+| `WATCHDOG_RETRYING_JOBS`, `WATCHDOG_NEW_DEAD_LETTERS` | `5`, `1` | Limits for repeated failures and for new dead letters within an hour |
+| `WATCHDOG_BUDGET_PERCENT` | `80` | Share of a budget from which it is reported |
+
+The Watchdog needs no secret of the application, also with `APP_ENV=staging` or `production` (its own settings class
+leaves out those checks). Give the worker and the Watchdog the same `SCHEDULE_*`, `GATEKEEPER_*`, `AI_*`, `LLM_PROVIDER` and
+`INTEGRATION_ENABLED_PROVIDERS` values: it compares with them. The accounts are created with the first start of
+PostgreSQL and with each start of Redis when the passwords are in `.env`. On an existing PostgreSQL volume run
+`sql/watchdog_role.sql` once and `sql/watchdog_access.sql` for each database as the superuser, then
+`alembic downgrade 0027 && alembic upgrade head` (this only revokes and grants a few columns). Try it:
+`cd backend && uv run python -m app.watchdog`, then `curl http://127.0.0.1:9466/status`. Compose has no service for it.
 
 AI settings (SHOP-065, ADR-0020; all validated at start-up, defaults are safe): `LLM_PROVIDER`
 (`mock` default | `anthropic`), `LLM_MODEL` (exact ID, default `claude-opus-5-5`, no date suffix),
@@ -804,6 +830,7 @@ drops the old MFA and notification keys.
 | OpenTelemetry Collector (OTLP gRPC / HTTP) | 4317 / 4318, only inside the cluster | M8 (SHOP-089) |
 | Metrics of the API / the worker | 9464 / 9465, bound to 127.0.0.1, off by default | M8 (SHOP-088) |
 | Argo CD web page (`scripts/cluster.sh argocd ui`, only while it runs) | 8080, bound to 127.0.0.1 | M8 (SHOP-087) |
+| Watchdog: metrics, status, liveness | 9466, bound to 127.0.0.1 | M8 (SHOP-090) |
 | Storefront in the local Kubernetes cluster | 30080, bound to 127.0.0.1 | M8 (SHOP-085) |
 
 If a port is in use, override it in `.env`; never change the defaults in
@@ -1272,7 +1299,7 @@ Actions (`.github/dependabot.yml`); review them like any other change.
 
 | Workflow | Job | Blocks merge | Runs |
 |---|---|---|---|
-| `ci.yml` | `Backend lint and types`, `Backend tests (...)` (four shards), `Backend coverage` (with the 80% gate), `AI evaluation suites`, `Frontend`, `API types drift`, `End-to-end (...)` (five jobs), `Repository` | Through the aggregate `CI result` (required) | Pull requests and pushes to `main`, manual |
+| `ci.yml` | `Backend lint and types`, `Backend tests (...)` (seven shards), `Backend coverage` (with the 80% gate), `AI evaluation suites`, `Frontend`, `API types drift`, `End-to-end (...)` (five jobs), `Repository` | Through the aggregate `CI result` (required) | Pull requests and pushes to `main`, manual |
 | `security.yml` | `Gitleaks` | Yes (required) | Pull requests, pushes to `main`, weekly (Monday 06:00 UTC) and manual |
 | `security.yml` | `pip-audit`, `npm audit`, `Trivy config scan`, `Security exceptions`, image scans, `Gitleaks (all refs)` | Through the aggregate `Security result` (required) | Same as Gitleaks |
 | `images.yml` | `Build and scan`, `Publish`, `SBOMs for the release` | No (publishing); the scans block through `security.yml` | Version tags `v*`, manual runs, and pull requests that change the publish pipeline (dry run, no push) |
@@ -1283,11 +1310,12 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   tab. Rerun a failed job with *Re-run failed jobs*, or push a new commit.
 - The backend is checked by three job kinds that run in parallel where possible (SHOP-063 closeout):
   `Backend lint and types` (Ruff, format check, mypy with a cached `.mypy_cache`, import contracts; no
-  database), five `Backend tests (...)` shards and `Backend coverage`. Each shard starts its own
+  database), seven `Backend tests (...)` shards and `Backend coverage`. Each shard starts its own
   PostgreSQL 18 and ACL-protected Redis (`scripts/ci_start_services.sh`, images and digests read from
   `compose.yaml`), creates the roles and `eshop_test` with the same
   SQL files as Compose and runs its slice with `REQUIRE_DATABASE_TESTS=1` and branch coverage
-  (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration assistant`; `integration i-z`). The slices
+  (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration assistant`; `integration i-o`; `integration p-v`;
+  `integration w-z`). The slices
   are listed in the `matrix` of `ci.yml` and are separate databases, so the TRUNCATE-based isolation of the
   integration tests is unaffected. `Backend coverage` downloads the per-shard coverage data and JUnit files,
   fails unless the number of tests that ran equals `pytest --collect-only` with none skipped or failed,
