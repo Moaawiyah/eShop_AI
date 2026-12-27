@@ -9,8 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from chart_checks.render import pins
-from cluster_proofs.core import REPO, Target
+from cluster_proofs.core import REPO, Target, local_image, pins
 from cluster_secrets import HOLDERS
 
 from . import images
@@ -46,8 +45,7 @@ def manifests(cache: Path, folder: Path = FOLDER / "install") -> str:
 
 def check_ready(target: Target) -> None:
     """Everything Argo CD cannot bring by itself. Nothing is changed before this passes."""
-    pin = pins()
-    images.require(target, [f"eshop-local/{pin[key].split('@')[0]}" for key in ("ARGOCD_IMAGE", "REDIS_IMAGE")],
+    images.require(target, [local_image(key) for key in ("ARGOCD_IMAGE", "REDIS_IMAGE")],
                    "Load them first: scripts/cluster.sh images")  # fmt: skip
     found = target.kubectl("-n", "eshop", "get", "secrets", "-o", "name").stdout.split()
     if missing := [name for name in HOLDERS if f"secret/{name}" not in found]:
@@ -56,6 +54,7 @@ def check_ready(target: Target) -> None:
 
 def install(target: Target) -> None:
     text = manifests(target.state)
+
     # Server side: one of the definitions is too large for the annotation that a normal `apply` writes. It also leaves
     # alone what Argo CD wrote into its own Secret.
     def apply(manifest: str) -> None:

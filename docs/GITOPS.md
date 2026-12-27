@@ -1,6 +1,6 @@
 # GitOps with Argo CD (local cluster)
 
-> **Status (2026-12-26): written, not yet run in a cluster.** The manifests are checked in CI and the commands have unit
+> **Status (2026-12-27): written, not yet run in a cluster.** The manifests are checked in CI and the commands have unit
 > tests. Everything below that describes behaviour in the cluster is the plan for the first run (SHOP-087).
 
 Argo CD runs in the local kind cluster and makes it equal to the `main` branch on GitHub. To change what runs, you merge
@@ -70,17 +70,34 @@ Something you add by hand, with a name that is not in Git, is not touched and no
 **Secrets** are not in Git. `scripts/cluster.sh secrets` creates and rotates them. Argo CD can neither read nor delete
 them. After a rotation the script restarts the workloads by itself; Argo CD does not see that as a difference.
 
+**What "Healthy" means:** the pods of the current version started. The backend needs the database only to start, so during a
+later outage it stays ready and answers 503. The worker does become unready, so `eshop-app` shows "Progressing" and
+`verify` names the worker. Argo CD changes nothing then, because the objects still match Git.
+
 ## 4. When something goes wrong
 
 | Situation | What happens | What to do |
 |---|---|---|
 | The migration fails | Nothing else is changed, the old version keeps running. After the repeats Argo CD stops trying this commit | `kubectl -n eshop logs job/migrate`. Merge a fix, or revert. If the cause was outside Git: `argocd sync eshop-app` |
-| `ErrImageNeverPull` | The tag was merged without its images. The old pods keep running, except the worker, which stops before its successor starts | `scripts/cluster.sh images TAG`; the pods start by themselves |
-| The new version never becomes healthy | Backend and frontend: the old pod keeps serving. The worker has no old pod | Roll back (section 5) |
+| `ErrImageNeverPull` | The tag was merged without its images. The old pods of backend and frontend keep running; the worker is down | `scripts/cluster.sh images TAG`; the pods start by themselves |
+| The migration succeeds, but the new pods don't start | Backend and frontend: the old pods keep serving. **The worker is down**, because its old pod stops before the new one starts. See below | Roll back at once (section 5), look for the mistake afterwards |
 | GitHub cannot be reached | Everything keeps running; nothing new is deployed | Wait |
 | The database is down during a sync | The migration waits a minute, twice, and the sync is repeated | Repair the database, then `argocd sync eshop-app` if it gave up |
 | An Application was changed in the cluster | Argo CD does not repair its own Applications; `verify` reports it | `argocd install` |
 | Everything is broken | | `scripts/cluster.sh down`, then `scripts/cluster.sh deploy`. **This deletes the database** |
+
+**An update that fails after a good migration.** Argo CD reports "Synced" as soon as the objects are applied, and "Degraded"
+after 10 minutes without a ready pod. It neither returns to the old version (Helm's `--rollback-on-failure` has no
+counterpart) nor tries again: the cluster already matches Git, so self-heal has nothing to do. What to do:
+
+1. `scripts/cluster.sh argocd verify` names the pods and the reason; `kubectl -n eshop logs <pod>` shows more.
+2. Roll back (section 5). `argocd sync` does not help, because it applies the same version again. `kubectl rollout undo` and
+   `helm rollback` don't either: self-heal undoes them.
+3. `kubectl -n eshop rollout status deployment/worker` confirms that the worker runs again. Mail and other jobs waited in
+   the database meanwhile; nothing is lost.
+
+If the same commit also removes an object, Argo CD waits for the new pods before it deletes the old object. It then reads the
+rollback only after those 10 minutes. So remove objects in a separate pull request.
 
 ## 5. Rollback
 
@@ -116,6 +133,8 @@ While a test source is used, `status` says so and `verify` without the same opti
 
 - Never put a Secret, password or token into Git or into chart values.
 - Never merge a tag before `argocd check` passes, and never edit the tag by hand.
+- Never run `scripts/cluster.sh proofs` beside the application. It refuses, and deleting the application by hand doesn't help
+  while Argo CD restores it: DEVELOPMENT 7.4, "Before the proofs".
 - Never use `kubectl apply`, `kubectl edit` or `helm upgrade` on the application while Argo CD runs. It is undone, or it
   hides a difference.
 - Never delete an Application in a way that also deletes its objects (a finalizer, or "foreground" in other tools).

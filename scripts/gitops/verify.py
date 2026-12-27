@@ -34,10 +34,11 @@ def pod_problems(target: Target, component: str, tag: str) -> list[str]:
                 problems.append(f"{name}: runs {container['image']}, Git says {tag}")
         for status in pod.get("status", {}).get("containerStatuses", []):
             # The tag alone could have been loaded again with other content after the pod started.
-            if status.get("imageID", "").rsplit("@", 1)[-1] not in known:
+            if (image := status.get("imageID", "")) and image.rsplit("@", 1)[-1] not in known:  # empty: never started
                 problems.append(f"{name}: its image is not the one that is loaded as {tag}")
             if not status.get("ready"):
-                problems.append(f"{name}: not ready")
+                waiting = status.get("state", {}).get("waiting", {}).get("reason", "")
+                problems.append(f"{name}: not ready{f' ({waiting})' if waiting else ''}")
     return problems
 
 

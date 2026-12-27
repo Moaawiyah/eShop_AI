@@ -179,6 +179,16 @@ class DeploymentTests(Base):
         with self.refused("failed and is not repeated: job migrate failed"):
             applications.wait_for(self.target, "eshop-app", 5)
 
+    def test_pods_that_do_not_start_end_the_wait_but_a_short_moment_does_not(self) -> None:
+        self.target.live["eshop-app"]["status"]["health"]["status"] = "Degraded"
+        clock = iter(range(0, 9000, 50))
+        with mock.patch.object(applications.time, "monotonic", side_effect=lambda: next(clock)), mock.patch.object(applications.time, "sleep"):
+            with self.assertRaisesRegex(source.Refused, "the new pods do not start"):
+                applications.wait_for(self.target, "eshop-app", 8000)
+            states = [("Synced", health, "Succeeded") for health in ("Degraded", "Progressing", "Degraded", "Healthy")]
+            with mock.patch.object(applications, "state", side_effect=states):
+                applications.wait_for(self.target, "eshop-app", 8000)
+
     def test_a_sync_by_hand_has_the_limits_of_the_automatic_one(self) -> None:
         applications.sync(self.target, "eshop-data")
         patch = next(c for c in self.target.calls if '"operation"' in c)
@@ -207,6 +217,8 @@ class VerifyTests(Base):
             ("older image", f"Git says {TAG}", lambda: pods.update(worker=[pod("worker", OLD)])),
             ("same tag, other content", "not the one that is loaded",
              lambda: pods.update(backend=[pod("backend", TAG, "sha256:2")])),
+            ("image never loaded", "worker-1: not ready (ErrImageNeverPull)", lambda: pods["worker"][0].update(status={
+                "containerStatuses": [{"imageID": "", "ready": False, "state": {"waiting": {"reason": "ErrImageNeverPull"}}}]})),
             ("no pod", "frontend: no pod", lambda: pods.update(frontend=[])),
             ("second, older pod", "backend-1: runs", lambda: pods["backend"].append(pod("backend", OLD))),
         ]  # fmt: skip

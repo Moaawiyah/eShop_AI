@@ -15,7 +15,8 @@ from .source import BRANCH, LOCAL_BRANCH, REPOSITORY, Refused, Source
 FOLDER = REPO / "deployment" / "argocd"
 NAMESPACE = "argocd"
 # In this order: the migration of the second needs the database of the first. Seconds: longest wait for each.
-APPLICATIONS = {"eshop-data": 420, "eshop-app": 2100}  # three attempts of a migration, 10 minutes each
+APPLICATIONS = {"eshop-data": 420, "eshop-app": 2700}  # three migrations and one start, 10 minutes each, and pauses
+GIVE_UP = 120  # Degraded for so long: Kubernetes itself has already waited 10 minutes for the new pods
 REFRESH = "argocd.argoproj.io/refresh"
 Object = dict[str, Any]
 
@@ -74,6 +75,7 @@ def state(application: Object) -> tuple[str, str, str]:
 
 def wait_for(target: Target, name: str, seconds: float, pause: float = 3) -> None:
     deadline, shown = time.monotonic() + seconds, ""
+    degraded = 0.0
     while True:
         application = live(target, name)
         found = state(application)
@@ -86,6 +88,10 @@ def wait_for(target: Target, name: str, seconds: float, pause: float = 3) -> Non
         message = application.get("status", {}).get("operationState", {}).get("message", "")
         if found[2] in ("Failed", "Error"):
             raise Refused(f"the sync of {name} failed and is not repeated: {message[-400:]} (docs/GITOPS.md, recovery)")
+        if found != ("Synced", "Degraded", "Succeeded"):
+            degraded = 0.0
+        elif time.monotonic() - (degraded := degraded or time.monotonic()) > GIVE_UP:
+            raise Refused(f"{name}: the new pods do not start (docs/GITOPS.md, recovery). See kubectl -n eshop get pods")
         if time.monotonic() > deadline:
             raise Refused(f"{name} is not healthy after {seconds:.0f} s ({text}): {message[-400:]}")
         time.sleep(pause)

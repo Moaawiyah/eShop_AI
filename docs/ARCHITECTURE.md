@@ -2370,6 +2370,7 @@ not run in kind yet. Use: [GITOPS.md](GITOPS.md).
 | No parent Application | The script applies the project and both Applications. A merged commit can change what runs, but not what Argo CD is allowed to do, and the script can wait for the database before it creates `eshop-app` |
 | Order later on | Both Applications follow the same commit at the same time. The migration waits for PostgreSQL itself, and a failed sync is repeated twice |
 | Automatic sync | On for both, with repair of manual changes. A repair touches only the changed objects and does not run the migration |
+| Failed update | No automatic return to the old version. If the migration succeeded but the new pods don't start, backend and frontend stay on the old version and the worker is down until the revert is merged. Argo CD does not repeat anything, because the cluster already matches Git ([GITOPS.md](GITOPS.md) section 4) |
 | Removing (prune) | On for `eshop-app`, off for `eshop-data`. The database's StatefulSet and the product image volume are also protected by an annotation and by missing rights |
 | Image tag | One line in `deployment/helm/eshop-app/values-image.yaml`, written by `argocd promote` after the images are in the cluster |
 | Tests before a merge | The same files with another source: a pushed branch, or a commit of this computer through a small read-only Git server in the cluster |
