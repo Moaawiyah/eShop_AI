@@ -6,10 +6,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from . import inventory
 from .probes import probe_problems
-from .render import Document
+from .render import Document, pins
 
-COMPONENT = "app.kubernetes.io/component"
+COMPONENT = inventory.COMPONENT
 USERS = {"postgres": 999, "redis": 999, "mailpit": 1000, "backend": 10001, "worker": 10001, "migrate": 10001,
          "frontend": 1000}  # fmt: skip
 SECRETS = {name: {f"{name}-secrets"} for name in ("postgres", "redis", "backend", "worker", "migrate")}
@@ -21,18 +22,42 @@ LOCKED = {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "ca
 VOLUMES = {"emptyDir", "configMap", "persistentVolumeClaim"}
 POD_SETTINGS = {"containers", "volumes", "securityContext", "enableServiceLinks", "automountServiceAccountToken",
                 "terminationGracePeriodSeconds", "restartPolicy"}  # fmt: skip
+REGISTRY = "eshop-local/"  # where scripts/cluster.sh loads our builds and the images pinned by digest
+# What runs in the pod. Its image could do something else with the same rights (`sh -c`).
+COMMANDS = {
+    "worker": ["python", "-m", "app.worker"], "migrate": ["alembic", "upgrade", "head"],
+    "redis": ["sh", "/opt/eshop/redis/start-redis.sh"],
+}  # fmt: skip
+CONFIG_MAPS = {"postgres": {"postgres-init", "postgres-no-gosu"}, "redis": {"redis-start"}}
+# Settings of images that are not ours, and of the frontend; those of the backend are compared with its code in tests/charts.
+SETTINGS = {
+    "postgres": {"POSTGRES_USER", "POSTGRES_DB", "POSTGRES_APP_DB", "POSTGRES_APP_USER", "POSTGRES_MIGRATION_USER"},
+    "redis": {"REDIS_USER"}, "mailpit": {"MP_SMTP_BIND_ADDR", "MP_UI_BIND_ADDR", "MP_MAX_MESSAGES"},
+    "frontend": {"BACKEND_INTERNAL_URL", "TRUSTED_PROXY_ADDRESSES"},
+}  # fmt: skip
+CONTAINER = {"name", "image", "imagePullPolicy", "command", "securityContext", "env", "envFrom", "ports", "lifecycle", "resources",
+             "volumeMounts", "startupProbe", "readinessProbe", "livenessProbe"}  # fmt: skip
 CONNECTION_LIMIT = 80
 MEDIA_CLAIM = "media"
 BACKEND_URL = "http://backend:8000"  # the Service; any other address would leave the network rules
 
 
 def workloads(documents: list[Document]) -> dict[str, Document]:
-    return {d["spec"]["template"]["metadata"]["labels"].get(COMPONENT, "?"): d
-            for d in documents if "template" in d.get("spec", {})}  # fmt: skip
+    """Component -> its workload. Fails when two claim the same component: one would hide the other."""
+    if double := inventory.duplicates(documents):
+        raise ValueError("; ".join(double))
+    return dict(inventory.pods(documents))
+
+
+def approved_image(name: str, image: str) -> bool:
+    if name in ("postgres", "redis", "mailpit"):
+        return image == REGISTRY + pins()[f"{name.upper()}_IMAGE"].split("@")[0]
+    build = "frontend" if name == "frontend" else "backend"
+    return name in USERS and image.rpartition(":")[0] == f"{REGISTRY}{build}"
 
 
 def pod_problems(name: str, workload: Document) -> list[str]:
-    pod = workload["spec"]["template"]["spec"]
+    pod = (inventory.pod_template(workload) or {})["spec"]
     security = pod.get("securityContext", {})
     checks = {
         "service links are on": pod.get("enableServiceLinks") is False,
@@ -42,6 +67,9 @@ def pod_problems(name: str, workload: Document) -> list[str]:
         "no RuntimeDefault seccomp": security.get("seccompProfile") == {"type": "RuntimeDefault"},
         "pod setting is not allowed": pod.keys() <= POD_SETTINGS,  # hostNetwork, shareProcessNamespace, ...
         "volume type not allowed": all(volume.keys() - {"name"} <= VOLUMES for volume in pod.get("volumes", [])),
+        "reads another ConfigMap": all(v["configMap"].get("name") in CONFIG_MAPS.get(name, set())
+                                       for v in pod.get("volumes", []) if "configMap" in v),
+        "more or fewer than one container": [c.get("name") for c in pod["containers"]] == [name],
         "emptyDir without a size limit": all("sizeLimit" in v["emptyDir"] for v in pod.get("volumes", []) if "emptyDir" in v),
     }  # fmt: skip
     problems = [f"{name}: {text}" for text, passed in checks.items() if not passed]
@@ -54,17 +82,22 @@ def container_problems(name: str, container: dict[str, Any]) -> list[str]:
     resources = container.get("resources", {})
     image = container["image"]
     sources = container.get("envFrom", [])
-    held = {source["secretRef"]["name"] for source in sources if "secretRef" in source}
+    own = [{"secretRef": {"name": secret}} for secret in sorted(SECRETS.get(name, set()))]
     env = container.get("env", [])
     checks = {
         "container is not locked down": container.get("securityContext") == LOCKED,
         "image is not pinned to a commit or version": bool(COMMIT_IMAGE.fullmatch(image) or VERSION_IMAGE.fullmatch(image)),
+        "image is not the approved one": approved_image(name, image),
+        "container setting is not allowed": container.keys() <= CONTAINER,
+        "runs another command": container.get("command") == COMMANDS.get(name),
+        "setting exists twice": len({e["name"] for e in env}) == len(env),
+        "settings differ from the approved ones": name not in SETTINGS or {e["name"] for e in env} == SETTINGS[name],
         "image could be pulled": container.get("imagePullPolicy") == "Never",
         "requests or limits are missing": all({"cpu", "memory"} <= resources.get(k, {}).keys() for k in ("requests", "limits")),
         "debug mode is on": settings(container).get("APP_DEBUG", "false") == "false",
         "port of the host": not any("hostPort" in port for port in container.get("ports", [])),
-        "holds other Secrets than its own": held == SECRETS.get(name, set()),
-        "takes single keys from a Secret": not any("secretKeyRef" in entry.get("valueFrom", {}) for entry in env),
+        "holds other Secrets than its own": sources == own,  # nothing else: no ConfigMap, prefix or `optional`
+        "takes single keys from a Secret or another object": all(entry.keys() <= {"name", "value"} for entry in env),
         "secret written into the manifest": not any(looks_secret(e["name"], e.get("value", "")) for e in env),
     }  # fmt: skip
     return [f"{name}: {text}" for text, passed in checks.items() if not passed]
@@ -83,7 +116,7 @@ def object_problems(documents: list[Document]) -> list[str]:
     for document in documents:
         name, spec = document["metadata"]["name"], document.get("spec", {})
         if document["kind"] == "ConfigMap":
-            problems += [f"{name}: secret in a ConfigMap ({key})" for key, value in document["data"].items()
+            problems += [f"{name}: secret in a ConfigMap ({key})" for key, value in (document.get("data") or {}).items()
                          if looks_secret(key, value)]  # fmt: skip
         if document["kind"] == "Service" and spec.get("type", "ClusterIP") != "ClusterIP":
             if name != "frontend" or spec["type"] != "NodePort" or spec.get("externalTrafficPolicy") != "Local":
@@ -139,6 +172,10 @@ def connections(documents: list[Document]) -> int:
 
 
 def problems(data: list[Document], app: list[Document]) -> list[str]:
+    """Everything that differs, for the charts as the local cluster gets them."""
     documents = data + app
-    found = [text for name, workload in workloads(documents).items() for text in pod_problems(name, workload)]
-    return found + object_problems(documents) + release_problems(documents)
+    found = inventory.differences("eshop-data", data) + inventory.differences("eshop-app", app)
+    found += [text for name, workload in inventory.pods(documents) for text in pod_problems(name, workload)]
+    found += object_problems(documents)
+    # The last rules compare single workloads, which needs exactly one of each.
+    return found + (inventory.duplicates(documents) or release_problems(documents))

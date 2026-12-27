@@ -729,8 +729,11 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
   renders, validates against the pinned Kubernetes version (kubeconform), applies the project's rules
   (`scripts/chart_checks/`, tests in `tests/charts/`) and scans the result with Trivy. Every rule has a test that breaks
   the chart and expects a refusal.
-- **Adding a workload:** one template file, one entry per connection in the list of the chart it leads to, its Secret in
-  `scripts/cluster_secrets.py`, and its user, probes and network rules in `scripts/chart_checks/`.
+- **Adding a workload or another object:** one template file, one entry per connection in the list of the chart it leads to, its
+  Secret in `scripts/cluster_secrets.py`, and its approval in `scripts/chart_checks/`: the object in `inventory.py`, its user, image,
+  command and settings in `rules.py`, its probes, Services and network rules in the files of that name. Everything that isn't listed
+  there is refused, also a second object with the label of an approved one. Templates may use only the functions and conditions
+  listed in `sources.py`; a new condition also needs a test that renders both sides.
 
 #### Secrets of the cluster (SHOP-092)
 

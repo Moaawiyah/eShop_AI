@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from chart_checks import network, render, rules
+from chart_checks import network, render, rules, services
 from cluster_secrets import HOLDERS, NAMESPACE, ROLES
 
 DATA, APP = render.local("eshop-data"), render.local("eshop-app")
@@ -56,6 +56,9 @@ class RenderedCharts(unittest.TestCase):
 
     def test_open_connections_are_exactly_those_of_the_adr(self) -> None:
         self.assertEqual(network.differences(DATA + APP), [])
+
+    def test_the_services_are_exactly_the_approved_ones(self) -> None:
+        self.assertEqual(services.differences(DATA + APP), [])
 
     def test_each_chart_closes_the_namespace(self) -> None:
         for chart in (DATA, APP):
