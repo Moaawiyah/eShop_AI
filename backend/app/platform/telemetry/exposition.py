@@ -2,8 +2,8 @@
 
 Separate from the API on purpose: nothing routes the storefront to it, and it answers while the
 event loop is busy. The server of `prometheus_client` answers every path and starts any number of
-threads without a time limit, so this one is small and strict instead. The Watchdog adds two small
-JSON pages (SHOP-090).
+threads without a time limit, so this one is small and strict instead. The Watchdog and the API add
+small JSON pages (SHOP-090).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from typing import Any
 from prometheus_client import CONTENT_TYPE_LATEST
 
 logger = logging.getLogger(__name__)
-Page = Callable[[], tuple[HTTPStatus, bytes]]  # JSON, from memory
+Page = Callable[[], tuple[HTTPStatus, bytes]]  # JSON; runs in the client's thread
 READ_LIMIT_SECONDS = 5.0  # for each read and write
 CONNECTION_LIMIT_SECONDS = 5.0  # for everything together; a scrape takes milliseconds
 MAX_CLIENTS = 4

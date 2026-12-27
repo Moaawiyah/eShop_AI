@@ -1043,8 +1043,9 @@ search text, message or record ID.
 | `eshop_import_rows_per_second` | histogram | none | Rows per second of one import of at least 100 rows (NFR-PERF-009 asks for 16.7) | worker |
 
 Value sets that are fixed at start-up: `route` (route templates, `unmatched`), `job_type`, `schedule`, `tool`,
-`provider`, `rule` (names of the rate limits). Errors are `status_class="5xx"`, denied tool calls the outcomes that
-start with `denied_` (the 5xx series of every known operation exist from the start with 0), budget denials the results that contain `budget`. `eshop_schedule_overdue` allows 120 s. The
+`provider`, `rule` (names of the rate limits). Errors are `status_class="5xx"` (the 5xx series of every known
+operation exist from the start with 0), denied tool calls the outcomes that start with `denied_`, budget denials the
+results that contain `budget`. `eshop_schedule_overdue` allows 120 s. The
 libraries add `process_*` (CPU, memory, open files; Linux only).
 
 **Traces.** OpenTelemetry spans go to a Collector (OTLP over HTTP, `TRACING_OTLP_ENDPOINT`), for a share of the
@@ -1066,7 +1067,7 @@ limit (`WATCHDOG_LIMIT_SECONDS`, 3 s). A silent dependency costs its own answer 
 | Component | Failed | Degraded |
 |---|---|---|
 | `database`, `redis` | No answer within the limit | Slower than `WATCHDOG_SLOW_SECONDS` (1 s) |
-| `api` | `/health/ready` does not answer 200 | Slower than that |
+| `api` | `/ready` on the API's metrics port does not answer 200 | Slower than that |
 | `worker` | No fresh beat (90 s) and no movement (`no_beat`, or `never_started`); or a fresh beat while a due job has waited 300 s and nothing moves | It works without a beat; or one worker is silent beside a healthy one |
 | `queue` | never | A due job has waited 300 s, or more than 100 are due |
 | `jobs` | never | 5 queued jobs or more failed the last time |
@@ -1083,6 +1084,9 @@ limit (`WATCHDOG_LIMIT_SECONDS`, 3 s). A silent dependency costs its own answer 
 - **Output:** the metrics above; `GET /status` with states and times only; one log line for each change of state with a
   reason; `GET /health/live`, 503 when no round was completed for three intervals. A failed dependency never makes the
   Watchdog itself unhealthy.
+- **The API is asked on its metrics port** (needs `METRICS_ENABLED=true` there). `/ready` passes the question on to
+  `/health/ready` on the public port over loopback, so a hung public port is noticed and the frontend stays the only
+  caller of that port (ADR-0028). It does not see the Service or network policy before the public port.
 - **Not covered:** errors of a provider are counted where its calls are made (`eshop_llm_requests_total`, API). The
   Watchdog calls no provider.
 

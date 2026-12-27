@@ -1181,15 +1181,19 @@ secrets with a cryptographically secure generator, for example
   stays unset and FastAPI's own telemetry is switched off, so no library exports by itself. Tests send canary values
   through the API and search the metrics and spans for them.
   The metrics port has no authentication: it listens on loopback by default and must never be published or routed
-  through the storefront; in the cluster a network policy has to limit it to Prometheus (SHOP-089). It serves
-  `GET /metrics` only, to four clients at a time; each connection ends after 5 s in total, however slowly it sends.
-  Clients that reconnect all the time can still keep Prometheus out, which costs metrics only. Its numbers describe
-  the business (orders, queue) and are internal. The Watchdog's port adds `/status` (states and times only: no reasons, numbers, addresses or
-  versions) and `/health/live`; the same rules apply to it. The Watchdog has no access to the Kubernetes API, changes
-  nothing and calls nothing but PostgreSQL, Redis and the API's `/health/ready`, without a proxy or redirects. Its log
-  names a component, two states and a fixed reason or the type of an error, never a message.
+  through the storefront; in the cluster a network policy has to limit it to Prometheus and the Watchdog (SHOP-089).
+  It serves `GET /metrics` and, in the API, `GET /ready` only, to four clients at a time; each connection ends after 5 s
+  in total, however slowly it sends. Clients that reconnect all the time can still keep Prometheus out, which costs
+  metrics only. Its numbers describe the business (orders, queue) and are internal. `/ready` asks the API's own
+  `/health/ready` over loopback and says one word, so that only the frontend needs the public port (risk K3 in the
+  roadmap).
+  The Watchdog's port adds `/status` (states and times only: no reasons, numbers, addresses or versions) and
+  `/health/live`; the same rules apply to it. The Watchdog has no access to the Kubernetes API, changes nothing and
+  calls nothing but PostgreSQL, Redis and that `/ready`, without a proxy or redirects. It starts without any secret of
+  the application. Its log names a component, two states and a fixed reason or the type of an error, never a message.
   `TRACING_OTLP_ENDPOINT` comes from the settings only and may not contain credentials.
-  With tracing on, start-up refuses every `OTEL_*` variable, because the library would read headers and certificates from them.
+  With tracing on, start-up refuses every `OTEL_*` variable, because the library would read headers and certificates
+  from them.
 - Log retention is limited locally and, in the cloud, set per log group
   for cost and privacy.
 

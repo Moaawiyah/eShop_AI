@@ -89,8 +89,22 @@ events, Gatekeeper decisions, its pool and its own view of PostgreSQL and Redis.
 Cost: without a running Watchdog these numbers are missing. That is visible: its target is down, and
 `eshop_watchdog_last_round_timestamp_seconds` is absent or stops.
 
-Also decided: the Watchdog may call the API's `/health/ready`; it reads the Gatekeeper's counters with a Redis user that
-may do nothing else; growth of dead letters is counted over the last hour, so that a retry or discard cannot hide it
+**How the Watchdog asks the API.** It asks `/ready` on the API's metrics port (9464). That page sends one request to
+`/health/ready` on the public port over loopback, waits 2 s and answers 200 (`ready`), 503 (`not_ready`) or 504
+(`no_answer`), because the metrics port has its own threads and would answer even if the event loop hangs.
+
+| | Direct call to port 8000 | `/ready` on the metrics port |
+|---|---|---|
+| Callers of the public port | Frontend and Watchdog; the backend believes `X-Forwarded-For` from the pod range (risk K3 in the roadmap) | Frontend only |
+| Hung event loop, closed or full public port, dependency down | Noticed | Noticed, with a reason that tells them apart |
+| Way through the Service and network policy to port 8000 | Noticed in part (not the frontend's own way) | **Missed**; the frontend's checks and errors show it |
+| Needs | Nothing | `METRICS_ENABLED=true` for the API; about 25 lines |
+
+The second way is built. In a cluster the Watchdog needs outgoing connections to PostgreSQL (5432), Redis (6379), the
+API's metrics port (9464) and DNS only, and incoming ones to 9466 from Prometheus; the API's port 9464 accepts
+Prometheus and the Watchdog, port 8000 the frontend only.
+
+Also decided: the Watchdog reads the Gatekeeper's counters with a Redis user that may do nothing else; growth of dead letters is counted over the last hour, so that a retry or discard cannot hide it
 (FR-PLAT-014). The alert that always fires stays in Prometheus and Alertmanager: it proves the way of an alert, while
 the Watchdog's heartbeat proves the Watchdog.
 

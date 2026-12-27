@@ -11,7 +11,7 @@ import httpx2
 
 from app.bootstrap_telemetry import provider_names
 from app.core.logging import configure_logging
-from app.core.settings import Settings, get_settings
+from app.core.settings import Settings
 from app.core.telemetry.catalog import WATCHDOG_METRICS
 from app.database.engine import Database
 from app.database.redis import RedisStore
@@ -21,6 +21,7 @@ from app.watchdog.probes import Questions
 from app.watchdog.report import Report
 from app.watchdog.rounds import Rounds
 from app.watchdog.schedules import watched_schedules
+from app.watchdog.settings import WatchdogProcessSettings
 
 logger = logging.getLogger(__name__)
 CONNECTIONS = 2  # the ping and the job numbers run side by side
@@ -108,7 +109,7 @@ async def watch(settings: Settings, stop: asyncio.Event) -> int:
 
 
 def main() -> int:
-    settings = get_settings()
+    settings = WatchdogProcessSettings()
     configure_logging(settings.log_level, settings.log_format, service_name="eshop-watchdog")
     if problems := account_problems(settings):
         logger.error("Watchdog not started: %s", "; ".join(problems))

@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable
 from http import HTTPStatus
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -24,6 +25,7 @@ from app.watchdog.launch import account_problems
 from app.watchdog.probes import STILL_BUSY, TIMEOUT, Answer, Probe
 from app.watchdog.report import Report
 from app.watchdog.schedules import watched_schedules
+from app.watchdog.settings import WatchdogProcessSettings
 from app.watchdog.states import State, Tracker, Verdict
 
 Make = Callable[..., Settings]
@@ -186,9 +188,32 @@ def test_it_needs_accounts_of_its_own(
 def test_without_an_account_it_stops_and_says_why(
     monkeypatch: pytest.MonkeyPatch, make_settings: Make, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(launch, "get_settings", make_settings)
+    monkeypatch.setattr(launch, "WatchdogProcessSettings", make_settings)
     assert launch.main() == launch.REFUSED
     assert "WATCHDOG_POSTGRES_PASSWORD is not set" in capsys.readouterr().out
+
+
+def test_production_starts_without_a_secret_of_the_application(make_settings: Make) -> None:
+    """Everything that makes `Settings` ask for a secret is on; the shared, open values are set."""
+    values: dict[str, Any] = {
+        "app_env": "production",
+        "allowed_origins": ["https://shop.example"],
+        "session_cookie_secure": True,
+        "admin_mfa_required": True,
+        "feature_ai_assistant": True,
+        "feature_external_llm": True,
+        "llm_provider": "anthropic",
+        "feature_notifications": True,
+        "mail_catcher_host": "localhost",
+    }
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, **values)
+    settings = WatchdogProcessSettings(_env_file=None, **values)
+    assert len(account_problems(settings)) == 2  # its own are asked for all the same
+    own = WatchdogProcessSettings(_env_file=None, **values, **OWN)
+    assert account_problems(own) == []
+    with pytest.raises(ValidationError):  # the other checks stay
+        WatchdogProcessSettings(_env_file=None, **(values | {"app_debug": True}))
 
 
 @pytest.mark.parametrize(

@@ -6,6 +6,9 @@ work while the API is down.
 
 from __future__ import annotations
 
+import http.client
+from http import HTTPStatus
+
 from fastapi import FastAPI
 
 from app.bootstrap_telemetry import ProcessTelemetry, provider_names
@@ -16,7 +19,10 @@ from app.core.telemetry.catalog import API_METRICS, UNMATCHED_ROUTE
 from app.integrations.mcp.registry import UNREGISTERED
 from app.modules.ai.stream_slots import RULE as STREAM_RULE
 from app.modules.ai.tools import CATALOG_TOOL_NAMES
-from app.platform.telemetry import Reading, Source
+from app.platform.telemetry import Page, Reading, Source
+
+READY_LIMIT_SECONDS = 2.0  # below WATCHDOG_LIMIT_SECONDS, so that "no answer" arrives there
+LOOPBACK = {"0.0.0.0": "127.0.0.1", "::": "::1"}  # noqa: S104 - every address includes this one
 
 
 def dependency_source(readiness: Readiness) -> Source:
@@ -27,6 +33,31 @@ def dependency_source(readiness: Readiness) -> Source:
         }
 
     return read
+
+
+def ready_page(settings: Settings) -> Page:
+    """`/ready` on the metrics port: what `/health/ready` on the public port answers now.
+
+    The Watchdog asks here, so that the frontend stays the only caller of the public port. The
+    question goes through that port, because this thread also answers while the event loop hangs."""
+    host = LOOPBACK.get(settings.backend_host, settings.backend_host)
+
+    def ask() -> tuple[HTTPStatus, bytes]:
+        public = http.client.HTTPConnection(
+            host, settings.backend_port, timeout=READY_LIMIT_SECONDS
+        )
+        try:
+            public.request("GET", "/health/ready")
+            status = public.getresponse().status
+        except (OSError, http.client.HTTPException):
+            return HTTPStatus.GATEWAY_TIMEOUT, b'{"status":"no_answer"}'
+        finally:
+            public.close()
+        if status == HTTPStatus.OK:
+            return HTTPStatus.OK, b'{"status":"ready"}'
+        return HTTPStatus.SERVICE_UNAVAILABLE, b'{"status":"not_ready"}'
+
+    return ask
 
 
 def use_api_metrics(app: FastAPI, settings: Settings) -> None:
@@ -45,6 +76,7 @@ def use_api_metrics(app: FastAPI, settings: Settings) -> None:
             "rule": app.state.rate_rules.scopes() | {STREAM_RULE},
         },
         {"dependencies": dependency_source(app.state.readiness)},
+        {"/ready": ready_page(settings)},
     )
     # Known from the start with 0: `rate()` does not see the first errors of a series that begins
     # with them. Only the 5xx class, one series for each operation.

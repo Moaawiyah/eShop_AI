@@ -17,7 +17,7 @@ class WatchdogSettings(BaseSettings):
     watchdog_postgres_password: SecretStr = SecretStr("")
     watchdog_redis_user: str = Field(default="eshop_watchdog", pattern=r"^[a-z][a-z0-9_]{0,62}$")
     watchdog_redis_password: SecretStr = SecretStr("")
-    watchdog_api_url: str = "http://127.0.0.1:8000"  # base URL; `/health/ready` is added
+    watchdog_api_url: str = "http://127.0.0.1:9464"  # the API's metrics port; `/ready` is added
     watchdog_port: int = Field(default=9466, ge=1, le=65535)  # on METRICS_HOST
 
     watchdog_interval_seconds: float = Field(default=15.0, ge=0.1, le=300)

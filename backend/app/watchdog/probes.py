@@ -29,6 +29,10 @@ TIMEOUT = "timeout"
 STILL_BUSY = "still_busy"
 
 
+class PublicPortSilentError(Exception):
+    """The API's process answers, its public port does not."""
+
+
 @dataclass(frozen=True, slots=True)
 class Answer[T]:
     """Either a value and its time, or a word for what went wrong (at most the type of an error)."""
@@ -91,7 +95,7 @@ class Questions:
         self._database = database
         self._redis = redis
         self._http = http
-        self._ready_url = f"{settings.watchdog_api_url}/health/ready"
+        self._ready_url = f"{settings.watchdog_api_url}/ready"
         self._schedules = watched_schedules(settings)
         self._budgets = GatekeeperConfig.from_settings(settings)
         self._silent = timedelta(seconds=settings.watchdog_worker_silent_seconds)
@@ -117,6 +121,10 @@ class Questions:
         return await budget_readings(self._redis, self._budgets, self._model_provider, time.time)
 
     async def ask_api(self) -> bool:
-        """True when the API calls itself ready. Its answer is not read, only the status."""
+        """True when the API calls itself ready. Its answer is not read, only the status.
+
+        Its metrics port is asked, which asks the public port (`bootstrap_telemetry_api`)."""
         async with self._http.stream("GET", self._ready_url) as response:
+            if response.status_code == HTTPStatus.GATEWAY_TIMEOUT:
+                raise PublicPortSilentError
             return bool(response.status_code == HTTPStatus.OK)

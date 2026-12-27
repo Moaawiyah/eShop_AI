@@ -15,9 +15,13 @@ from app.main import create_app
 pytestmark = pytest.mark.anyio
 
 
+@pytest.mark.parametrize("prepared", [True, False])
 async def test_routes_are_prepared_before_the_first_request(
-    make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
+    make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch, prepared: bool
 ) -> None:
+    """Without the preparation the hook must fire: else a new FastAPI could make this test blind."""
+    if not prepared:
+        monkeypatch.setattr("app.main.prepare_routes", lambda _: None)
     app = create_app(make_settings(app_env="test"))
     late: list[Any] = []
     prepare = routing.get_dependant
@@ -31,4 +35,4 @@ async def test_routes_are_prepared_before_the_first_request(
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         assert (await client.get("/health/live")).status_code == 200
         assert (await client.get("/api/v1/no-such-route")).status_code == 404
-    assert late == []
+    assert (late == []) is prepared

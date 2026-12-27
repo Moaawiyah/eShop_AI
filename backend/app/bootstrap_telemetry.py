@@ -18,6 +18,7 @@ from app.database.engine import Database
 from app.platform.telemetry import (
     MetricsServer,
     OtelTracer,
+    Page,
     PrometheusMetrics,
     Reading,
     Source,
@@ -72,6 +73,7 @@ class ProcessTelemetry:
         wanted: Iterable[Metric],
         known: Mapping[str, Collection[str]],
         sources: Mapping[str, Source] | None = None,
+        pages: Mapping[str, Page] | None = None,
     ) -> None:
         """Install the metrics of this process, or none when they are off."""
         if settings.metrics_enabled:
@@ -82,7 +84,9 @@ class ProcessTelemetry:
                 self._sampler = SystemSampler(sources, settings.metrics_sample_interval_seconds)
                 live.append((SAMPLED_METRICS, self._sampler.current))
             self._metrics = PrometheusMetrics(wanted, known, live)
-            self._server = MetricsServer(settings.metrics_host, port, self._metrics.exposition)
+            self._server = MetricsServer(
+                settings.metrics_host, port, self._metrics.exposition, pages
+            )
         metrics.use(self._metrics)
 
     def start(self) -> None:

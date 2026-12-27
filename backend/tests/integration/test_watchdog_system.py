@@ -23,6 +23,7 @@ from sqlalchemy import Engine, text
 
 from app.core.settings import Settings
 from app.database.engine import Database
+from app.database.redis import RedisStore
 from app.platform.gatekeeper.quota import request_day_key
 from app.platform.jobs import JobQueue
 from tests.integration.commerce_support import ADDRESS
@@ -40,7 +41,7 @@ CANARY = "zebrafish"
 
 
 class FakeApi:
-    """Answers `/health/ready` like the API: ready, not ready, slow; or not at all (the proxy)."""
+    """Answers `/ready` like the API: ready, not ready, slow; or not at all (the proxy)."""
 
     status, delay = "200 OK", 0.0
     paths: set[str]
@@ -203,6 +204,16 @@ def add_job(engine: Engine, status: str, run_at: datetime, **values: Any) -> Non
     write(engine, JOB, s=status, r=run_at, **row)
 
 
+@pytest.fixture(autouse=True)
+async def unused_budgets(database_settings: Settings, live_redis: None) -> None:
+    """The assistant tests use up most of today's token budget, which the Watchdog would report."""
+    redis = RedisStore(database_settings)
+    for pattern in ("eshop:gk:ai:*:day:*", "eshop:gk:out:*:spend:*"):
+        async for key in redis.client.scan_iter(match=pattern):
+            await redis.client.delete(key)
+    await redis.close()
+
+
 @pytest.fixture
 def quiet(clean_tables: Engine) -> Engine:
     """A system where everything is fine."""
@@ -226,6 +237,7 @@ async def test_a_healthy_system_and_its_numbers(
         assert series(parsed, "eshop_watchdog_state", component="worker", state="ok") == 1
         assert series(parsed, "eshop_jobs_dead_letters") == 0
         assert series(parsed, "eshop_jobs_queue_depth", state="due") == 0
+        assert series(parsed, "eshop_workers_alive") == 1
         assert series(parsed, "eshop_sample_ok", source="database") == 1
         assert series(parsed, "eshop_sample_ok", source="budgets") == 1
         assert series(parsed, "eshop_schedule_overdue", schedule="session-cleanup") == 0
@@ -238,7 +250,7 @@ async def test_a_healthy_system_and_its_numbers(
         assert abs(time.time() - await watched.heartbeat()) < 3
         assert (await watched.get("/health/live"))[0] == 200
         assert (await watched.get("/other"))[0] == 404
-        assert watched.fake_api.paths == {"/health/ready"}
+        assert watched.fake_api.paths == {"/ready"}
 
 
 SILENT_DATABASE = {
@@ -298,12 +310,17 @@ async def test_the_api_not_ready_silent_slow_and_back(
         await watched.becomes(api="degraded")
         watched.fake_api.delay = 0
         await watched.becomes(api="ok")
+        watched.fake_api.status = "504 Gateway Timeout"
+        await watched.becomes(api="failed")
+        watched.fake_api.status = "200 OK"
+        await watched.becomes(api="ok")
         watched.api.hung = True
         await watched.becomes(api="failed")
         parsed = await watched.metrics()
         assert series(parsed, "eshop_jobs_dead_letters") == 0  # what alerts need, without the API
         reasons = [c["reason"] for c in watched.changes() if c["component"] == "api"]
-        assert reasons == [None, "not_ready", "slow", None, "timeout"]
+        silent = "PublicPortSilentError"
+        assert reasons == [None, "not_ready", "slow", None, silent, None, "timeout"]
 
 
 async def test_everything_down_from_the_start(
