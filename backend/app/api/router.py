@@ -6,7 +6,7 @@ endpoints are unversioned (ARCHITECTURE section 8) and exposed separately.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, FastAPI
 
 from app.api.config import router as config_router
 from app.api.health import router as health_router
@@ -54,3 +54,15 @@ api_router.include_router(assistant_router)
 def unversioned_routers() -> list[APIRouter]:
     """Routers mounted without the API version prefix."""
     return [health_router]
+
+
+def prepare_routes(app: FastAPI) -> None:
+    """Make the application answer its first request as fast as any other.
+
+    FastAPI prepares the routes of an included router when a request first reaches that router.
+    For this application that is 60 ms of work in one piece (several times that with little CPU),
+    in which nothing else is answered, and the first request is usually a readiness probe.
+    Matching a path that no route has does the same work at start-up."""
+    nowhere = {"type": "http", "method": "GET", "path": "/-", "root_path": "", "headers": []}
+    for route in app.routes:
+        route.matches(nowhere)

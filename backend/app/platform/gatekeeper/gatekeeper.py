@@ -16,11 +16,14 @@ from redis.exceptions import RedisError
 
 from app.core.security_events import security_event
 from app.core.settings_gatekeeper import FallbackKind, ProviderKind
+from app.core.telemetry import metrics
+from app.core.telemetry.catalog import GATEKEEPER_CHECKS
 from app.database.redis import RedisStore
 from app.platform.gatekeeper.budget import (
     NO_RETRY_REASONS,
     PRICE_UNKNOWN,
     SPEND_MONTH_OVER,
+    BudgetUse,
     TokenBudget,
     TokenScope,
     is_mock_provider,
@@ -37,6 +40,7 @@ from app.platform.outbound_policy import Decision
 
 logger = logging.getLogger(__name__)
 UNAVAILABLE_RETRY_SECONDS = 30.0
+TOKENS = "tokens"  # the operation name of the token budget checks
 
 
 class Gatekeeper:
@@ -54,6 +58,8 @@ class Gatekeeper:
         security_event(
             "gatekeeper_denied", provider=provider, operation=operation, reason=reason
         )  # no request data, no secrets
+        check = TOKENS if operation == TOKENS else "request"
+        metrics.count(GATEKEEPER_CHECKS, provider=provider, check=check, result=reason)
         return Decision.deny(reason, retry_after_seconds=retry, fallback=fallback)
 
     async def check(self, provider: str, operation: str, cost: int = 1) -> Decision:
@@ -86,6 +92,7 @@ class Gatekeeper:
                 name, op, "gatekeeper_unavailable", UNAVAILABLE_RETRY_SECONDS, fallback
             )
         if verdict is Verdict.ALLOWED:
+            metrics.count(GATEKEEPER_CHECKS, provider=name, check="request", result="allowed")
             return Decision.allow(slot)
         return self._deny(name, op, REASONS[verdict], seconds_until(verdict, now), fallback)
 
@@ -137,7 +144,7 @@ class Gatekeeper:
         fallback = self._config.tokens.fallback.value
         effective = self.reserved_cents(scope, estimated, cents)
         if effective is None:  # real provider without prices: fail closed
-            return self._deny(scope.provider, "tokens", PRICE_UNKNOWN, None, fallback), 0
+            return self._deny(scope.provider, TOKENS, PRICE_UNKNOWN, None, fallback), 0
         policy = self._config.registry.get(scope.provider)
         try:
             reason = await self._tokens.reserve(
@@ -152,17 +159,27 @@ class Gatekeeper:
             logger.warning("Gatekeeper unavailable: AI call denied")
             denied = self._deny(
                 scope.provider,
-                "tokens",
+                TOKENS,
                 "gatekeeper_unavailable",
                 UNAVAILABLE_RETRY_SECONDS,
                 fallback,
             )
             return denied, 0
         if reason is None:
+            metrics.count(
+                GATEKEEPER_CHECKS, provider=scope.provider, check=TOKENS, result="allowed"
+            )
             return Decision.allow(), effective
         verdict = Verdict.BUDGET_MONTH if reason == SPEND_MONTH_OVER else Verdict.DAY
         retry = None if reason in NO_RETRY_REASONS else seconds_until(verdict, self._clock())
-        return self._deny(scope.provider, "tokens", reason, retry, fallback), 0
+        return self._deny(scope.provider, TOKENS, reason, retry, fallback), 0
+
+    async def budget_use(self, provider: str) -> BudgetUse:
+        """Today's use of the provider's budgets and the budgets themselves (FR-PLAT-005)."""
+        policy = self._config.registry.get(provider)
+        return await self._tokens.use(
+            provider, self._clock(), policy.budget_cents_per_day if policy else None
+        )
 
     async def record_tokens(
         self,

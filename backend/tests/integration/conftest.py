@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import socket
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from pathlib import Path
 from typing import Any, NoReturn
@@ -155,3 +156,11 @@ def redis_down() -> RedisDown:
         raise RedisConnectionError("down")
 
     return down
+
+
+@pytest.fixture
+def free_port() -> int:
+    """A loopback port nobody uses now (for a server started by the code under test)."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])

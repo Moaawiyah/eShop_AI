@@ -34,6 +34,7 @@ from app.integrations.llm.models import (
     RawCompletion,
 )
 from app.integrations.llm.port import LlmProvider
+from app.integrations.llm.telemetry import observed_call
 from app.integrations.llm.validation import RETRY_NOTICE, estimate_input_tokens, parse_structured
 from app.platform.gatekeeper.budget import TokenScope
 from app.platform.outbound_policy import Decision
@@ -157,7 +158,9 @@ class GatekeptLlm:
                 if not reservation.decision.allowed:
                     raise _denied(name, reservation.decision)
                 try:
-                    completion = await self._timed(request)
+                    with observed_call(name, self.model) as call:
+                        completion = await self._timed(request)
+                        call.usage = completion.usage
                 except BaseException as error:
                     held = self._gate.reserved_cents(token_scope, reserved, cents) or cents
                     await self._charge_failure(reservation, error, reserved, held)

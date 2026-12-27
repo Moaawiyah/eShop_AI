@@ -1012,7 +1012,8 @@ Other limits:
   boundary (section 12). HTTP and SSE exposure are out of scope (ADR-0021).
 - Conversations of sessions revoked elsewhere expire by their TTL; `DELETE` of a conversation
   answers 503 when the store is down.
-- Prometheus AI metrics do not exist yet (SHOP-088, M8); `ai_turn` log events are the only signal.
+- AI metrics and spans hold counts, times and closed sets of names, no content (SHOP-088, section 14).
+  Nothing collects them or alerts on them before SHOP-089.
 
 ## 12. MCP Tool Authorization
 
@@ -1166,6 +1167,17 @@ secrets with a cryptographically secure generator, for example
   cannot be found by its value. Finding in SHOP-082: the HTTP client libraries (`httpx2`, `httpcore2`) log
   every request URL, query string included, at INFO; they are now pinned to WARNING in `configure_logging`
   (regression test in `tests/unit/test_log_config.py`).
+- **Metrics and traces (SHOP-088, ARCHITECTURE section 5.2).** Both are off by default. Every label has a closed set
+  of values and every span attribute is on a list; anything else becomes `other` or is dropped. SQL text, parameters,
+  Redis keys, URLs, search text, prompts and exception messages are never recorded. The global OpenTelemetry provider
+  stays unset and FastAPI's own telemetry is switched off, so no library exports by itself. Tests send canary values
+  through the API and search the metrics and spans for them.
+  The metrics port has no authentication: it listens on loopback by default and must never be published or routed
+  through the storefront; in the cluster a network policy has to limit it to Prometheus (SHOP-089). It serves
+  `GET /metrics` only, to four clients at a time; each connection ends after 5 s in total, however slowly it sends.
+  Clients that reconnect all the time can still keep Prometheus out, which costs metrics only. Its numbers describe the business (orders, queue)
+  and are internal. `TRACING_OTLP_ENDPOINT` comes from the settings only and may not contain credentials.
+  With tracing on, start-up refuses every `OTEL_*` variable, because the library would read headers and certificates from them.
 - Log retention is limited locally and, in the cloud, set per log group
   for cost and privacy.
 
@@ -1186,6 +1198,7 @@ secrets with a cryptographically secure generator, for example
 | Third-party images of the local and CI stack (PostgreSQL, Redis, Mailpit) pinned by tag and index digest in `compose.yaml`, updated by Dependabot (`docker-compose`); CI reads the same references | Images | Implemented (`scripts/tests/test_supply_chain_pins.py`). These images are not built here and are not scanned by Trivy |
 | The Claude review plugin comes from one reviewed commit, not from a branch | CI | Implemented (section 15.4) |
 | Published images are the scanned images, tagged immutably, from GHCR with `GITHUB_TOKEN` | Release | Implemented (SHOP-080, ADR-0025, section 15.5) |
+| Telemetry packages: `prometheus-client` (Apache-2.0 and BSD-2-Clause), `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http` (Apache-2.0; bring `protobuf`, BSD-3-Clause) | Backend | SHOP-088: official, maintained projects, no vendor SDK. Not used: the gRPC exporter (adds `grpcio`) and the automatic instrumentations (beta; record URLs and SQL text) |
 | 80% line coverage per critical module (auth, pricing, cart, checkout, inventory, imports, Gatekeeper) | CI | Implemented (SHOP-080, AC-033): blocking in `Backend coverage` |
 
 ### 15.1 Severity thresholds

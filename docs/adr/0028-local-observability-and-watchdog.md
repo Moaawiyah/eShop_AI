@@ -12,7 +12,8 @@
 M8 must show metrics, dashboards, traces and alerts for the application (FR-DEV-015, FR-DEV-016, NFR-OBS-003,
 AC-056), the use of the Gatekeeper (FR-PLAT-005) and a Watchdog that reports but never repairs (FR-PLAT-006). All
 of it has to fit beside the application in Docker's 8 GB (ADR-0027), cost nothing and keep personal data out of
-telemetry. Nothing in this record is built yet; SHOP-088 to SHOP-090 implement it.
+telemetry. SHOP-088 implements the application's part (metrics and spans); SHOP-089 and
+SHOP-090 the rest.
 
 ## Decision
 

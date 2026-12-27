@@ -19,6 +19,8 @@ from app.platform.jobs.keepalive import (
 from app.platform.jobs.registry import JobContext, JobHandler, JobRegistry, JobResult
 from app.platform.jobs.repository import ClaimedJob, JobRepository
 from app.platform.jobs.retry import describe_error
+from app.platform.jobs.states import JobStatus
+from app.platform.jobs.telemetry import Execution, observed
 
 logger = logging.getLogger(__name__)
 MAX_JOB_SECONDS = 3600.0  # generous: no job is meant to run this long (see keepalive.py)
@@ -54,7 +56,8 @@ class Worker:
         token = set_request_id(job.correlation_id or f"job-{job.id}")
         self._pulse.enter(WorkerState.BUSY)
         try:
-            await self._execute(job)
+            with observed(job) as execution:
+                await self._execute(job, execution)
         finally:
             self._pulse.enter(WorkerState.IDLE)
             reset_request_id(token)
@@ -76,7 +79,7 @@ class Worker:
                     await asyncio.wait_for(stop.wait(), timeout=self._poll)
         logger.info("Worker stopped", extra={"worker_id": self.worker_id})
 
-    async def _execute(self, job: ClaimedJob) -> None:
+    async def _execute(self, job: ClaimedJob, execution: Execution) -> None:
         info: dict[str, object] = {
             "job_id": job.id,
             "job_type": job.job_type,
@@ -87,6 +90,7 @@ class Worker:
             await self._repository.fail(
                 job.id, self.worker_id, "No handler registered for this job type", permanent=True
             )
+            execution.outcome = "failed"
             logger.error("Job has no handler", extra=info)
             return
         logger.info("Job started", extra=info)
@@ -111,24 +115,30 @@ class Worker:
             keep_lease(extend, lease, info),
             beat_while_busy(self._pulse.beat, lease, self._max_job_seconds, info),
         ):
-            await self._run_handler(handler, context, job, info)
+            execution.outcome = await self._run_handler(handler, context, job, info, execution)
 
     async def _run_handler(
-        self, handler: JobHandler, context: JobContext, job: ClaimedJob, info: dict[str, object]
-    ) -> None:
+        self,
+        handler: JobHandler,
+        context: JobContext,
+        job: ClaimedJob,
+        info: dict[str, object],
+        execution: Execution,
+    ) -> str:
         """Run the handler and record its outcome."""
         try:
             result = await handler(context)
         except asyncio.CancelledError:
-            await self._give_back(job, info)
+            execution.outcome = await self._give_back(job, info)
             raise
         except LeaseLostError:
             # Another execution took the job over: record nothing, it decides the outcome.
             logger.warning("Job lease lost", extra=info)
+            return "lease_lost"
         except PermanentJobError as error:
-            await self._failed(job, error, permanent=True, info=info)
+            return await self._failed(job, error, permanent=True, info=info)
         except Exception as error:  # transient and unexpected errors are retried
-            await self._failed(job, error, permanent=False, info=info)
+            return await self._failed(job, error, permanent=False, info=info)
         else:
             outcome = result or JobResult()
             async with asyncio.timeout(self._lease.total_seconds()):
@@ -140,20 +150,24 @@ class Worker:
                     attempt=job.attempt,
                 )
             logger.info("Job finished" if owned else "Job lease lost", extra=info)
+            if not owned:
+                return "lease_lost"
+            return "partially_succeeded" if outcome.partial else "succeeded"
 
-    async def _give_back(self, job: ClaimedJob, info: dict[str, object]) -> None:
+    async def _give_back(self, job: ClaimedJob, info: dict[str, object]) -> str:
         """Release the job on shutdown. If the database does not answer, its lease expires."""
         try:
             async with asyncio.timeout(RELEASE_SECONDS):
                 await self._repository.release(job.id, self.worker_id, job.attempt)
         except Exception as error:
             logger.warning("Job not released", extra={**info, "error": type(error).__name__})
-        else:
-            logger.warning("Job released on shutdown", extra=info)
+            return "unrecorded"
+        logger.warning("Job released on shutdown", extra=info)
+        return "released"
 
     async def _failed(
         self, job: ClaimedJob, error: BaseException, *, permanent: bool, info: dict[str, object]
-    ) -> None:
+    ) -> str:
         async with asyncio.timeout(self._lease.total_seconds()):  # without an answer it is lost
             status = await self._repository.fail(
                 job.id,
@@ -171,3 +185,6 @@ class Worker:
                 "error": describe_error(error),
             },
         )
+        if status is None:
+            return "lease_lost"
+        return "failed" if status is JobStatus.FAILED else "retried"

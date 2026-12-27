@@ -23,6 +23,8 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.core.errors import AppError
+from app.core.telemetry import metrics
+from app.core.telemetry.catalog import RATE_LIMITED
 from app.database.redis import redis_key
 from app.modules.ai import stream
 
@@ -95,6 +97,9 @@ class StreamSlot:
         await self._owner.give_back(keys, self._id)
 
 
+RULE = "assistant-stream"  # in the metrics, next to the scopes of `RateRules`
+
+
 class StreamSlots:
     def __init__(self, client: Redis, caps: StreamCaps) -> None:
         self._acquire = client.register_script(ACQUIRE)
@@ -118,6 +123,7 @@ class StreamSlots:
             logger.warning("Assistant stream slots unavailable; not limiting")
             return StreamSlot(self, None, slot_id)
         if not taken:
+            metrics.count(RATE_LIMITED, rule=RULE)
             raise TooManyStreamsError
         return StreamSlot(self, keys, slot_id)
 

@@ -11,6 +11,8 @@ from math import ceil
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import metrics
+from app.core.telemetry.catalog import INVENTORY_ADJUSTMENTS
 from app.modules.admin.audit_actions import AuditAction
 from app.modules.admin.errors import TargetNotFoundError
 from app.modules.admin.inventory_schemas import (
@@ -83,6 +85,7 @@ class InventoryAdministration:
         }
         await self._record(actor, AuditAction.INVENTORY_ADJUST, product_id, changes)
         await self._session.commit()
+        metrics.count(INVENTORY_ADJUSTMENTS, reason=body.reason.value)
         return AdjustmentResponse(
             item=await self._item(product_id), movement=(await self._moves([movement]))[0]
         )
