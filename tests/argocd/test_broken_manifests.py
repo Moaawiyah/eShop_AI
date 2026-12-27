@@ -123,8 +123,40 @@ class Broken(unittest.TestCase):
         self.expect("ConfigMap", "argocd-cm", [
             ("anonymous", data("users.anonymous.enabled", "true")), ("exec", data("exec.enabled", "true")),
             ("accounts.admin", data("accounts.admin", "login, apiKey")), ("kustomize", data("kustomize.enable", "true")),
+            ("nobody agreed", data("accounts.robot", "apiKey, login")), ("nobody agreed", data("oidc.config", "issuer: x")),
+            ("nobody agreed", data("dex.config", "x")), ("nobody agreed", data("kustomize.buildOptions", "--enable-helm")),
+            ("nobody agreed", data("resource.exclusions", "")), ("resource.inclusions", lambda c: c["data"].pop("resource.inclusions")),
+            ("resource.inclusions", data("resource.inclusions", '- apiGroups: ["*"]\n  kinds: ["*"]\n')),
+            ("unexpected content", put(binaryData={"accounts.robot": "eA=="})), ("argocd-cm: missing", put(kind="Secret")),
+            ("unknown settings", lambda c: c["metadata"].update(name="argocd-notifications-cm")),
         ])  # fmt: skip
-        self.expect("ConfigMap", "argocd-rbac-cm", [("policy.default", data("policy.default", "role:readonly"))])
+        self.expect("ConfigMap", "argocd-rbac-cm", [
+            ("policy.default", data("policy.default", "role:readonly")), ("nobody agreed", data("policy.csv", "g, admin, role:admin")),
+            ("nobody agreed", data("policy.extra.csv", "p, x, *, *, *, allow")), ("nobody agreed", data("scopes", "[email]")),
+        ])  # fmt: skip
+        self.expect("ConfigMap", "argocd-cmd-params-cm", [
+            ("nobody agreed", data("server.disable.auth", "true")), ("nobody agreed", data("application.namespaces", "*")),
+            ("server.insecure", lambda c: c["data"].pop("server.insecure")),
+        ])  # fmt: skip
+        self.expect("ConfigMap", "argocd-ssh-known-hosts-cm", [("nobody agreed", data("ssh_known_hosts", "x"))])
+
+    def test_arguments_and_variables(self) -> None:
+        """They overrule the settings of the ConfigMaps."""
+        def container(change: Change) -> Change:
+            return lambda workload: change(workload["spec"]["template"]["spec"]["containers"][0])
+
+        def variable(**item: Any) -> Change:
+            return container(lambda c: c.setdefault("env", []).append(item))
+
+        other = {"configMapKeyRef": {"name": "other", "key": "x"}}
+        for name in rules.WORKLOADS:
+            self.expect("StatefulSet" if name.endswith("controller") else "Deployment", name, [
+                ("starts with other", container(lambda c: c["args"].append("--disable-auth"))),
+                ("starts with other", container(put(command=["sh"]))),
+                ("starts with other", variable(name="ARGOCD_SERVER_DISABLE_AUTH", value="true")),
+                ("starts with other", variable(name="ARGOCD_SERVER_DISABLE_AUTH", valueFrom=other)),
+                ("starts with other", container(put(envFrom=[{"configMapRef": {"name": "other"}}]))),
+            ])  # fmt: skip
         self.expect("Secret", "argocd-secret", [("with content", put(stringData={"admin.password": "x"}))])
         self.expect("Secret", "in-cluster", [("with content", put(stringData=rules.CLUSTER | {"config": '{"bearerToken":"x"}'})),
                                              ("with content", put(stringData=rules.CLUSTER | {"namespaces": ""}))])  # fmt: skip

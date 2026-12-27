@@ -10,7 +10,8 @@ spec:
   sourceRepos: ["https://github.com/Moaawiyah/eShop_AI.git"]
   destinations: [{server: https://kubernetes.default.svc, namespace: eshop}]
   clusterResourceWhitelist: []
-  # The kinds of the two charts. A Secret in Git would be refused.
+  # The kinds of the two charts. A Secret or role in Git is not applied: Argo CD does not even see such kinds
+  # (resource.inclusions), so the sync goes on without them and the Application shows a warning.
   namespaceResourceWhitelist:
     - {group: "", kind: ConfigMap}
     - {group: "", kind: PersistentVolumeClaim}

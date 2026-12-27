@@ -82,6 +82,15 @@ def send(manifest: admission.Object, *options: str) -> tuple[bool, str]:
     return run.returncode == 0, run.stderr.strip()
 
 
+def by_hand(address: str) -> tuple[admission.Object, admission.Object]:
+    slice_ = {"apiVersion": "discovery.k8s.io/v1", "kind": "EndpointSlice", "addressType": "IPv4",
+              "metadata": {"name": "postgres-x", "namespace": "eshop", "labels": {"kubernetes.io/service-name": "postgres"}},
+              "endpoints": [{"addresses": [address]}], "ports": [{"port": 5432, "protocol": "TCP"}]}  # fmt: skip
+    endpoints = {"apiVersion": "v1", "kind": "Endpoints", "metadata": {"name": "postgres", "namespace": "eshop"},
+                 "subsets": [{"addresses": [{"ip": address}], "ports": [{"port": 5432}]}]}  # fmt: skip
+    return slice_, endpoints
+
+
 class Admission(unittest.TestCase):
     def refused(self, manifest: admission.Object, reason: str, *options: str) -> None:
         good, text = send(manifest, "--dry-run=server", *options)
@@ -100,8 +109,11 @@ class Admission(unittest.TestCase):
             with self.subTest(manifest["metadata"]["name"]):
                 self.assertEqual(send(manifest, ARGOCD), (True, ""))
         for case in (case for case in admission_cases.cases() if case.update):
-            with self.subTest(case.text):
-                self.refused(case.manifest, case.reason, ARGOCD)
+            with self.subTest(case.text):  # sent as the live proofs do it
+                good, text = limits.send(target, case.manifest, ARGOCD)
+                self.assertEqual((good, case.reason in text), (False, True), text)
+        for manifest in approved:
+            self.assertEqual(limits.send(target, manifest, ARGOCD)[0], True, manifest["metadata"]["name"])
         self.assertEqual(admission.problems(target) + admission.unapproved(target), [])
 
     def test_3_the_way_around_through_the_status(self) -> None:
@@ -112,11 +124,7 @@ class Admission(unittest.TestCase):
         self.assertIn("status.loadBalancer.ingress: Forbidden", run.stderr)
 
     def test_3_only_kubernetes_writes_addresses(self) -> None:
-        slice_ = {"apiVersion": "discovery.k8s.io/v1", "kind": "EndpointSlice", "addressType": "IPv4",
-                  "metadata": {"name": "postgres-x", "namespace": "eshop", "labels": {"kubernetes.io/service-name": "postgres"}},
-                  "endpoints": [{"addresses": ["10.244.0.99"]}], "ports": [{"port": 5432, "protocol": "TCP"}]}  # fmt: skip
-        endpoints = {"apiVersion": "v1", "kind": "Endpoints", "metadata": {"name": "postgres", "namespace": "eshop"},
-                     "subsets": [{"addresses": [{"ip": "10.244.0.99"}], "ports": [{"port": 5432}]}]}  # fmt: skip
+        slice_, endpoints = by_hand("10.244.0.99")
         for manifest in (slice_, endpoints):
             for account in ((), (ARGOCD,)):
                 self.refused(manifest, "only Kubernetes itself writes", *account)
@@ -144,7 +152,13 @@ class Admission(unittest.TestCase):
         ignore = [{"op": "replace", "path": "/spec/failurePolicy", "value": "Ignore"}]
         never = [{"op": "add", "path": "/spec/matchConditions", "value": [{"name": "x", "expression": "false"}]}]
         warn = [{"op": "replace", "path": "/spec/validationActions", "value": ["Warn"]}]
-        for kind, name, change in ((policy, "eshop-services", ignore), (policy, "eshop-endpoints", never), (binding, "eshop-services", warn)):
+        scope = [{"op": "replace", "path": "/spec/matchConstraints/resourceRules/0/scope", "value": "Cluster"}]
+        exact = [{"op": "replace", "path": "/spec/matchConstraints/matchPolicy", "value": "Exact"}]
+        some = [{"op": "replace", "path": "/spec/matchConstraints/objectSelector", "value": {"matchLabels": {"x": "y"}}}]
+        elsewhere = [{"op": "add", "path": "/spec/matchResources", "value": {"namespaceSelector": {"matchLabels": {"x": "y"}}}}]
+        for kind, name, change in ((policy, "eshop-services", ignore), (policy, "eshop-endpoints", never), (binding, "eshop-services", warn),
+                                   (policy, "eshop-services", scope), (policy, "eshop-services", exact), (policy, "eshop-services", some),
+                                   (binding, "eshop-services", elsewhere)):
             target.kubectl("patch", kind, name, "--type=json", "-p", json.dumps(change))
             self.assertEqual(len(admission.problems(target)), 1, (kind, name))
             target.kubectl("apply", "-f", "-", stdin=admission.text())
@@ -157,8 +171,15 @@ class Admission(unittest.TestCase):
         self.addCleanup(target.kubectl, "-n", "eshop", "delete", "service", "early", "--ignore-not-found")
         early = admission.service("redis") | {"metadata": {"name": "early", "namespace": "eshop"}}
         self.assertTrue(wait_until(lambda: send(early)[0], 60))
+        self.addCleanup(target.kubectl, "-n", "eshop", "delete", "endpointslice,endpoints", "--all")
+        slice_, endpoints = by_hand("10.244.0.99")
+        for manifest in (slice_, endpoints):
+            self.assertEqual(send(manifest)[0], True)
         admission.apply(target)
-        self.assertIn("this Service name is not approved", " ".join(admission.unapproved(target)))
+        found = " ".join(admission.unapproved(target))
+        self.assertIn("this Service name is not approved", found)
+        self.assertIn("EndpointSlice postgres-x: leads to other addresses", found)
+        self.assertIn("Endpoints postgres: leads to other addresses", found)
 
 
     def test_6_one_line_in_the_lists_approves_another_object(self) -> None:
@@ -183,6 +204,27 @@ class Admission(unittest.TestCase):
         for manifest in wrong:
             good, error = send(manifest, "--dry-run=server")
             self.assertEqual((good, f"eshop admission {admission.revision(text)}:" in error), (False, True), error)
+
+
+class Addresses(unittest.TestCase):
+    """The addresses behind the Services, with a stub: a bare API server runs no pods."""
+
+    def found(self, address: str = "10.244.0.5", port: int = 5432, component: str = "postgres", service: str = "postgres") -> list[str]:
+        pod = {"kind": "Pod", "metadata": {"name": "p", "labels": {"app.kubernetes.io/component": component, "app.kubernetes.io/name": "eshop-data",
+                                                                  "more": "x"}}, "status": {"podIP": "10.244.0.5"}}  # fmt: skip
+        label = '"kubernetes.io/service-name": '
+        text = json.dumps([pod, *by_hand(address)]).replace("5432", str(port)).replace(f'{label}"postgres"', f'{label}"{service}"')
+        items = json.loads(text)
+        stub = mock.Mock()
+        stub.kubectl.return_value.stdout = json.dumps({"items": items})
+        return admission.foreign_addresses(stub)
+
+    def test_only_the_pods_of_the_service(self) -> None:
+        self.assertEqual(self.found(), [])
+        for change in ({"address": "10.244.0.6"}, {"port": 22}, {"component": "worker"}):
+            self.assertEqual(len(self.found(**change)), 2, change)  # type: ignore[arg-type]
+        for service in ("backend", "extra", ""):
+            self.assertEqual(len(self.found(service=service)), 1, service)
 
 
 class Text(unittest.TestCase):

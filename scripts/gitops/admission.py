@@ -69,6 +69,10 @@ def documents(content: str) -> list[Object]:
     return parse("".join(f"---\n# Source: x\n{part.strip()}\n" for part in parts))
 
 
+def approved_names() -> set[str]:
+    return {*services.expected(), *network.expected()}
+
+
 def service(name: str, spec: Object | None = None) -> Object:
     return {"apiVersion": "v1", "kind": "Service", "metadata": {"name": name, "namespace": "eshop"},
             "spec": services.expected()[name] if spec is None else spec}  # fmt: skip
@@ -104,16 +108,13 @@ def apply(target: Target, content: str = "") -> None:
 
 
 def core(item: Object) -> Object:
-    """What decides; the API server adds defaults to the rest."""
-    spec = item["spec"]
-    if item["kind"].endswith("Binding"):
-        return dict(spec)
-    chosen = {key: spec.get(key) for key in ("failurePolicy", "variables", "matchConditions")}
-    constraints = spec["matchConstraints"]
-    rules = [{key: sorted(value) for key, value in rule.items() if isinstance(value, list)} for rule in constraints["resourceRules"]]
-    return chosen | {"namespaces": constraints.get("namespaceSelector"), "rules": rules, "excluded": constraints.get("excludeResourceRules"),
-                     "objects": constraints.get("objectSelector") or None,
-                     "validations": [{key: v.get(key) for key in ("expression", "message")} for v in spec["validations"]]}  # fmt: skip
+    """The whole specification with the values that the API server adds, so that any other difference counts."""
+    spec = json.loads(json.dumps(item["spec"]))
+    if "matchConstraints" in spec:
+        constraints = {"matchPolicy": "Equivalent", "objectSelector": {}} | spec["matchConstraints"]
+        constraints["resourceRules"] = [{"scope": "*"} | rule for rule in constraints["resourceRules"]]
+        spec["matchConstraints"] = constraints
+    return spec  # type: ignore[no-any-return]
 
 
 def problems(target: Target, content: str = "") -> list[str]:
@@ -134,4 +135,32 @@ def unapproved(target: Target) -> list[str]:
                              check=False)  # fmt: skip
         if run.returncode != 0:
             result.append(f"existing {kind} are not approved: {run.stderr.strip()[-300:]}")
-    return result
+    last: list[str] = []
+
+    def none() -> bool:
+        last[:] = foreign_addresses(target)
+        return not last
+
+    wait_until(none, 10)  # the addresses follow a new pod after a moment
+    return result + last
+
+
+def foreign_addresses(target: Target) -> list[str]:
+    """Addresses behind a Service that are not those of its pods: written by hand before the rules were there."""
+    kinds = "pods,endpoints,endpointslices.discovery.k8s.io"
+    items = json.loads(target.kubectl("-n", "eshop", "get", kinds, "-o", "json").stdout)["items"]
+    pods = {pod["status"].get("podIP"): pod["metadata"].get("labels", {}) for pod in items if pod["kind"] == "Pod"}
+    wanted = services.expected()
+    found = []
+    for item in (item for item in items if item["kind"] != "Pod"):
+        name = item["metadata"]["name"]
+        service = name if item["kind"] == "Endpoints" else item["metadata"].get("labels", {}).get("kubernetes.io/service-name", "")
+        selector = wanted.get(service, {}).get("selector")
+        subsets, endpoints = item.get("subsets") or [], item.get("endpoints") or []
+        addresses = [a["ip"] for part in subsets for a in part.get("addresses", []) + part.get("notReadyAddresses", [])]
+        addresses += [address for endpoint in endpoints for address in endpoint["addresses"]]
+        ports = {port["port"] for part in [*subsets, item] for port in part.get("ports") or []}
+        good = selector and all(selector.items() <= pods.get(address, {}).items() for address in addresses)
+        if not good or not ports <= {wanted[service]["ports"][0]["port"]}:
+            found.append(f"{item['kind']} {name}: leads to other addresses or ports than those of its pods")
+    return found

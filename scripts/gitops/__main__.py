@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from cluster_proofs.core import REPO, Target
+from cluster_proofs.core import REPO, Report, Target
 
 from . import admission, applications, images, install, proofs, verify, web
 from .source import TAG_FILE, Refused, read_tag, resolve, tag_at
@@ -65,8 +65,11 @@ def run(target: Target, args: argparse.Namespace) -> int:
         print("\n".join(f"FAIL {text}" for text in found) or "==> The cluster runs what Git says")
         return 1 if found else 0
     elif args.command == "proofs":
-        report = proofs.prove(target, resolve(None, args.local))
-        report.write(target.state / "proofs-argocd.json")
+        report = Report()
+        try:
+            proofs.prove(target, resolve(None, args.local), report)
+        finally:  # what was proven before an error counts too
+            report.write(target.state / "proofs-argocd.json")
         print(f"{len(report.checks) - len(report.failed)} of {len(report.checks)} checks passed")
         return 1 if report.failed else 0
     elif args.command == "promote":

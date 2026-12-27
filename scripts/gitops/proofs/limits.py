@@ -29,8 +29,13 @@ def services(target: Target) -> dict[str, tuple[str, Any]]:
 
 
 def send(target: Target, manifest: admission.Object, *options: str) -> tuple[bool, str]:
-    run = target.kubectl("apply", "--server-side", "--force-conflicts", "--dry-run=server", "-f", "-", *options,
-                         stdin=json.dumps(manifest), check=False)  # fmt: skip
+    """Asks for exactly this object. `apply` would merge it with what is there, and a missing selector would simply stay."""
+    kind, name = manifest["kind"].lower(), manifest["metadata"]["name"]
+    if name in admission.approved_names():
+        change = json.dumps([{"op": "replace", "path": "/spec", "value": manifest["spec"]}])
+        run = target.kubectl("-n", "eshop", "patch", kind, name, "--type=json", "-p", change, "--dry-run=server", *options, check=False)
+    else:
+        run = target.kubectl("create", "--dry-run=server", "-f", "-", *options, stdin=json.dumps(manifest), check=False)
     return run.returncode == 0, run.stderr.strip()
 
 

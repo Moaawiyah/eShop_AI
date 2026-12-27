@@ -5,11 +5,18 @@ from __future__ import annotations
 from typing import Any
 
 from chart_checks.render import Document
+from chart_checks.rules import COMPONENT
 
 REPOSITORY = "https://github.com/Moaawiyah/eShop_AI.git"
 HERE = {"server": "https://kubernetes.default.svc", "namespace": "eshop"}
 KINDS = {("", "ConfigMap"), ("", "PersistentVolumeClaim"), ("", "Service"), ("apps", "Deployment"),
          ("apps", "StatefulSet"), ("batch", "Job"), ("networking.k8s.io", "NetworkPolicy")}  # fmt: skip
+OBJECTS = {  # beside the network policies (chart_checks/network.py)
+    "ConfigMap/postgres-init", "ConfigMap/postgres-no-gosu", "ConfigMap/redis-start", "PersistentVolumeClaim/media",
+    "Service/mailpit", "Service/postgres", "Service/redis", "Service/backend", "Service/frontend",
+    "StatefulSet/postgres", "Deployment/redis", "Deployment/mailpit", "Deployment/backend", "Deployment/worker",
+    "Deployment/frontend", "Job/migrate",
+}  # fmt: skip
 PRUNE = {"eshop-data": False, "eshop-app": True}
 VALUES = {"eshop-data": [], "eshop-app": ["values-local.yaml", "values-image.yaml"]}
 FORBIDDEN_OPTIONS = ("Replace=true", "Force=true", "CreateNamespace=true", "Validate=false")
@@ -31,6 +38,21 @@ def project_problems(documents: list[Document]) -> list[str]:
         "default: is not closed": not any(value for key, value in closed.items() if key != "description"),
     }
     return [f"project {text}" for text, passed in checks.items() if not passed]
+
+
+def object_problems(documents: list[Document]) -> list[str]:
+    """What the Applications apply. A pod gets the connections and the visitors of its label, so a second workload with the
+    label of another one would share both; Argo CD and the API server accept that."""
+    others = [d for d in documents if d["kind"] != "NetworkPolicy"]
+    names = [f"{d['kind']}/{d['metadata']['name']}" for d in others]
+    found = [f"{name}: not an agreed object" for name in names if name not in OBJECTS]
+    found += [f"{name}: missing" for name in sorted(OBJECTS - set(names))]
+    found += [f"{name}: exists twice" for name in sorted(set(names)) if names.count(name) > 1]
+    for document in others:
+        template = document["spec"].get("template") if document["kind"] in ("Deployment", "StatefulSet", "Job") else None
+        if template and template["metadata"]["labels"].get(COMPONENT) != document["metadata"]["name"]:
+            found.append(f"{document['kind']}/{document['metadata']['name']}: its pods have the label of another one")
+    return found
 
 
 def application_problems(documents: list[Document]) -> list[str]:

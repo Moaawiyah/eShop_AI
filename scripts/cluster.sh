@@ -71,7 +71,11 @@ need_docker() {
   docker info >/dev/null 2>&1 || die "the Docker daemon is not running"
 }
 need_cluster() { need_docker; exists || die "no cluster '$NAME': run scripts/cluster.sh up"; require_own; write_kubeconfig; }
-write_kubeconfig() { mkdir -p "$STATE"; (umask 077; kind get kubeconfig --name "$NAME" >"$KUBECONFIG"); }
+write_kubeconfig() { # in one step: another command may be reading the file
+  mkdir -p "$STATE"
+  (umask 077; kind get kubeconfig --name "$NAME" >"$KUBECONFIG.$$") || { rm -f "$KUBECONFIG.$$"; die "kind does not give the access data of cluster '$NAME'"; }
+  mv -f "$KUBECONFIG.$$" "$KUBECONFIG"
+}
 
 # --- tools ---------------------------------------------------------------------------------------------
 platform() { echo "$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')"; }

@@ -7,6 +7,7 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+from ipaddress import ip_address
 from pathlib import Path
 
 from cluster_proofs.core import REPO, Target, local_image, pins
@@ -17,6 +18,7 @@ from .applications import APPLICATIONS, FOLDER, NAMESPACE, exists, live
 from .source import LOCAL_REPOSITORY, Refused, Source
 
 RUNNING = ("deployment/argocd-redis", "deployment/argocd-repo-server", "statefulset/argocd-application-controller")
+API_SERVER = "192.0.2.1/32"  # stands in network-policies.yaml for an address that only the cluster knows
 MANIFEST = "https://raw.githubusercontent.com/argoproj/argo-cd/{commit}/manifests/install.yaml"
 
 
@@ -43,6 +45,16 @@ def manifests(cache: Path, folder: Path = FOLDER / "install") -> str:
         return subprocess.run(["kubectl", "kustomize", str(build)], capture_output=True, text=True, check=True).stdout
 
 
+def fitted(target: Target) -> str:
+    """The manifests with the address of this API server."""
+    subsets = target.get("endpointslices", "-l", "kubernetes.io/service-name=kubernetes", namespace="default")["items"]
+    addresses = {address for item in subsets for endpoint in item["endpoints"] for address in endpoint["addresses"]}
+    text = manifests(target.state)
+    if len(addresses) != 1 or text.count(API_SERVER) != 1:
+        raise Refused("the address of the Kubernetes API is not clear: nothing installed")
+    return text.replace(API_SERVER, f"{ip_address(addresses.pop())}/32")
+
+
 def check_ready(target: Target) -> None:
     """Everything Argo CD cannot bring by itself. Nothing is changed before this passes."""
     images.require(target, [local_image(key) for key in ("ARGOCD_IMAGE", "REDIS_IMAGE")],
@@ -53,7 +65,7 @@ def check_ready(target: Target) -> None:
 
 
 def install(target: Target) -> None:
-    text = manifests(target.state)
+    text = fitted(target)
 
     # Server side: one of the definitions is too large for the annotation that a normal `apply` writes. It also leaves
     # alone what Argo CD wrote into its own Secret.

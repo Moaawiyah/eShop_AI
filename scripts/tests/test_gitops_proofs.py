@@ -63,6 +63,16 @@ class JudgeTests(unittest.TestCase):
         self.assertFalse(good)
         self.assertIn("control dead", text)
 
+    def test_the_lines_of_many_threads_do_not_mix(self) -> None:
+        places = [f"127.0.0.{number}:1" for number in range(1, 60)]
+        code = watching.WATCH.replace(f'("", {watching.LISTEN_PORT})', '("127.0.0.1", 0)').replace("time.sleep(0.5)", "time.sleep(0)")
+        self.assertNotEqual(code, watching.WATCH)
+        with subprocess.Popen([sys.executable, "-c", code, *places], stdout=subprocess.PIPE, text=True) as process:
+            assert process.stdout
+            lines = [process.stdout.readline() for _ in range(20000)]
+            process.kill()
+        self.assertEqual({line for line in lines if not re.fullmatch(r"127\.0\.0\.\d+:1 (open|closed|other)\n", line)}, set())
+
     def test_only_new_lines_count(self) -> None:
         target = mock.Mock()
         target.kubectl.return_value.stdout = "a:1 open\na:1 closed\n"
@@ -219,19 +229,19 @@ class StartTests(unittest.TestCase):
             mock.patch.object(proofs.admission, "apply") as apply,
             self.assertRaises(OSError),
         ):
-            proofs.prove(mock.Mock(), LOCAL)
+            proofs.prove(mock.Mock(), LOCAL, Report())
         self.assertEqual([len(call.args) for call in apply.call_args_list], [2, 1])
 
     def test_never_on_main_and_only_on_a_healthy_cluster(self) -> None:
         main = source.Source(source.REPOSITORY, "main", "c" * 40)
         with self.assertRaisesRegex(source.Refused, "need a test source"):
-            proofs.prove(mock.Mock(), main)
+            proofs.prove(mock.Mock(), main, Report())
         with (
             mock.patch.object(proofs.verify, "problems", return_value=["worker: no pod"]),
             mock.patch.object(rights, "prove") as first,
         ):
             with self.assertRaisesRegex(source.Refused, "healthy cluster.*worker: no pod"):
-                proofs.prove(mock.Mock(), LOCAL)
+                proofs.prove(mock.Mock(), LOCAL, Report())
         first.assert_not_called()
 
 

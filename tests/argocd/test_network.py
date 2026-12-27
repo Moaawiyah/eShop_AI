@@ -32,7 +32,7 @@ class Applied(unittest.TestCase):
 
     def differences(self) -> list[str]:
         documents = [d for application in render.applications() for d in render.applied(application, self.root)]
-        return network.differences(documents) + services.differences(documents)
+        return network.differences(documents) + services.differences(documents) + rules_apps.object_problems(documents)
 
     def replace(self, file: str, old: str, new: str) -> None:
         path = self.charts / file
@@ -101,6 +101,27 @@ class Applied(unittest.TestCase):
         (self.charts / "eshop-data" / "templates" / "extra.yaml").write_text(extra, encoding="utf-8")
         for expected in ("more or fewer", "extra: differs", "extra: in another namespace"):
             self.refused(expected)
+
+    def test_a_second_workload(self) -> None:
+        """With the label of the database it would receive its visitors, with that of the worker its connections."""
+        template = """apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: {name}, namespace: eshop}}
+spec:
+  selector: {{matchLabels: {{x: y}}}}
+  template: {{metadata: {{labels: {{x: y, app.kubernetes.io/component: {label}}}}}, spec: {{containers: []}}}}
+"""
+        for name, label, expected in (("extra", "postgres", "Deployment/extra: not an agreed object"),
+                                      ("extra", "worker", "Deployment/extra: its pods have the label of another one"),
+                                      ("worker", "worker", "Deployment/worker: exists twice")):  # fmt: skip
+            with self.subTest(name=name, label=label):
+                self.setUp()
+                file = self.charts / "eshop-app" / "templates" / "extra.yaml"
+                file.write_text(template.format(name=name, label=label), encoding="utf-8")
+                self.refused(expected)
+        self.setUp()
+        self.replace("eshop-app/templates/frontend.yaml", "kind: Deployment", "kind: ReplicaSet")
+        self.refused("Deployment/frontend: missing")
 
     def test_a_wider_rule(self) -> None:
         for expected, file, old, new in (

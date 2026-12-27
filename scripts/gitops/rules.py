@@ -7,18 +7,15 @@ from typing import Any
 
 from chart_checks.render import Document, pins
 
+from .install import API_SERVER
 from .rules_access import access_problems
 from .rules_apps import application_problems, project_problems
+from .rules_settings import program_problems, settings_problems
 
 OWN = "eshop-local/"
 WORKLOADS = {"argocd-application-controller": 1, "argocd-repo-server": 1, "argocd-redis": 1, "argocd-server": 0}
 KINDS = {"Namespace", "CustomResourceDefinition", "ServiceAccount", "Role", "RoleBinding", "ConfigMap", "Secret",
          "Service", "Deployment", "StatefulSet", "NetworkPolicy"}  # fmt: skip
-SETTINGS = {
-    "argocd-cm": {"users.anonymous.enabled": "false", "accounts.admin": "login", "exec.enabled": "false",
-                  "kustomize.enable": "false", "jsonnet.enable": "false", "statusbadge.enabled": "false"},
-    "argocd-rbac-cm": {"policy.default": ""},
-}  # fmt: skip
 CLUSTER = {"name": "in-cluster", "server": "https://kubernetes.default.svc", "namespaces": "eshop", "config": "{}"}
 CONTROLLER, REPO, REDIS, SERVER = WORKLOADS
 NAME = "app.kubernetes.io/name"
@@ -31,7 +28,7 @@ POLICIES: dict[str, tuple[set[str], str, Peers]] = {
     "redis-in": ({REDIS}, "Ingress", [({CONTROLLER, REPO, SERVER}, (6379,))]),
     "repo-server-in": ({REPO}, "Ingress", [({CONTROLLER, SERVER}, (8081,))]),
     "controller-and-server-out": ({CONTROLLER, SERVER}, "Egress", [
-        ({REDIS}, (6379,)), ({REPO}, (8081,)), (["10.244.0.0/16"], (6443,))]),
+        ({REDIS}, (6379,)), ({REPO}, (8081,)), ("the Kubernetes API", (6443,))]),
     "repo-server-out": ({REPO}, "Egress", [({REDIS}, (6379,)), (PRIVATE, (443,))]),
 }  # fmt: skip
 
@@ -59,6 +56,8 @@ def peer(item: dict[str, Any]) -> Any:
         return selected(item["podSelector"]) or "every pod"
     if item.keys() == {"ipBlock"} and item["ipBlock"].get("cidr") == "0.0.0.0/0":
         return item["ipBlock"].get("except", [])
+    if item == {"ipBlock": {"cidr": API_SERVER}}:
+        return "the Kubernetes API"
     dns = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
            "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}}}  # fmt: skip
     return "dns" if item == dns else "?"
@@ -108,6 +107,7 @@ def install_problems(documents: list[Document]) -> list[str]:
         problems.append("components: more or fewer than agreed")
     for workload in workloads:
         problems += pod_problems(workload)
+        problems += program_problems(workload["metadata"]["name"], workload["spec"]["template"]["spec"])
     for document in documents:
         name, kind = document["metadata"]["name"], document["kind"]
         if kind == "Service" and document["spec"].get("type", "ClusterIP") != "ClusterIP":
@@ -116,13 +116,9 @@ def install_problems(documents: list[Document]) -> list[str]:
             content = document.get("data", {}) | document.get("stringData", {})
             if content != {"in-cluster": CLUSTER, "argocd-secret": {}}.get(name):
                 problems.append(f"{name}: a Secret with content in Git")
-        if kind == "ConfigMap":
-            data = document.get("data", {})
-            problems += [f"{name}: {key} is not '{value}'" for key, value in SETTINGS.get(name, {}).items()
-                         if data.get(key) != value]  # fmt: skip
         if kind == "Namespace" and document["metadata"]["labels"].get("pod-security.kubernetes.io/enforce") != "restricted":
             problems.append(f"{name}: the namespace does not refuse unsafe pods")
-    return problems + access_problems(documents) + policy_problems(documents)
+    return problems + settings_problems(documents) + access_problems(documents) + policy_problems(documents)
 
 
 def problems(installation: list[Document], projects: list[Document], applications: list[Document]) -> list[str]:

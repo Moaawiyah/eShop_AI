@@ -13,12 +13,11 @@ from . import attempts, isolation, limits, rights
 from .commits import Commits
 
 
-def prove(target: Target, source: Source) -> Report:
+def prove(target: Target, source: Source, report: Report) -> None:
     if source.url != LOCAL_REPOSITORY:
         raise Refused("the proofs change what is deployed, so they need a test source: --local REF")
     if found := verify.problems(target, source):
         raise Refused(f"start from a healthy cluster, scripts/cluster.sh argocd install --local REF: {'; '.join(found[:3])}")
-    report = Report()
     rights.prove(target, report)
     limits.prove(target, report)
     try:
@@ -31,4 +30,3 @@ def prove(target: Target, source: Source) -> Report:
         admission.apply(target)
     left = verify.problems(target, source)
     report.add("clean up", "the cluster runs the given commit again", not left, "; ".join(left[:3]))
-    return report

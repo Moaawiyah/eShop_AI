@@ -54,6 +54,7 @@ class FakeTarget:
         self.pods = {name: [pod(name)] for name in verify.WORKLOADS}
         self.loaded = {f"eshop-local/{c}:{TAG}": "sha256:1" for c in images.COMPONENTS}
         self.answers: dict[str, str] = {}
+        self.api = ["172.19.0.2"]
 
     def kubectl(self, *args: str, stdin: str | None = None, check: bool = True, timeout: float = 0) -> Any:
         self.calls.append(" ".join(args) + (f" <<{json.loads(stdin)['metadata']['name']}" if stdin and stdin[0] == "{" else ""))
@@ -66,6 +67,8 @@ class FakeTarget:
             return copy.deepcopy(self.live[args[0]])
         if kind == "secret":
             return {"data": {"password": base64.b64encode(b"hunter2-secret").decode()}}
+        if kind == "endpointslices":
+            return {"items": [{"endpoints": [{"addresses": [address]}]} for address in self.api]}
         return {"items": copy.deepcopy(self.pods[args[1].split("=")[1]])}
 
     def create(self, manifest: dict[str, Any], *, check: bool = True) -> None:
@@ -174,6 +177,16 @@ class DeploymentTests(Base):
         application["status"]["operationState"]["syncResult"]["revision"] = MAIN.commit
         self.assertEqual(applications.state(application)[2], "Failed")
 
+    def test_a_commit_that_needs_no_sync_is_deployed(self) -> None:
+        """Seen live: after the revert of a failed migration the cluster already matches, and Argo CD starts nothing."""
+        status = self.target.live["eshop-app"]["status"]
+        for operation in ({"phase": "Failed", "syncResult": {"revision": "older"}}, {}):
+            status["operationState"] = operation
+            applications.wait_for(self.target, "eshop-app", 0)
+        status["sync"]["status"] = "OutOfSync"
+        with self.refused("is not healthy after 0 s"):
+            applications.wait_for(self.target, "eshop-app", 0)
+
     def test_a_failed_sync_ends_the_wait_at_once(self) -> None:
         self.target.live["eshop-app"]["status"]["operationState"] |= {"phase": "Failed", "message": "job migrate failed"}
         with self.refused("failed and is not repeated: job migrate failed"):
@@ -203,17 +216,23 @@ class VerifyTests(Base):
             mock.patch.object(verify, "tag_at", return_value=TAG),
             mock.patch.object(verify.admission, "problems", return_value=self.rules),
             mock.patch.object(verify.admission, "unapproved", return_value=self.unapproved),
+            mock.patch.object(verify.own, "problems", return_value=self.own),
         ):
             return verify.problems(self.target, at)
 
     rules: tuple[str, ...] = ()
     unapproved: tuple[str, ...] = ()
+    own: tuple[str, ...] = ()
 
     def test_the_rules_of_the_api_server_are_part_of_it(self) -> None:
-        self.rules, self.unapproved = ("a rule is missing",), ("a Service is not approved",)
-        self.assertEqual(self.problems(), ["a rule is missing", "a Service is not approved"])
+        self.rules, self.unapproved, self.own = ("a rule is missing",), ("a Service is not approved",), ("a role was changed",)
+        self.assertEqual(self.problems(), ["a rule is missing", "a Service is not approved", "a role was changed"])
 
     def test_a_cluster_like_git(self) -> None:
+        self.assertEqual(self.problems(), [])
+
+    def test_a_reverted_failure_is_no_difference(self) -> None:
+        self.target.live["eshop-app"]["status"]["operationState"] = {"phase": "Failed", "syncResult": {"revision": "older"}}
         self.assertEqual(self.problems(), [])
 
     def test_every_difference_is_found(self) -> None:
@@ -269,13 +288,24 @@ class InstallTests(Base):
         self.assertFalse([c for c in self.target.calls if not c.startswith("-n eshop get")])
 
     def test_the_redis_password_is_created_once(self) -> None:
-        with mock.patch.object(install, "manifests", return_value="---"):
+        with mock.patch.object(install, "manifests", return_value=f"cidr: {install.API_SERVER}"):
             install.install(self.target)
             self.assertIn("create argocd-redis", self.target.calls)
             self.target.calls.clear()
             self.target.answers = {"get secret argocd-redis": "secret/argocd-redis"}
             install.install(self.target)
         self.assertNotIn("create argocd-redis", self.target.calls)
+
+    def test_the_network_rule_gets_the_address_of_the_api_server(self) -> None:
+        with mock.patch.object(install, "manifests", return_value=f"cidr: {install.API_SERVER}") as text:
+            self.assertEqual(install.fitted(self.target), "cidr: 172.19.0.2/32")
+            for addresses in ([], ["172.19.0.2", "172.19.0.3"]):
+                self.target.api = addresses
+                with self.refused("not clear: nothing installed"):
+                    install.fitted(self.target)
+            self.target.api, text.return_value = ["172.19.0.2"], "cidr: 0.0.0.0/0"
+            with self.refused("not clear: nothing installed"):
+                install.fitted(self.target)
 
     def test_uninstall_leaves_the_application(self) -> None:
         self.target.answers = {"get crd": "x", "get application": "x"}

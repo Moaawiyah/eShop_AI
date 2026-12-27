@@ -22,7 +22,8 @@ def attempt(place):
             word = "closed"
         except OSError:
             word = "other"
-        print(place, word, flush=True)
+        sys.stdout.write(place + " " + word + "\\n")  # in one piece: print() of several threads mixes the lines
+        sys.stdout.flush()
         time.sleep(0.5)
 for place in sys.argv[1:]:
     threading.Thread(target=attempt, args=(place,), daemon=True).start()

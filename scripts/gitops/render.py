@@ -25,7 +25,10 @@ def parse(text: str) -> list[Document]:
 
 @lru_cache
 def _installation() -> str:
-    text = manifests(CACHE)
+    return without_definitions(manifests(CACHE))
+
+
+def without_definitions(text: str) -> str:
     # The definitions of Argo CD's own kinds are 95% of the text; only their names matter here.
     parts = text.split("\n---\n")
     return "\n---\n".join(p for p in parts if not re.search(r"^kind: CustomResourceDefinition$", p, re.M))

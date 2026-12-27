@@ -2,4 +2,4 @@
 # Change it only with `scripts/cluster.sh argocd promote COMMIT`, which first builds, scans and loads the images, and
 # merge it as its own pull request. Rollback: revert that pull request. Guide: docs/GITOPS.md.
 image:
-  tag: "9c4e7d35b2a2"
+  tag: "f9f8fc5c3a7c"
