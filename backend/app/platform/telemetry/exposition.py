@@ -7,6 +7,7 @@ threads without a time limit, so this one is small and strict instead.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import socket
 import threading
@@ -19,12 +20,13 @@ from typing import Any
 from prometheus_client import CONTENT_TYPE_LATEST
 
 logger = logging.getLogger(__name__)
-CLIENT_LIMIT_SECONDS = 5.0  # for each read and write
+READ_LIMIT_SECONDS = 5.0  # for each read and write
+CONNECTION_LIMIT_SECONDS = 5.0  # for everything together; a scrape takes milliseconds
 MAX_CLIENTS = 4
 
 
 class _Handler(BaseHTTPRequestHandler):
-    timeout = CLIENT_LIMIT_SECONDS
+    timeout = READ_LIMIT_SECONDS
     server: _Server
 
     def do_GET(self) -> None:
@@ -51,6 +53,11 @@ class _Handler(BaseHTTPRequestHandler):
         """No access log: a scrape every few seconds says nothing."""
 
 
+def _cut(connection: socket.socket) -> None:
+    with contextlib.suppress(OSError):  # already closed
+        connection.shutdown(socket.SHUT_RDWR)  # wakes the thread that reads or writes
+
+
 class _Server(ThreadingMixIn, HTTPServer):
     daemon_threads = True
 
@@ -73,9 +80,15 @@ class _Server(ThreadingMixIn, HTTPServer):
         super().process_request(request, client_address)
 
     def process_request_thread(self, request: Any, client_address: Any) -> None:
+        """A client that sends one byte at a time meets every read limit, so its connection also
+        ends as a whole; otherwise a few of them would hold all slots."""
+        deadline = threading.Timer(CONNECTION_LIMIT_SECONDS, _cut, [request])
+        deadline.daemon = True
+        deadline.start()
         try:
             super().process_request_thread(request, client_address)
         finally:
+            deadline.cancel()
             self._slots.release()
 
     def handle_error(self, request: Any, client_address: Any) -> None:

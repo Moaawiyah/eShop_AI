@@ -108,6 +108,10 @@ WORKER_BEAT_AGE = Metric(
     "Seconds since the newest sign of life of any worker; absent when there never was one.",
     grows=True,
 )
+WORKERS_ALIVE = _gauge(
+    "eshop_workers_alive",
+    "Workers with a sign of life in the last 60 s; it drops when one of several hangs.",
+)
 SCHEDULE_OVERDUE = _gauge(
     "eshop_schedule_overdue",
     "1 when the schedule's current slot has not fired in time, else 0; enabled schedules only.",
@@ -317,6 +321,7 @@ API_METRICS = (
     JOBS_QUEUE_DEPTH,
     JOBS_DEAD_LETTERS,
     WORKER_BEAT_AGE,
+    WORKERS_ALIVE,
     SCHEDULE_OVERDUE,
     ASSISTANT_TURNS,
     ASSISTANT_DURATION,

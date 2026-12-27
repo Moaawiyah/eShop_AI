@@ -218,10 +218,18 @@ async def test_the_state_of_the_job_system(
             text("INSERT INTO job_schedule_slots (schedule_name, slot_start) VALUES ('fired', :s)"),
             {"s": now},
         )
+    beats = [("healthy", "idle", 5), ("hung", "busy", 300), ("gone", "stopped", 5)]
+    with clean_tables.begin() as connection:
+        for worker, state, age in beats:
+            connection.execute(
+                text("INSERT INTO worker_heartbeats VALUES (:w, :at, :at, :s, :at)"),
+                {"w": worker, "s": state, "at": now - timedelta(seconds=age)},
+            )
     database = Database(database_settings)
     async with database.session() as session:
         stats = await job_stats(session, schedules, now)
     await database.dispose()
     assert (stats.due, stats.scheduled, stats.running, stats.dead_letters) == (1, 1, 0, 1)
     assert stats.overdue == {"fired": False, "missed": True}
-    assert stats.last_beat_at is None
+    assert stats.last_beat_at == now - timedelta(seconds=5)
+    assert stats.workers_alive == 1  # the age of the newest beat hides the hung one

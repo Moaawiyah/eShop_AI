@@ -1174,8 +1174,10 @@ secrets with a cryptographically secure generator, for example
   through the API and search the metrics and spans for them.
   The metrics port has no authentication: it listens on loopback by default and must never be published or routed
   through the storefront; in the cluster a network policy has to limit it to Prometheus (SHOP-089). It serves
-  `GET /metrics` only, to four clients at a time, with time limits. Its numbers describe the business (orders, queue)
+  `GET /metrics` only, to four clients at a time; each connection ends after 5 s in total, however slowly it sends.
+  Clients that reconnect all the time can still keep Prometheus out, which costs metrics only. Its numbers describe the business (orders, queue)
   and are internal. `TRACING_OTLP_ENDPOINT` comes from the settings only and may not contain credentials.
+  With tracing on, start-up refuses every `OTEL_*` variable, because the library would read headers and certificates from them.
 - Log retention is limited locally and, in the cloud, set per log group
   for cost and privacy.
 

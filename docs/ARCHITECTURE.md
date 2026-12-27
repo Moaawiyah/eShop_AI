@@ -1014,6 +1014,7 @@ search text, message or record ID.
 | `eshop_jobs_queue_depth` | gauge | `state` (due, running, scheduled) | Jobs that are due, wait for a later time (retries included) or are running | API |
 | `eshop_jobs_dead_letters` | gauge | none | Jobs that failed for good and were not discarded | API |
 | `eshop_worker_last_beat_age_seconds` | gauge | none | Seconds since the newest sign of life of any worker; absent when there never was one | API |
+| `eshop_workers_alive` | gauge | none | Workers with a sign of life in the last 60 s; it drops when one of several hangs | API |
 | `eshop_schedule_overdue` | gauge | `schedule` | 1 when the schedule's current slot has not fired in time, else 0; enabled schedules only | API |
 | `eshop_assistant_turns_total` | counter | `outcome` (cancelled, error, fallback, no_match, ok, refused) | Assistant turns by outcome | API |
 | `eshop_assistant_turn_duration_seconds` | histogram | none | Time of one assistant turn (NFR-PERF-007 asks for 1 s with the mock provider) | API |
@@ -1036,7 +1037,7 @@ search text, message or record ID.
 
 Value sets that are fixed at start-up: `route` (route templates, `unmatched`), `job_type`, `schedule`, `tool`,
 `provider`, `rule` (names of the rate limits). Errors are `status_class="5xx"`, denied tool calls the outcomes that
-start with `denied_`, budget denials the results that contain `budget`. `eshop_schedule_overdue` allows 120 s. The
+start with `denied_` (the 5xx series of every known operation exist from the start with 0), budget denials the results that contain `budget`. `eshop_schedule_overdue` allows 120 s. The
 libraries add `process_*` (CPU, memory, open files; Linux only).
 
 **Traces.** OpenTelemetry spans go to a Collector (OTLP over HTTP, `TRACING_OTLP_ENDPOINT`), for a share of the

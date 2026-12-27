@@ -34,6 +34,7 @@ SYSTEM_METRICS = (
     catalog.JOBS_QUEUE_DEPTH,
     catalog.JOBS_DEAD_LETTERS,
     catalog.WORKER_BEAT_AGE,
+    catalog.WORKERS_ALIVE,
     catalog.SCHEDULE_OVERDUE,
     catalog.BUDGET_USED,
     catalog.BUDGET_LIMIT,
