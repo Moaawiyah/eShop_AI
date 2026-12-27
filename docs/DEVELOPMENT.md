@@ -729,11 +729,14 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
   renders, validates against the pinned Kubernetes version (kubeconform), applies the project's rules
   (`scripts/chart_checks/`, tests in `tests/charts/`) and scans the result with Trivy. Every rule has a test that breaks
   the chart and expects a refusal.
+- **Picture of the cluster:** `tests/charts/pictures/` holds everything both charts render, with `@COMMIT@` as the image tag. Any
+  difference fails with a diff, so a pull request shows each change of the cluster's content. After an intended change run
+  `scripts/check_charts.sh --update-pictures` and commit the result. Updating it doesn't satisfy the rules, which say what is wrong.
 - **Adding a workload or another object:** one template file, one entry per connection in the list of the chart it leads to, its
-  Secret in `scripts/cluster_secrets.py`, and its approval in `scripts/chart_checks/`: the object in `inventory.py`, its user, image,
-  command and settings in `rules.py`, its probes, Services and network rules in the files of that name. Everything that isn't listed
-  there is refused, also a second object with the label of an approved one. Templates may use only the functions and conditions
-  listed in `sources.py`; a new condition also needs a test that renders both sides.
+  Secret in `scripts/cluster_secrets.py`, and its approval in `scripts/chart_checks/`: the object in `inventory.py`, its user, image
+  and command in `rules.py`, its settings, probes, Services and network rules in the files of that name. Everything that isn't
+  listed there is refused, also a second object with the label of an approved one. Templates may contain only simple insertions and
+  the actions listed word for word in `sources.py`; a new condition also needs a test that renders both sides.
 
 #### Secrets of the cluster (SHOP-092)
 

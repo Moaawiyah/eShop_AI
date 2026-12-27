@@ -9,6 +9,7 @@ from typing import Any
 from . import inventory
 from .probes import probe_problems
 from .render import Document, pins
+from .settings import setting_problems
 
 COMPONENT = inventory.COMPONENT
 USERS = {"postgres": 999, "redis": 999, "mailpit": 1000, "backend": 10001, "worker": 10001, "migrate": 10001,
@@ -29,17 +30,13 @@ COMMANDS = {
     "redis": ["sh", "/opt/eshop/redis/start-redis.sh"],
 }  # fmt: skip
 CONFIG_MAPS = {"postgres": {"postgres-init", "postgres-no-gosu"}, "redis": {"redis-start"}}
-# Settings of images that are not ours, and of the frontend; those of the backend are compared with its code in tests/charts.
-SETTINGS = {
-    "postgres": {"POSTGRES_USER", "POSTGRES_DB", "POSTGRES_APP_DB", "POSTGRES_APP_USER", "POSTGRES_MIGRATION_USER"},
-    "redis": {"REDIS_USER"}, "mailpit": {"MP_SMTP_BIND_ADDR", "MP_UI_BIND_ADDR", "MP_MAX_MESSAGES"},
-    "frontend": {"BACKEND_INTERNAL_URL", "TRUSTED_PROXY_ADDRESSES"},
-}  # fmt: skip
+SHARED_FILES = {"postgres", "backend", "worker"}  # write to a volume, so it belongs to their group
+LIFECYCLE = {"preStop": {"sleep": {"seconds": 5}}}  # of the backend and the frontend; a command here would be a hidden program
+CLAIM = {"accessModes", "resources", "storageClassName"}  # not `volumeName` or `dataSource`: another volume or its content
 CONTAINER = {"name", "image", "imagePullPolicy", "command", "securityContext", "env", "envFrom", "ports", "lifecycle", "resources",
              "volumeMounts", "startupProbe", "readinessProbe", "livenessProbe"}  # fmt: skip
 CONNECTION_LIMIT = 80
 MEDIA_CLAIM = "media"
-BACKEND_URL = "http://backend:8000"  # the Service; any other address would leave the network rules
 
 
 def workloads(documents: list[Document]) -> dict[str, Document]:
@@ -56,6 +53,12 @@ def approved_image(name: str, image: str) -> bool:
     return name in USERS and image.rpartition(":")[0] == f"{REGISTRY}{build}"
 
 
+def pod_security(name: str) -> dict[str, Any]:
+    user = USERS.get(name)
+    group = {"fsGroup": user, "fsGroupChangePolicy": "OnRootMismatch"} if name in SHARED_FILES else {}
+    return {"runAsNonRoot": True, "runAsUser": user, "runAsGroup": user, "seccompProfile": {"type": "RuntimeDefault"}, **group}
+
+
 def pod_problems(name: str, workload: Document) -> list[str]:
     pod = (inventory.pod_template(workload) or {})["spec"]
     security = pod.get("securityContext", {})
@@ -64,6 +67,7 @@ def pod_problems(name: str, workload: Document) -> list[str]:
         "gets a Kubernetes token": pod.get("automountServiceAccountToken") is False and "serviceAccountName" not in pod,
         "wrong or missing numeric user": security.get("runAsUser") == USERS.get(name, -1),
         "may run as root": security.get("runAsNonRoot") is True and security.get("runAsGroup") not in (None, 0),
+        "other security settings of the pod": security == pod_security(name),
         "no RuntimeDefault seccomp": security.get("seccompProfile") == {"type": "RuntimeDefault"},
         "pod setting is not allowed": pod.keys() <= POD_SETTINGS,  # hostNetwork, shareProcessNamespace, ...
         "volume type not allowed": all(volume.keys() - {"name"} <= VOLUMES for volume in pod.get("volumes", [])),
@@ -91,7 +95,8 @@ def container_problems(name: str, container: dict[str, Any]) -> list[str]:
         "container setting is not allowed": container.keys() <= CONTAINER,
         "runs another command": container.get("command") == COMMANDS.get(name),
         "setting exists twice": len({e["name"] for e in env}) == len(env),
-        "settings differ from the approved ones": name not in SETTINGS or {e["name"] for e in env} == SETTINGS[name],
+        "command before the start or stop is not allowed": container.get("lifecycle")
+        == (LIFECYCLE if name in ("backend", "frontend") else None),
         "image could be pulled": container.get("imagePullPolicy") == "Never",
         "requests or limits are missing": all({"cpu", "memory"} <= resources.get(k, {}).keys() for k in ("requests", "limits")),
         "debug mode is on": settings(container).get("APP_DEBUG", "false") == "false",
@@ -100,7 +105,7 @@ def container_problems(name: str, container: dict[str, Any]) -> list[str]:
         "takes single keys from a Secret or another object": all(entry.keys() <= {"name", "value"} for entry in env),
         "secret written into the manifest": not any(looks_secret(e["name"], e.get("value", "")) for e in env),
     }  # fmt: skip
-    return [f"{name}: {text}" for text, passed in checks.items() if not passed]
+    return [f"{name}: {text}" for text, passed in checks.items() if not passed] + setting_problems(name, settings(container))
 
 
 def settings(container: dict[str, Any]) -> dict[str, str]:
@@ -115,6 +120,9 @@ def object_problems(documents: list[Document]) -> list[str]:
     problems = [f"kind {d['kind']} is not allowed" for d in documents if d["kind"] not in KINDS]
     for document in documents:
         name, spec = document["metadata"]["name"], document.get("spec", {})
+        claims = [spec] if document["kind"] == "PersistentVolumeClaim" else [c.get("spec", {}) for c in spec.get("volumeClaimTemplates", [])]
+        if any(claim.keys() - CLAIM or claim.get("accessModes") != ["ReadWriteOnce"] for claim in claims):
+            problems.append(f"{name}: takes another volume or its content")
         if document["kind"] == "ConfigMap":
             problems += [f"{name}: secret in a ConfigMap ({key})" for key, value in (document.get("data") or {}).items()
                          if looks_secret(key, value)]  # fmt: skip
@@ -146,8 +154,10 @@ def release_problems(documents: list[Document]) -> list[str]:
                   for m in c.get("volumeMounts", []) if m["name"] in claims}  # fmt: skip
         if mounts != {"worker": {("/var/media", False)}, "backend": {("/var/media", True)}}.get(name, set()):
             problems.append(f"{name}: wrong access to the media volume")
-    if settings(found["frontend"]["spec"]["template"]["spec"]["containers"][0]).get("BACKEND_INTERNAL_URL") != BACKEND_URL:
-        problems.append(f"frontend: BACKEND_INTERNAL_URL is not {BACKEND_URL}")
+    builds = {found[name]["spec"]["template"]["spec"]["containers"][0]["image"].rpartition(":")[2]
+              for name in ("backend", "worker", "migrate", "frontend")}  # fmt: skip
+    if len(builds) != 1:
+        problems.append("images are from different commits")
     hooks = found["migrate"]["metadata"].get("annotations", {})
     if (hooks.get("helm.sh/hook"), hooks.get("helm.sh/hook-delete-policy")) != ("pre-install,pre-upgrade",
                                                                                 "before-hook-creation"):  # fmt: skip
@@ -171,10 +181,10 @@ def connections(documents: list[Document]) -> int:
     return total
 
 
-def problems(data: list[Document], app: list[Document]) -> list[str]:
+def problems(data: list[Document], app: list[Document], annotations: inventory.Annotations | None = None) -> list[str]:
     """Everything that differs, for the charts as the local cluster gets them."""
     documents = data + app
-    found = inventory.differences("eshop-data", data) + inventory.differences("eshop-app", app)
+    found = inventory.differences("eshop-data", data, annotations) + inventory.differences("eshop-app", app, annotations)
     found += [text for name, workload in inventory.pods(documents) for text in pod_problems(name, workload)]
     found += object_problems(documents)
     # The last rules compare single workloads, which needs exactly one of each.

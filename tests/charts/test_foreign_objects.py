@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import json
 import shutil
 import sys
 import tempfile
@@ -13,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from chart_checks import inventory, network, render, rules, services, sources
+from chart_checks import inventory, network, render, rules, services
 
 Change = Callable[[Any], Any]
 
@@ -45,7 +44,6 @@ spec:
           resources: {{- toYaml .Values.resources.backend | nindent 12 }}
 """
 DATA, APP = render.local("eshop-data"), render.local("eshop-app")
-OTHER_TAG = "fedcba987654"
 
 
 def findings(data: list[render.Document], app: list[render.Document]) -> list[str]:
@@ -182,6 +180,12 @@ class ForeignObjects(unittest.TestCase):
             ("not the approved one", first(lambda c: c.update(image="example.test/x/" + c["image"].rpartition("/")[2]))),
             ("runs another command", first(lambda c: c.update(command=["sh", "-c", "env"]))),
             ("container setting", first(lambda c: c.update(args=["env"]))),
+            ("start or stop", first(lambda c: c.update(lifecycle={"postStart": {"exec": {"command": ["sh", "-c", "env"]}}}))),
+            ("start or stop", first(lambda c: c.update(lifecycle={"preStop": {"exec": {"command": ["sh", "-c", "env"]}}}))),
+            ("other security settings", lambda p: p["securityContext"].update(supplementalGroups=[0])),
+            ("other security settings", lambda p: p["securityContext"].update(sysctls=[{"name": "net.ipv4.ip_forward", "value": "1"}])),
+            ("other security settings", lambda p: p["securityContext"].update(appArmorProfile={"type": "Unconfined"})),
+            ("other security settings", lambda p: p["securityContext"].update(fsGroup=0)),
             ("container setting", first(lambda c: c.update(volumeDevices=[]))),
         ]
         for name in rules.USERS:
@@ -190,6 +194,51 @@ class ForeignObjects(unittest.TestCase):
                     self.setUp()
                     change(self.pod(name))
                     self.noticed(expected)
+
+    def test_volumes_with_another_content(self) -> None:
+        for change in ({"volumeName": "pv-of-postgres"}, {"dataSource": {"kind": "PersistentVolumeClaim", "name": "data-postgres-0"}},
+                       {"dataSourceRef": {"kind": "VolumeSnapshot", "name": "x"}}, {"accessModes": ["ReadWriteMany"]},
+                       {"volumeMode": "Block"}, {"selector": {}}):  # fmt: skip
+            with self.subTest(change=change):
+                self.setUp()
+                self.find("PersistentVolumeClaim", "media")["spec"].update(change)
+                self.noticed("media: takes another volume or its content")
+                self.setUp()
+                self.find("StatefulSet", "postgres")["spec"]["volumeClaimTemplates"][0]["spec"].update(change)
+                self.noticed("postgres: takes another volume or its content")
+
+    def test_settings_that_decide_about_security(self) -> None:
+        cases = [("frontend", "TRUSTED_PROXY_ADDRESSES", "0.0.0.0/0"), ("frontend", "BACKEND_INTERNAL_URL", "http://example.test"),
+                 ("backend", "ALLOWED_ORIGINS", "*"), ("backend", "APP_PUBLIC_URL", "http://example.test"),
+                 ("backend", "LLM_PROVIDER", "openai"), ("backend", "FORWARDED_ALLOW_IPS", "*"), ("backend", "ADMIN_MFA_REQUIRED", "false"),
+                 ("backend", "POSTGRES_USER", "postgres"), ("worker", "MAIL_CATCHER_HOST", "mail.example.test"),
+                 ("migrate", "MIGRATION_ALLOW_NEWER_DATABASE", "false"),
+                 *((name, "POSTGRES_HOST", "db.example.test") for name in ("backend", "worker", "migrate")),
+                 *((name, key, value) for name in ("backend", "worker") for key, value in (
+                     ("REDIS_HOST", "example.test"), ("LANGSMITH_TRACING", "true"), ("STORAGE_ADAPTER", "s3")))]  # fmt: skip
+        for name, key, value in cases:
+            with self.subTest(name=name, key=key):
+                self.setUp()
+                next(e for e in self.pod(name)["containers"][0]["env"] if e["name"] == key)["value"] = value
+                self.noticed(f"{name}: {key} is not")
+        for key in ("RATE_LIMIT_ENABLED", "RATE_LIMIT_SIGN_IN_PER_MINUTE", "LLM_API_URL"):
+            self.setUp()
+            self.pod("backend")["containers"][0]["env"].append({"name": key, "value": "0"})
+            self.noticed(f"backend: settings differ from the approved ones ({key})")
+
+    def test_all_our_images_come_from_one_commit(self) -> None:
+        self.pod("frontend")["containers"][0]["image"] = "eshop-local/frontend:fedcba987654"
+        self.noticed("images are from different commits")
+
+    def test_annotations_of_argo_cd_only_when_they_are_passed(self) -> None:
+        keep = {"argocd.argoproj.io/sync-options": "Prune=false"}
+        for document in self.data + self.app:
+            if document["kind"] == "Service" or document["metadata"]["name"] == "media":
+                document["metadata"].setdefault("annotations", {}).update(keep)
+        self.noticed("Service backend: annotations differ", "PersistentVolumeClaim media: annotations differ")
+        extra = {("Service", "*"): keep, ("PersistentVolumeClaim", "media"): keep}
+        self.assertEqual(rules.problems(self.data, self.app, extra), [])
+        self.assertNotEqual(rules.problems(self.data, copy.deepcopy(APP), extra), [])  # approved means required
 
     def test_new_settings_of_images_that_are_not_ours(self) -> None:
         for name, setting in (("postgres", "POSTGRES_HOST_AUTH_METHOD"), ("mailpit", "MP_SMTP_RELAY_HOST"), ("redis", "X"),
@@ -203,59 +252,6 @@ class ForeignObjects(unittest.TestCase):
             self.setUp()
             self.pod(name)["containers"][0]["image"] = f"eshop-local/{image}:{render.TAG}"
             self.noticed(f"{name}: image is not the approved one")
-
-
-class SameInTheCluster(unittest.TestCase):
-    """What the checks see is what a cluster gets."""
-
-    def test_the_templates_use_only_what_is_listed(self) -> None:
-        for chart in render.LOCAL:
-            self.assertEqual(sources.problems(render.HELM / chart), [])
-
-    def test_ways_to_render_something_else(self) -> None:
-        cases = [
-            '{{ lookup "v1" "Secret" "eshop" "backend-secrets" }}', '{{ tpl .Values.x . }}', "{{ if .Release.IsUpgrade }}",
-            "{{ .Capabilities.KubeVersion }}", '{{ index . "Release" "Revision" }}', '{{ (index $ "Capabilities").APIVersions }}',
-            "{{ if .Values.environment }}", '{{ else if eq .Values.image.tag "0123456789ab" }}', "{{ with .Values.x }}", "{{ now }}",
-            '{{ getHostByName "x" }}', "{{ randAlpha 5 }}", '{{ ternary "a" "b" .Values.x }}', "{{ .Values.x | default 1 }}",
-            '{{ env "HOME" }}', "{{ .Files.AsSecrets }}", "{{- /* x */ -}}{{ .Release.Namespace }}", "{{ $.Release.Revision }}",
-            "{{\n  lookup\n}}", '{{ block "x" . }}',
-        ]  # fmt: skip
-        for text in cases:
-            with self.subTest(text=text):
-                self.assertNotEqual(sources.template_problems(text), [])
-        self.assertEqual(sources.template_problems('{{- /* lookup */ -}}{{ .Values.x | quote }} lookup'), [])
-
-    def test_objects_that_only_an_installation_creates(self) -> None:
-        for name in ("crds/x.yaml", "charts/x.tgz", "requirements.yaml", ".helmignore", "values-other.yaml"):
-            with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
-                chart = Path(folder) / "eshop-app"
-                shutil.copytree(render.HELM / "eshop-app", chart)
-                (chart / name).parent.mkdir(exist_ok=True)
-                (chart / name).write_text("", encoding="utf-8")
-                self.assertEqual(sources.problems(chart), [f"eshop-app/{name.split('/')[0]}: not allowed in a chart"])
-        with tempfile.TemporaryDirectory() as folder:
-            chart = Path(folder) / "eshop-app"
-            shutil.copytree(render.HELM / "eshop-app", chart)
-            with (chart / "Chart.yaml").open("a", encoding="utf-8") as file:
-                file.write("dependencies: []\n")
-            self.assertEqual(sources.problems(chart), ["eshop-app/Chart.yaml: dependencies is not allowed"])
-
-    def test_another_commit_and_an_upgrade_render_the_same(self) -> None:
-        for chart, documents in (("eshop-data", DATA), ("eshop-app", APP)):
-            args = [value.replace(render.TAG, OTHER_TAG) for value in render.LOCAL[chart]]
-            other = json.loads(json.dumps(rendered(chart, *args, "--is-upgrade")).replace(OTHER_TAG, render.TAG))
-            self.assertEqual(other, documents)
-
-    def test_every_condition_both_ways_gives_only_approved_objects(self) -> None:
-        """The other sides of sources.CONDITIONS, and the values for another environment."""
-        app = render.LOCAL["eshop-app"]
-        for args in ((*app, "--set", "features.notifications=false,features.assistant=false"),
-                     (*app, "--set", "frontend.service.type=ClusterIP,frontend.service.nodePort=null"),
-                     (*app, "--set", "media.storageClassName=other"), render.CLOUD):  # fmt: skip
-            self.assertEqual(inventory.differences("eshop-app", rendered("eshop-app", *args)), [], args)
-        other = rendered("eshop-data", "--set", "postgres.storage.storageClassName=other")
-        self.assertEqual(rules.problems(other, copy.deepcopy(APP)), [])
 
 
 if __name__ == "__main__":

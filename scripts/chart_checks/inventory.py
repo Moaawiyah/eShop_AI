@@ -39,6 +39,7 @@ SPEC = {
     "StatefulSet": {"replicas", "selector", "serviceName", "template", "volumeClaimTemplates"},
     "Job": {"backoffLimit", "activeDeadlineSeconds", "template"},
 }
+Annotations = dict[tuple[str, str], dict[str, str]]  # (kind, name) or (kind, "*") -> more annotations, for example of Argo CD
 Workload = tuple[str, Document]
 
 
@@ -72,8 +73,9 @@ def selector(chart: str, component: str) -> dict[str, str]:
     return {"app.kubernetes.io/name": chart, COMPONENT: component}
 
 
-def differences(chart: str, documents: list[Document]) -> list[str]:
-    """The list of one chart against OBJECTS."""
+def differences(chart: str, documents: list[Document], annotations: Annotations | None = None) -> list[str]:
+    """The list of one chart against OBJECTS. `annotations`: the approved ones besides ANNOTATIONS."""
+    more = annotations or {}
     found, listed = [], []
     for document in documents:
         metadata, kind = document["metadata"], document["kind"]
@@ -84,9 +86,11 @@ def differences(chart: str, documents: list[Document]) -> list[str]:
         if not policy:
             listed.append((version, kind, name, component))
         wanted = {"app.kubernetes.io/part-of": "eshop"} if policy else labels(chart, component)
+        approved = {} if policy or kind == "Service" else ANNOTATIONS.get(name, {})
+        approved = approved | more.get((kind, name), more.get((kind, "*"), {}))
         checks = {
             "labels differ": own == wanted,
-            "annotations differ": (metadata.get("annotations") or {}) == ({} if policy or kind == "Service" else ANNOTATIONS.get(name, {})),
+            "annotations differ": (metadata.get("annotations") or {}) == approved,
             "in another namespace": metadata.get("namespace", "eshop") == "eshop",
             "part of the object is not allowed": document.keys() <= PARTS
             and metadata.keys() <= {"name", "namespace", "labels", "annotations"},
