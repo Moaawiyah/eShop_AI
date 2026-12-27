@@ -93,11 +93,7 @@ async def test_a_shopping_trip_leaves_numbers_but_no_customer_data(
     assert series(parsed, "eshop_assistant_turn_duration_seconds_count") == 1
     assert series(parsed, "eshop_dependency_up", dependency="database") == 1
     assert series(parsed, "eshop_dependency_up", dependency="redis") == 1
-    assert (series(parsed, "eshop_db_server_connections") or 0) >= 1
-    assert (series(parsed, "eshop_db_server_connections_limit") or 0) >= 20
-    assert series(parsed, "eshop_jobs_dead_letters") == 0
-    tokens = series(parsed, "eshop_gatekeeper_budget_limit", provider="mock", budget="tokens_day")
-    assert tokens
+    assert not any(name.startswith("eshop_jobs_") for name, _ in parsed)  # the Watchdog's
     names = {span.name for span in kept.finished()}
     assert {"POST /api/v1/orders", "postgresql SELECT", "redis EVALSHA"} <= names
     assert any(name == "assistant step" for name in names)
@@ -137,15 +133,15 @@ async def test_metrics_answer_while_the_database_is_silent(
         )
         async with observed_app(behind, free_port) as (_, client):
             await asyncio.sleep(0.5)
-            assert "eshop_jobs_dead_letters" in await scrape(free_port)
+            before = parse(await scrape(free_port))
+            assert series(before, "eshop_dependency_up", dependency="database") == 1
             p.hung = True
             await asyncio.sleep(4)  # one interval and the limit of a source
             async with asyncio.timeout(1):
                 parsed = parse(await scrape(free_port))
-            assert series(parsed, "eshop_sample_ok", source="database") == 0
-            assert series(parsed, "eshop_sample_ok", source="budgets") == 1
+            assert series(parsed, "eshop_sample_ok", source="dependencies") == 1
             assert series(parsed, "eshop_dependency_up", dependency="database") == 0
-            assert series(parsed, "eshop_jobs_dead_letters") is None
+            assert series(parsed, "eshop_dependency_up", dependency="redis") == 1
             assert (await client.get("/health/live")).status_code == 200
 
 
@@ -182,7 +178,7 @@ async def test_the_worker_continues_the_trace_and_counts_its_job(
                 parsed = parse(await scrape(free_port))
                 done = series(parsed, "eshop_jobs_finished_total", **labels) or 0
         assert series(parsed, "eshop_db_pool_connections", state="idle") is not None
-        assert series(parsed, "eshop_jobs_dead_letters") is None  # the API's
+        assert series(parsed, "eshop_jobs_dead_letters") is None  # the Watchdog's
         traces = {format(s.context.trace_id, "032x") for s in kept.named("job ")}
         assert expected in traces
     finally:

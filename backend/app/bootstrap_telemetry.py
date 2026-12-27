@@ -1,9 +1,8 @@
 """Composition root for metrics and traces (SHOP-088, ADR-0028), used by the API and the worker.
 
 Which process serves what: the API serves its own HTTP, assistant, Gatekeeper and business numbers
-and, read on a timer, the state of the whole system (queue, dead letters, worker beat, schedules,
-server connections, budgets). The worker serves what it did itself (jobs, imports). The system
-numbers are in the API because they matter most when the worker is down.
+and, read on a timer, its view of its dependencies. The worker serves what it did itself (jobs,
+imports). The numbers of the whole system come from the Watchdog (`app.watchdog`, SHOP-090).
 """
 
 from __future__ import annotations
@@ -26,18 +25,7 @@ from app.platform.telemetry import (
     build_tracer,
 )
 
-SYSTEM_METRICS = (
-    catalog.DB_SERVER_CONNECTIONS,
-    catalog.DB_SERVER_LIMIT,
-    catalog.DEPENDENCY_UP,
-    catalog.SAMPLE_OK,
-    catalog.JOBS_QUEUE_DEPTH,
-    catalog.JOBS_DEAD_LETTERS,
-    catalog.WORKER_BEAT_AGE,
-    catalog.SCHEDULE_OVERDUE,
-    catalog.BUDGET_USED,
-    catalog.BUDGET_LIMIT,
-)
+SAMPLED_METRICS = (catalog.DEPENDENCY_UP, catalog.SAMPLE_OK)
 POOL_METRICS = (catalog.DB_POOL_CONNECTIONS, catalog.DB_POOL_LIMIT)
 MOCK_LLM = "mock"
 
@@ -92,7 +80,7 @@ class ProcessTelemetry:
             ]
             if sources:
                 self._sampler = SystemSampler(sources, settings.metrics_sample_interval_seconds)
-                live.append((SYSTEM_METRICS, self._sampler.current))
+                live.append((SAMPLED_METRICS, self._sampler.current))
             self._metrics = PrometheusMetrics(wanted, known, live)
             self._server = MetricsServer(settings.metrics_host, port, self._metrics.exposition)
         metrics.use(self._metrics)

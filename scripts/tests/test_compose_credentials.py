@@ -21,6 +21,8 @@ DUMMY_ENV = {
     "POSTGRES_SUPERUSER_PASSWORD": "dummy-superuser",
     "REDIS_PASSWORD": "dummy-redis",
     "MCP_POSTGRES_PASSWORD": "dummy-mcp-reader",
+    "WATCHDOG_POSTGRES_PASSWORD": "dummy-watchdog-postgres",
+    "WATCHDOG_REDIS_PASSWORD": "dummy-watchdog-redis",
 }
 
 
@@ -66,8 +68,18 @@ class ComposeCredentialTests(unittest.TestCase):
     def test_frontend_holds_no_database_password(self) -> None:
         self.assertEqual(self.secrets_of("frontend"), set())
 
-    def test_redis_holds_only_its_own_password(self) -> None:
-        self.assertEqual(self.secrets_of("redis"), {"dummy-redis"})
+    def test_redis_holds_only_the_passwords_of_its_own_users(self) -> None:
+        self.assertEqual(self.secrets_of("redis"), {"dummy-redis", "dummy-watchdog-redis"})
+
+    def test_no_application_container_holds_a_password_of_the_watchdog(self) -> None:
+        """SHOP-090: its accounts belong to its own process; the stores only create them."""
+        self.assertIn("dummy-watchdog-postgres", self.secrets_of("postgres"))
+        for service in ("backend", "migrate", "worker", "frontend"):
+            environment = self.services[service].get("environment") or {}
+            for name in ("WATCHDOG_POSTGRES_PASSWORD", "WATCHDOG_REDIS_PASSWORD"):
+                if service != "frontend":  # it reads no env file
+                    self.assertEqual(environment[name], "", service)
+                self.assertNotIn(DUMMY_ENV[name], environment.values(), service)
 
     def test_redis_is_local_only_and_restricted(self) -> None:
         redis = self.services["redis"]

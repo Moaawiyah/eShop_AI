@@ -1,8 +1,8 @@
-"""Reads the numbers of the whole system on a timer, not during a scrape (SHOP-088).
+"""Reads the API's view of its dependencies on a timer, not during a scrape (SHOP-088).
 
 A scrape then costs no query and cannot hang, also while PostgreSQL or Redis is down. Only the API
 runs a sampler. Each source has a time limit of its own; when it fails, its values disappear until
-it works again, because an old queue depth looks like a healthy one. `eshop_sample_ok` tells.
+it works again, because an old value looks like a healthy one. `eshop_sample_ok` tells.
 """
 
 from __future__ import annotations

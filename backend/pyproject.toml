@@ -457,6 +457,7 @@ forbidden_modules = [
     "app.mcp_server",
     "app.model_registry",
     "app.seed",
+    "app.watchdog",
     "app.worker",
     "app.worker_health",
 ]
@@ -552,6 +553,45 @@ source_modules = [
     "app.platform.notifications",
 ]
 forbidden_modules = ["app.platform.telemetry"]
+
+[[tool.importlinter.contracts]]
+# SHOP-090, ADR-0028: the Watchdog reads through the platform components. No business module, no
+# provider and nothing that could write or start something gets into its process.
+name = "The Watchdog imports no business module, provider or entry point"
+type = "forbidden"
+source_modules = ["app.watchdog"]
+forbidden_modules = [
+    "app.api",
+    "app.bootstrap",
+    "app.bootstrap_images",
+    "app.bootstrap_integrations",
+    "app.bootstrap_telemetry_api",
+    "app.handlers",
+    "app.integrations",
+    "app.main",
+    "app.manage",
+    "app.mcp_server",
+    "app.modules",
+    "app.seed",
+    "app.worker",
+]
+
+[[tool.importlinter.contracts]]
+# Nothing may depend on the Watchdog: it can be switched off at any time.
+name = "Nothing depends on the Watchdog"
+type = "forbidden"
+source_modules = [
+    "app.api",
+    "app.database",
+    "app.handlers",
+    "app.integrations",
+    "app.main",
+    "app.mcp_server",
+    "app.modules",
+    "app.platform",
+    "app.worker",
+]
+forbidden_modules = ["app.watchdog"]
 
 # ARCHITECTURE 3.3, column "Calls modules": one contract per module that forbids every module it
 # may not call. The table is the source; `tests/unit/test_import_contracts.py` checks that the

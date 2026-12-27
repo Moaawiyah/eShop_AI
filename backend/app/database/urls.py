@@ -60,13 +60,26 @@ def mcp_url(settings: Settings, database: str | None = None) -> URL:
     )
 
 
+def watchdog_url(settings: Settings, database: str | None = None) -> URL:
+    """URL of the read-only role of the Watchdog (SHOP-090, ADR-0028)."""
+    return URL.create(
+        DRIVER,
+        username=settings.watchdog_postgres_user,
+        password=settings.watchdog_postgres_password.get_secret_value(),
+        host=settings.postgres_host,
+        port=settings.postgres_port,
+        database=database or settings.postgres_db,
+    )
+
+
 def connect_args(settings: Settings, read_only: bool = False) -> dict[str, object]:
     """libpq options: connect timeout, dead-path detection and a server-side statement timeout.
 
     The kernel ends a connection whose other side is gone after about a minute (libpq ignores what
     the system lacks). It never cuts a slow query, because a living server still acknowledges.
 
-    `read_only` makes every transaction read-only by default (the external MCP process only)."""
+    `read_only` makes every transaction read-only by default (the external MCP
+    process and the Watchdog)."""
     options = f"-c statement_timeout={settings.database_statement_timeout_ms}"
     if read_only:
         options += " -c default_transaction_read_only=on"

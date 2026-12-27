@@ -1,7 +1,6 @@
 """The state of the job system for metrics: one statement on indexed columns (SHOP-088).
 
-The Watchdog (SHOP-090) needs the same numbers and can use the same function with its own,
-read-only connection.
+The Watchdog (SHOP-090) reads them with its own, read-only connection.
 """
 
 from __future__ import annotations

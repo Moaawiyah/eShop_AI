@@ -981,7 +981,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | Authorized |
 | C | SHOP-087 | Argo CD | Authorized |
 | D | SHOP-088 | Metrics and traces | Implemented, in review ([ARCHITECTURE section 5.2](ARCHITECTURE.md#52-metrics-and-traces-shop-088-adr-0028-implemented)) |
-| E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | Authorized |
+| E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | SHOP-090: application part implemented, in review ([ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-090-adr-0028-implemented)); its chart and SHOP-089 follow |
 | F | SHOP-091 | Rollback rehearsal and runbook | Authorized |
 
 - **Kubernetes risk register** (found by the M8 readiness audit). The names in brackets are the proof groups
@@ -996,7 +996,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | K5: product images are shared between worker and backend | One volume: the worker writes, the backend only reads | Batch B | Open |
 | K6: migrations may run late or twice | Separate data chart; one Job before each sync; a lock if needed | Batch B | Open |
 | K7: limits kept in process memory multiply with replicas | One replica each | Batch B, before any second replica | Open |
-| K8: database connections grow with processes and updates | 11 per API process (10 and one for readiness), 10 per worker; at most 80 of 100 | Batch B under load; alert in Batch E | Open |
+| K8: database connections grow with processes and updates | 11 per API process (10 and one for readiness), 10 per worker, 2 for the Watchdog (its role allows 3); at most 80 of 100 | Batch B under load; alert in Batch E | Open |
 
 - **Future observability improvement:** central ingestion of security log events (includes the
   MCP server's AI tool denials, SECURITY 7.3).

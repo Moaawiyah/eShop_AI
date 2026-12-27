@@ -102,15 +102,32 @@ JOBS_QUEUE_DEPTH = _gauge(
 JOBS_DEAD_LETTERS = _gauge(
     "eshop_jobs_dead_letters", "Jobs that failed for good and were not discarded."
 )
+JOBS_NEW_DEAD_LETTERS = _gauge(
+    "eshop_jobs_dead_lettered_last_hour",
+    "Jobs that failed for good in the last hour; a retry or discard does not lower it.",
+)
+JOBS_RETRYING = _gauge(
+    "eshop_jobs_retrying", "Queued jobs whose last execution failed (part of the queue depth)."
+)
+JOBS_OLDEST_DUE_AGE = _gauge(
+    "eshop_jobs_oldest_due_age_seconds", "How long the oldest due job has waited; 0 without one."
+)
 WORKER_BEAT_AGE = Metric(
     "eshop_worker_last_beat_age_seconds",
     Kind.GAUGE,
     "Seconds since the newest sign of life of any worker; absent when there never was one.",
     grows=True,
 )
+WORKERS_ALIVE = _gauge(
+    "eshop_workers_alive", "Workers with a fresh sign of life; also 0 when none ever started."
+)
+WORKERS_SILENT = _gauge(
+    "eshop_workers_silent",
+    "Workers without a fresh sign of life that neither stopped cleanly nor were replaced.",
+)
 SCHEDULE_OVERDUE = _gauge(
     "eshop_schedule_overdue",
-    "1 when the schedule's current slot has not fired in time, else 0; enabled schedules only.",
+    "1 when the schedule's current slot has not fired in time, else 0; absent before it is due.",
     schedule=KNOWN,
 )
 JOB_OUTCOMES = _values(
@@ -258,16 +275,18 @@ GATEKEEPER_CHECKS = _counter(
     check=_values("request", "tokens"),
     result=GATEKEEPER_RESULTS,
 )
-BUDGETS = _values("tokens_day", "spend_day_cents")
+TOKENS_DAY, REQUESTS_DAY = "tokens_day", "requests_day"
+SPEND_DAY, SPEND_MONTH = "spend_day_cents", "spend_month_cents"
+BUDGETS = _values(TOKENS_DAY, REQUESTS_DAY, SPEND_DAY, SPEND_MONTH)
 BUDGET_USED = _gauge(
     "eshop_gatekeeper_budget_used",
-    "Use of the model provider's budgets since 00:00 UTC, reservations included.",
+    "Use of the budgets of the model and of approved providers this UTC day or month.",
     provider=KNOWN,
     budget=BUDGETS,
 )
 BUDGET_LIMIT = _gauge(
     "eshop_gatekeeper_budget_limit",
-    "The daily budgets; 0 means that nothing may be spent.",
+    "The budgets; 0 means that nothing may be spent, no series means no limit.",
     provider=KNOWN,
     budget=BUDGETS,
 )
@@ -304,20 +323,41 @@ INVENTORY_ADJUSTMENTS = _counter(
     reason=_values("received", "returned", "damaged", "lost", "correction"),
 )
 
+# --- Watchdog -------------------------------------------------------------------------------
+WATCHDOG_STATE = _gauge(
+    "eshop_watchdog_state",
+    "1 for the current state of the component, 0 for its other states.",
+    component=_values(
+        "database",
+        "redis",
+        "api",
+        "worker",
+        "queue",
+        "jobs",
+        "dead_letters",
+        "schedules",
+        "gatekeeper",
+    ),
+    state=_values("ok", "degraded", "failed", "unknown"),
+)
+WATCHDOG_ANSWER = _gauge(
+    "eshop_watchdog_answer_seconds",
+    "Time of the last answer to the Watchdog; absent when there was none.",
+    dependency=_values("database", "redis", "api"),
+)
+WATCHDOG_LAST_ROUND = _gauge(
+    "eshop_watchdog_last_round_timestamp_seconds",
+    "Unix time of the last completed round, whatever it found: the Watchdog's own heartbeat.",
+)
+
 COMMON_METRICS = (DB_POOL_CONNECTIONS, DB_POOL_LIMIT, GATEKEEPER_CHECKS)
 API_METRICS = (
     *COMMON_METRICS,
     HTTP_REQUESTS,
     HTTP_DURATION,
     HTTP_IN_PROGRESS,
-    DB_SERVER_CONNECTIONS,
-    DB_SERVER_LIMIT,
     DEPENDENCY_UP,
     SAMPLE_OK,
-    JOBS_QUEUE_DEPTH,
-    JOBS_DEAD_LETTERS,
-    WORKER_BEAT_AGE,
-    SCHEDULE_OVERDUE,
     ASSISTANT_TURNS,
     ASSISTANT_DURATION,
     ASSISTANT_FALLBACKS,
@@ -325,8 +365,6 @@ API_METRICS = (
     LLM_DURATION,
     LLM_TOKENS,
     TOOL_CALLS,
-    BUDGET_USED,
-    BUDGET_LIMIT,
     RATE_LIMITED,
     CHECKOUTS,
     PAYMENTS,
@@ -339,6 +377,26 @@ WORKER_METRICS = (
     IMPORTS_FINISHED,
     IMPORT_ROWS,
     IMPORT_RATE,
+)
+# The numbers of the whole system: they have to survive an API that is down (SHOP-090).
+WATCHDOG_METRICS = (
+    WATCHDOG_STATE,
+    WATCHDOG_ANSWER,
+    WATCHDOG_LAST_ROUND,
+    SAMPLE_OK,
+    DB_SERVER_CONNECTIONS,
+    DB_SERVER_LIMIT,
+    JOBS_QUEUE_DEPTH,
+    JOBS_OLDEST_DUE_AGE,
+    JOBS_RETRYING,
+    JOBS_DEAD_LETTERS,
+    JOBS_NEW_DEAD_LETTERS,
+    WORKER_BEAT_AGE,
+    WORKERS_ALIVE,
+    WORKERS_SILENT,
+    SCHEDULE_OVERDUE,
+    BUDGET_USED,
+    BUDGET_LIMIT,
 )
 
 # Span attributes: keyword in the code -> name in the trace (OpenTelemetry names where they exist).

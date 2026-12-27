@@ -74,6 +74,26 @@ Watchdog process** from the backend image.
 - The manifests are maintained by the project instead of an upstream chart.
 - New Python packages for OpenTelemetry and Prometheus, justified in the pull request of SHOP-088.
 
+## Amendment 2026-12-27 (SHOP-090): one source for the numbers of the whole system
+
+SHOP-088 let the API report the queue, dead letters, worker beat, schedules, server connections and budgets. **The
+Watchdog is now their only source**; the names stay the same. The API keeps what only it knows: its requests, business
+events, Gatekeeper decisions, its pool and its own view of PostgreSQL and Redis.
+
+- Alerts on these numbers must work while the API is down, and an API whose connection pool is full could not read
+  them. The Watchdog has connections of its own.
+- Two sources for one number mean twice the queries and alerts that have to choose. Several API processes would each
+  report the same number.
+- The API reads fewer tables only for monitoring, and the Watchdog's role can read nothing but these numbers.
+
+Cost: without a running Watchdog these numbers are missing. That is visible: its target is down, and
+`eshop_watchdog_last_round_timestamp_seconds` is absent or stops.
+
+Also decided: the Watchdog may call the API's `/health/ready`; it reads the Gatekeeper's counters with a Redis user that
+may do nothing else; growth of dead letters is counted over the last hour, so that a retry or discard cannot hide it
+(FR-PLAT-014). The alert that always fires stays in Prometheus and Alertmanager: it proves the way of an alert, while
+the Watchdog's heartbeat proves the Watchdog.
+
 ## Related Requirements and Tasks
 
 - Requirements: FR-DEV-015, FR-DEV-016, FR-PLAT-005, FR-PLAT-006, NFR-OBS-003, AC-056

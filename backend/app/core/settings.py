@@ -26,6 +26,7 @@ from app.core.settings_mcp import McpSettings
 from app.core.settings_notifications import NotificationSettings
 from app.core.settings_price_sync import PriceSyncSettings
 from app.core.settings_telemetry import TelemetrySettings
+from app.core.settings_watchdog import WatchdogSettings
 from app.core.tracing_guard import assert_tracing_disabled
 
 REPOSITORY_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
@@ -64,6 +65,7 @@ class Settings(
     McpSettings,
     LogSettings,
     TelemetrySettings,
+    WatchdogSettings,
 ):
     """Backend configuration; invalid values stop start-up with a validation error."""
 
