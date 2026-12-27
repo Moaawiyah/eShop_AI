@@ -109,3 +109,16 @@ class JobScheduleSlotRow(Base):
     slot_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WorkerHeartbeatRow(Base):
+    """One row per worker process, read by other processes (see `heartbeats.py`)."""
+
+    __tablename__ = "worker_heartbeats"
+    __table_args__ = (CheckConstraint("state IN ('idle','busy','stopped')", name="state_valid"),)
+
+    worker_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_beat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    state: Mapped[str] = mapped_column(Text)
+    state_since: Mapped[datetime] = mapped_column(DateTime(timezone=True))

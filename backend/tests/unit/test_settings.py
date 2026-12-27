@@ -224,7 +224,7 @@ def test_job_settings_defaults_keep_external_schedules_off_and_local_cleanup_on(
 
 @pytest.mark.parametrize(
     ("name", "value"),
-    [("job_max_attempts", 0), ("job_lease_seconds", 1), ("job_poll_interval_seconds", 0)],
+    [("job_max_attempts", 0), ("job_lease_seconds", 14), ("job_poll_interval_seconds", 0)],
 )
 def test_job_settings_reject_unsafe_values(
     make_settings: MakeSettings, name: str, value: int

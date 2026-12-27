@@ -14,6 +14,7 @@ from app.core.settings import Settings
 from app.core.shipping import ShippingRates
 from app.database.engine import Database
 from app.database.redis import RedisStore
+from app.database.silence import ANSWER_MARGIN_SECONDS
 from app.integrations.mcp import ToolAuditLog
 from app.modules.ai.components import build_assistant_components
 from app.modules.ai.hooks import conversation_eraser
@@ -38,7 +39,8 @@ def wire_components(
     their readiness checks. Redis is non-critical: without it catalog reads continue
     and session-dependent requests fail with 503 (ARCHITECTURE 12.5, ADR-0012).
     `clock` and `password_hasher` are test injection points."""
-    database = Database(settings)
+    statement_limit = settings.database_statement_timeout_ms / 1000
+    database = Database(settings, answer_limit_seconds=statement_limit + ANSWER_MARGIN_SECONDS)
     app.state.database = database
     redis = RedisStore(settings)
     app.state.redis = redis
