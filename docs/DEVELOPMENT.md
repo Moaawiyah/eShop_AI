@@ -633,7 +633,7 @@ stacks and never touches them. The Helm charts (below) run in it. Results: [the 
 | `scripts/cluster.sh images` | Builds both images for this computer from the checked-out commit, scans them, loads them and the pinned PostgreSQL, Redis and Mailpit images. Nothing is published |
 | `scripts/cluster.sh secrets [--rotate GROUP]` | Creates the namespace `eshop` and the Secrets of the application (below) |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
-| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 3 minutes). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 5 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. It uses the storefront port, so uninstall `eshop-app` first |
+| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 8 minutes, half of it for 21 backend replacements under load). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 5 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. It uses the storefront port, so uninstall `eshop-app` first |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
 
 First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down` when you are done.
@@ -705,6 +705,12 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
 
   With `--rollback-on-failure` in the install command Helm does step 2 itself when `--timeout` ends. It then also removes
   the failed pods and their logs, so the flag suits an update that nobody watches. Until then the worker is down either way.
+- **Helm was killed during an update** (for example the terminal was closed): the next command stops with "another
+  operation (install/upgrade/rollback) is in progress". `helm -n eshop rollback eshop-app --wait` goes back to the last good
+  revision and clears that; then repeat the update. Ctrl+C needs no repair, because Helm marks the update as failed itself.
+- **Requests during an update:** the frontend repeats a GET or HEAD once when the old backend closes the connection under it.
+  A POST is not repeated, because it could take effect twice. In that short moment it can answer 502: look whether the change
+  arrived before you send it again.
 - **Migration:** a Job runs before every install and upgrade, at most 10 minutes (two attempts, which may each wait
   3 minutes). Give Helm more time than that. If it fails, the old version keeps running, and
   `kubectl -n eshop logs job/migrate` shows why.
@@ -757,7 +763,8 @@ the script has finished. `keys` interrupted nothing.
 read, so staff cannot sign in with them (503). Create new accounts (section 8.0) or start with an empty cluster. If the
 notification key is lost too, unsent mail stays unreadable.
 
-If a rotation stops halfway, run it again. Values that were exposed: recreate the cluster (`down`, `up`), which also
+If a rotation stops halfway, run it again. Until then the plain command changes nothing and names the one to repeat, also when
+all Secrets are new already but a workload still runs with the old values (it leaves a ConfigMap `unfinished-rotation-<group>`). Values that were exposed: recreate the cluster (`down`, `up`), which also
 drops the old MFA and notification keys.
 
 ### 7.1 Planned Local Ports (Approved in SHOP-006)

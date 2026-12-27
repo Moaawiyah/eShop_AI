@@ -25,7 +25,7 @@ In the first run the guide was also followed word for word in the namespace `esh
 | Real visitor address | Two visitors with different addresses have separate limits, so the backend sees their addresses, not that of the node |
 | Redis 8.12.2 | Starts; the application may use only `eshop:` keys; `FLUSHALL`, `CONFIG`, `KEYS`, `ACL` and access without a password are refused |
 | Product images | The worker writes, the backend serves the same bytes through the storefront and cannot write. The image survives new pods and uninstalling |
-| Update | `helm upgrade` to another image tag with 8 visitors: 1,167 requests, all answered, the slowest in 0.4 s |
+| Update | `helm upgrade` to another image tag with 8 visitors: 1,167 requests, all answered, the slowest in 0.4 s. **One update is too few to judge:** see [Requests lost during updates](#requests-lost-during-updates) |
 | Data | 546 products after deleting the PostgreSQL pod and after uninstalling and installing `eshop-app` |
 | Secrets | Each pod holds only its own. 0 of 28 known values (among them the password, MFA secret and session token of an administrator) in logs, pod definitions, ConfigMaps or events |
 
@@ -69,6 +69,23 @@ backend restarted, and 3 after it was repeated. All 9 arrived in Mailpit. 3 more
 After each outage, sign-in worked and the worker sent a new mail. The two migrations at once were pods with the exact
 specification of the real Job. The paused worker shows a blocked process; one blocked loop alone is covered by the backend's tests, not here.
 
+## Requests lost during updates
+
+The old backend waits 5 s before it stops, and then closes the connections that the frontend keeps open. A request that uses
+such a connection in the same moment gets no answer, and the visitor saw a 502.
+
+| Frontend | Backend replacements | Requests by 8 visitors | 502 |
+|---|---:|---:|---:|
+| Without the repeat, own runs | 2 | 2,330 (one phase with 40 visitors) | 0 |
+| Without the repeat, independent check of commit `0c0ecb8` | 1 | 1,037 | 1 |
+| Without the repeat, independent check, replaced on purpose | 12 | 9,007 | 2 |
+| With one repeat of GET and HEAD | 21 | **not measured yet** | |
+
+So about 1 of 3,000 to 4,000 requests failed. The frontend now repeats a GET or HEAD once. It doesn't repeat a POST, which
+could take effect twice: **a POST can still answer 502 in that moment**, and how often was not measured, because these
+visitors only read. The proof now replaces the backend 21 times under load instead of once: at the old rate (3 in 13 to 15
+replacements) it would miss the fault in about 1 of 50 runs.
+
 ## Memory and database connections
 
 Mean (peak). "Other" is all of Docker minus the cluster.
@@ -83,7 +100,9 @@ Mean (peak). "Other" is all of Docker minus the cluster.
 
 - The highest value is 4,739 MiB of the 6,347 MiB budget (80%). No process was killed for lack of memory. Limits add up to 2,464 MiB, requests to 832 MiB.
 - The cluster had already run other proofs, so "before installing" is higher than for a new one (about 750 MiB in Batch A).
-- The highest number of connections in any run was 15, of 33 that the settings allow and 100 that PostgreSQL offers. The frontend
+- The highest number of connections was 15 in these runs and 11 in the independent check, of 33 that the settings allow and 100 that
+  PostgreSQL offers. Both are right for their run: the count is taken twice a second, and a process opens connections only when
+  requests overlap, so the peak depends on what the old and new pod do in the seconds they run together. The frontend
   keeps many of these pages in its cache, so this load does not push the database to its limit. The bound of 33 comes from the settings: 11 per API process, 10 per worker, 1 per migration run.
 
 ## Found on the way
@@ -93,7 +112,8 @@ Mean (peak). "Other" is all of Docker minus the cluster.
   start and then stays in the Service. The outage was repeated with the change; it needs a review.
 - `secrets --rotate all` is new; without it, losing all Secrets needed two commands, each of which refused because of the other.
 - After a new Redis password the old backend pod still gets some requests for about 5 s while it stops. Accepted for a rotation by hand.
-- The proofs were wrong five times and were corrected: pods that were still stopping were counted as running, a port that the Mailpit Service doesn't have, a session token that was not counted, old
+- The proofs were wrong five times and were corrected: pods that were still stopping were counted as running, a port that the
+  Mailpit Service doesn't have, a session token that was not counted, old
   passwords that PostgreSQL still shows in its environment after a rotation, and a storefront port that was asked too early.
 
 ## Still open

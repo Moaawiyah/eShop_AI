@@ -16,6 +16,10 @@ DATA, APP = render.local("eshop-data"), render.local("eshop-app")
 PODS = rules.workloads(DATA + APP)
 
 
+def setUpModule() -> None:
+    render.require_complete(rules.missing_workloads(DATA + APP))
+
+
 def named(documents: list[render.Document], kind: str, name: str) -> render.Document:
     return next(d for d in documents if (d["kind"], d["metadata"]["name"]) == (kind, name))
 

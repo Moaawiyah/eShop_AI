@@ -2263,7 +2263,7 @@ Design: streaming reports a turn; it does not change it.
 | Container registry | Local images | GHCR images published on version tags, M7 (ADR-0025, implemented; amd64 only for now); ECR or alternative, M9 | Approved |
 | Terraform | Offline `fmt`/`validate`, M9 | Approved foundation, M9; environments, M10 | Approved tool; resources need approval |
 | Kubernetes | kind, M8 ([ADR-0027](adr/0027-local-kubernetes-topology.md)) | Cloud only if UD-01 selects Kubernetes | Approved (local) |
-| Helm | Charts, M8 (SHOP-086: written and checked in CI, not yet run in the cluster) | Per-environment values, M10 | Approved |
+| Helm | Charts, M8 (SHOP-086: checked in CI and proven in the local cluster, section 10.5a) | Per-environment values, M10 | Approved |
 | Argo CD | kind, M8 | Cloud only if Kubernetes-based | Approved (local) |
 | Monitoring and alerts | Health checks, M1 | Prometheus, Grafana, Alertmanager, M8 ([ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
 | Logging | Structured JSON with correlation IDs, M1 | `kubectl logs` in M8, no aggregation (ADR-0028); CloudWatch Logs, M10 | Approved |

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import time
 
 from cluster_secrets import HOLDERS
@@ -66,6 +67,26 @@ def prove_automatic_return(target: Target, report: Report, customer: Customer) -
     back = failed.returncode != 0 and all(ready(target, name) for name in ("backend", "worker", "frontend"))
     report.add(PROOF, "with --rollback-on-failure the update is reported as failed and the worker runs again", back, f"after {seconds:.0f} s")
     report.add(PROOF, "the shop works after the automatic return", *works(target, customer))
+
+
+def pending(target: Target) -> bool:
+    labels = [i["metadata"].get("labels", {}) for i in target.get("secrets")["items"] if i["type"] == "helm.sh/release.v1"]
+    return any(label.get("name") == "eshop-app" and label.get("status") == "pending-upgrade" for label in labels)
+
+
+def prove_killed_helm(target: Target, report: Report, customer: Customer) -> None:
+    """Helm is killed in the middle of an update, so nobody marks the revision as failed."""
+    command = target.helm_command(*deploy.app_arguments(target, "--set", "features.assistant=false"))
+    with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as run:
+        begun = wait_until(lambda: pending(target), 30, 0.2)
+        run.kill()
+    refused = deploy.app(target, check=False)
+    report.add(PROOF, "after Helm was killed the next update is refused", begun and refused.returncode != 0
+               and "another operation" in refused.stderr, refused.stderr.strip()[-90:])  # fmt: skip
+    back = target.helm("rollback", "eshop-app", "--wait", "--timeout", "5m", check=False)
+    report.add(PROOF, "helm rollback repairs it", back.returncode == 0 and not pending(target), back.stderr.strip()[-120:])
+    again = deploy.app(target, check=False)
+    report.add(PROOF, "and the next update works", *(again.returncode == 0 and works(target, customer)[0], again.stderr.strip()[-120:]))
 
 
 def prove_lost_secrets(target: Target, report: Report, customer: Customer, staff: tuple[str, str]) -> None:
@@ -147,5 +168,6 @@ def prove(target: Target, report: Report, customer: Customer, staff: tuple[str, 
     prove_failed_update(target, report, customer)
     prove_unreachable_database(target, report, customer)
     prove_automatic_return(target, report, customer)
+    prove_killed_helm(target, report, customer)
     prove_uninstall(target, report, customer)
     prove_lost_secrets(target, report, customer, staff)

@@ -22,6 +22,8 @@ VOLUMES = {"emptyDir", "configMap", "persistentVolumeClaim"}
 POD_SETTINGS = {"containers", "volumes", "securityContext", "enableServiceLinks", "automountServiceAccountToken",
                 "terminationGracePeriodSeconds", "restartPolicy"}  # fmt: skip
 CONNECTION_LIMIT = 80
+MEDIA_CLAIM = "media"
+BACKEND_URL = "http://backend:8000"  # the Service; any other address would leave the network rules
 
 
 def workloads(documents: list[Document]) -> dict[str, Document]:
@@ -89,20 +91,30 @@ def object_problems(documents: list[Document]) -> list[str]:
     return problems
 
 
+def missing_workloads(documents: list[Document]) -> list[str]:
+    return [f"{name}: the charts have no such workload" for name in USERS if name not in workloads(documents)]
+
+
 def release_problems(documents: list[Document]) -> list[str]:
     """Rules of single workloads: replicas, updates, media volume, migration and connections."""
     found = workloads(documents)
+    if missing := missing_workloads(documents):
+        return missing  # the rules below compare workloads with each other
     problems = [f"{name}: more or fewer than one replica" for name, d in found.items()
                 if d["kind"] != "Job" and d["spec"].get("replicas") != 1]  # fmt: skip
     if found["worker"]["spec"].get("strategy") != {"type": "Recreate"}:
         problems.append("worker: could run twice during an update")
     for name, workload in found.items():
         pod = workload["spec"]["template"]["spec"]
-        claims = {v["name"] for v in pod.get("volumes", []) if "persistentVolumeClaim" in v}
+        claims = {v["name"]: v["persistentVolumeClaim"] for v in pod.get("volumes", []) if "persistentVolumeClaim" in v}
+        if any(claim != {"claimName": MEDIA_CLAIM} for claim in claims.values()):
+            problems.append(f"{name}: uses another volume than `{MEDIA_CLAIM}`")
         mounts = {(m["mountPath"], m.get("readOnly", False)) for c in pod["containers"]
                   for m in c.get("volumeMounts", []) if m["name"] in claims}  # fmt: skip
         if mounts != {"worker": {("/var/media", False)}, "backend": {("/var/media", True)}}.get(name, set()):
             problems.append(f"{name}: wrong access to the media volume")
+    if settings(found["frontend"]["spec"]["template"]["spec"]["containers"][0]).get("BACKEND_INTERNAL_URL") != BACKEND_URL:
+        problems.append(f"frontend: BACKEND_INTERNAL_URL is not {BACKEND_URL}")
     hooks = found["migrate"]["metadata"].get("annotations", {})
     if (hooks.get("helm.sh/hook"), hooks.get("helm.sh/hook-delete-policy")) != ("pre-install,pre-upgrade",
                                                                                 "before-hook-creation"):  # fmt: skip

@@ -4,6 +4,7 @@ docs/DEVELOPMENT.md section 7.4: Secrets, `eshop-data`, `eshop-app` (which start
 from __future__ import annotations
 
 import base64
+import gzip
 import os
 import subprocess
 import sys
@@ -52,11 +53,21 @@ def data(target: Target) -> None:
     target.helm("upgrade", "--install", "eshop-data", str(CHARTS / "eshop-data"), "--wait", "--timeout", "5m")
 
 
+def app_arguments(target: Target, *args: str, tag: str = "") -> list[str]:
+    return ["upgrade", "--install", "eshop-app", str(CHARTS / "eshop-app"), "--wait", "--timeout", "15m",
+            "--values", str(CHARTS / "eshop-app" / "values-local.yaml"),
+            "--set", f"publicOrigin={target.origin}", "--set-string", f"image.tag={tag or target.image_tag}", *args]  # fmt: skip
+
+
 def app(target: Target, *args: str, tag: str = "", check: bool = True) -> subprocess.CompletedProcess[str]:
-    return target.helm("upgrade", "--install", "eshop-app", str(CHARTS / "eshop-app"), "--wait", "--timeout", "15m",
-                       "--values", str(CHARTS / "eshop-app" / "values-local.yaml"),
-                       "--set", f"publicOrigin={target.origin}", "--set-string", f"image.tag={tag or target.image_tag}",
-                       *args, check=check)  # fmt: skip
+    return target.helm(*app_arguments(target, *args, tag=tag), check=check)
+
+
+def releases(target: Target) -> dict[str, str]:
+    """What Helm stores about every revision (values, manifests, notes), readable: Secret name -> JSON."""
+    stored = {i["metadata"]["name"]: i for i in target.get("secrets")["items"] if i["type"] == "helm.sh/release.v1"}
+    return {name: gzip.decompress(base64.b64decode(base64.b64decode(item["data"]["release"]))).decode()
+            for name, item in stored.items()}  # fmt: skip
 
 
 def seed(target: Target) -> None:

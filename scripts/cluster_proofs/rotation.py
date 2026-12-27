@@ -114,7 +114,11 @@ def visitors_during(target: Target, report: Report, group: str) -> tuple[int, st
 
 def prove_password(target: Target, report: Report, group: str, probe: str, customer: Customer) -> None:
     secret, key = ("postgres-secrets", "POSTGRES_APP_PASSWORD") if group == "postgres" else ("redis-secrets", "REDIS_PASSWORD")
-    for name, until in (("complete", ""), ("interrupted and repeated", f"{secret}: updated")):
+    # After the last Secret all of them agree again, but Redis and its users still run with the old password.
+    cases = [("complete", "", False), ("interrupted and repeated", f"{secret}: updated", False)]
+    if group == "redis":
+        cases.append(("interrupted after the last Secret", "backend-secrets: updated", True))
+    for name, until, agree in cases:
         old = deploy.secret_values(target)[secret][key]
         started = time.monotonic()
         code, output = rotate(target, group, until) if until else visitors_during(target, report, group)
@@ -122,7 +126,10 @@ def prove_password(target: Target, report: Report, group: str, probe: str, custo
             report.add(PROOF, f"{group}, {name}: the script was killed halfway", code < 0, output)
             half = deploy.secret_values(target)
             same = half[secret][key] == half["backend-secrets"]["POSTGRES_PASSWORD" if group == "postgres" else key]
-            report.add(PROOF, f"{group}, {name}: the Secrets really disagreed then", not same)
+            report.add(PROOF, f"{group}, {name}: the Secrets really {'agreed' if agree else 'disagreed'} then", same == agree)
+            plain = deploy.secrets(target)
+            report.add(PROOF, f"{group}, {name}: plain `secrets` changes nothing and names the command",
+                       plain.returncode == 1 and f"--rotate {group}" in plain.stderr, plain.stderr.strip()[-120:])  # fmt: skip
             code, output = rotate(target, group)
         seconds = time.monotonic() - started
         new = deploy.secret_values(target)[secret][key]

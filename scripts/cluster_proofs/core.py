@@ -58,10 +58,12 @@ class Target:
             raise RuntimeError(f"kubectl {' '.join(args)}: {result.stderr.strip()[-800:]}")
         return result
 
+    def helm_command(self, *args: str) -> list[str]:
+        return ["helm", f"--kubeconfig={self.state / 'kubeconfig'}", f"--kube-context=kind-{self.cluster}",
+                f"--namespace={NAMESPACE}", *args]  # fmt: skip
+
     def helm(self, *args: str, check: bool = True, timeout: float = 960) -> subprocess.CompletedProcess[str]:
-        command = ["helm", f"--kubeconfig={self.state / 'kubeconfig'}", f"--kube-context=kind-{self.cluster}",
-                   f"--namespace={NAMESPACE}", *args]  # fmt: skip
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+        result = subprocess.run(self.helm_command(*args), capture_output=True, text=True, timeout=timeout, check=False)
         if check and result.returncode != 0:
             raise RuntimeError(f"helm {' '.join(args[:3])}: {result.stderr.strip()[-800:]}")
         return result

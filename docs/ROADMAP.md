@@ -997,7 +997,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | K5: product images are shared between worker and backend | One volume: the worker writes, the backend only reads | Batch B (`product images`, 4 checks; `recovery`) | Proven on one node |
 | K6: migrations may run late or twice | Separate data chart; one Job before each sync; a lock if needed | Batch B (`migration`, `recovery`) | Proven: order, repetition, failure, two at once, an older image |
 | K7: limits kept in process memory multiply with replicas | One replica each | Batch B, before any second replica (chart test) | One replica fixed in the charts and checked in CI. A second one needs shared limits first |
-| K8: database connections grow with processes and updates | 11 per API process (10 and one for readiness), 10 per worker, 1 per migration run; at most 80 of 100 | Batch B under load; alert in Batch E | At most 33 by the settings, checked in CI; highest measured 15 (`database connections`). Alert open |
+| K8: database connections grow with processes and updates | 11 per API process (10 and one for readiness), 10 per worker, 1 per migration run; at most 80 of 100 | Batch B under load; alert in Batch E | At most 33 by the settings, checked in CI; highest measured 11 to 15, depending on the run (`database connections`). Alert open |
 
 - **Future observability improvement:** central ingestion of security log events (includes the
   MCP server's AI tool denials, SECURITY 7.3).
