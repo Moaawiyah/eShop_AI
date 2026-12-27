@@ -1207,7 +1207,7 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   PostgreSQL 18 and ACL-protected Redis (`scripts/ci_start_services.sh`, images and digests read from
   `compose.yaml`), creates the roles and `eshop_test` with the same
   SQL files as Compose and runs its slice with `REQUIRE_DATABASE_TESTS=1` and branch coverage
-  (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration assistant`; `integration i-z`). The slices
+  (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration assistant`; `integration i-o`; `integration p-z`). The slices
   are listed in the `matrix` of `ci.yml` and are separate databases, so the TRUNCATE-based isolation of the
   integration tests is unaffected. `Backend coverage` downloads the per-shard coverage data and JUnit files,
   fails unless the number of tests that ran equals `pytest --collect-only` with none skipped or failed,

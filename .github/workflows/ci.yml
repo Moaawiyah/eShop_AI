@@ -146,6 +146,7 @@ jobs:
         # test_search_synonyms, a-h 244, unit-api-search 242, i-z 280 - 102; all four end near 245 s.
         # The assistant files (about half of a-h, 8 s of catalog setup per test) are a shard of their
         # own: with them a-h reached the 12-minute limit after all its tests had passed.
+        # i-z grew to 11.7 minutes and reached the limit in the same way (SHOP-088), so it is split in two.
         include:
           - name: imports-perf and seeding
             id: heavy-data
@@ -166,12 +167,17 @@ jobs:
             id: int-assistant
             sources: pytest.log pytest-console.log
             args: tests/integration/test_assistant*.py
-          - name: integration i-z
-            id: int-i-z
+          - name: integration i-o
+            id: int-i-o
+            sources: pytest.log pytest-console.log
+            args: >-
+              tests/integration --ignore-glob='*/test_[a-hp-z]*.py'
+              --ignore=tests/integration/test_imports_perf.py
+          - name: integration p-z
+            id: int-p-z
             sources: pytest.log pytest-console.log worker.log
             args: >-
-              tests/integration --ignore-glob='*/test_[a-h]*.py'
-              --ignore=tests/integration/test_imports_perf.py
+              tests/integration --ignore-glob='*/test_[a-o]*.py'
               --ignore=tests/integration/test_seeding.py
               --ignore=tests/integration/test_search_synonyms.py
               --ignore=tests/integration/test_search_acceptance.py
