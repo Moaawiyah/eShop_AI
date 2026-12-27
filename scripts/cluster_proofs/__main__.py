@@ -1,6 +1,6 @@
 """Installs the Helm charts in a throwaway namespace and proves them (SHOP-085, SHOP-086, SHOP-092):
 
-scripts/cluster.sh proofs [--operations | --lifecycle] [--keep] [--seconds N]"""
+scripts/cluster.sh proofs [--operations | --outages | --lifecycle] [--keep] [--seconds N]"""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import deploy, lifecycle, media, network, platform, recovery, resources, rotation, safeguards, security
+from . import deploy, lifecycle, media, migrations, network, outages, platform, recovery, resources, rotation, safeguards, security
 from .core import Report, Target
 from .visitors import Visitors
 
@@ -58,6 +58,21 @@ def operations(target: Target, report: Report, *, keep: bool) -> None:
             deploy.remove(target)
 
 
+def outage(target: Target, report: Report, *, keep: bool) -> None:
+    """What goes wrong without an operator: migrations, a database that is away or silent, a stuck worker."""
+    deploy.remove(target)
+    try:
+        deploy.install(target, report)
+        security.prove_mfa(target, report)
+        customer = rotation.Customer(target)
+        migrations.prove(target, report, customer)
+        outages.prove(target, report, customer)
+        security.prove_secrets(target, report)
+    finally:
+        if not keep:
+            deploy.remove(target)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="scripts/cluster.sh proofs")
     parser.add_argument("--cluster", required=True, help=argparse.SUPPRESS)
@@ -65,6 +80,7 @@ def main() -> int:
     parser.add_argument("--state", type=Path, required=True, help=argparse.SUPPRESS)
     kind = parser.add_mutually_exclusive_group()
     kind.add_argument("--operations", action="store_true", help="rotations, failed updates and recovery instead")
+    kind.add_argument("--outages", action="store_true", help="failing migrations, database outages and a stuck worker instead")
     kind.add_argument("--lifecycle", action="store_true", help="create and delete two extra clusters instead")
     parser.add_argument("--keep", action="store_true", help="leave the proof namespaces running")
     parser.add_argument("--seconds", type=float, default=20, help="length of each memory measurement")
@@ -72,13 +88,15 @@ def main() -> int:
     target, report = Target(args.cluster, args.port, args.state), Report()
     if not args.lifecycle and not (args.state / "image-tag").is_file():
         parser.error("no images loaded: run scripts/cluster.sh images first")
-    name = "proofs-lifecycle" if args.lifecycle else "proofs-operations" if args.operations else "proofs"
+    name = "proofs-lifecycle" if args.lifecycle else "proofs-operations" if args.operations else "proofs-outages" if args.outages else "proofs"
     result = args.state / f"{name}.json"
     try:
         if args.lifecycle:
             lifecycle.prove(report)
         elif args.operations:
             operations(target, report, keep=args.keep)
+        elif args.outages:
+            outage(target, report, keep=args.keep)
         else:
             application(target, report, args.seconds, keep=args.keep)
     finally:

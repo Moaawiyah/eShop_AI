@@ -96,12 +96,14 @@ class BrokenCharts(unittest.TestCase):
 
     def test_probe_and_stop_mistakes(self) -> None:
         ready = {"httpGet": {"path": "/health/ready", "port": 8000}}
+        alive = {"httpGet": {"path": "/health/live", "port": 8000}}
         needs_database = {"exec": {"command": ["python", "-m", "app.worker_health"]}}
         cases: list[tuple[str, str, Change]] = [
             *((name, f"{probe} is not", drop(probe)) for name in rules.USERS if name != "migrate"
               for probe in ("readinessProbe", "livenessProbe")),
             ("backend", "livenessProbe is not", put(livenessProbe=ready)),
-            ("backend", "startupProbe is not", put(startupProbe=ready)),
+            ("backend", "readinessProbe is not", put(readinessProbe=ready)),
+            ("backend", "startupProbe is not", put(startupProbe=alive)),
             ("worker", "livenessProbe is not", put(livenessProbe=needs_database)),
             ("worker", "startupProbe is not", put(startupProbe=needs_database)),
             ("backend", "stops before", drop("lifecycle")),

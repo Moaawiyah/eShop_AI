@@ -30,7 +30,8 @@ Usage: scripts/cluster.sh COMMAND [OPTIONS]
                       existing values are kept. --rotate sets new ones for a group and restarts its users
   status              node, pods, memory in use
   proofs [ARGS]       install the charts in throwaway namespaces and prove them (scripts/cluster_proofs);
-                      --operations proves updates, rotations and recovery, --lifecycle the cluster itself
+                      --operations proves updates, rotations and recovery, --outages failing
+                      migrations and database outages, --lifecycle the cluster itself
   down [--yes]        delete the cluster and its data (asks first)
   -h, --help          this text
 

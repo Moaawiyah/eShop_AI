@@ -46,6 +46,28 @@ def prove_failed_update(target: Target, report: Report, customer: Customer) -> N
     report.add(PROOF, "the next good update repairs it", *works(target, customer))
 
 
+def prove_unreachable_database(target: Target, report: Report, customer: Customer) -> None:
+    """A new pod that never reaches its database must get no visitors, although it answers its liveness check."""
+    old = {pod["metadata"]["name"] for pod in target.get("pods", "-l", "app.kubernetes.io/component=backend")["items"]}
+    failed = deploy.app(target, "--no-hooks", "--timeout", "45s", "--set", "hosts.postgres=redis", check=False)
+    pods = target.get("pods", "-l", "app.kubernetes.io/component=backend")["items"]
+    serving = {pod["metadata"]["name"] for pod in pods if pod["status"]["containerStatuses"][0]["ready"]}
+    report.add(PROOF, "a new backend that never reaches the database gets no visitors",
+               failed.returncode != 0 and len(pods) == 2 and serving <= old and len(serving) == 1)  # fmt: skip
+    report.add(PROOF, "the shop keeps running on the old backend", *works(target, customer))
+    deploy.app(target)
+
+
+def prove_automatic_return(target: Target, report: Report, customer: Customer) -> None:
+    """The same failure with `--rollback-on-failure`: Helm itself goes back, so the worker is not left stopped."""
+    started = time.monotonic()
+    failed = deploy.app(target, "--no-hooks", "--rollback-on-failure", "--timeout", "60s", tag="0" * 12, check=False)
+    seconds = time.monotonic() - started
+    back = failed.returncode != 0 and all(ready(target, name) for name in ("backend", "worker", "frontend"))
+    report.add(PROOF, "with --rollback-on-failure the update is reported as failed and the worker runs again", back, f"after {seconds:.0f} s")
+    report.add(PROOF, "the shop works after the automatic return", *works(target, customer))
+
+
 def prove_lost_secrets(target: Target, report: Report, customer: Customer, staff: tuple[str, str]) -> None:
     names = list(HOLDERS)
     for lost, group in ((["backend-secrets"], "keys"), (names, "all")):
@@ -123,5 +145,7 @@ def prove_interrupted_first_start(target: Target, report: Report) -> None:
 
 def prove(target: Target, report: Report, customer: Customer, staff: tuple[str, str]) -> None:
     prove_failed_update(target, report, customer)
+    prove_unreachable_database(target, report, customer)
+    prove_automatic_return(target, report, customer)
     prove_uninstall(target, report, customer)
     prove_lost_secrets(target, report, customer, staff)

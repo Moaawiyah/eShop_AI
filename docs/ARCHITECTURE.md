@@ -2325,7 +2325,7 @@ promote by digest (section 10.3).
 
 ### 10.5a Helm Charts (SHOP-086)
 
-**Status:** checked in CI (`scripts/check_charts.sh`) and proven in the local cluster on 2026-12-26 with `scripts/cluster.sh proofs`
+**Status:** checked in CI (`scripts/check_charts.sh`) and proven in the local cluster on 2026-12-27 with `scripts/cluster.sh proofs`
 ([results](evaluations/cluster-batch-b-2026-12.md)). Use: `docs/DEVELOPMENT.md` section 7.4.
 
 | Chart | Content |
@@ -2341,11 +2341,14 @@ promote by digest (section 10.3).
   update and under Argo CD. A change replaces the pods.
   Secrets are created outside the charts (`docs/SECURITY.md` section 16).
 - **Probes:** the worker's liveness check asks only whether both of its loops go round. A database outage makes the
-  worker unready but doesn't restart it.
+  worker unready but doesn't restart it. The backend must reach the database once to start (up to 10 minutes), so an
+  update with wrong settings never replaces the old pod. After that it stays in its Service during an outage and
+  answers 503 at once; without any pod in the Service, visitors would wait 10 s for a 502. So Kubernetes shows the backend
+  as ready then: monitoring must ask `/health/ready` itself.
 - **Product images:** one volume, written by the worker and mounted read-only in the backend. This works on one node;
   several nodes need shared or object storage first.
-- **Database connections:** 5 to 10 per process, and 1 more in the backend for its readiness check. The
-  most at one time is 33: 22 for the backend during an update, 10 for the worker, 1 for the migration (limit 80 of 100).
+- **Database connections:** at most 11 per API process (10, and 1 for its readiness check), 10 per worker and 1 per
+  migration run. The most at one time is 33: 22 for the backend during an update, 10 for the worker, 1 for the migration (limit 80 of 100).
 - **Memory:** requests 832 MiB and limits 2,464 MiB for the running pods. The migration adds a limit of 384 MiB before
   an update, and a second backend and frontend pod add 1,280 MiB during it.
 - **Shared files:** `deployment/helm/shared/` and the database start scripts are used through symbolic links, so there

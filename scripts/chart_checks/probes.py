@@ -24,7 +24,8 @@ EXPECTED: dict[str, tuple[dict[str, Any] | None, ...]] = {  # in the order of PR
     "postgres": (POSTGRES, POSTGRES, POSTGRES),
     "redis": (None, REDIS, {"tcpSocket": {"port": 6379}}),
     "mailpit": (None, http("/readyz", 8025), http("/livez", 8025)),
-    "backend": (http("/health/live", 8000), http("/health/ready", 8000), http("/health/live", 8000)),
+    # Needs the database once, to start. Later its only pod must stay in the Service: it answers an outage with 503.
+    "backend": (http("/health/ready", 8000), http("/health/live", 8000), http("/health/live", 8000)),
     "worker": (ALIVE, run("python", "-m", "app.worker_health"), ALIVE),
     "frontend": (http("/api/v1/config/public-flags", 3000), http("/healthz", 3000), http("/healthz", 3000)),
     "migrate": (None, None, None),
