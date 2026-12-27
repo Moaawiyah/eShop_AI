@@ -137,6 +137,8 @@ def test_lint_imports_reports_planted_violations(tmp_path: Path) -> None:
 
 
 PINNED: dict[str, str] = {
+    "Prometheus and OpenTelemetry are imported only by the telemetry package": "8a8822967e4a",
+    "Only the composition root uses the telemetry implementation": "c3943c2a603b",
     "Layered architecture (ARCHITECTURE 3.2)": "7980b7881020",
     "API layer must not import integrations directly": "5d4ad261ea9b",
     "Catalog uses only the public inventory interface": "f12a065ec977",

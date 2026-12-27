@@ -26,8 +26,10 @@ from pathlib import Path
 
 import app.model_registry  # noqa: F401  (all tables must be known to the mapper: jobs.actor_id -> users)
 from app.bootstrap_images import build_image_ingestor
+from app.bootstrap_telemetry import ProcessTelemetry, provider_names, start_tracing
 from app.core.logging import configure_logging
 from app.core.settings import Settings, get_settings
+from app.core.telemetry.catalog import WORKER_METRICS
 from app.database.engine import Database
 from app.database.redis import RedisStore
 from app.handlers import build_registry, build_schedules
@@ -94,6 +96,7 @@ async def schedule_loop(
 
 async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
     """Run until `stop` is set, then shut down gracefully."""
+    telemetry = ProcessTelemetry(start_tracing(settings, "eshop-worker"))
     database, redis = Database(settings), RedisStore(settings)
     ingestor = build_image_ingestor(settings, redis)
     policy = retry_policy(settings)
@@ -101,9 +104,17 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
     turns = LoopTurns(heartbeat_writer(live_heartbeat_path(claim_file)), ("jobs", "schedules"))
     pulse = WorkerPulse(heartbeat_writer(claim_file), on_turn=lambda: turns.turn("jobs"))
     repository = JobRepository(database.sessions, policy, utc_now, random.uniform)
+    registry = build_registry(settings, database, redis, ingestor)
+    telemetry.use_metrics(
+        settings,
+        settings.worker_metrics_port,
+        database,
+        WORKER_METRICS,
+        {"job_type": registry.job_types(), "provider": provider_names(settings)},
+    )
     worker = Worker(
         repository,
-        build_registry(settings, database, redis, ingestor),
+        registry,
         worker_id=f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}",
         lease_seconds=settings.job_lease_seconds,
         poll_interval_seconds=settings.job_poll_interval_seconds,
@@ -116,6 +127,7 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
         build_schedules(settings),
         missed_window_seconds=settings.job_schedule_missed_window_seconds,
     )
+    telemetry.start()
     pulse.beat()
     reporting = asyncio.create_task(reporter.run())
     tasks = [
@@ -142,6 +154,7 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
             await ingestor.aclose()
         await database.dispose()
         await redis.close()
+        await telemetry.close()
         logger.info("Worker shut down")
 
 

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.context import get_request_id
 from app.core.redaction import is_sensitive
+from app.core.telemetry import tracing
 from app.platform import audit
 from app.platform.jobs.errors import InvalidJobStateError, JobNotFoundError
 from app.platform.jobs.models import JobAttemptRow, JobRow
@@ -86,6 +87,7 @@ class JobQueue:
                 run_at=run_at or now,
                 actor_id=actor_id,
                 correlation_id=get_request_id() or uuid.uuid4().hex,
+                trace_context=tracing.context(),
                 idempotency_key=idempotency_key,
                 retry_of=retry_of,
                 created_at=now,
