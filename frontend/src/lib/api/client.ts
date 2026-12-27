@@ -23,7 +23,7 @@ const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 export type ApiClientOptions = {
   /** Base URL, or a function evaluated per request (runtime configuration). */
   baseUrl: string | (() => string);
-  fetch?: typeof fetch;
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
   /** Browser only: sends the session cookie to the same origin. */
   credentials?: RequestCredentials;
   /** Supplies the CSRF token for unsafe methods (sync or async). */

@@ -2,7 +2,8 @@
 # Static checks of the Helm charts (SHOP-086). Same script in CI and locally; it needs the pinned Helm, Python
 # and Docker, but no cluster. Nothing is installed: kubeconform and Trivy run as containers pinned by digest.
 #
-#   scripts/check_charts.sh [<out-dir>]     (reports; default: a temporary folder)
+#   scripts/check_charts.sh [<out-dir>]       (reports; default: a temporary folder)
+#   scripts/check_charts.sh --update-pictures (after an intended change: tests/charts/pictures as rendered now)
 #
 # 1. helm lint   2. render   3. validation against the pinned Kubernetes version   4. the project's rules and
 # their negative tests (tests/charts)   5. Trivy with the policy of trivy_scan.sh. Steps 3 and 5 also have to
@@ -14,14 +15,17 @@ CHARTS="$ROOT/deployment/helm"
 # shellcheck source=../deployment/kubernetes/versions.env
 source "$ROOT/deployment/kubernetes/versions.env"
 export PATH="$HOME/.local/bin:$PATH"  # where `cluster.sh tools --install` puts Helm
-out="${1:-$(mktemp -d)}"
-mkdir -p "$out"
-out="$(cd "$out" && pwd -P)"
 
 die() { echo "check_charts.sh: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
 found="$(helm version --template '{{.Version}}' 2>/dev/null)" || die "Helm is missing: scripts/cluster.sh tools --install"
 [[ "$found" = "$HELM_VERSION" ]] || die "Helm $found found, $HELM_VERSION is pinned"
+
+if [[ "${1:-}" = --update-pictures ]]; then PYTHONPATH="$ROOT/scripts" exec python3 -m chart_checks.picture; fi
+[[ "${1:-}" != -* ]] || die "unknown option $1"
+out="${1:-$(mktemp -d)}"
+mkdir -p "$out"
+out="$(cd "$out" && pwd -P)"
 
 # Any commit will do here: the images are not needed.
 LOCAL=(--values "$CHARTS/eshop-app/values-local.yaml" --set-string image.tag=0123456789ab)

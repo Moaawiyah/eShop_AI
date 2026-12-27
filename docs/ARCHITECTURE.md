@@ -1050,8 +1050,9 @@ a separate route group.
   `BACKEND_INTERNAL_URL`, read at request time (not `rewrites`, which are
   fixed at build time in standalone output). It uses header allow-lists in
   both directions, rejects empty, `.` and `..` segments and answers 502
-  `application/problem+json` when the backend is unreachable. `/health/*` is
-  not exposed. In the cloud, the entry point routes by path (UD-02). This
+  `application/problem+json` when the backend is unreachable. A GET or HEAD whose
+  connection the backend closes before answering is sent once more, within the same
+  time limit; other methods are never repeated (SHOP-086). `/health/*` is not exposed. In the cloud, the entry point routes by path (UD-02). This
   avoids cross-site cookies and broad CORS rules.
 - `GET /healthz` (SHOP-086) is the frontend's one probe route, for liveness
   and readiness alike. It answers 200 `{"status":"ok"}` with `no-store`,
@@ -2264,8 +2265,8 @@ Design: streaming reports a turn; it does not change it.
 | Container registry | Local images | GHCR images published on version tags, M7 (ADR-0025, implemented; amd64 only for now); ECR or alternative, M9 | Approved |
 | Terraform | Offline `fmt`/`validate`, M9 | Approved foundation, M9; environments, M10 | Approved tool; resources need approval |
 | Kubernetes | kind, M8 ([ADR-0027](adr/0027-local-kubernetes-topology.md)) | Cloud only if UD-01 selects Kubernetes | Approved (local) |
-| Helm | Charts, M8 (SHOP-086: written and checked in CI, not yet run in the cluster) | Per-environment values, M10 | Approved |
-| Argo CD | kind, M8 (SHOP-087: checked in CI and run in the local cluster) | Cloud only if Kubernetes-based | Approved (local) |
+| Helm | Charts, M8 (SHOP-086: checked in CI and proven in the local cluster, section 10.5a) | Per-environment values, M10 | Approved |
+| Argo CD | kind, M8 (SHOP-087: checked in CI and proven in the local cluster, section 10.5b) | Cloud only if Kubernetes-based | Approved (local) |
 | Monitoring and alerts | Health checks, M1 | Prometheus, Grafana, Alertmanager, M8 ([ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
 | Logging | Structured JSON with correlation IDs, M1 | `kubectl logs` in M8, no aggregation (ADR-0028); CloudWatch Logs, M10 | Approved |
 | Tracing | — | OpenTelemetry and Jaeger, M8, off by default (ADR-0028) | Approved (local) |

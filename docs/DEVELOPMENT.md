@@ -635,7 +635,7 @@ stacks and never touches them. The Helm charts (below) run in it. Results: [the 
 | `scripts/cluster.sh deploy` | Everything from zero: `up`, `images`, `secrets`, Argo CD and the application as `main` describes it ([GITOPS.md](GITOPS.md)). Not yet run |
 | `scripts/cluster.sh argocd COMMAND` | Argo CD: `install`, `promote`, `check`, `verify`, `sync`, `status`, `proofs`, `ui`, `uninstall` ([GITOPS.md](GITOPS.md)). Not yet run |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
-| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 3 minutes). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 5 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. Refuses while the application is installed (see Before the proofs) |
+| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 8 minutes, half of it for 21 backend replacements under load). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 5 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. Refuses while the application is installed (see Before the proofs) |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
 
 First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down` when you are done.
@@ -712,6 +712,12 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
 
   With `--rollback-on-failure` in the install command Helm does step 2 itself when `--timeout` ends. It then also removes
   the failed pods and their logs, so the flag suits an update that nobody watches. Until then the worker is down either way.
+- **Helm was killed during an update** (for example the terminal was closed): the next command stops with "another
+  operation (install/upgrade/rollback) is in progress". `helm -n eshop rollback eshop-app --wait` goes back to the last good
+  revision and clears that; then repeat the update. Ctrl+C needs no repair, because Helm marks the update as failed itself.
+- **Requests during an update:** the frontend repeats a GET or HEAD once when the old backend closes the connection under it.
+  A POST is not repeated, because it could take effect twice. In that short moment it can answer 502: look whether the change
+  arrived before you send it again.
 - **Migration:** a Job runs before every install and upgrade, at most 10 minutes (two attempts, which may each wait
   3 minutes). Give Helm more time than that. If it fails, the old version keeps running, and
   `kubectl -n eshop logs job/migrate` shows why.
@@ -730,8 +736,14 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
   renders, validates against the pinned Kubernetes version (kubeconform), applies the project's rules
   (`scripts/chart_checks/`, tests in `tests/charts/`) and scans the result with Trivy. Every rule has a test that breaks
   the chart and expects a refusal.
-- **Adding a workload:** one template file, one entry per connection in the list of the chart it leads to, its Secret in
-  `scripts/cluster_secrets.py`, and its user, probes and network rules in `scripts/chart_checks/`.
+- **Picture of the cluster:** `tests/charts/pictures/` holds everything both charts render, with `@COMMIT@` as the image tag. Any
+  difference fails with a diff, so a pull request shows each change of the cluster's content. After an intended change run
+  `scripts/check_charts.sh --update-pictures` and commit the result. Updating it doesn't satisfy the rules, which say what is wrong.
+- **Adding a workload or another object:** one template file, one entry per connection in the list of the chart it leads to, its
+  Secret in `scripts/cluster_secrets.py`, and its approval in `scripts/chart_checks/`: the object in `inventory.py`, its user, image
+  and command in `rules.py`, its settings, probes, Services and network rules in the files of that name. Everything that isn't
+  listed there is refused, also a second object with the label of an approved one. Templates may contain only simple insertions and
+  the actions listed word for word in `sources.py`; a new condition also needs a test that renders both sides.
 
 #### Secrets of the cluster (SHOP-092)
 
@@ -771,7 +783,8 @@ kubectl -n eshop exec -it deployment/backend -- \
 
 If the notification key is lost too, unsent mail stays unreadable.
 
-If a rotation stops halfway, run it again. Values that were exposed: recreate the cluster (`down`, `up`), which also
+If a rotation stops halfway, run it again. Until then the plain command changes nothing and names the one to repeat, also when
+all Secrets are new already but a workload still runs with the old values (it leaves a ConfigMap `unfinished-rotation-<group>`). Values that were exposed: recreate the cluster (`down`, `up`), which also
 drops the old MFA and notification keys.
 
 ### 7.1 Planned Local Ports (Approved in SHOP-006)

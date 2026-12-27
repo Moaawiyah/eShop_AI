@@ -9,7 +9,7 @@ import sys
 
 from .browser import Browser, totp
 from .core import NAMESPACE, REPO, Report, Target
-from .deploy import secret_values
+from .deploy import releases, secret_values
 from .platform import USERS, shell
 from .visitors import Visitors
 
@@ -135,6 +135,14 @@ def prove_secrets(target: Target, report: Report) -> None:
     leaked = sum(value in logs + objects for value in searched)
     report.add(proof, "no secret value in logs, pod definitions, ConfigMaps or events", leaked == 0 and bool(logs),
                f"{leaked} of {len(searched)} found in {len(logs) // 1024} KiB of logs from {len(pods) + len(report.logs)} pods")  # fmt: skip
+
+
+    revisions = releases(target)
+    data = "".join(revisions.values())
+    readable = all(f'"name":"{chart}"' in data for chart in ("eshop-data", "eshop-app")) and "kind: Deployment" in data
+    leaked = sum(value in data for value in searched)
+    report.add(proof, "no secret value in the release data of Helm", leaked == 0 and readable,
+               f"{leaked} of {len(searched)} found in {len(data) // 1024} KiB from {len(revisions)} revisions")  # fmt: skip
 
 
 def prove_environment(target: Target, report: Report) -> None:

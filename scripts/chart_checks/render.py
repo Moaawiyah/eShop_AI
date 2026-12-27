@@ -70,3 +70,9 @@ def _local(chart: str) -> str:
 def local(chart: str) -> list[Document]:
     """A fresh copy of the chart as the local cluster gets it."""
     return parse(_local(chart))
+
+
+def require_complete(missing: list[str]) -> None:
+    """One clear message instead of an error in every test that looks for the workload."""
+    if missing:
+        raise AssertionError("; ".join(missing))
