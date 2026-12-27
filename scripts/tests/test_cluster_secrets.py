@@ -23,7 +23,8 @@ STUB = f"""#!{sys.executable}
 import base64, json, os, sys
 from pathlib import Path
 home, args = Path(os.environ["STUB_HOME"]), sys.argv[3:]
-state = home / "secrets.json"
+state, marks = home / "secrets.json", home / "marks.json"
+marked = json.loads(marks.read_text()) if marks.exists() else {{}}
 stored = json.loads(state.read_text())
 text = "" if args[0] == "get" else (sys.stdin.read() if "-f" in args or "-i" in args else "")
 with (home / "calls.log").open("a") as log:
@@ -32,6 +33,17 @@ if " ".join(args).startswith(os.environ.get("STUB_FAIL") or "-"):
     sys.exit("cannot use this: " + text + "." * int(os.environ.get("STUB_PADDING", "0")))
 if args[:2] == ["get", "secrets"]:
     print(json.dumps({{"items": list(stored.values())}}))
+elif args[:2] == ["get", "configmaps"]:
+    print(json.dumps({{"items": list(marked.values())}}))
+elif args[0] == "delete":
+    del marked[args[2]]
+    marks.write_text(json.dumps(marked))
+elif args[0] == "create" and json.loads(text)["kind"] == "ConfigMap":
+    item = json.loads(text)
+    if item["metadata"]["name"] in marked:
+        sys.exit("already there")
+    marked[item["metadata"]["name"]] = item
+    marks.write_text(json.dumps(marked))
 elif args[0] == "get" and args[2] in os.environ.get("STUB_OBJECTS", "").split():
     print(args[2])
 elif args[0] in ("create", "replace"):
@@ -86,8 +98,12 @@ class ClusterSecretsTests(unittest.TestCase):
             self.assertNotIn(base64.b64encode(value.encode()).decode(), visible)
         return run.returncode, run.stdout + run.stderr, calls
 
+    def changes(self, calls: list[tuple[list[str], str]]) -> list[tuple[list[str], str]]:
+        """Everything but reading and the marks of a rotation, which have their own test."""
+        return [(a, text) for a, text in calls if a[2] not in ("get", "delete") and '"ConfigMap"' not in text]
+
     def verbs(self, calls: list[tuple[list[str], str]]) -> list[str]:
-        return [arguments[2] for arguments, _ in calls if arguments[2] != "get"]
+        return [arguments[2] for arguments, _ in self.changes(calls)]
 
     def test_first_run_gives_each_workload_only_what_it_needs(self) -> None:
         code, output, calls = self.run_script()
@@ -211,7 +227,7 @@ class ClusterSecretsTests(unittest.TestCase):
     def steps(self, calls: list[tuple[list[str], str]]) -> list[str]:
         """What was changed, in order: the Secret or the workload."""
         return [json.loads(text)["metadata"]["name"] if arguments[2] in ("create", "replace")
-                else " ".join(arguments[3:5]) for arguments, text in calls if arguments[2] != "get"]  # fmt: skip
+                else " ".join(arguments[3:5]) for arguments, text in self.changes(calls)]  # fmt: skip
 
     def test_the_worker_can_open_mail_before_the_backend_seals_with_a_new_key(self) -> None:
         _, _, _, calls = self.changed("keys", STUB_OBJECTS="backend worker redis")
@@ -267,6 +283,38 @@ class ClusterSecretsTests(unittest.TestCase):
         after = self.stored()
         self.assertEqual(after["backend-secrets"][key], after["worker-secrets"][key])
         self.assertLessEqual(set(halfway["worker-secrets"][key].split(",")), set(after["backend-secrets"][key].split(",")))
+
+    def test_a_rotation_that_stopped_after_the_last_secret_is_noticed(self) -> None:
+        """All Secrets agree by then, but Redis or its users may still run with the old password."""
+        objects = "data-postgres-0 backend worker redis"
+        self.run_script()
+        for group, step in (("redis", "rollout restart deployment/redis"), ("redis", "rollout status deployment/backend"),
+                            ("postgres", "rollout restart deployment/worker"), ("all", "rollout status deployment/backend")):
+            with self.subTest(group=group, step=step):
+                self.assertEqual(self.run_script("--rotate", group, STUB_OBJECTS=objects, STUB_FAIL=step)[0], 1)
+                before = self.stored()
+                code, output, calls = self.run_script(STUB_OBJECTS=objects)
+                self.assertEqual((code, self.verbs(calls), self.stored()), (1, [], before))
+                self.assertIn(f"stopped halfway ({group}). Repeat it: --rotate {group}", output)
+                self.assertEqual(self.run_script("--rotate", group, STUB_OBJECTS=objects)[0], 0)
+                self.assertEqual(self.run_script(STUB_OBJECTS=objects)[0], 0)
+
+    def test_the_mark_comes_before_every_change_and_goes_after_the_last(self) -> None:
+        self.run_script()
+        _, _, calls = self.run_script("--rotate", "all", STUB_OBJECTS="data-postgres-0 backend worker redis")
+        changing = [(arguments[2:4], text) for arguments, text in calls if arguments[2] != "get"]
+        self.assertIn('"ConfigMap"', changing[0][1])
+        self.assertEqual(changing[-1][0], ["delete", "configmap"])
+
+    def test_another_rotation_does_not_hide_the_unfinished_one(self) -> None:
+        objects = "data-postgres-0 backend worker redis"
+        self.run_script()
+        self.run_script("--rotate", "redis", STUB_OBJECTS=objects, STUB_FAIL="rollout restart deployment/redis")
+        code, output, _ = self.run_script("--rotate", "keys", STUB_OBJECTS=objects)
+        self.assertEqual((code, "still unfinished: --rotate redis" in output), (0, True), output)
+        self.assertEqual(self.run_script(STUB_OBJECTS=objects)[0], 1)
+        self.assertEqual(self.run_script("--rotate", "all", STUB_OBJECTS=objects)[0], 0)  # covers every group
+        self.assertEqual(self.run_script(STUB_OBJECTS=objects)[0], 0)
 
     def test_keys_that_only_one_secret_holds_all_survive_a_rotation(self) -> None:
         self.run_script()

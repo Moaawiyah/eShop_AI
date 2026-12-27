@@ -23,6 +23,10 @@ def drop(key: str) -> Change:
     return lambda target: target.pop(key)
 
 
+def setUpModule() -> None:
+    render.require_complete(rules.missing_workloads(render.local("eshop-data") + render.local("eshop-app")))
+
+
 class BrokenCharts(unittest.TestCase):
     def setUp(self) -> None:
         self.data, self.app = render.local("eshop-data"), render.local("eshop-app")
@@ -147,10 +151,17 @@ class BrokenCharts(unittest.TestCase):
 
     def test_release_mistakes(self) -> None:
         mounts = lambda name: self.workload(name)["spec"]["template"]["spec"]["containers"][0]["volumeMounts"]  # noqa: E731
+        claim = lambda name: next(v["persistentVolumeClaim"] for v in  # noqa: E731
+                                  self.workload(name)["spec"]["template"]["spec"]["volumes"] if v["name"] == "media")  # fmt: skip
         cases: list[tuple[str, Callable[[], Any]]] = [
             ("backend: more or fewer", lambda: self.workload("backend")["spec"].update(replicas=2)),
             ("run twice", lambda: self.workload("worker")["spec"].update(strategy={"type": "RollingUpdate"})),
             ("backend: wrong access", lambda: mounts("backend")[1].pop("readOnly")),
+            ("backend: uses another volume", lambda: claim("backend").update(claimName="data-postgres-0")),
+            ("worker: uses another volume", lambda: claim("worker").update(claimName="media-2")),
+            ("backend: uses another volume", lambda: claim("backend").update(readOnly=True)),
+            *(("frontend: BACKEND_INTERNAL_URL is not", lambda url=url: self.setting("frontend", "BACKEND_INTERNAL_URL").update(
+                value=url)) for url in ("http://backend:8001", "http://backend.other:8000", "https://backend:8000", "")),
             ("worker: wrong access", lambda: mounts("worker")[1].update(readOnly=True)),
             ("does not run before", lambda: self.workload("migrate")["metadata"].pop("annotations")),
             ("does not run before", lambda: self.workload("migrate")["metadata"]["annotations"].update(
@@ -163,6 +174,15 @@ class BrokenCharts(unittest.TestCase):
                 self.setUp()
                 change()
                 self.noticed(expected)
+
+    def test_a_missing_workload_is_named(self) -> None:
+        """For example a lost migrate.yaml: a finding, not a crash of the check."""
+        for name in rules.USERS:
+            with self.subTest(name=name):
+                self.setUp()
+                missing = self.workload(name)
+                self.data, self.app = ([d for d in chart if d is not missing] for chart in (self.data, self.app))
+                self.noticed(f"{name}: the charts have no such workload")
 
     def test_every_single_network_policy_is_needed(self) -> None:
         documents = self.data + self.app

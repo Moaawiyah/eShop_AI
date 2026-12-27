@@ -49,7 +49,10 @@ class Agreed(unittest.TestCase):
         files = ("access", "access-services", "controller-access", "server-access", "kustomization")
         self.assertEqual(found, {f"{INSTALL}/{name}.yaml" for name in files})
 
-    def test_the_exception_covers_the_role_for_network_policies_only(self) -> None:
+    def test_each_exception_covers_one_role(self) -> None:
+        services = (REPO / INSTALL / "access-services.yaml").read_text(encoding="utf-8")
+        self.assertIn("resources: [services]", services)
+        self.assertNotIn("networkpolicies", services)
         file = (REPO / INSTALL / "access.yaml").read_text(encoding="utf-8")
         self.assertIn("resources: [networkpolicies]", file)
         self.assertNotIn("argocd-services", file)
@@ -58,9 +61,18 @@ class Agreed(unittest.TestCase):
             for w in security_gate.load(security_gate.DEFAULT_FILE, security_gate.date.today())[0]
             if w.kind == "misconfiguration"
         ]
-        self.assertEqual([(w.id, w.scanner, w.paths) for w in waivers], [("KSV-0056", "trivy", (f"{INSTALL}/access.yaml",))])
-        for limit in ("local kind cluster only", "not valid for AWS, EKS, staging or production", "Remove when"):
-            self.assertIn(limit, waivers[0].justification)
+        self.assertEqual([(w.id, w.scanner, w.paths, str(w.expires)) for w in waivers],
+                         [("KSV-0056", "trivy", (f"{INSTALL}/{name}.yaml",), "2027-03-12") for name in ("access", "access-services")])  # fmt: skip
+        for waiver in waivers:
+            for limit in ("local kind cluster only", "not valid for AWS, EKS, staging or production", "Remove when", "Do not renew"):
+                self.assertIn(limit, waiver.justification)
+
+    def test_nobody_may_delete_a_service_or_touch_the_rules_of_the_api_server(self) -> None:
+        everything = {right[:3] for rights in ROLES.values() for right in rights}
+        self.assertEqual({verb for group, kind, verb in everything if (group, kind) == ("", "services")},
+                         {"get", "list", "watch", "create", "patch"})  # fmt: skip
+        self.assertFalse([right for right in everything if right[0] in ("admissionregistration.k8s.io", "discovery.k8s.io")
+                          or right[1] == "endpoints"])  # fmt: skip
 
 
 class Broken(unittest.TestCase):

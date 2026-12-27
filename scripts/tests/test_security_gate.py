@@ -131,6 +131,17 @@ class MisconfigurationTests(unittest.TestCase):
                 code, out = run(["--file", str(self.entry(expires=expires)), *command])
                 self.assertEqual((code, expected in out), (1, True), out)
 
+    def test_every_file_needs_its_own_entry_and_has_only_one(self) -> None:
+        first, second = self.entry().read_text(encoding="utf-8"), self.entry(paths='["compose.yaml"]').read_text(encoding="utf-8")
+        both = write(first + "\n" + second)
+        self.assertEqual([item["paths"] for item in self.ignored(both, "--config")["misconfigurations"]], [[self.FILE], ["compose.yaml"]])
+        code, out = run(["--file", str(write(first + "\n" + first)), "check"])
+        self.assertEqual((code, "duplicate for scanner trivy" in out), (1, True), out)
+        for kind in ('"secret"', '"vulnerability"'):  # there the path does not make a second entry possible
+            other = second.replace('"misconfiguration"', kind)
+            code, out = run(["--file", str(write(first.replace('"misconfiguration"', kind) + "\n" + other)), "check"])
+            self.assertEqual((code, "duplicate for scanner trivy" in out), (1, True), out)
+
     def test_an_unknown_kind_is_refused(self) -> None:
         self.assertEqual(run(["--file", str(self.entry(kind='"misconfig"')), "check"])[0], 1)
 

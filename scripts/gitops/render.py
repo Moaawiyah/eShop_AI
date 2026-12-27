@@ -25,7 +25,10 @@ def parse(text: str) -> list[Document]:
 
 @lru_cache
 def _installation() -> str:
-    text = manifests(CACHE)
+    return without_definitions(manifests(CACHE))
+
+
+def without_definitions(text: str) -> str:
     # The definitions of Argo CD's own kinds are 95% of the text; only their names matter here.
     parts = text.split("\n---\n")
     return "\n---\n".join(p for p in parts if not re.search(r"^kind: CustomResourceDefinition$", p, re.M))
@@ -37,17 +40,6 @@ def installation() -> list[Document]:
 
 def file(name: str) -> list[Document]:
     return parse((FOLDER / name).read_text(encoding="utf-8"))
-
-
-def applied(application: Document, repository: Path = render.REPO) -> list[Document]:
-    """The objects that Argo CD applies for this Application: its chart with exactly its values files."""
-    source = application["spec"]["source"]
-    chart = repository / source["path"]
-    files = [part for name in source["helm"].get("valueFiles", []) for part in ("--values", str(chart / name))]
-    run = render.template(chart, *files)
-    if run.returncode != 0:
-        raise ValueError(run.stderr)
-    return render.parse(run.stdout)
 
 
 def applications() -> list[Document]:

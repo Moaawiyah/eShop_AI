@@ -18,7 +18,7 @@ Document = dict[str, Any]
 
 LOCAL: dict[str, tuple[str, ...]] = {
     "eshop-data": (),
-    "eshop-app": ("--values", str(HELM / "eshop-app" / "values-local.yaml"), "--set-string", f"image.tag={TAG}"),
+    "eshop-app": ("--values", str(HELM / "eshop-app" / "values-local.yaml"), "--values", str(HELM / "eshop-app" / "values-image.yaml")),
 }
 # Shows that nothing local is built into the templates; not a deployment that exists.
 CLOUD = ("--set-string", f"image.tag={TAG}", "--set", "environment=staging,publicOrigin=https://shop.example.test,"
@@ -70,3 +70,9 @@ def _local(chart: str) -> str:
 def local(chart: str) -> list[Document]:
     """A fresh copy of the chart as the local cluster gets it."""
     return parse(_local(chart))
+
+
+def require_complete(missing: list[str]) -> None:
+    """One clear message instead of an error in every test that looks for the workload."""
+    if missing:
+        raise AssertionError("; ".join(missing))

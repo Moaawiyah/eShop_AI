@@ -106,6 +106,15 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(text.count("containerPort:"), 1)
         self.assertEqual(text.count("listenAddress: 127.0.0.1"), 1)
         self.assertEqual(text.count("role:"), 1)
+        # Nothing else that could open a port: the only addresses are this computer and the two ranges inside the cluster.
+        settings = "\n".join(line.partition(" #")[0] for line in text.splitlines() if not line.lstrip().startswith("#"))
+        self.assertEqual(set(re.findall(r"\d+\.\d+\.\d+\.\d+", settings)), {"127.0.0.1", "10.244.0.0", "10.96.0.0"})
+        self.assertNotRegex(settings, r"::|hostNetwork|kubeadmConfigPatches|networking\.k8s")
+
+    def test_the_rules_of_the_api_server_come_before_the_namespace_and_the_secrets(self) -> None:
+        body = SCRIPT.read_text(encoding="utf-8").split("\nsecrets() {")[1].split("\n}")[0]
+        self.assertLess(body.index("gitops admission"), body.index("cluster_secrets.py"))
+        self.assertNotIn("namespace.yaml", body)  # admission.apply creates it after the rules
 
     def test_the_application_namespace_refuses_unsafe_pods(self) -> None:
         text = (K8S / "namespace.yaml").read_text(encoding="utf-8")
@@ -235,6 +244,18 @@ class ScriptTests(unittest.TestCase):
             loaded = self.log.read_text(encoding="utf-8").count("kind load")
             self.assertEqual(loaded, 0 if own_scan else 2, output)
         self.assertEqual(self.load_images(0, "critical high")[0], 0)
+
+    def test_the_access_data_never_disappear_for_another_command(self) -> None:
+        """`kind` fails after half of the file: the old one has to stay as it was, and nothing else may be left."""
+        STATE.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(shutil.rmtree, STATE, True)
+        (STATE / "kubeconfig").write_text("old", encoding="utf-8")
+        (self.home / "kind").write_text("#!/usr/bin/env bash\necho half\nexit 1\n", encoding="utf-8")
+        (self.home / "kind").chmod(0o755)
+        code, output = self.run_script("status", STUB_CLUSTER="abc\n", STUB_MARK=OWN)
+        self.assertEqual((code, "does not give the access data" in output), (1, True), output)
+        self.assertEqual([(path.name, path.read_text(encoding="utf-8")) for path in STATE.glob("kubeconfig*")], [("kubeconfig", "old")])
+        self.assertIn("mv -f", SCRIPT.read_text(encoding="utf-8").split("write_kubeconfig() {")[1].split("\n}")[0])
 
     def test_kubectl_never_uses_the_home_folder(self) -> None:
         self.run_script("status", STUB_CLUSTER="abc\n", STUB_MARK=OWN)

@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from chart_checks import picture
 from chart_checks import render as charts
 from chart_checks import rules as chart_rules
 from gitops import applications, render, rules, rules_access, rules_apps, source
@@ -59,8 +60,7 @@ class Manifests(unittest.TestCase):
     def test_the_tag_in_git_makes_a_valid_deployment(self) -> None:
         chart = charts.HELM / "eshop-app"
         tag = source.read_tag((charts.REPO / source.TAG_FILE).read_text(encoding="utf-8"))
-        files = [part for name in rules_apps.VALUES["eshop-app"] for part in ("--values", str(chart / name))]
-        run = charts.template("eshop-app", *files)
+        run = charts.template("eshop-app", *picture.arguments(chart, picture.USED["eshop-app"]))
         self.assertEqual(run.returncode, 0, run.stderr)
         images = set(re.findall(r'image: "(\S+)"', run.stdout))
         self.assertEqual(images, {f"eshop-local/backend:{tag}", f"eshop-local/frontend:{tag}"})

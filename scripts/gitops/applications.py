@@ -17,6 +17,9 @@ NAMESPACE = "argocd"
 # In this order: the migration of the second needs the database of the first. Seconds: longest wait for each.
 APPLICATIONS = {"eshop-data": 420, "eshop-app": 2700}  # three migrations and one start, 10 minutes each, and pauses
 GIVE_UP = 120  # Degraded for so long: Kubernetes itself has already waited 10 minutes for the new pods
+# "none": this commit needed no sync, because the cluster already matched it. After the revert of a commit whose migration failed,
+# and after installing Argo CD again.
+DONE = {("Synced", "Healthy", "Succeeded"), ("Synced", "Healthy", "none")}
 REFRESH = "argocd.argoproj.io/refresh"
 Object = dict[str, Any]
 
@@ -79,7 +82,7 @@ def wait_for(target: Target, name: str, seconds: float, pause: float = 3) -> Non
     while True:
         application = live(target, name)
         found = state(application)
-        if found == ("Synced", "Healthy", "Succeeded"):
+        if found in DONE:
             print(f"    {name}: Synced, Healthy, commit {application['status']['sync']['revision'][:12]}", flush=True)
             return
         if (text := ", ".join(found)) != shown:

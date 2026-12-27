@@ -1,7 +1,9 @@
 # GitOps with Argo CD (local cluster)
 
-> **Status (2026-12-27): written, not yet run in a cluster.** The manifests are checked in CI and the commands have unit
-> tests. Everything below that describes behaviour in the cluster is the plan for the first run (SHOP-087).
+> **Status (2026-12-27): run in the local cluster (SHOP-087).** First deployment, promotion, repair of manual changes, rollback, a
+> failed migration, missing images, pods that don't start, removed objects, and uninstalling and installing again were tried
+> with `--local`. Following `main` itself begins with the merge. Not tried: a GitHub outage, a database outage during a sync,
+> waiting 10 minutes for "Degraded", and removing an object in the same commit as an update that fails.
 
 Argo CD runs in the local kind cluster and makes it equal to the `main` branch on GitHub. To change what runs, you merge
 a pull request. Design and reasons: [ARCHITECTURE.md](ARCHITECTURE.md) section 10.5b and
@@ -32,6 +34,7 @@ scripts/cluster.sh argocd verify
 | `status` | Source, sync and health of both Applications, and the pods of Argo CD |
 | `verify [--wait SECONDS]` | Compares the cluster with Git: commit, health, the definition of the Applications, and the image of every pod of backend, worker and frontend. Exit code 1 on any difference |
 | `ui` | Opens the web page on `http://127.0.0.1:8080` until Ctrl+C. User `admin`; the password is copied to the clipboard and never shown |
+| `admission` | Applies the rules of the API server for Services and network policies (section 2.1). `secrets` and `install` do it too |
 | `sync APPLICATION` | Starts a sync by hand, needed after a failed one |
 | `proofs --local REF` | Tries forbidden changes and connections, on a test source only (section 6) |
 | `uninstall` | Removes Argo CD. The application and its data stay |
@@ -52,6 +55,23 @@ Argo CD cannot build or load images, and Kubernetes never pulls them here. So th
 Change `eshop-data` (database, Redis, network rules) in a separate pull request and wait for it to be healthy. Both
 Applications follow the same commit, so in one pull request they would change at the same time.
 
+### 2.1 Changing a Service or a network connection
+
+The API server refuses every Service and NetworkPolicy that is not approved ([SECURITY.md](SECURITY.md) section 16.1). A commit
+alone therefore cannot add one. In one pull request, change:
+
+1. the chart,
+2. the hand-written list: `APPROVED` in `scripts/chart_checks/services.py`, or `scripts/chart_checks/network.py` for a connection.
+
+The rules of the API server are made from these lists, and CI fails while a list and the charts differ. A connection has one
+peer, in `eshop` or in one named namespace, and one TCP port. A policy of another shape needs its own rule in
+`deployment/kubernetes/admission.yaml`; until then the script refuses to make the rules.
+
+After the review and before the merge, run `scripts/cluster.sh argocd admission` on the branch. Then merge. In between, the old
+objects keep working, but changes to them are refused, and `verify` reports them. If you merged first, the sync fails; run the
+command and then `scripts/cluster.sh argocd sync APPLICATION`. A rollback goes the same way: first the rules of the older
+commit, then the revert.
+
 ## 3. What is automatic
 
 | Setting | `eshop-data` | `eshop-app` |
@@ -68,6 +88,9 @@ The database volume is not in Git at all; the StatefulSet creates it. Argo CD ha
 StatefulSet, whatever Git or the web page says. Redis has no volume: it is a cache and session store, and a restart
 signs everybody out.
 
+**What starts a sync:** a difference in a Deployment, Service or another object. A commit that changes only the migration Job is
+shown as "Synced" and does not run it. A new image tag always changes the Deployments too, so its migration runs.
+
 **Drift:** if you change something by hand, Argo CD sets it back within seconds. That repair does not run the migration.
 Something you add by hand, with a name that is not in Git, is not touched and not shown.
 
@@ -82,8 +105,8 @@ later outage it stays ready and answers 503. The worker does become unready, so 
 
 | Situation | What happens | What to do |
 |---|---|---|
-| The migration fails | Nothing else is changed, the old version keeps running. After the repeats Argo CD stops trying this commit | `kubectl -n eshop logs job/migrate`. Merge a fix, or revert. If the cause was outside Git: `argocd sync eshop-app` |
-| `ErrImageNeverPull` | The tag was merged without its images. The old pods of backend and frontend keep running; the worker is down | `scripts/cluster.sh images TAG`; the pods start by themselves |
+| The migration fails | Nothing else is changed, the old version keeps running. After the repeats, about 4.5 minutes, Argo CD stops trying this commit | `kubectl -n eshop logs job/migrate`. Merge a fix, or revert. If the cause was outside Git: `argocd sync eshop-app` |
+| `ErrImageNeverPull` | The tag was merged without its images. The migration cannot start, so nothing else is changed and all old pods keep running, the worker too | `scripts/cluster.sh images TAG`; the migration then starts by itself. Or merge a revert and run `scripts/cluster.sh argocd unblock`; without it Argo CD reads the revert only after the migration's limit of 10 minutes |
 | The migration succeeds, but the new pods don't start | Backend and frontend: the old pods keep serving. **The worker is down**, because its old pod stops before the new one starts. See below | Roll back at once (section 5), look for the mistake afterwards |
 | GitHub cannot be reached | Everything keeps running; nothing new is deployed | Wait |
 | The database is down during a sync | The migration waits a minute, twice, and the sync is repeated | Repair the database, then `argocd sync eshop-app` if it gave up |
@@ -133,15 +156,16 @@ pushes, and it disappears with the next `install` without `--local`. Repeat `arg
 While a test source is used, `status` says so and `verify` without the same option fails. For images of an unmerged commit:
 `argocd promote COMMIT --allow-unmerged`. The Applications and the project come from the checkout, not from the branch.
 
-**Proving the limits** (written, not yet run). After `deploy --local HEAD`:
+**Proving the limits** (about 6 minutes). After `deploy --local HEAD`:
 
 ```bash
 scripts/cluster.sh argocd proofs --local HEAD
 ```
 
-It asks Kubernetes for every right of Argo CD and tries forbidden changes through throwaway Applications: a policy in another
-namespace, a Secret, roles, another repository. Then it watches forbidden connections during a sync, the repair of deleted and
-widened policies, and a rollback. It works with commits in a throwaway copy, and ends with the given commit deployed again.
+It asks Kubernetes for every right of Argo CD and tries forbidden changes, directly and through throwaway Applications: Services
+and policies that are not approved, another namespace, a Secret, roles, another repository. Then it watches forbidden connections,
+also to PostgreSQL and Redis, during a sync with a changed Service, the repair of manual changes, and a rollback. It checks that
+the published ports are bound to 127.0.0.1. While it runs, the rules allow one more connection, between pods that don't exist. It works with commits in a throwaway copy, and ends with the given commit deployed again.
 What it accepts and why: [SECURITY.md](SECURITY.md) section 16.1.
 
 ## 7. Never do this
@@ -154,7 +178,7 @@ What it accepts and why: [SECURITY.md](SECURITY.md) section 16.1.
   hides a difference.
 - Never delete an Application in a way that also deletes its objects (a finalizer, or "foreground" in other tools).
 - Never open the web page to other computers, turn on anonymous access or create an API token.
-- Never widen the project, the rights in `deployment/argocd/install/access*.yaml` or the network rules just to make a sync pass.
+- Never widen the project, the rights in `deployment/argocd/install/access*.yaml`, `deployment/kubernetes/admission.yaml` or the network rules just to make a sync pass.
   A new kind of object is a reviewed change in all of these places; `tests/argocd` compares them.
 
 ## 8. Updating Argo CD

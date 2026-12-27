@@ -43,6 +43,7 @@ GROUPS = {"postgres": tuple(ROLES), "redis": ("redis", "watchdog redis"), "keys"
 GROUPS["all"] = tuple(name for names in GROUPS.values() for name in names)
 RESTART = {"postgres": ("worker", "backend", "watchdog"), "redis": ("redis", "worker", "backend", "watchdog"),
            "keys": ("worker", "backend"), "all": ("redis", "worker", "backend", "watchdog")}  # fmt: skip
+MARK = "eshop.local/unfinished-rotation"  # label of a ConfigMap that exists while a group is being rotated
 LAST = "backend-secrets"  # with new sealing keys: only after the worker, which opens what the backend seals
 Values = dict[str, str]
 
@@ -81,6 +82,19 @@ class Cluster:
 
     def has(self, kind: str, name: str) -> bool:
         return bool(self.run("get", kind, name, "--ignore-not-found", "-o", "name").strip())
+
+    def unfinished(self) -> list[str]:
+        """Groups whose rotation was stopped. All Secrets may be new by then while a pod still uses the old values."""
+        found = json.loads(self.run("get", "configmaps", f"--selector={MARK}", "-o", "json"))["items"]
+        return sorted(item["metadata"]["labels"][MARK] for item in found)
+
+    def mark(self, group: str) -> None:
+        metadata = {"name": f"unfinished-rotation-{group}", "labels": {MARK: group}}
+        self.run("create", "-f", "-", stdin=json.dumps({"apiVersion": "v1", "kind": "ConfigMap", "metadata": metadata}))
+
+    def unmark(self, groups: Iterable[str]) -> None:
+        for group in groups:
+            self.run("delete", "configmap", f"unfinished-rotation-{group}")
 
     def store(self, existing: dict[str, dict[str, Any]], values: Values, names: Iterable[str]) -> None:
         for name in names:
@@ -145,6 +159,13 @@ def ensure(cluster: Cluster, rotate: str | None, generate: Callable[[str], str] 
     database = cluster.has("persistentvolumeclaim", "data-postgres-0")
     if database:
         refuse_if_lost(values, rotate)
+    unfinished = cluster.unfinished()
+    if unfinished and not rotate:
+        group = unfinished[0] if len(unfinished) == 1 else "all"
+        raise Refused(f"a rotation stopped halfway ({', '.join(unfinished)}). Repeat it: --rotate {group}")
+    if rotate and rotate not in unfinished:
+        cluster.mark(rotate)
+        unfinished.append(rotate)
     for name in {name for keys in HOLDERS.values() for name in keys.values()}:
         if name in replacing or name not in values:
             old = values.get(name, "")
@@ -161,6 +182,11 @@ def ensure(cluster: Cluster, rotate: str | None, generate: Callable[[str], str] 
             cluster.run("rollout", "restart", f"deployment/{workload}")
             cluster.run("rollout", "status", f"deployment/{workload}", "--timeout=180s")
             print(f"    {workload}: restarted")
+    if rotate:
+        done = [group for group in unfinished if rotate in (group, "all")]
+        cluster.unmark(done)
+        if left := [group for group in unfinished if group not in done]:
+            print(f"    still unfinished: --rotate {left[0] if len(left) == 1 else 'all'}")
 
 
 def ensure_grafana(cluster: Cluster) -> None:

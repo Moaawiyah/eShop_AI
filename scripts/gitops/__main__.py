@@ -8,9 +8,9 @@ import sys
 import time
 from pathlib import Path
 
-from cluster_proofs.core import REPO, Target
+from cluster_proofs.core import REPO, Report, Target
 
-from . import applications, images, install, proofs, verify, web
+from . import admission, applications, images, install, proofs, unblock, verify, web
 from .source import TAG_FILE, Refused, read_tag, resolve, tag_at
 
 
@@ -34,10 +34,12 @@ def parser() -> argparse.ArgumentParser:
     promote = commands.add_parser("promote", help="build, scan and load the images of a commit, then write its tag")
     promote.add_argument("commit")
     promote.add_argument("--allow-unmerged", action="store_true", help="for a test: the commit is not on main")
+    commands.add_parser("admission", help="apply the rules of the API server for Services and network policies in this checkout")
     commands.add_parser("check", help="exit 1 unless the images of the tag in this checkout are in the cluster")
     commands.add_parser("status", help="source, sync and health of both Applications, and the pods of Argo CD")
     commands.add_parser("sync", help="start a sync by hand, after a failed one").add_argument(
         "application", choices=list(applications.APPLICATIONS))  # fmt: skip
+    commands.add_parser("unblock", help="end a sync that waits for a missing image, so that a revert is deployed at once")
     commands.add_parser("ui", help="web page on 127.0.0.1 until Ctrl+C").add_argument("--ui-port", type=int, default=8080)
     commands.add_parser("uninstall", help="remove Argo CD; the application and its data stay").add_argument(
         "--yes", action="store_true")  # fmt: skip
@@ -51,6 +53,7 @@ def run(target: Target, args: argparse.Namespace) -> int:
         source = resolve(args.revision, args.local)
         install.check_ready(target)
         images.check_tag(target, tag_at(source.commit))
+        admission.apply(target)
         print("==> Installing Argo CD")
         install.install(target)
         install.offer_local(target, source)
@@ -63,14 +66,22 @@ def run(target: Target, args: argparse.Namespace) -> int:
         print("\n".join(f"FAIL {text}" for text in found) or "==> The cluster runs what Git says")
         return 1 if found else 0
     elif args.command == "proofs":
-        report = proofs.prove(target, resolve(None, args.local))
-        report.write(target.state / "proofs-argocd.json")
+        report = Report()
+        try:
+            proofs.prove(target, resolve(None, args.local), report)
+        finally:  # what was proven before an error counts too
+            report.write(target.state / "proofs-argocd.json")
         print(f"{len(report.checks) - len(report.failed)} of {len(report.checks)} checks passed")
         return 1 if report.failed else 0
     elif args.command == "promote":
         tag = images.promote(target, args.commit, allow_unmerged=args.allow_unmerged)
         print(f"==> {TAG_FILE} now names {tag}. Commit it alone and open a pull request; after the merge run: "
               "scripts/cluster.sh argocd verify")  # fmt: skip
+    elif args.command == "admission":
+        admission.apply(target)
+        print("==> The API server refuses every Service and network policy that is not approved")
+        if found := admission.unapproved(target):
+            print("    Existing ones that don't match yet (normal until the change of the charts is merged):", *found, sep="\n    ")
     elif args.command == "check":
         tag = read_tag((REPO / TAG_FILE).read_text(encoding="utf-8"))
         images.check_tag(target, tag)
@@ -82,6 +93,8 @@ def run(target: Target, args: argparse.Namespace) -> int:
         print(target.kubectl("-n", applications.NAMESPACE, "get", "pods", "-o", "wide").stdout, end="")
     elif args.command == "sync":
         applications.sync(target, args.application)
+    elif args.command == "unblock":
+        unblock.unblock(target)
     elif args.command == "ui":
         web.serve(target, args.ui_port)
     elif args.command == "uninstall":

@@ -27,11 +27,12 @@ Usage: scripts/cluster.sh COMMAND [OPTIONS]
   images [COMMIT]     build, scan and load the images of a commit, by default the checked-out one, and the
                       pinned images of PostgreSQL, Redis, Mailpit and Argo CD (nothing is published)
   secrets [--rotate postgres|redis|keys|all]
-                      create the namespace and the missing Secrets of the application from random values;
-                      existing values are kept. --rotate sets new ones for a group and restarts its users
+                      create the network rules of the API server, the namespace, and the missing Secrets of the
+                      application from random values; existing values are kept.
+                      --rotate sets new ones for a group and restarts its users
   deploy [--revision BRANCH | --local REF]
                       everything from zero: up, images, secrets, Argo CD, and the application as Git describes it
-  argocd COMMAND      install, promote, check, verify, sync, status, proofs, ui, uninstall (argocd --help, docs/GITOPS.md)
+  argocd COMMAND      install, promote, check, verify, sync, unblock, status, proofs, ui, uninstall (argocd --help, docs/GITOPS.md)
   monitoring COMMAND  up, status, ui, tracing on|off, proofs, down (monitoring --help, docs/MONITORING.md)
   status              node, pods, memory in use
   proofs [ARGS]       install the charts in throwaway namespaces and prove them (scripts/cluster_proofs);
@@ -71,7 +72,11 @@ need_docker() {
   docker info >/dev/null 2>&1 || die "the Docker daemon is not running"
 }
 need_cluster() { need_docker; exists || die "no cluster '$NAME': run scripts/cluster.sh up"; require_own; write_kubeconfig; }
-write_kubeconfig() { mkdir -p "$STATE"; (umask 077; kind get kubeconfig --name "$NAME" >"$KUBECONFIG"); }
+write_kubeconfig() { # in one step: another command may be reading the file
+  mkdir -p "$STATE"
+  (umask 077; kind get kubeconfig --name "$NAME" >"$KUBECONFIG.$$") || { rm -f "$KUBECONFIG.$$"; die "kind does not give the access data of cluster '$NAME'"; }
+  mv -f "$KUBECONFIG.$$" "$KUBECONFIG"
+}
 
 # --- tools ---------------------------------------------------------------------------------------------
 platform() { echo "$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')"; }
@@ -243,7 +248,7 @@ images() {
 
 secrets() {
   need_cluster
-  kube apply -f "$K8S/namespace.yaml" >/dev/null
+  gitops admission  # the rules of the API server come before the namespace, so nothing can slip in
   say "Secrets of the application (values are never shown)"
   python3 "$ROOT/scripts/cluster_secrets.py" --context "kind-$NAME" "$@"
 }

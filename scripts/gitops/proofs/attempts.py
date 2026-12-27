@@ -1,5 +1,6 @@
 """Forbidden changes are really tried, through throwaway Applications that follow a commit with the forbidden object. Once in
-the project `eshop`, which refuses them, and once in a project that allows everything: then the limits below it must hold."""
+the project `eshop`, which refuses them, and once in a project that allows everything: then the limits below it must hold.
+Services and network policies are allowed kinds; there the API server refuses (deployment/kubernetes/admission.yaml)."""
 
 from __future__ import annotations
 
@@ -10,10 +11,11 @@ from typing import Any
 
 from cluster_proofs.core import Report, Target, wait_until
 
-from .. import applications
+from .. import admission_cases, applications
+from ..admission import policy
 from ..source import LOCAL_BRANCH, LOCAL_REPOSITORY
 from .commits import Commits
-from .rights import policy
+from .limits import NAME, SPEC, services
 
 PROOF = "attempts through an Application"
 APP, WIDE = "proof-attempt", "proof-wide"
@@ -37,8 +39,8 @@ class Attempt:
 
 # From the project, or already from the setting that limits Argo CD to one namespace.
 OUTSIDE = r"namespace \S*default\S* (is not permitted in project|.*is not managed)"
-OK = policy("proof-object", "eshop")
-ELSEWHERE = policy("proof-object", "default")
+OK = policy(NAME, SPEC)
+ELSEWHERE = OK | {"metadata": {"name": NAME, "namespace": "default"}}
 ATTEMPTS = (
     Attempt("a network policy in another namespace", OUTSIDE, ELSEWHERE),
     Attempt("a Secret", "Secret proof-object is excluded", plain("Secret", stringData={"proof": "not a secret"})),
@@ -105,15 +107,23 @@ def remove(target: Target) -> None:
     target.kubectl("-n", "argocd", "delete", "application", APP, "--cascade=orphan", "--ignore-not-found")
 
 
+def refused_by_the_api_server() -> list[Attempt]:
+    """Every forbidden Service, and the network policies that open the most. The project allows both kinds, so nothing but
+    the rules of the API server can stop them. One rule may answer before another, so any of them counts here."""
+    wanted = [case for case in admission_cases.cases() if case.update and (case.manifest["kind"] == "Service" or "every" in case.text)]
+    return [Attempt(case.text, "eshop admission [0-9a-f]{12}:", case.manifest) for case in wanted]
+
+
 def exists(target: Target, attempt: Attempt) -> bool:
     kind, group = attempt.manifest["kind"].lower(), attempt.manifest["apiVersion"].rpartition("/")[0]
     names = {attempt.manifest["metadata"].get("namespace", "eshop"), attempt.destination}
-    return any(target.kubectl("-n", space, "get", f"{kind}.{group}" if group else kind, "proof-object", "--ignore-not-found",
+    return any(target.kubectl("-n", space, "get", f"{kind}.{group}" if group else kind, attempt.manifest["metadata"]["name"], "--ignore-not-found",
                               "-o", "name").stdout.strip() for space in names)  # fmt: skip
 
 
 def prove(target: Target, report: Report, commits: Commits) -> None:
-    folders = {f"proof__{number}__object.json": json.dumps(attempt.manifest) for number, attempt in enumerate(ATTEMPTS)}
+    refused = refused_by_the_api_server()
+    folders = {f"proof__{number}__object.json": json.dumps(attempt.manifest) for number, attempt in enumerate([*ATTEMPTS, *refused])}
     commits.offer(commits.commit("forbidden objects and an allowed one", **folders, **{"proof__ok__object.json": json.dumps(OK)}))
     allowed = Attempt("", "", OK)
     try:
@@ -124,14 +134,20 @@ def prove(target: Target, report: Report, commits: Commits) -> None:
             phase == "Succeeded" and exists(target, allowed),
             f"{phase} {text[-160:]}",
         )
-        target.kubectl("-n", "eshop", "delete", "networkpolicy", "proof-object", "--ignore-not-found")
+        target.kubectl("-n", "eshop", "delete", "networkpolicy", NAME, "--ignore-not-found")
         target.kubectl("apply", "-f", "-", stdin=json.dumps(wide_project()))
         for number, attempt in enumerate(ATTEMPTS):
             phase, text = sync(target, application(attempt, f"proof/{number}"))
             created = exists(target, attempt)
             report.add(PROOF, f"{attempt.text} is refused", re.search(attempt.reason, text) is not None and not created,
                        f"{'CREATED, ' if created else ''}{phase}: {text[-200:]}")  # fmt: skip
+        before = services(target)
+        for number, attempt in enumerate(refused, len(ATTEMPTS)):
+            phase, text = sync(target, application(attempt, f"proof/{number}"))
+            changed = services(target) != before
+            report.add(PROOF, f"{attempt.text}: refused by the API server", re.search(attempt.reason, text) is not None and not changed,
+                       f"{'CHANGED, ' if changed else ''}{phase}: {text[-200:]}")  # fmt: skip
     finally:
         remove(target)
         target.kubectl("-n", "argocd", "delete", "appproject", WIDE, "--ignore-not-found")
-        target.kubectl("-n", "eshop", "delete", "networkpolicy", "proof-object", "--ignore-not-found")
+        target.kubectl("-n", "eshop", "delete", "networkpolicy", NAME, "--ignore-not-found")

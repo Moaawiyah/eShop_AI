@@ -56,8 +56,8 @@ pictures show the design on `main` (SHOP-127), which is newer than `v0.2.1`. Ful
 
 - Local Kubernetes: one scripted kind cluster with pinned tools, and automated proofs for network policies, rootless
   PostgreSQL, secret isolation and memory. Helm charts, checked in CI, and a script that creates and rotates their
-  secrets (SHOP-086, SHOP-092). Argo CD, with rights in one namespace only and no access to Secrets, is written and
-  checked in CI, and has not run yet (SHOP-087).
+  secrets (SHOP-086, SHOP-092). Argo CD, with rights in one namespace only and no access to Secrets, is
+  checked in CI and proven in the local cluster (SHOP-087).
 
 **Planned** (not implemented): Prometheus, Grafana and OpenTelemetry; Terraform and
 cost-approved AWS staging; DevOps AI assistant; semantic retrieval (deferred, ADR-0023); a real LLM provider

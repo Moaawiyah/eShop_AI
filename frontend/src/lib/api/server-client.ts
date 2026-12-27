@@ -9,7 +9,8 @@ import {
   REQUEST_ID_HEADER,
 } from "../../../server/request-id.cjs";
 
-import { createApiClient } from "./client";
+import { createApiClient, type ApiClientOptions } from "./client";
+import { fetchRepeatingReads } from "./repeat-read";
 import { visitorAddress } from "./visitor-address";
 
 type CookieSource = {
@@ -24,13 +25,17 @@ export function cookieHeader(source: CookieSource): string {
     .join("; ");
 }
 
-/** Adds the ID of the request being served, so the backend logs the same one. */
-const fetchWithRequestId: typeof fetch = (input, init) => {
-  const id = currentRequestId();
-  if (!id) return fetch(input, init);
+/**
+ * Adds the ID of the request being served, so the backend logs the same one, and repeats a read
+ * whose connection the backend closed.
+ */
+const fetchFromBackend: ApiClientOptions["fetch"] = (url, init) => {
+  const requestId = currentRequestId();
+  const context = { logger: "frontend.pages", requestId };
+  if (!requestId) return fetchRepeatingReads(url, init, context);
   const headers = new Headers(init?.headers);
-  headers.set(REQUEST_ID_HEADER, id);
-  return fetch(input, { ...init, headers });
+  headers.set(REQUEST_ID_HEADER, requestId);
+  return fetchRepeatingReads(url, { ...init, headers }, context);
 };
 
 /**
@@ -44,7 +49,7 @@ export function createServerApi(source?: CookieSource) {
   const cookie = source ? cookieHeader(source) : "";
   return createApiClient({
     baseUrl: () => getServerConfig().backendInternalUrl,
-    fetch: fetchWithRequestId,
+    fetch: fetchFromBackend,
     headers: cookie ? { cookie } : undefined,
   });
 }
@@ -66,7 +71,7 @@ export async function serverApiForVisitor() {
   const address = visitorAddress(await headers());
   return createApiClient({
     baseUrl: () => getServerConfig().backendInternalUrl,
-    fetch: fetchWithRequestId,
+    fetch: fetchFromBackend,
     headers: address ? { "x-forwarded-for": address } : undefined,
   });
 }

@@ -17,13 +17,16 @@ from typing import Any
 
 from . import deploy
 from .connections import LIMIT, Connections
-from .core import COMPONENT, Report, Target
+from .core import COMPONENT, NAMESPACE, Report, Target, wait_until
 from .platform import USERS
 from .sampler import MIB, Sampler
 
 PROOF = "memory"
 BUDGET_SHARE = 0.8  # of Docker's memory: above it the owner decides about 10 GB
 PEAK_WORKERS, PEAK_SLOWEST_MS = 40, 15000
+# One replacement seldom shows a request that meets a connection the old backend is just closing: before the
+# frontend repeated such reads, an independent check saw 2 of 9,007 requests fail in 12 replacements.
+REPLACEMENTS = 20
 SLOWEST_MS = 3000  # a dropped packet costs 5 s or more, so this separates a slow page from a lost request
 PAGES = ("/", "/c/laptops-computers", "/api/v1/products?page_size=24", "/status")
 UNITS = {"Ki": 1 / 1024, "Mi": 1.0, "Gi": 1024.0}
@@ -109,6 +112,20 @@ def update(target: Target, tag: str) -> None:
     time.sleep(8)  # the old pods serve for 5 s more; connections to them must end cleanly
 
 
+def replace_backend(target: Target, times: int) -> None:
+    """New backend pods one after the other. Each time the old one is gone before the next starts, as in a real update."""
+    for _ in range(times):
+        target.kubectl("-n", NAMESPACE, "rollout", "restart", "deployment/backend")
+        target.kubectl("-n", NAMESPACE, "rollout", "status", "deployment/backend", "--timeout=120s")
+        if not wait_until(lambda: len(target.get("pods", "-l", f"{COMPONENT}=backend")["items"]) == 1, 60):
+            raise RuntimeError("the old backend pod did not stop")
+
+
+def update_often(target: Target, tag: str) -> None:
+    update(target, tag)
+    replace_backend(target, REPLACEMENTS)
+
+
 def prove(target: Target, report: Report, seconds: float) -> None:
     measured = report.measurements
     with Connections(target) as connections:
@@ -118,7 +135,8 @@ def prove(target: Target, report: Report, seconds: float) -> None:
     under_load(target, report, "application_load", lambda: time.sleep(seconds))
     measured["pods_load"] = per_pod(target)
     tag = second_tag(target)
-    under_load(target, report, "application_update", lambda: update(target, tag))
+    under_load(target, report, "application_update", lambda: update_often(target, tag))
+    measured["application_update"]["backend_replacements"] = REPLACEMENTS + 1
     images = {c["image"] for p in target.get("pods", "-l", f"{COMPONENT} in (backend,frontend)")["items"]
               for c in p["spec"]["containers"]}  # fmt: skip
     report.add("under load", "the update replaced the pods", images == {f"eshop-local/{c}:{tag}" for c in ("backend", "frontend")})
