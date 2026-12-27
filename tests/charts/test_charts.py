@@ -83,6 +83,11 @@ class RenderedCharts(unittest.TestCase):
         start = backend["startupProbe"]  # an outage during the start must not become a chain of restarts
         self.assertGreaterEqual(start["periodSeconds"] * start["failureThreshold"], 600)
 
+    def test_the_frontend_waits_as_long_as_the_backend_may_take(self) -> None:
+        waits = {name: container(name)["startupProbe"] for name in ("frontend", "backend")}
+        seconds = {name: probe["periodSeconds"] * probe["failureThreshold"] for name, probe in waits.items()}
+        self.assertGreaterEqual(seconds["frontend"], seconds["backend"])
+
     def test_the_root_helper_of_the_postgres_image_cannot_run(self) -> None:
         self.assertEqual(named(DATA, "ConfigMap", "postgres-no-gosu")["data"], {"gosu": ""})
         self.assertIn({"name": "no-gosu", "mountPath": "/usr/local/bin/gosu", "subPath": "gosu", "readOnly": True},

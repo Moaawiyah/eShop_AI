@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 from functools import partial
@@ -90,23 +91,35 @@ def prove_away(target: Target, report: Report, customer: Customer) -> None:
     works_again(target, report, "database away", customer, back)
 
 
-def signal(target: Target, name: str, *patterns: str) -> int:
-    """Sends a signal to processes of the node, whose list holds only this cluster. Returns how many."""
-    found = target.node_exec("pgrep", *patterns).split()
-    target.node_exec("kill", f"-{name}", *found)
-    return len(found)
+def processes(target: Target, component: str, *patterns: str) -> list[str]:
+    """Processes in the container of the proof pod. The node also lists those of every other namespace."""
+    container = pod(target, component)["status"]["containerStatuses"][0].get("containerID", "").rsplit("/", 1)[-1]
+    if not re.fullmatch(r"[0-9a-f]{64}", container):  # an empty name would match every process
+        raise RuntimeError(f"{component}: no running container")
+    listed = target.node_exec("sh", "-c", 'grep -ls -- "$1" /proc/[0-9]*/cgroup || true', "sh", container).split()
+    inside = {path.split("/")[2] for path in listed}
+    found = [number for number in target.node_exec("pgrep", *patterns).split() if number in inside]
+    if not found:
+        raise RuntimeError(f"{component}: no process {patterns[-1]} in its container")
+    return found
+
+
+def signal(target: Target, name: str, numbers: list[str]) -> None:
+    """One that has ended meanwhile is no error; the proof itself shows whether the signal had its effect."""
+    target.node_exec("sh", "-c", 'kill "$@" 2>/dev/null || true', "sh", f"-{name}", *numbers)
 
 
 def prove_silent(target: Target, report: Report, customer: Customer) -> None:
     """Every process of PostgreSQL is paused: its port still accepts connections, but nothing answers."""
     before = {name: restarts(target, name) for name in ("worker", "backend", "postgres")}
+    paused = processes(target, "postgres", "-x", "postgres")
     try:
-        paused = signal(target, "STOP", "-x", "postgres")
+        signal(target, "STOP", paused)
         answers = watch(target, SILENT_SECONDS, 0.5)
     finally:
-        signal(target, "CONT", "-x", "postgres")
+        signal(target, "CONT", paused)
     back = recovery(target)
-    refused_in_time(report, f"database silent ({paused} processes paused)", answers)
+    refused_in_time(report, f"database silent ({len(paused)} processes paused)", answers)
     after = {name: restarts(target, name) for name in before}
     report.add(PROOF, "database silent: nothing was restarted", after == before, str(sorted(after.values())))
     works_again(target, report, "database silent", customer, back)
@@ -116,11 +129,12 @@ def prove_stuck_worker(target: Target, report: Report, customer: Customer) -> No
     """The worker process is paused, so neither of its loops goes round and it does not react to a polite stop."""
     name, count = restarts(target, "worker")
     started = time.monotonic()
-    paused = signal(target, "STOP", "-f", "^python -m app.worker$")
+    paused = processes(target, "worker", "-f", "^python -m app.worker$")
+    signal(target, "STOP", paused)
     restarted = wait_until(lambda: restarts(target, "worker") == (name, count + 1), STUCK_SECONDS)
     seconds = round(time.monotonic() - started)
     report.measurements["stuck worker: seconds until restarted"] = seconds
-    report.add(PROOF, "a stuck worker is restarted by its liveness check", paused == 1 and restarted, f"after {seconds} s")
+    report.add(PROOF, "a stuck worker is restarted by its liveness check", len(paused) == 1 and restarted, f"after {seconds} s")
     events = target.get("events", "--field-selector", f"involvedObject.name={name},reason=Killing")["items"]
     report.add(PROOF, "the reason is the liveness check", any("liveness" in event["message"] for event in events))
     works_again(target, report, "stuck worker", customer, recovery(target))

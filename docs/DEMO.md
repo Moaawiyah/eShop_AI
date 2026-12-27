@@ -16,11 +16,10 @@ Storefront <http://127.0.0.1:3000>, API docs <http://127.0.0.1:8000/api/v1/docs>
 <http://127.0.0.1:8025>. The script generates throwaway secrets into a git-ignored env file; nothing is
 printed. A fresh clone took about 40 s to start on a warm Docker cache (measured, see the release notes).
 
-Create a back-office account (synthetic, throwaway; use your own passphrase and never reuse a real one):
+Create a back-office account (synthetic, throwaway; the command asks for a passphrase of 12 characters or more, never reuse a real one):
 
 ```bash
-ESHOP_ADMIN_PASSWORD='choose-a-long-unique-passphrase' \
-  docker compose -p eshop exec -T -e ESHOP_ADMIN_PASSWORD backend \
+docker compose -p eshop exec backend \
   python -m app.manage create-admin --email demo-admin@example.com --display-name "Demo Admin"
 ```
 

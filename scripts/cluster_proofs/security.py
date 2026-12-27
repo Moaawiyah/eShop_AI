@@ -108,7 +108,10 @@ def prove_mfa(target: Target, report: Report, email: str = "admin@example.test")
         status, _, _ = browser.call("POST", "/api/v1/auth/mfa/confirm", {"code": totp(secret)})
         opened, _, _ = browser.call("GET", "/api/v1/admin/users")
         report.add(proof, "after confirming a code it opens", (status, opened) == (200, 200), f"HTTP {status}, {opened}")
-    report.private |= {password, secret, browser.csrf, *(cookie.value or "" for cookie in browser.jar)} - {""}
+    known = {password, secret, browser.csrf, *(cookie.value or "" for cookie in browser.jar)} - {""}
+    # Counted here, because the passwords of customers join them later.
+    report.add("secret isolation", "password, MFA secret and session tokens of an administrator are known here", len(known) >= 4)
+    report.private |= known
     return password, secret
 
 
@@ -128,7 +131,6 @@ def prove_secrets(target: Target, report: Report) -> None:
     pods = [pod["metadata"]["name"] for pod in target.get("pods")["items"]]  # also the migration and the probes
     logs = "".join([*report.logs, *(target.kubectl("-n", NAMESPACE, "logs", pod).stdout for pod in pods)])
     objects = target.kubectl("-n", NAMESPACE, "get", "all,configmaps,events", "-o", "json").stdout
-    report.add(proof, "password, MFA secret and session tokens of an administrator are known here", len(report.private) >= 4)
     searched = private | report.private
     leaked = sum(value in logs + objects for value in searched)
     report.add(proof, "no secret value in logs, pod definitions, ConfigMaps or events", leaked == 0 and bool(logs),

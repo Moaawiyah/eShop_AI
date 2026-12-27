@@ -360,12 +360,12 @@ There are no default credentials. The first administrator is created from the
 command line (as the application role, never from the API):
 
 ```text
-ESHOP_ADMIN_PASSWORD=... uv run python -m app.manage create-admin --email ... --display-name ...
+uv run python -m app.manage create-admin --email ... --display-name ...
 uv run python -m app.manage grant-role --email ... --role administrator
 ```
 
-The password comes from `ESHOP_ADMIN_PASSWORD` or a hidden prompt, never from
-arguments; the password policy applies; an existing email is refused; each
+The password comes from a hidden prompt or, for scripts, from `ESHOP_ADMIN_PASSWORD`, never from
+arguments. Typing the variable in front of the command would leave it in the shell history; the password policy applies; an existing email is refused; each
 command writes an audit entry with the actor `system:cli`. Both refuse
 `APP_ENV=staging|production` unless `--confirm-shared-environment` is given.
 

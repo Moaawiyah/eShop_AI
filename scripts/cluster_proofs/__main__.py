@@ -64,7 +64,7 @@ def outage(target: Target, report: Report, *, keep: bool) -> None:
     try:
         deploy.install(target, report)
         security.prove_mfa(target, report)
-        customer = rotation.Customer(target)
+        customer = rotation.Customer(target, report)
         migrations.prove(target, report, customer)
         outages.prove(target, report, customer)
         security.prove_secrets(target, report)

@@ -635,11 +635,16 @@ stacks and never touches them. The Helm charts (below) run in it. Results: [the 
 | `scripts/cluster.sh deploy` | Everything from zero: `up`, `images`, `secrets`, Argo CD and the application as `main` describes it ([GITOPS.md](GITOPS.md)). Not yet run |
 | `scripts/cluster.sh argocd COMMAND` | Argo CD: `install`, `promote`, `check`, `verify`, `sync`, `status`, `ui`, `uninstall` ([GITOPS.md](GITOPS.md)). Not yet run |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
-| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 3 minutes). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 5 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. It uses the storefront port, so uninstall `eshop-app` first |
+| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 3 minutes). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 5 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. Refuses while the application is installed (see Before the proofs) |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
 
 First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down` when you are done.
 
+- **Before the proofs:** they take the storefront port and cause outages, so nothing may run in the namespace `eshop`.
+  Installed with Helm: `helm -n eshop uninstall eshop-app eshop-data`. Installed with Argo CD, which would bring everything
+  back: first `scripts/cluster.sh argocd uninstall`, then
+  `kubectl -n eshop delete deployment,statefulset,job,service --all`. Both keep the volumes, so the data is there again
+  after the next installation. After the second way, install with Argo CD again: Helm refuses the objects that remain.
 - **Requirements:** Docker Desktop (Engine 28 or newer) with 8 GB and about 3 GB of free disk space. Other running
   stacks use the same 8 GB. `kubectl` must be version 1.35 to 1.37; if Docker Desktop brings an older one, update it.
 - **Isolation:** the script uses its own `.cluster/<name>/kubeconfig` (git-ignored) and never reads or writes
@@ -756,8 +761,15 @@ The frontend and Mailpit have none. Rotation, which restarts the workloads that 
 the script has finished. `keys` interrupted nothing.
 
 **Lost MFA key:** `backend-secrets` is the only place that holds it. After `--rotate keys` the stored MFA secrets cannot be
-read, so staff cannot sign in with them (503). Create new accounts (section 8.0) or start with an empty cluster. If the
-notification key is lost too, unsent mail stays unreadable.
+read, so staff cannot sign in with them (503). Start with an empty cluster,
+or create a new account with another email. The command asks for the password without showing it:
+
+```bash
+kubectl -n eshop exec -it deployment/backend -- \
+  python -m app.manage create-admin --email new-admin@example.com --display-name "New admin"
+```
+
+If the notification key is lost too, unsent mail stays unreadable.
 
 If a rotation stops halfway, run it again. Values that were exposed: recreate the cluster (`down`, `up`), which also
 drops the old MFA and notification keys.
@@ -855,14 +867,13 @@ There are no default administrator credentials. Create the first administrator
 on a migrated database (from `backend/`, as the application role):
 
 ```bash
-ESHOP_ADMIN_PASSWORD='a long unique passphrase' \
-  uv run python -m app.manage create-admin --email admin@example.com --display-name "Admin"
+uv run python -m app.manage create-admin --email admin@example.com --display-name "Admin"
 uv run python -m app.manage grant-role --email someone@example.com --role administrator
 ```
 
-- The password is read from `ESHOP_ADMIN_PASSWORD` or, when unset, a hidden prompt
-  (asked twice); there is no `--password` option, so it never reaches the process list or
-  shell history. The password policy applies and an existing email is refused.
+- The command asks for the password twice without showing it. There is no `--password` option, so the
+  password isn't in the process list. Scripts can set `ESHOP_ADMIN_PASSWORD` instead. Don't type
+  `ESHOP_ADMIN_PASSWORD='...'` in front of the command: that line stays in your shell history. The password policy applies and an existing email is refused.
 - Both commands write an audit entry with the actor `system:cli`; `grant-role` also ends
   the account's sessions. Exit codes: 0 success, 1 refused, 2 invalid input.
 - With `APP_ENV=staging` or `production` they refuse to run unless you add

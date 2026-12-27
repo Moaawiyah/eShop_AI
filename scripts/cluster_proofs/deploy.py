@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import time
+from typing import Any
 
 from cluster_secrets import HOLDERS
 
@@ -42,10 +43,21 @@ def remove(target: Target) -> None:
     target.kubectl("delete", "namespace", NAMESPACE, OUTSIDE, "--ignore-not-found", "--wait=true", timeout=300)
 
 
-def require_free_port(target: Target) -> None:
-    """Both would want the storefront port of the node."""
-    if target.kubectl("-n", "eshop", "get", "service", "frontend", "--ignore-not-found", "-o", "name").stdout.strip():
-        raise SystemExit("the application is installed in the namespace `eshop`: run `helm uninstall eshop-app` first")
+def finished(item: dict[str, Any]) -> bool:
+    """A Job or pod that will never run again, such as the migration that `helm uninstall` leaves behind."""
+    status = item.get("status", {})
+    ended = any(c["type"] in ("Complete", "Failed") and c["status"] == "True" for c in status.get("conditions", []))
+    return (item["kind"] == "Job" and ended) or (item["kind"] == "Pod" and status.get("phase") in ("Succeeded", "Failed"))
+
+
+def require_no_shop(target: Target) -> None:
+    """The proofs take the storefront port, load the node and cause outages: not beside the real application."""
+    kinds = "deployments,statefulsets,daemonsets,cronjobs,jobs,pods"
+    found = [f"{item['kind']}/{item['metadata']['name']}" for item in target.get(kinds, namespace="eshop")["items"] if not finished(item)]
+    found += target.kubectl("-n", "eshop", "get", "service", "frontend", "--ignore-not-found", "-o", "name").stdout.split()
+    if found:
+        raise SystemExit(f"the namespace `eshop` is in use ({', '.join(found[:4])}{', ...' if found[4:] else ''}). "
+                         "Remove the application first: docs/DEVELOPMENT.md section 7.4, `Before the proofs`")  # fmt: skip
 
 
 def data(target: Target) -> None:
@@ -64,7 +76,7 @@ def seed(target: Target) -> None:
 
 
 def install(target: Target, report: Report) -> None:
-    require_free_port(target)
+    require_no_shop(target)
     target.kubectl("apply", "-f", str(MANIFESTS / "namespaces.yaml"))
     started = time.monotonic()
     created = secrets(target)

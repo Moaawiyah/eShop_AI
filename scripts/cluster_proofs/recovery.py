@@ -140,7 +140,7 @@ def prove_interrupted_first_start(target: Target, report: Report) -> None:
     target.kubectl("-n", NAMESPACE, "rollout", "status", POSTGRES, "--timeout=120s")
     deploy.app(target)
     deploy.seed(target)
-    report.add(PROOF, "the documented steps repair it", *works(target, Customer(target)))
+    report.add(PROOF, "the documented steps repair it", *works(target, Customer(target, report)))
 
 
 def prove(target: Target, report: Report, customer: Customer, staff: tuple[str, str]) -> None:
