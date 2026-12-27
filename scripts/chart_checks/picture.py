@@ -14,7 +14,8 @@ from pathlib import Path
 from . import render
 
 PICTURES = render.REPO / "tests" / "charts" / "pictures"
-USED: dict[str, tuple[str, ...]] = {"eshop-data": (), "eshop-app": ("values-local.yaml",)}  # chart -> its value files
+USED: dict[str, tuple[str, ...]] = {"eshop-data": (), "eshop-app": ("values-local.yaml", "values-image.yaml")}
+# Chart -> its value files, as in deployment/argocd/apps; tests/argocd compares them.
 BUILD = re.compile(r'^( +image: "[^"\s]+/(?:backend|frontend)):(?:[0-9a-f]{12}|[0-9a-f]{40})"$', re.M)
 OTHER_TAG = "fedcba987654"
 # What a cluster with Argo CD and monitoring tells Helm. Without a cluster Helm knows only the kinds of Kubernetes.

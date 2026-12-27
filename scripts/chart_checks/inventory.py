@@ -32,6 +32,13 @@ ANNOTATIONS = {
     "migrate": {"helm.sh/hook": "pre-install,pre-upgrade", "helm.sh/hook-delete-policy": "before-hook-creation"},
     "media": {"helm.sh/resource-policy": "keep"},
 }
+# Those for Argo CD, in the charts themselves (SHOP-087): what it must not remove, because it is data or because it has no right to.
+KEEP, STAY = ({"argocd.argoproj.io/sync-options": value} for value in ("Prune=false,Delete=false", "Prune=false"))
+ARGO_CD: dict[tuple[str, str], dict[str, str]] = {
+    ("StatefulSet", "postgres"): KEEP, ("PersistentVolumeClaim", "media"): KEEP,
+    ("NetworkPolicy", "eshop-data-default-deny"): KEEP, ("NetworkPolicy", "eshop-app-default-deny"): KEEP,
+    ("Service", "backend"): STAY, ("Service", "frontend"): STAY,
+}  # fmt: skip
 POD_ANNOTATIONS = {"redis": {"checksum/start"}}
 PARTS = {"apiVersion", "kind", "metadata", "spec", "data"}
 SPEC = {
@@ -74,8 +81,8 @@ def selector(chart: str, component: str) -> dict[str, str]:
 
 
 def differences(chart: str, documents: list[Document], annotations: Annotations | None = None) -> list[str]:
-    """The list of one chart against OBJECTS. `annotations`: the approved ones besides ANNOTATIONS."""
-    more = annotations or {}
+    """The list of one chart against OBJECTS. `annotations`: the approved ones besides ANNOTATIONS, otherwise ARGO_CD."""
+    more = ARGO_CD if annotations is None else annotations
     found, listed = [], []
     for document in documents:
         metadata, kind = document["metadata"], document["kind"]

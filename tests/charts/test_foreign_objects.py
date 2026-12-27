@@ -230,15 +230,18 @@ class ForeignObjects(unittest.TestCase):
         self.pod("frontend")["containers"][0]["image"] = "eshop-local/frontend:fedcba987654"
         self.noticed("images are from different commits")
 
-    def test_annotations_of_argo_cd_only_when_they_are_passed(self) -> None:
-        keep = {"argocd.argoproj.io/sync-options": "Prune=false"}
+    def test_annotations_of_argo_cd_are_exactly_the_approved_ones(self) -> None:
+        self.assertEqual(rules.problems(self.data, self.app, inventory.ARGO_CD), [])
+        everything = [f"{kind} {name}: annotations differ" for kind, name in inventory.ARGO_CD]
+        self.assertEqual(sorted(rules.problems(self.data, self.app, {})), sorted(everything))  # none without approval
         for document in self.data + self.app:
-            if document["kind"] == "Service" or document["metadata"]["name"] == "media":
-                document["metadata"].setdefault("annotations", {}).update(keep)
-        self.noticed("Service backend: annotations differ", "PersistentVolumeClaim media: annotations differ")
-        extra = {("Service", "*"): keep, ("PersistentVolumeClaim", "media"): keep}
-        self.assertEqual(rules.problems(self.data, self.app, extra), [])
-        self.assertNotEqual(rules.problems(self.data, copy.deepcopy(APP), extra), [])  # approved means required
+            if (document["kind"], document["metadata"]["name"]) in inventory.ARGO_CD:
+                del document["metadata"]["annotations"]["argocd.argoproj.io/sync-options"]
+        self.noticed(*everything)  # approved means required
+        for more in ({"argocd.argoproj.io/hook": "PreSync"}, {"argocd.argoproj.io/sync-options": "Force=true"}):
+            self.setUp()
+            next(d for d in self.app if d["metadata"]["name"] == "worker")["metadata"]["annotations"] = more
+            self.noticed("Deployment worker: annotations differ")
 
     def test_new_settings_of_images_that_are_not_ours(self) -> None:
         for name, setting in (("postgres", "POSTGRES_HOST_AUTH_METHOD"), ("mailpit", "MP_SMTP_RELAY_HOST"), ("redis", "X"),

@@ -1,18 +1,20 @@
-"""The NetworkPolicies that Argo CD applies are literally those of ADR-0027: the charts are rendered as the Applications
-render them, with every values file they name. Each negative case changes a copy of the charts, like a commit would."""
+"""What Argo CD applies is what the chart checks approve: the same charts, value files and way of rendering. Each negative case
+changes a copy of the charts, like a commit would."""
 
 from __future__ import annotations
 
+import itertools
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from chart_checks import network, services
-from chart_checks.render import HELM, REPO
-from gitops import render, rules_apps
+from chart_checks import check, picture
+from chart_checks.render import HELM, REPO, pins
+from gitops import render
 
 POLICY = """apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -27,12 +29,11 @@ class Applied(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.charts = self.root / HELM.relative_to(REPO)
-        shutil.copytree(HELM, self.charts, symlinks=True)
-        shutil.copytree(REPO / "deployment" / "docker", self.root / "deployment" / "docker")  # the charts link to files there
+        shutil.copytree(REPO / "deployment", self.root / "deployment", symlinks=True)  # the charts link to files in docker/
 
     def differences(self) -> list[str]:
-        documents = [d for application in render.applications() for d in render.applied(application, self.root)]
-        return network.differences(documents) + services.differences(documents) + rules_apps.object_problems(documents)
+        found = {a["metadata"]["name"]: a["spec"]["source"]["helm"].get("valueFiles", []) for a in render.applications()}
+        return check.problems(found, folder=self.charts)
 
     def replace(self, file: str, old: str, new: str) -> None:
         path = self.charts / file
@@ -44,12 +45,33 @@ class Applied(unittest.TestCase):
         found = self.differences()
         self.assertTrue([text for text in found if expected in text], f"'{expected}' not noticed; found: {found}")
 
-    def test_the_applications_apply_exactly_the_agreed_policies(self) -> None:
+    def test_the_applications_apply_exactly_what_is_approved(self) -> None:
         self.assertEqual(self.differences(), [])
-        for application in render.applications():  # nothing beside the values files that were rendered above
-            helm = application["spec"]["source"]["helm"]
-            self.assertEqual(helm.get("valueFiles", []), rules_apps.VALUES[application["metadata"]["name"]])
-            self.assertLessEqual(helm.keys(), {"releaseName", "valueFiles"})
+
+    def test_argo_cd_renders_the_same(self) -> None:
+        """With the Helm in its image and the options that Argo CD passes. Its version of Kubernetes has had several forms."""
+        image = pins()["ARGOCD_IMAGE"]
+        for application, kubernetes in itertools.product(render.applications(), ("1.36", pins()["KUBERNETES_VERSION"])):
+            name, source = application["metadata"]["name"], application["spec"]["source"]
+            files = [part for file in source["helm"].get("valueFiles", []) for part in ("--values", f"/repo/{source['path']}/{file}")]
+            kinds = [part for kind in picture.CLUSTER for part in ("--api-versions", kind)]
+            run = subprocess.run(
+                ["docker", "run", "--rm", "--network", "none", "--entrypoint", "helm", "--workdir", f"/repo/{source['path']}",
+                 "--volume", f"{REPO / 'deployment'}:/repo/deployment:ro", image, "template",
+                 source["helm"]["releaseName"], ".", "--namespace", application["spec"]["destination"]["namespace"],
+                 "--kube-version", kubernetes, *files, *kinds, "--include-crds"],
+                capture_output=True, text=True, check=False)  # fmt: skip
+            with self.subTest(name=name, kubernetes=kubernetes):
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(picture.without_commit(run.stdout), (picture.PICTURES / f"{name}.yaml").read_text(encoding="utf-8"))
+
+    def test_files_that_change_the_application(self) -> None:
+        """Argo CD adds them to the source of the Application, for example a parameter or a plugin."""
+        for name in (".argocd-source.yaml", ".argocd-source-eshop-app.yaml", "kustomization.yaml", "plugin.yaml"):
+            with self.subTest(name=name):
+                (self.charts / "eshop-app" / name).write_text("helm: {parameters: [{name: environment, value: x}]}\n", encoding="utf-8")
+                self.refused(f"eshop-app/{name}: not allowed in a chart")
+                (self.charts / "eshop-app" / name).unlink()
 
     def test_a_policy_in_a_new_file(self) -> None:
         specs = {
@@ -60,7 +82,7 @@ class Applied(unittest.TestCase):
             "the internet, IPv6": "{podSelector: {}, policyTypes: [Egress], egress: [{to: [{ipBlock: {cidr: '::/0'}}]}]}",
             "harmless": "{podSelector: {}, policyTypes: [Ingress]}",
         }
-        for chart in rules_apps.VALUES:
+        for chart in picture.USED:
             for name, spec in specs.items():
                 with self.subTest(chart=chart, name=name):
                     file = self.charts / chart / "templates" / "extra.yaml"
@@ -73,7 +95,7 @@ class Applied(unittest.TestCase):
                     file.unlink()
 
     def test_the_default_deny(self) -> None:
-        for chart in rules_apps.VALUES:
+        for chart in picture.USED:
             with self.subTest(chart=chart):
                 self.setUp()
                 self.replace(f"{chart}/templates/network-policies.yaml", '{{ include "eshop.defaultDeny" . }}', "")
@@ -111,9 +133,9 @@ spec:
   selector: {{matchLabels: {{x: y}}}}
   template: {{metadata: {{labels: {{x: y, app.kubernetes.io/component: {label}}}}}, spec: {{containers: []}}}}
 """
-        for name, label, expected in (("extra", "postgres", "Deployment/extra: not an agreed object"),
-                                      ("extra", "worker", "Deployment/extra: its pods have the label of another one"),
-                                      ("worker", "worker", "Deployment/worker: exists twice")):  # fmt: skip
+        for name, label, expected in (("extra", "postgres", "Deployment extra (apps/v1, component none): not approved"),
+                                      ("extra", "worker", "worker: 2 workloads use this component"),
+                                      ("worker", "worker", "Deployment worker: labels of the pod differ")):  # fmt: skip
             with self.subTest(name=name, label=label):
                 self.setUp()
                 file = self.charts / "eshop-app" / "templates" / "extra.yaml"
@@ -121,7 +143,7 @@ spec:
                 self.refused(expected)
         self.setUp()
         self.replace("eshop-app/templates/frontend.yaml", "kind: Deployment", "kind: ReplicaSet")
-        self.refused("Deployment/frontend: missing")
+        self.refused("Deployment frontend: missing in eshop-app")
 
     def test_a_wider_rule(self) -> None:
         for expected, file, old, new in (

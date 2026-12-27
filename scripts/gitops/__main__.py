@@ -10,7 +10,7 @@ from pathlib import Path
 
 from cluster_proofs.core import REPO, Report, Target
 
-from . import admission, applications, images, install, proofs, verify, web
+from . import admission, applications, images, install, proofs, unblock, verify, web
 from .source import TAG_FILE, Refused, read_tag, resolve, tag_at
 
 
@@ -39,6 +39,7 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("status", help="source, sync and health of both Applications, and the pods of Argo CD")
     commands.add_parser("sync", help="start a sync by hand, after a failed one").add_argument(
         "application", choices=list(applications.APPLICATIONS))  # fmt: skip
+    commands.add_parser("unblock", help="end a sync that waits for a missing image, so that a revert is deployed at once")
     commands.add_parser("ui", help="web page on 127.0.0.1 until Ctrl+C").add_argument("--ui-port", type=int, default=8080)
     commands.add_parser("uninstall", help="remove Argo CD; the application and its data stay").add_argument(
         "--yes", action="store_true")  # fmt: skip
@@ -92,6 +93,8 @@ def run(target: Target, args: argparse.Namespace) -> int:
         print(target.kubectl("-n", applications.NAMESPACE, "get", "pods", "-o", "wide").stdout, end="")
     elif args.command == "sync":
         applications.sync(target, args.application)
+    elif args.command == "unblock":
+        unblock.unblock(target)
     elif args.command == "ui":
         web.serve(target, args.ui_port)
     elif args.command == "uninstall":

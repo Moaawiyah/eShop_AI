@@ -1,25 +1,26 @@
-"""The rules for the projects and Applications (SHOP-087): one repository, one namespace, the kinds of the charts."""
+"""The rules for the projects and Applications (SHOP-087): one repository, one namespace, the kinds of the charts.
+What the charts contain is checked by chart_checks, with exactly the value files that are required here (picture.USED)."""
 
 from __future__ import annotations
 
 from typing import Any
 
+from chart_checks.picture import USED
 from chart_checks.render import Document
-from chart_checks.rules import COMPONENT
 
 REPOSITORY = "https://github.com/Moaawiyah/eShop_AI.git"
 HERE = {"server": "https://kubernetes.default.svc", "namespace": "eshop"}
 KINDS = {("", "ConfigMap"), ("", "PersistentVolumeClaim"), ("", "Service"), ("apps", "Deployment"),
          ("apps", "StatefulSet"), ("batch", "Job"), ("networking.k8s.io", "NetworkPolicy")}  # fmt: skip
-OBJECTS = {  # beside the network policies (chart_checks/network.py)
-    "ConfigMap/postgres-init", "ConfigMap/postgres-no-gosu", "ConfigMap/redis-start", "PersistentVolumeClaim/media",
-    "Service/mailpit", "Service/postgres", "Service/redis", "Service/backend", "Service/frontend",
-    "StatefulSet/postgres", "Deployment/redis", "Deployment/mailpit", "Deployment/backend", "Deployment/worker",
-    "Deployment/frontend", "Job/migrate",
-}  # fmt: skip
 PRUNE = {"eshop-data": False, "eshop-app": True}
-VALUES = {"eshop-data": [], "eshop-app": ["values-local.yaml", "values-image.yaml"]}
 FORBIDDEN_OPTIONS = ("Replace=true", "Force=true", "CreateNamespace=true", "Validate=false")
+# Nothing else: `plugin`, `kustomize`, `directory` or `sourceHydrator` would render something that no check has seen.
+APPLICATION_FIELDS = {
+    "metadata": {"name", "namespace"},
+    "spec": {"project", "source", "destination", "revisionHistoryLimit", "syncPolicy"},
+    "source": {"repoURL", "targetRevision", "path", "helm"},
+    "syncPolicy": {"automated", "syncOptions", "retry"},
+}
 PROJECT_FIELDS = {"description", "sourceRepos", "destinations", "clusterResourceWhitelist", "namespaceResourceWhitelist"}
 
 
@@ -40,21 +41,6 @@ def project_problems(documents: list[Document]) -> list[str]:
     return [f"project {text}" for text, passed in checks.items() if not passed]
 
 
-def object_problems(documents: list[Document]) -> list[str]:
-    """What the Applications apply. A pod gets the connections and the visitors of its label, so a second workload with the
-    label of another one would share both; Argo CD and the API server accept that."""
-    others = [d for d in documents if d["kind"] != "NetworkPolicy"]
-    names = [f"{d['kind']}/{d['metadata']['name']}" for d in others]
-    found = [f"{name}: not an agreed object" for name in names if name not in OBJECTS]
-    found += [f"{name}: missing" for name in sorted(OBJECTS - set(names))]
-    found += [f"{name}: exists twice" for name in sorted(set(names)) if names.count(name) > 1]
-    for document in others:
-        template = document["spec"].get("template") if document["kind"] in ("Deployment", "StatefulSet", "Job") else None
-        if template and template["metadata"]["labels"].get(COMPONENT) != document["metadata"]["name"]:
-            found.append(f"{document['kind']}/{document['metadata']['name']}: its pods have the label of another one")
-    return found
-
-
 def application_problems(documents: list[Document]) -> list[str]:
     if sorted(d["metadata"]["name"] for d in documents) != sorted(PRUNE):
         return ["applications: more or fewer than agreed"]
@@ -62,6 +48,7 @@ def application_problems(documents: list[Document]) -> list[str]:
     for document in documents:
         name, spec = document["metadata"]["name"], document["spec"]
         source, policy = spec.get("source", {}), spec.get("syncPolicy", {})
+        parts = {"metadata": document["metadata"], "spec": spec, "source": source, "syncPolicy": policy}
         automated, helm = policy.get("automated", {}), source.get("helm", {})
         checks = {
             "is not in project eshop": spec.get("project") == "eshop" and document["metadata"].get("namespace") == "argocd",
@@ -69,12 +56,13 @@ def application_problems(documents: list[Document]) -> list[str]:
             "does not follow main": (source.get("repoURL"), source.get("targetRevision")) == (REPOSITORY, "main"),
             "uses another chart": source.get("path") == f"deployment/helm/{name}" and "sources" not in spec,
             "sets values outside the reviewed files": helm.keys() <= {"releaseName", "valueFiles"}
-            and helm.get("valueFiles", []) == VALUES[name] and helm.get("releaseName") == name,
+            and helm.get("valueFiles", []) == list(USED[name]) and helm.get("releaseName") == name,
             "does not repair changes by itself": automated.get("selfHeal") is True and automated.get("enabled", True) is True,
             "prune is not as decided": automated.get("prune") is PRUNE[name] and not automated.get("allowEmpty"),
             "repeats without a limit": 0 < policy.get("retry", {}).get("limit", -1) <= 5,
             "has a dangerous sync option": not set(policy.get("syncOptions", [])) & set(FORBIDDEN_OPTIONS),
             "would delete the application together with itself": "finalizers" not in document["metadata"],
+            "has a setting that nobody approved": all(parts[key].keys() <= known for key, known in APPLICATION_FIELDS.items()),
             "hides differences": "ignoreDifferences" not in spec,
         }  # fmt: skip
         problems += [f"{name}: {text}" for text, passed in checks.items() if not passed]

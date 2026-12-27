@@ -106,7 +106,7 @@ later outage it stays ready and answers 503. The worker does become unready, so 
 | Situation | What happens | What to do |
 |---|---|---|
 | The migration fails | Nothing else is changed, the old version keeps running. After the repeats, about 4.5 minutes, Argo CD stops trying this commit | `kubectl -n eshop logs job/migrate`. Merge a fix, or revert. If the cause was outside Git: `argocd sync eshop-app` |
-| `ErrImageNeverPull` | The tag was merged without its images. The migration cannot start, so nothing else is changed and all old pods keep running, the worker too | `scripts/cluster.sh images TAG`; the migration then starts by itself. A revert also works, but Argo CD reads it only after the migration's limit of 10 minutes |
+| `ErrImageNeverPull` | The tag was merged without its images. The migration cannot start, so nothing else is changed and all old pods keep running, the worker too | `scripts/cluster.sh images TAG`; the migration then starts by itself. Or merge a revert and run `scripts/cluster.sh argocd unblock`; without it Argo CD reads the revert only after the migration's limit of 10 minutes |
 | The migration succeeds, but the new pods don't start | Backend and frontend: the old pods keep serving. **The worker is down**, because its old pod stops before the new one starts. See below | Roll back at once (section 5), look for the mistake afterwards |
 | GitHub cannot be reached | Everything keeps running; nothing new is deployed | Wait |
 | The database is down during a sync | The migration waits a minute, twice, and the sync is repeated | Repair the database, then `argocd sync eshop-app` if it gave up |

@@ -4,6 +4,7 @@ templates are read the way Go reads them, and may contain only simple insertions
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -31,6 +32,10 @@ LISTED = {
     "if gt $size.requests $size.limits", 'fail ( printf "%s: %s request above its limit" $component $kind )', "toYaml $resources",
 }  # fmt: skip
 PARTS = {"Chart.yaml", "values.yaml", "values.schema.json", "templates", "files"}
+LINKS = {  # the only links: one copy of each shared file. Helm follows links also into folders, which would not be read here.
+    "templates/_pod.tpl": "../../shared/_pod.tpl", "templates/_network.tpl": "../../shared/_network.tpl",
+    "files/postgres": "../../../docker/postgres", "files/redis": "../../../docker/redis",
+}  # fmt: skip
 CHART = {"apiVersion", "name", "description", "type", "version", "kubeVersion"}  # no dependencies
 COMMENT = re.compile(r"(?:-\s)?/\*(?:(?!\*/).)*\*/(?:\s-)?\}\}", re.S)  # ends at the first `*/`, as in Go
 END = re.compile(r"(?:\s-)?\}\}")
@@ -92,10 +97,23 @@ def template_problems(text: str) -> list[str]:
         return [f"can't be read: {error}"]
 
 
+def link_problems(chart: Path) -> list[str]:
+    found = []
+    for path in [chart, *sorted(chart.rglob("*"))]:
+        if not path.is_symlink():
+            continue
+        name, target = path.relative_to(chart).as_posix(), os.readlink(path)
+        direct = path.resolve() == Path(os.path.normpath(path.parent.resolve() / target))  # not a link to another link
+        if LINKS.get(name) != target or not direct or any(inside.is_symlink() for inside in path.rglob("*")):
+            found.append(f"{chart.name}/{name}: link to {target} is not allowed")
+    return found
+
+
 def problems(chart: Path, values: Iterable[str] = ()) -> list[str]:
     """`values`: the names of the value files that are really used with this chart."""
     allowed = PARTS | set(values)
     found = [f"{chart.name}/{path.name}: not allowed in a chart" for path in sorted(chart.iterdir()) if path.name not in allowed]
+    found += link_problems(chart)
     (about,) = render.parse("---\n# Source: x\n" + (chart / "Chart.yaml").read_text(encoding="utf-8"))  # read by Helm itself
     found += [f"{chart.name}/Chart.yaml: {key} is not allowed" for key in sorted(about.keys() - CHART)]
     for path in sorted((chart / "templates").rglob("*")):

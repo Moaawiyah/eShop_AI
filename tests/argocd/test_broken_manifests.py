@@ -86,6 +86,12 @@ class Broken(unittest.TestCase):
             ("without a limit", lambda app: app["spec"]["syncPolicy"].pop("retry")),
             ("dangerous", lambda app: app["spec"]["syncPolicy"]["syncOptions"].append("Replace=true")),
             ("dangerous", lambda app: app["spec"]["syncPolicy"]["syncOptions"].append("CreateNamespace=true")),
+            *(("nobody approved", at("spec", "source", **{key: {}})) for key in ("plugin", "kustomize", "directory", "chart", "ref")),
+            ("nobody approved", at("spec", sourceHydrator={})),
+            ("nobody approved", at("spec", "syncPolicy", managedNamespaceMetadata={})),
+            ("nobody approved", at("metadata", annotations={"argocd.argoproj.io/compare-options": "IgnoreExtraneous"})),
+            *(("reviewed files", at("spec", "source", "helm", **{key: "x"})) for key in ("values", "valuesObject", "parameters", "fileParameters",
+                                                                                        "kubeVersion", "apiVersions", "namespace", "version")),
             ("together with itself", at("metadata", finalizers=["resources-finalizer.argocd.argoproj.io"])),
             ("hides differences", at("spec", ignoreDifferences=[{"kind": "Deployment"}])),
         ]

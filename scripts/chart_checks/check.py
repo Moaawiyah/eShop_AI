@@ -16,7 +16,7 @@ def problems(
     pictures: Path = picture.PICTURES,
 ) -> list[str]:
     """`charts`: `eshop-data` and `eshop-app`, each with its value files in their order. `annotations`: the approved ones
-    besides those of inventory.py. `folder`: where the charts are, for example another checkout."""
+    instead of inventory.ARGO_CD. `folder`: where the charts are, for example another checkout."""
     found: list[str] = []
     documents: dict[str, list[render.Document]] = {}
     for name in ("eshop-data", "eshop-app"):

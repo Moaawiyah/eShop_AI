@@ -1381,7 +1381,11 @@ Another policy or binding can only refuse more, never allow more. How an approve
   notice when somebody adds Ingresses, roles or all verbs to an excepted file (tried on 2026-12-27).
 - `scripts/chart_checks/network.py` and `services.py` hold every NetworkPolicy and Service literally, and CI compares them with
   what the Applications really render, including their values files.
-- CI compares the list of all objects that the Applications apply, and the label of every pod with the name of its workload.
+- CI renders the charts with the Helm in Argo CD's own image and the options of the Applications, and compares the result with
+  the committed pictures (`tests/charts/pictures`). The Applications can use nothing but Helm and the two reviewed value files.
+  Every object, label and setting in the pictures is approved by hand in `scripts/chart_checks`.
+- Nothing may hide a change there: no Git attribute that suppresses a diff, no unusual characters, no very long lines, and no
+  links except the four to shared files.
 - `tests/admission` starts a real API server of the pinned version in CI, without a node, and sends it about 200 forbidden
   objects, as new ones and as changes.
 - The project allows one repository, one namespace and the seven kinds of the charts. Argo CD does not see Secrets, roles and
