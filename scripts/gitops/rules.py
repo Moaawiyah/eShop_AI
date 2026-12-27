@@ -28,6 +28,7 @@ Peers = list[tuple[Any, tuple[int | str, ...]]]
 POLICIES: dict[str, tuple[set[str], str, Peers]] = {
     "default-deny": (set(), "Ingress, Egress", []),
     "all-to-dns": (set(), "Egress", [("dns", ("UDP 53", 53))]),
+    "prometheus-to-controller-in": ({CONTROLLER}, "Ingress", [("prometheus", (8082,))]),
     "redis-in": ({REDIS}, "Ingress", [({CONTROLLER, REPO, SERVER}, (6379,))]),
     "repo-server-in": ({REPO}, "Ingress", [({CONTROLLER, SERVER}, (8081,))]),
     "controller-and-server-out": ({CONTROLLER, SERVER}, "Egress", [
@@ -61,7 +62,9 @@ def peer(item: dict[str, Any]) -> Any:
         return item["ipBlock"].get("except", [])
     dns = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
            "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}}}  # fmt: skip
-    return "dns" if item == dns else "?"
+    prometheus = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "monitoring"}},
+                  "podSelector": {"matchLabels": {"app.kubernetes.io/component": "prometheus"}}}  # fmt: skip
+    return "dns" if item == dns else "prometheus" if item == prometheus else "?"
 
 
 def policy_problems(documents: list[Document]) -> list[str]:

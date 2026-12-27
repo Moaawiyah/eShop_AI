@@ -15,7 +15,8 @@
 > Compose stack are implemented; sections 2.5a, 10.4, 10.5 and 10.6 describe what runs today.
 > M8 has started: a local kind cluster exists (SHOP-085, ADR-0027), and the Helm charts run in it
 > (SHOP-086, section 10.5a). Argo CD is written and checked statically, but has not run yet
-> (SHOP-087, section 10.5b). The observability stack, AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
+> (SHOP-087, section 10.5b). The monitoring stack is written and checked statically, and has not run in the cluster yet
+> (SHOP-089, section 10.5c). AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
 > and are referenced by ID rather than repeated here.
 
 ## Status Legend
@@ -968,7 +969,7 @@ caller's handler for the hint (`cached`, `mock`, `skip`, `degraded_message`).
 `InboundLimits` is a facade over the existing ADR-0014 rate limiter (same
 counters and fail modes) listing every inbound limit. Policies come only from
 typed settings, so request input cannot raise a budget. Use and budgets are
-metrics (section 5.2); the dashboard for operators is SHOP-089 (FR-PLAT-005, ADV).
+metrics (section 5.2); operators see them on the dashboard "Assistant and Gatekeeper" (section 10.5c, FR-PLAT-005, ADV).
 
 **Three distinct control planes:**
 
@@ -983,7 +984,7 @@ metrics (section 5.2); the dashboard for operators is SHOP-089 (FR-PLAT-005, ADV
 Both are off by default. Code reports through `app/core/telemetry/` (`metrics.count`, `tracing.span`, ...), which
 does nothing until the composition root (`bootstrap_telemetry*.py`) installs the implementation in
 `app/platform/telemetry/`. Two import contracts keep the Prometheus and OpenTelemetry libraries inside that package.
-Monitoring itself (Prometheus, Collector, dashboards, alerts) is SHOP-089.
+What collects them (Prometheus, Collector, dashboards, alerts) is section 10.5c (SHOP-089). The charts switch the metrics on.
 
 **Who serves what.** Each process has its own port for `GET /metrics`, never on the public API or the storefront:
 
@@ -2341,7 +2342,7 @@ Design: streaming reports a turn; it does not change it.
 | Kubernetes | kind, M8 ([ADR-0027](adr/0027-local-kubernetes-topology.md)) | Cloud only if UD-01 selects Kubernetes | Approved (local) |
 | Helm | Charts, M8 (SHOP-086: written and checked in CI, not yet run in the cluster) | Per-environment values, M10 | Approved |
 | Argo CD | kind, M8 (SHOP-087: written and checked in CI, not yet run in the cluster) | Cloud only if Kubernetes-based | Approved (local) |
-| Monitoring and alerts | Health checks, M1; application metrics, M8 (SHOP-088, implemented) | Prometheus, Grafana, Alertmanager, M8 ([ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
+| Monitoring and alerts | Health checks, M1; application metrics, M8 (SHOP-088, implemented) | Prometheus, Grafana, Alertmanager, M8 (SHOP-089: written and checked in CI, not yet run in the cluster, [ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
 | Logging | Structured JSON with correlation IDs, M1 | `kubectl logs` in M8, no aggregation (ADR-0028); CloudWatch Logs, M10 | Approved |
 | Tracing | Application spans over OTLP, M8, off by default (SHOP-088, implemented) | Collector and Jaeger, M8 (ADR-0028) | Approved (local) |
 | Rollback | Revert-based, M7 | Rehearsed Argo CD or Helm rollback, M8; cloud runbooks, M10 | Proposed |
@@ -2424,8 +2425,9 @@ promote by digest (section 10.3).
 - **Product images:** one volume, written by the worker and mounted read-only in the backend. This works on one node;
   several nodes need shared or object storage first.
 - **Database connections:** at most 11 per API process (10, and 1 for its readiness check), 10 per worker and 1 per
-  migration run. The most at one time is 33: 22 for the backend during an update, 10 for the worker, 1 for the migration (limit 80 of 100).
-- **Memory:** requests 832 MiB and limits 2,464 MiB for the running pods. The migration adds a limit of 384 MiB before
+  migration run, 2 for the Watchdog. The most at one time is 35: 22 for the backend during an update, 10 for the worker, 2 for the
+  Watchdog, 1 for the migration (limit 80 of 100).
+- **Memory:** requests 928 MiB and limits 2,720 MiB for the running pods, the Watchdog included. The migration adds a limit of 384 MiB before
   an update, and a second backend and frontend pod add 1,280 MiB during it.
 - **Shared files:** `deployment/helm/shared/` and the database start scripts are used through symbolic links, so there
   is one copy of each. All links stay inside the repository.
@@ -2450,6 +2452,21 @@ not run in kind yet. Use: [GITOPS.md](GITOPS.md).
 | Rights | Exactly listed and compared in CI, only in the namespaces `eshop` and `argocd`; the owner accepted the right on NetworkPolicies for the local cluster on 2026-12-27 ([SECURITY.md](SECURITY.md) section 16.1) |
 | Image tag | One line in `deployment/helm/eshop-app/values-image.yaml`, written by `argocd promote` after the images are in the cluster |
 | Tests before a merge | The same files with another source: a pushed branch, or a commit of this computer through a small read-only Git server in the cluster |
+
+### 10.5c Monitoring (SHOP-089)
+
+**Status:** written and checked without a cluster (`scripts/check_monitoring.sh`, part of the CI job `Helm charts`). It has not run
+in kind yet. Use, memory, connections and proofs: [MONITORING.md](MONITORING.md).
+
+| Part | Decision and reason |
+|---|---|
+| Installation | Plain manifests and settings in `monitoring/`, applied by `scripts/cluster.sh monitoring up`. Not by Argo CD: it would need rights in more namespaces |
+| Targets | Fixed Services for metrics only (`backend-metrics`, `worker-metrics`, `watchdog-metrics`), so Prometheus needs no right in Kubernetes and the public Service of the backend does not offer the metrics port |
+| kube-state-metrics | Two Roles instead of a ClusterRole: list and watch pods, Deployments and StatefulSets in `eshop` and `monitoring`. Ten metrics are exported |
+| Alerts | 17, tested with promtool. Causes silence their effects in Alertmanager; one alert always fires |
+| Contract | A test reads `catalog.py` and refuses alerts and dashboards with an unknown metric, label or value |
+| Traces | Collector and Jaeger in a separate folder, off by default. The Collector keeps only the attributes of section 5.2 |
+| Watchdog | Its pod, Secret and network rules are in the chart `eshop-app`; the process is SHOP-090 |
 
 ### 10.6 CI/CD Pipeline (SHOP-080)
 

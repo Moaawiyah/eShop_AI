@@ -1,0 +1,142 @@
+# One rule per connection and direction (ADR-0027, ADR-0028). Nothing here reaches the internet. The web pages are opened
+# through a port-forward, which needs no rule. scripts/monitoring/network.py holds the same list by hand.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: all-to-dns, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-alertmanager-out, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: alertmanager}}}]
+      ports: [{port: 9093, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-alertmanager-in, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: alertmanager}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}}]
+      ports: [{port: 9093, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-kube-state-metrics-out, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: kube-state-metrics}}}]
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-kube-state-metrics-in, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: kube-state-metrics}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}}]
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: grafana-to-prometheus-out, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: grafana}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}}]
+      ports: [{port: 9090, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: grafana-to-prometheus-in, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: grafana}}}]
+      ports: [{port: 9090, protocol: TCP}]
+---
+# Out of this namespace. The other half of each is with the receiver: the two charts and deployment/argocd/install.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-backend-out, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: eshop}}, podSelector: {matchLabels: {app.kubernetes.io/component: backend}}}]
+      ports: [{port: 9464, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-worker-out, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: eshop}}, podSelector: {matchLabels: {app.kubernetes.io/component: worker}}}]
+      ports: [{port: 9465, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-watchdog-out, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: eshop}}, podSelector: {matchLabels: {app.kubernetes.io/component: watchdog}}}]
+      ports: [{port: 9466, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-argocd-out, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: argocd}}, podSelector: {matchLabels: {app.kubernetes.io/name: argocd-application-controller}}}]
+      ports: [{port: 8082, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: alertmanager-to-mailpit-out, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: alertmanager}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: eshop}}, podSelector: {matchLabels: {app.kubernetes.io/component: mailpit}}}]
+      ports: [{port: 1025, protocol: TCP}]
+---
+# The Kubernetes API: port 6443 on the node's own address, no pod.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: kube-state-metrics-to-api-out, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: kube-state-metrics}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
+      ports: [{port: 6443, protocol: TCP}]

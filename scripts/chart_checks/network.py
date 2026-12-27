@@ -11,10 +11,15 @@ from .rules import COMPONENT
 
 POD_RANGE = "10.244.0.0/16"  # of the local cluster; compared with kind-cluster.yaml in tests/charts
 CONNECTIONS = (
-    ("frontend", "backend", 8000),
+    ("frontend", "backend", 8000), ("watchdog", "backend", 8000),
+    ("watchdog", "postgres", 5432), ("watchdog", "redis", 6379),
     ("backend", "postgres", 5432), ("worker", "postgres", 5432), ("migrate", "postgres", 5432),
     ("backend", "redis", 6379), ("worker", "redis", 6379), ("worker", "mailpit", 1025),
 )  # fmt: skip
+# With the namespace `monitoring` (ADR-0028): from there, to here, port. The other halves: scripts/monitoring/network.py.
+FROM_MONITORING = (("prometheus", "backend", 9464), ("prometheus", "worker", 9465), ("prometheus", "watchdog", 9466),
+                   ("alertmanager", "mailpit", 1025))  # fmt: skip
+TO_COLLECTOR = ("backend", "worker")  # port 4318, only while tracing is on
 
 
 def pods(component: str) -> dict[str, Any]:
@@ -25,7 +30,11 @@ def tcp(port: int) -> list[dict[str, Any]]:
     return [{"port": port, "protocol": "TCP"}]
 
 
-def expected() -> dict[str, dict[str, Any]]:
+def elsewhere(namespace: str, component: str) -> dict[str, Any]:
+    return {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": namespace}}, **pods(component)}
+
+
+def expected(*, tracing: bool = False) -> dict[str, dict[str, Any]]:
     """Name of the policy -> its whole `spec`."""
     closed = {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}
     dns = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
@@ -44,13 +53,19 @@ def expected() -> dict[str, dict[str, Any]]:
             **pods(source), "policyTypes": ["Egress"], "egress": [{"to": [pods(target)], "ports": tcp(port)}]}  # fmt: skip
         policies[f"{source}-to-{target}-in"] = {
             **pods(target), "policyTypes": ["Ingress"], "ingress": [{"from": [pods(source)], "ports": tcp(port)}]}  # fmt: skip
+    for source, target, port in FROM_MONITORING:
+        policies[f"{source}-to-{target}-in"] = {**pods(target), "policyTypes": ["Ingress"],
+            "ingress": [{"from": [elsewhere("monitoring", source)], "ports": tcp(port)}]}  # fmt: skip
+    for source in TO_COLLECTOR if tracing else ():
+        policies[f"{source}-to-otel-collector-out"] = {**pods(source), "policyTypes": ["Egress"],
+            "egress": [{"to": [elsewhere("monitoring", "otel-collector")], "ports": tcp(4318)}]}  # fmt: skip
     return policies
 
 
-def differences(documents: list[Document]) -> list[str]:
+def differences(documents: list[Document], *, tracing: bool = False) -> list[str]:
     policies = [d for d in documents if d["kind"] == "NetworkPolicy"]
     names = [d["metadata"]["name"] for d in policies]
-    wanted = expected()
+    wanted = expected(tracing=tracing)
     found = [f"{name}: missing" for name in wanted if name not in names]
     found += [f"{name}: exists twice" for name in sorted(set(names)) if names.count(name) > 1]
     for policy in policies:

@@ -1,0 +1,230 @@
+# promtool test rules (scripts/check_monitoring.sh). Each expression lists everything that fires, so nothing else may.
+rule_files: [../alerts.yml]
+evaluation_interval: 15s
+tests:
+  # Silent for the first minute; stays 6 minutes longer than the outage.
+  - name: the API is gone, and back
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x20 0x20 1x160'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+    promql_expr_test:
+      - expr: &firing 'ALERTS{alertstate="firing", alertname!="AlertingHeartbeat"}'
+        eval_time: 6m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 6m30s
+        exp_samples:
+          - {labels: 'ALERTS{alertname="TargetDown", alertstate="firing", severity="critical", job="api", instance="api"}', value: 1}
+      - expr: *firing
+        eval_time: 16m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="TargetDown", alertstate="firing", severity="critical", job="api", instance="api"}', value: 1}
+      - expr: *firing
+        eval_time: 17m
+        exp_samples: []
+  # The series of `api` ends: absent() notices what `up == 0` cannot.
+  - name: a target that is not even configured any more
+    interval: 15s
+    input_series:
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'up{job="api", instance="api"}', values: '1x20'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 12m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="TargetDown", alertstate="firing", severity="critical", job="api"}', value: 1}
+  - name: a target that only the monitoring needs
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x20 0x20 1x160'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 6m30s
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="TargetDown", alertstate="firing", severity="warning", job="kube-state-metrics", instance="kube-state-metrics"}', value: 1}
+      - expr: *firing
+        eval_time: 11m
+        exp_samples: []
+  - name: no target of Argo CD, and one that fails
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'up{job="argocd", instance="a"}', values: '_x40 0x40 1x100'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 9m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 13m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="TargetDown", alertstate="firing", severity="warning", job="argocd", instance="a"}', value: 1}
+      - expr: *firing
+        eval_time: 21m
+        exp_samples: []
+  - name: the database is away, reported by the API
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_dependency_up{job="api", dependency="database"}', values: '1x20 0x20 1x160'}
+      - {series: 'eshop_dependency_up{job="api", dependency="redis"}', values: '1x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 6m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 6m30s
+        exp_samples:
+          - {labels: 'ALERTS{alertname="DependencyDown", alertstate="firing", severity="critical", dependency="database"}', value: 1}
+      - expr: *firing
+        eval_time: 16m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="DependencyDown", alertstate="firing", severity="critical", dependency="database"}', value: 1}
+      - expr: *firing
+        eval_time: 17m
+        exp_samples: []
+  - name: Redis is away, reported by the Watchdog while the API is silent
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_watchdog_state{component="redis", state="failed"}', values: '0x20 1x20 0x160'}
+      - {series: 'eshop_watchdog_state{component="redis", state="ok"}', values: '1x20 0x20 1x160'}
+      - {series: 'eshop_watchdog_state{component="database", state="failed"}', values: '0x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 6m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 6m30s
+        exp_samples:
+          - {labels: 'ALERTS{alertname="DependencyDown", alertstate="firing", severity="critical", dependency="redis"}', value: 1}
+      - expr: *firing
+        eval_time: 17m
+        exp_samples: []
+  - name: the worker is stuck
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_worker_last_beat_age_seconds{job="api"}', values: '5x20 20+15x20 5x160'}
+      - {series: 'eshop_sample_ok{job="api", source="database"}', values: '1x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 6m30s
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WorkerStale", alertstate="firing", severity="critical"}', value: 1}
+      - expr: *firing
+        eval_time: 11m
+        exp_samples: []
+  # Schedules are overdue until the first worker ticks; that is no alert.
+  - name: a new installation is quiet for 10 minutes, then a worker that never came is reported
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_sample_ok{job="api", source="database"}', values: '1x200'}
+      - {series: 'eshop_schedule_overdue{job="api", schedule="session_cleanup"}', values: '1x80 0x120'}
+      - {series: 'eshop_worker_last_beat_age_seconds{job="api"}', values: '_x80 1x120'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 9m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 12m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WorkerStale", alertstate="firing", severity="critical"}', value: 1}
+      - expr: *firing
+        eval_time: 21m
+        exp_samples: []
+  # A missing value does not look healthy.
+  - name: the worker is stuck and then the numbers disappear
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_worker_last_beat_age_seconds{job="api"}', values: '5x20 20+15x20 _x20 5x140'}
+      - {series: 'eshop_sample_ok{job="api", source="database"}', values: '1x40 0x20 1x140'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WorkerStale", alertstate="firing", severity="critical"}', value: 1}
+      - expr: *firing
+        eval_time: 14m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WorkerStale", alertstate="firing", severity="critical"}', value: 1}
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="database"}', value: 1}
+      - expr: *firing
+        eval_time: 16m
+        exp_samples: []
+  # The numbers of the database are missing meanwhile. One idle process does not hide a full one.
+  - name: the database pool is used up
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_db_pool_connections{job="api", instance="a", state="in_use"}', values: '2x20 10x20 2x160'}
+      - {series: 'eshop_db_pool_connections{job="api", instance="a", state="idle"}', values: '3x20 0x20 3x160'}
+      - {series: 'eshop_db_pool_connections{job="api", instance="b", state="in_use"}', values: '1x200'}
+      - {series: 'eshop_db_pool_limit{job="api", instance="a"}', values: '10x200'}
+      - {series: 'eshop_db_pool_limit{job="api", instance="b"}', values: '10x200'}
+      - {series: 'eshop_sample_ok{job="api", source="database"}', values: '1x20 0x20 1x160'}
+      - {series: 'eshop_worker_last_beat_age_seconds{job="api"}', values: '5x20 _x20 5x160'}
+      - {series: 'eshop_jobs_dead_letters{job="api"}', values: '4x20 _x20 4x160'}
+      - {series: 'eshop_db_server_connections{job="api"}', values: '50x20 _x20 50x160'}
+      - {series: 'eshop_db_server_connections_limit{job="api"}', values: '100x20 _x20 100x160'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="DatabasePoolSaturated", alertstate="firing", severity="critical", job="api"}', value: 1}
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="database"}', value: 1}
+      - expr: *firing
+        eval_time: 17m
+        exp_samples: []

@@ -1,0 +1,437 @@
+# promtool test rules (scripts/check_monitoring.sh). Each expression lists everything that fires, so nothing else may.
+rule_files: [../alerts.yml]
+evaluation_interval: 15s
+tests:
+  - name: 2% of the requests fail, then none
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/api/v1/products", status_class="2xx"}', values: '0+100x200'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/api/v1/products", status_class="5xx"}', values: '0x20 0+2x30 60x150'}
+    promql_expr_test:
+      - expr: &firing 'ALERTS{alertstate="firing", alertname!="AlertingHeartbeat"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 12m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="HighErrorRate", alertstate="firing", severity="critical"}', value: 1}
+      - expr: *firing
+        eval_time: 18m
+        exp_samples: []
+  # The series appears with the errors and does not grow afterwards.
+  - name: a first short burst of errors
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/api/v1/products", status_class="2xx"}', values: '0+10x200'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/api/v1/products", status_class="5xx"}', values: '_x20 6x180'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="HighErrorRate", alertstate="firing", severity="critical"}', value: 1}
+      - expr: *firing
+        eval_time: 13m
+        exp_samples: []
+  - name: old errors are not reported by a new Prometheus
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/api/v1/products", status_class="2xx"}', values: '90000x200'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/api/v1/products", status_class="5xx"}', values: '600x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 4m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples: []
+  - name: probes neither hide errors nor count as errors
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/api/v1/products", status_class="2xx"}', values: '0+100x200'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/api/v1/products", status_class="5xx"}', values: '0x20 0+3x180'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/health/live", status_class="2xx"}', values: '0+9000x200'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/health/ready", status_class="5xx"}', values: '0+500x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 14m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="HighErrorRate", alertstate="firing", severity="critical"}', value: 1}
+  - name: only the readiness probe fails
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/api/v1/products", status_class="2xx"}', values: '0+100x200'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/api/v1/products", status_class="5xx"}', values: '0x200'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/health/ready", status_class="5xx"}', values: '0+500x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 14m
+        exp_samples: []
+  - name: a single error with few visitors is no alert
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/api/v1/products", status_class="2xx"}', values: '0+1x200'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/api/v1/products", status_class="5xx"}', values: '0x20 1x180'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 6m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples: []
+  - name: slow answers, catalog
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_http_request_duration_seconds_bucket{job="api", method="GET", route="/api/v1/products", le="0.3"}', values: '0+10x20 200+9x40 570+10x140'}
+      - {series: 'eshop_http_request_duration_seconds_count{job="api", method="GET", route="/api/v1/products"}', values: '0+10x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 14m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="HighLatency", alertstate="firing", severity="warning", area="catalog"}', value: 1}
+      - expr: *firing
+        eval_time: 21m
+        exp_samples: []
+  - name: slow answers, product
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_http_request_duration_seconds_bucket{job="api", method="GET", route="/api/v1/products/{slug}", le="0.2"}', values: '0+10x20 200+9x40 570+10x140'}
+      - {series: 'eshop_http_request_duration_seconds_count{job="api", method="GET", route="/api/v1/products/{slug}"}', values: '0+10x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 14m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="HighLatency", alertstate="firing", severity="warning", area="product"}', value: 1}
+      - expr: *firing
+        eval_time: 21m
+        exp_samples: []
+  - name: slow answers, checkout
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_http_request_duration_seconds_bucket{job="api", method="POST", route="/api/v1/orders", le="0.5"}', values: '0+10x20 200+9x40 570+10x140'}
+      - {series: 'eshop_http_request_duration_seconds_count{job="api", method="POST", route="/api/v1/orders"}', values: '0+10x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 14m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="HighLatency", alertstate="firing", severity="warning", area="checkout"}', value: 1}
+      - expr: *firing
+        eval_time: 21m
+        exp_samples: []
+  - name: 4% slow answers are allowed
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_http_request_duration_seconds_bucket{job="api", method="GET", route="/api/v1/products", le="0.3"}', values: '0+9.6x200'}
+      - {series: 'eshop_http_request_duration_seconds_count{job="api", method="GET", route="/api/v1/products"}', values: '0+10x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 20m
+        exp_samples: []
+  - name: slow answers, assistant
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_assistant_turn_duration_seconds_bucket{job="api", le="1.0"}', values: '0+10x20 200+9x40 570+10x140'}
+      - {series: 'eshop_assistant_turn_duration_seconds_count{job="api"}', values: '0+10x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 14m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="HighLatency", alertstate="firing", severity="warning", area="assistant"}', value: 1}
+      - expr: *firing
+        eval_time: 21m
+        exp_samples: []
+  # Cancelled calls are no errors.
+  - name: the model provider fails
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_llm_requests_total{job="api", provider="mock", outcome="ok"}', values: '0+5x200'}
+      - {series: 'eshop_llm_requests_total{job="api", provider="mock", outcome="timeout"}', values: '0x20 0+4x20 80x160'}
+      - {series: 'eshop_llm_requests_total{job="api", provider="mock", outcome="cancelled"}', values: '0+5x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 10m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="AiProviderErrors", alertstate="firing", severity="warning", provider="mock"}', value: 1}
+      - expr: *firing
+        eval_time: 16m
+        exp_samples: []
+  # 80 of 100 is the limit of the project, 81 is above it.
+  - name: too many database connections
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_db_server_connections{job="api"}', values: '80x20 81x20 80x160'}
+      - {series: 'eshop_db_server_connections_limit{job="api"}', values: '100x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 6m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="DatabaseConnectionsHigh", alertstate="firing", severity="warning"}', value: 1}
+      - expr: *firing
+        eval_time: 11m
+        exp_samples: []
+  - name: too many connections, so that not even their number can be read
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_db_server_connections{job="api"}', values: '90x20 _x40 40x140'}
+      - {series: 'eshop_db_server_connections_limit{job="api"}', values: '100x20 _x40 100x140'}
+      - {series: 'eshop_sample_ok{job="api", source="database"}', values: '1x20 0x40 1x140'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 4m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="DatabaseConnectionsHigh", alertstate="firing", severity="warning"}', value: 1}
+      - expr: *firing
+        eval_time: 14m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="DatabaseConnectionsHigh", alertstate="firing", severity="warning"}', value: 1}
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="database"}', value: 1}
+      - expr: *firing
+        eval_time: 16m
+        exp_samples: []
+  - name: a pod restarts once
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'kube_pod_container_status_restarts_total{job="kube-state-metrics", namespace="eshop", pod="worker-1", container="worker"}', values: '0x20 1x180'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 7m30s
+        exp_samples:
+          - {labels: 'ALERTS{alertname="PodRestarting", alertstate="firing", severity="warning", namespace="eshop", container="worker"}', value: 1}
+      - expr: *firing
+        eval_time: 11m
+        exp_samples: []
+  # A pod that is only being created is no alert.
+  - name: a pod cannot start
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'kube_pod_container_status_waiting_reason{job="kube-state-metrics", namespace="eshop", pod="worker-1", container="worker", reason="ErrImageNeverPull"}', values: '_x20 1x20 _x160'}
+      - {series: 'kube_pod_container_status_waiting_reason{job="kube-state-metrics", namespace="eshop", pod="web-1", container="frontend", reason="ContainerCreating"}', values: '1x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="PodRestarting", alertstate="firing", severity="warning", namespace="eshop", container="worker"}', value: 1}
+      - expr: *firing
+        eval_time: 16m
+        exp_samples: []
+  - name: a schedule did not run
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_schedule_overdue{job="api", schedule="session_cleanup"}', values: '0x20 1x40 0x140'}
+      - {series: 'eshop_worker_last_beat_age_seconds{job="api"}', values: '5x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 9m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 11m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="ScheduleOverdue", alertstate="firing", severity="warning", schedule="session_cleanup"}', value: 1}
+      - expr: *firing
+        eval_time: 16m
+        exp_samples: []
+  # What has an alert of its own, like the worker, is not reported twice.
+  - name: the Watchdog sees a full queue
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_watchdog_state{job="watchdog", component="queue", state="degraded"}', values: '0x20 1x20 0x160'}
+      - {series: 'eshop_watchdog_state{job="watchdog", component="worker", state="failed"}', values: '0x20 1x20 0x160'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 6m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WatchdogFinding", alertstate="firing", severity="warning", component="queue"}', value: 1}
+      - expr: *firing
+        eval_time: 11m
+        exp_samples: []
+  - name: an import fails
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_imports_total{job="worker", outcome="failed"}', values: '0x20 1x180'}
+      - {series: 'eshop_imports_total{job="worker", outcome="succeeded"}', values: '0+1x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 5m30s
+        exp_samples:
+          - {labels: 'ALERTS{alertname="ImportFailed", alertstate="firing", severity="warning"}', value: 1}
+      - expr: *firing
+        eval_time: 21m
+        exp_samples: []
+  # Only the queue counts it. Retried and unrecorded executions are no failure.
+  - name: the worker died during the last attempt of an import
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_imports_total{job="worker", outcome="failed"}', values: '0x200'}
+      - {series: 'eshop_jobs_finished_total{job="worker", job_type="import_products", outcome="failed"}', values: '0x20 1x180'}
+      - {series: 'eshop_jobs_finished_total{job="worker", job_type="import_products", outcome="unrecorded"}', values: '0+1x200'}
+      - {series: 'eshop_jobs_finished_total{job="worker", job_type="import_products", outcome="retried"}', values: '0+1x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 5m30s
+        exp_samples:
+          - {labels: 'ALERTS{alertname="ImportFailed", alertstate="firing", severity="warning"}', value: 1}
+      - expr: *firing
+        eval_time: 21m
+        exp_samples: []
+  # Old dead letters alone are no alert.
+  - name: dead letters grow, stay and are discarded
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
+      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'eshop_jobs_dead_letters{job="api"}', values: '2x20 3x100 0x80'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 5m30s
+        exp_samples:
+          - {labels: 'ALERTS{alertname="DeadLettersGrowing", alertstate="firing", severity="warning"}', value: 1}
+      - expr: *firing
+        eval_time: 21m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 35m
+        exp_samples: []

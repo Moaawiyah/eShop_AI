@@ -1,0 +1,300 @@
+# Alerts (SHOP-089, FR-DEV-016, ADR-0028). Each has a page in docs/runbooks/ and tests in tests/ that make it fire and end.
+# Missing data never fires by accident: a comparison without data is empty. That data is missing is an alert of its own
+# (TargetDown, MetricsSourceFailing). When the numbers of the database disappear, an alert that needs them keeps firing: a
+# mail "resolved" would be wrong. `min`, `max` and `sum` hide which process reported a number of the whole system.
+# Severity: critical = customers notice it or alerting is broken; warning = look today; none = the alert that always fires.
+groups:
+  - name: eshop
+    rules:
+      # Requests of the last 5 minutes, without the probes: they come every few seconds, so they would hide a high error
+      # rate, and a 503 of /health/ready has an alert of its own (DependencyDown). A series appears with its first request,
+      # which increase() does not see: for one that is younger than 5 minutes the whole counter is taken, but only when the
+      # API was already watched then. Otherwise a new Prometheus would report old errors.
+      - record: eshop:http_requests:increase5m
+        expr: |-
+          sum by (status_class) (
+            (
+              (eshop_http_requests_total{route!~"/health/.*"} unless eshop_http_requests_total offset 5m)
+              and on (job) (up{job="api"} offset 5m)
+            )
+            or increase(eshop_http_requests_total{route!~"/health/.*"}[5m])
+          )
+      # Causes. They fire after 1 minute and stay for 6 more, so that they silence their effects (alertmanager.yml).
+      - alert: TargetDown
+        expr: |-
+          up{job=~"api|worker"} == 0
+          or absent(up{job="api"}) == 1
+          or absent(up{job="worker"}) == 1
+        for: 1m
+        keep_firing_for: 6m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.job }} does not answer"
+          description: "Prometheus has got no metrics from {{ $labels.job }} for at least 1 minute."
+          impact: "api: the shop is probably down. worker: mail, imports and clean-up wait."
+          action: "Look at the pod, its last log lines and the last deployment."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/TargetDown.md
+      - alert: TargetDown
+        expr: |-
+          up{job!~"api|worker"} == 0
+          or absent(up{job="watchdog"}) == 1
+          or absent(up{job="kube-state-metrics"}) == 1
+          or absent(up{job="alertmanager"}) == 1
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.job }} does not answer"
+          description: "Prometheus has got no metrics from {{ $labels.job }} for at least 2 minutes."
+          impact: "The shop is not affected, but alerts that need these metrics cannot fire."
+          action: "Look at the pod and its last log lines."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/TargetDown.md
+      - alert: DependencyDown
+        expr: |-
+          (min by (dependency) (eshop_dependency_up) == 0)
+          or
+          (max by (dependency) (label_replace(eshop_watchdog_state{component=~"database|redis", state="failed"}, "dependency", "$1", "component", "(.+)")) == 1)
+        for: 1m
+        keep_firing_for: 6m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.dependency }} is not reachable"
+          description: "The API or the Watchdog has not reached {{ $labels.dependency }} for at least 1 minute."
+          impact: "database: the shop answers 503 and jobs wait. redis: nobody can sign in, and carts of guests are missing."
+          action: "Look at the pod of PostgreSQL or Redis. The API and the worker recover by themselves."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/DependencyDown.md
+      - alert: DatabasePoolSaturated
+        expr: |-
+          max by (job) (eshop_db_pool_connections{state="in_use"} / ignoring (state) eshop_db_pool_limit) > 0.9
+        for: 1m
+        keep_firing_for: 6m
+        labels: {severity: critical}
+        annotations:
+          summary: "The database connections of {{ $labels.job }} are used up"
+          description: "More than 90% of the connections that {{ $labels.job }} may open have been in use for 1 minute."
+          impact: "Requests and jobs wait for a connection. The numbers about worker, queue and connections may be missing."
+          action: "Look for slow or blocked statements in PostgreSQL before you make the pool larger."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/DatabasePoolSaturated.md
+      - alert: WorkerStale
+        expr: |-
+          max(eshop_worker_last_beat_age_seconds) > 90
+          or
+          (absent_over_time(eshop_worker_last_beat_age_seconds[10m]) == 1 and on () max(sum_over_time(eshop_sample_ok{source="database"}[10m])) >= 38)
+          or
+          (max (ALERTS{alertname="WorkerStale", alertstate="firing"}) == 1 and on () min(eshop_sample_ok{source="database"}) == 0)
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "The worker gives no sign of life"
+          description: "No worker has written a sign of life for more than 90 seconds, or there has not been one for 10 minutes after the installation."
+          impact: "Mail, imports, price updates and clean-up wait in the queue."
+          action: "Look at the worker pod. After a failed update it stays down until the next good one: roll back."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/WorkerStale.md
+      # Effects. At least 2 minutes, and no window above 5, so that they are gone before the cause is.
+      - alert: HighErrorRate
+        expr: |-
+          (
+            sum(eshop:http_requests:increase5m{status_class="5xx"}) / sum(eshop:http_requests:increase5m) > 0.01
+          )
+          and sum(eshop:http_requests:increase5m{status_class="5xx"}) >= 5
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the requests fail"
+          description: "More than 1% of the API requests of the last 5 minutes, and at least 5, were answered with 5xx."
+          impact: "Customers see errors."
+          action: "The dashboard \"API latency and errors\" shows the route; search the API log for its correlation IDs."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/HighErrorRate.md
+      - alert: HighLatency
+        expr: |-
+          (
+            1 - sum(rate(eshop_http_request_duration_seconds_bucket{method="GET", route=~"/api/v1/(products|search|categories)", le="0.3"}[5m]))
+            / sum(rate(eshop_http_request_duration_seconds_count{method="GET", route=~"/api/v1/(products|search|categories)"}[5m])) > 0.05
+          )
+          and sum(increase(eshop_http_request_duration_seconds_count{method="GET", route=~"/api/v1/(products|search|categories)"}[5m])) >= 20
+        for: 5m
+        labels: {severity: warning, area: catalog}
+        annotations:
+          summary: "catalog: too many slow requests"
+          description: "{{ $value | humanizePercentage }} of the catalog requests of the last 5 minutes took longer than 0.3 s (NFR-PERF-001); 5% are allowed."
+          impact: "The shop feels slow."
+          action: "Compare with the database panels and with CPU and memory; look for a slow query or a running import."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/HighLatency.md
+      - alert: HighLatency
+        expr: |-
+          (
+            1 - sum(rate(eshop_http_request_duration_seconds_bucket{method="GET", route="/api/v1/products/{slug}", le="0.2"}[5m]))
+            / sum(rate(eshop_http_request_duration_seconds_count{method="GET", route="/api/v1/products/{slug}"}[5m])) > 0.05
+          )
+          and sum(increase(eshop_http_request_duration_seconds_count{method="GET", route="/api/v1/products/{slug}"}[5m])) >= 20
+        for: 5m
+        labels: {severity: warning, area: product}
+        annotations:
+          summary: "product: too many slow requests"
+          description: "{{ $value | humanizePercentage }} of the product requests of the last 5 minutes took longer than 0.2 s (NFR-PERF-002); 5% are allowed."
+          impact: "The shop feels slow."
+          action: "Compare with the database panels and with CPU and memory; look for a slow query or a running import."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/HighLatency.md
+      - alert: HighLatency
+        expr: |-
+          (
+            1 - sum(rate(eshop_http_request_duration_seconds_bucket{route=~"/api/v1/(cart|orders)(/.*)?", le="0.5"}[5m]))
+            / sum(rate(eshop_http_request_duration_seconds_count{route=~"/api/v1/(cart|orders)(/.*)?"}[5m])) > 0.05
+          )
+          and sum(increase(eshop_http_request_duration_seconds_count{route=~"/api/v1/(cart|orders)(/.*)?"}[5m])) >= 20
+        for: 5m
+        labels: {severity: warning, area: checkout}
+        annotations:
+          summary: "checkout: too many slow requests"
+          description: "{{ $value | humanizePercentage }} of the checkout requests of the last 5 minutes took longer than 0.5 s (NFR-PERF-003); 5% are allowed."
+          impact: "The shop feels slow."
+          action: "Compare with the database panels and with CPU and memory; look for a slow query or a running import."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/HighLatency.md
+      - alert: HighLatency
+        expr: |-
+          (
+            1 - sum(rate(eshop_assistant_turn_duration_seconds_bucket{le="1.0"}[5m]))
+            / sum(rate(eshop_assistant_turn_duration_seconds_count[5m])) > 0.05
+          )
+          and sum(increase(eshop_assistant_turn_duration_seconds_count[5m])) >= 20
+        for: 5m
+        labels: {severity: warning, area: assistant}
+        annotations:
+          summary: "assistant: too many slow answers"
+          description: "{{ $value | humanizePercentage }} of the assistant answers of the last 5 minutes took longer than 1 s (NFR-PERF-007, mock provider); 5% are allowed."
+          impact: "The assistant feels slow."
+          action: "Look at the time of the model calls and the tools on the assistant dashboard."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/HighLatency.md
+      - alert: AiProviderErrors
+        expr: |-
+          (
+            sum by (provider) (rate(eshop_llm_requests_total{outcome!~"ok|cancelled"}[5m]))
+            / sum by (provider) (rate(eshop_llm_requests_total[5m])) > 0.1
+          )
+          and sum by (provider) (increase(eshop_llm_requests_total{outcome!~"ok|cancelled"}[5m])) >= 3
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "The model provider {{ $labels.provider }} fails"
+          description: "More than 10% of the calls to {{ $labels.provider }} in the last 5 minutes, and at least 3, failed."
+          impact: "The assistant answers with keyword search instead."
+          action: "The assistant dashboard shows the kind of error. The shop itself works without the assistant."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/AiProviderErrors.md
+      - alert: DatabaseConnectionsHigh
+        expr: |-
+          max(eshop_db_server_connections) / max(eshop_db_server_connections_limit) > 0.8
+          or
+          (max (ALERTS{alertname="DatabaseConnectionsHigh", alertstate="firing"}) == 1 and on () min(eshop_sample_ok{source="database"}) == 0)
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 80% of the database connections are in use"
+          description: "PostgreSQL has had more than 80% of its connections in use for 2 minutes."
+          impact: "At 100% new requests fail."
+          action: "Find out who holds them: the pools allow 35 together, so the rest comes from somewhere else."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/DatabaseConnectionsHigh.md
+      - alert: PodRestarting
+        expr: |-
+          sum by (namespace, container) (increase(kube_pod_container_status_restarts_total[5m])) > 0
+          or
+          max by (namespace, container) (kube_pod_container_status_waiting_reason{reason=~"CrashLoopBackOff|ErrImageNeverPull|CreateContainerConfigError"}) == 1
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.container }} restarts or cannot start"
+          description: "A container of {{ $labels.container }} (namespace {{ $labels.namespace }}) was restarted in the last 5 minutes, or it cannot start."
+          impact: "Short interruptions; permanent if it never starts."
+          action: "kubectl logs --previous shows the end of the old container, kubectl describe pod the reason (OOMKilled: too little memory)."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/PodRestarting.md
+      - alert: ScheduleOverdue
+        expr: |-
+          (max by (schedule) (eshop_schedule_overdue) == 1 and on () max(eshop_worker_last_beat_age_seconds) < 90)
+          or
+          (max by (schedule) (ALERTS{alertname="ScheduleOverdue", alertstate="firing"}) == 1 and on () min(eshop_sample_ok{source="database"}) == 0)
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "The schedule {{ $labels.schedule }} did not run"
+          description: "The last planned run of {{ $labels.schedule }} is missing, although a worker is alive."
+          impact: "Old sessions, carts or files stay longer."
+          action: "Search the worker log for the scheduler. API, worker and Watchdog need the same SCHEDULE_* values."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/ScheduleOverdue.md
+      - alert: WatchdogFinding
+        expr: |-
+          max by (component) (eshop_watchdog_state{component=~"queue|jobs|gatekeeper", state=~"degraded|failed"}) == 1
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "The Watchdog reports a problem: {{ $labels.component }}"
+          description: "The Watchdog has seen {{ $labels.component }} as degraded or failed for 2 minutes."
+          impact: "queue, jobs: work is late. gatekeeper: a budget is nearly used up, then the assistant answers with keyword search."
+          action: "The Watchdog dashboard shows which limit was passed; the Watchdog log has the reason."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/WatchdogFinding.md
+      - alert: MetricsSourceFailing
+        expr: |-
+          min by (source) (eshop_sample_ok) == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "The numbers of {{ $labels.source }} are missing"
+          description: "The source {{ $labels.source }} has not been readable for 2 minutes, so its metrics are absent."
+          impact: "Alerts that need these numbers cannot fire."
+          action: "Search the log of the API and the Watchdog for \"Metrics source\"."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/MetricsSourceFailing.md
+      - alert: WatchdogStale
+        expr: |-
+          time() - max(eshop_watchdog_last_round_timestamp_seconds) > 120
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "The Watchdog has stopped checking"
+          description: "The process answers, but its last complete round is more than 2 minutes old."
+          impact: "Problems with queue, schedules and budgets are not noticed."
+          action: "Look at its log and restart the pod."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/WatchdogStale.md
+      # Lost work. Looks back 15 minutes: silent during an outage, reported after it. Ends by itself.
+      - alert: ImportFailed
+        expr: |-
+          sum(increase(eshop_imports_total{outcome="failed"}[15m])) > 0
+          or sum(increase(eshop_jobs_finished_total{job_type="import_products", outcome="failed"}[15m])) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "A product import failed"
+          description: "At least one product import failed in the last 15 minutes."
+          impact: "The products of that file were not added or updated."
+          action: "Open the import in the back office: it lists the errors by row and offers a retry."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/ImportFailed.md
+      - alert: DeadLettersGrowing
+        expr: |-
+          delta(max(eshop_jobs_dead_letters)[15m:15s]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "Jobs failed for good"
+          description: "The number of dead letters grew in the last 15 minutes."
+          impact: "This work is not done until somebody retries it."
+          action: "Open the dead letters in the back office, read the error, then retry or discard."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/DeadLettersGrowing.md
+      # The monitoring itself.
+      - alert: MonitoringPipelineFailing
+        expr: |-
+          sum(increase(alertmanager_notifications_failed_total[5m])) > 0
+          or sum(increase(prometheus_notifications_errors_total[5m])) > 0
+          or sum(increase(prometheus_rule_evaluation_failures_total[5m])) > 0
+          or prometheus_notifications_alertmanagers_discovered < 1
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Alerts may not arrive"
+          description: "Rules could not be evaluated, or alerts could not be handed over or sent, in the last 5 minutes."
+          impact: "Problems of the shop may stay unnoticed."
+          action: "Look at Mailpit first, then at the logs of Alertmanager and Prometheus."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/MonitoringPipelineFailing.md
+      - alert: AlertingHeartbeat
+        expr: |-
+          vector(1)
+        labels: {severity: none}
+        annotations:
+          summary: "Alerting works"
+          description: "This alert always fires on purpose. When it is missing, alerting itself is broken."
+          impact: "None while it fires."
+          action: "Nothing to do. `scripts/cluster.sh monitoring status` fails when it is missing."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/AlertingHeartbeat.md

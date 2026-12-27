@@ -41,3 +41,22 @@ spec:
     - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: {{ .from }}}}}]
       ports: [{port: {{ .port }}, protocol: TCP}]
 {{- end }}
+
+{{- /* One direction of a connection with the namespace `monitoring` (SHOP-089); the other half is in monitoring/.
+       `side`: Ingress (from there to `component`) or Egress (from `component` to there); `peer`, `port`. */ -}}
+{{- define "eshop.monitoring" -}}
+{{- $in := eq .side "Ingress" -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ if $in }}{{ .peer }}-to-{{ .component }}-in{{ else }}{{ .component }}-to-{{ .peer }}-out{{ end }}
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: {{ .component }}}}
+  policyTypes: [{{ .side }}]
+  {{ lower .side }}:
+    - {{ if $in }}from{{ else }}to{{ end }}:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+          podSelector: {matchLabels: {app.kubernetes.io/component: {{ .peer }}}}
+      ports: [{port: {{ .port }}, protocol: TCP}]
+{{- end }}

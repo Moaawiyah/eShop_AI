@@ -31,12 +31,14 @@ const end = (word) => { console.log(word); process.exit(0); };
 socket.setTimeout(3000); socket.on("connect", () => end("open")); socket.on("timeout", () => end("closed"));
 """
 API = ("kubernetes.default.svc.cluster.local", 443)
-BACKEND, WORKER, FRONTEND = "deployment/backend", "deployment/worker", "deployment/frontend"
+BACKEND, WORKER, FRONTEND, WATCHDOG = "deployment/backend", "deployment/worker", "deployment/frontend", "deployment/watchdog"
 SERVICES = {name: (f"{name}.{NAMESPACE}.svc.cluster.local", port) for name, port in
-            (("postgres", 5432), ("redis", 6379), ("backend", 8000), ("frontend", 3000), ("mailpit", 1025))}  # fmt: skip
+            (("postgres", 5432), ("redis", 6379), ("backend", 8000), ("frontend", 3000), ("mailpit", 1025),
+             ("backend-metrics", 9464), ("worker-metrics", 9465), ("watchdog-metrics", 9466))}  # fmt: skip
 ALLOWED = [(FRONTEND, "backend"), (BACKEND, "postgres"), (BACKEND, "redis"), (WORKER, "postgres"), (WORKER, "redis"),
-           (WORKER, "mailpit"), ("as-migrate", "postgres")]  # fmt: skip
-SOURCES = (FRONTEND, BACKEND, WORKER, "as-migrate", "stranger", "talker")
+           (WORKER, "mailpit"), ("as-migrate", "postgres"),
+           (WATCHDOG, "postgres"), (WATCHDOG, "redis"), (WATCHDOG, "backend")]  # fmt: skip
+SOURCES = (FRONTEND, BACKEND, WORKER, WATCHDOG, "as-migrate", "stranger", "talker")
 
 
 @dataclass(frozen=True)
@@ -57,13 +59,13 @@ class Path:
 def paths(target: Target, internet: str) -> list[Path]:
     """Every source to every service, plus the ways out of the namespace and into pods without a rule."""
     result = [Path(source, name, *service, (source, name) in ALLOWED) for source in SOURCES
-              for name, service in SERVICES.items() if source != f"deployment/{name}"]  # fmt: skip
+              for name, service in SERVICES.items() if source != f"deployment/{name.removesuffix('-metrics')}"]  # fmt: skip
     result += [Path("outsider", name, *service, False, OUTSIDE) for name, service in SERVICES.items()]
     address = {name: target.get("pod", name, namespace=space)["status"]["podIP"]
                for name, space in (("stranger", NAMESPACE), ("outsider", OUTSIDE))}  # fmt: skip
     inbox = target.get("pods", "-l", f"{COMPONENT}=mailpit")["items"][0]["status"]["podIP"]  # the Service has no such port
     result += [Path(source, "mailpit", inbox, 8025, False) for source in (WORKER, "talker")]
-    for source in (BACKEND, WORKER, FRONTEND, "as-migrate", "stranger"):
+    for source in (BACKEND, WORKER, FRONTEND, WATCHDOG, "as-migrate", "stranger"):
         result += [Path(source, "Kubernetes API", *API, False), Path(source, "internet", internet, 25, False),
                    Path(source, "cloud metadata", METADATA, 80, False),
                    Path(source, "outsider", address["outsider"], LISTEN_PORT, False)]  # fmt: skip
@@ -99,7 +101,7 @@ def prove(target: Target, report: Report, visitors: Visitors) -> None:
     deploy.data(target)
     deploy.app(target)
     restored = sorted(p["metadata"]["name"] for p in target.get("networkpolicies")["items"])
-    report.add(PROOF, "an upgrade of the charts restores deleted policies", restored == names and len(names) == 18,
+    report.add(PROOF, "an upgrade of the charts restores deleted policies", restored == names and len(names) == 28,
                f"{len(restored)} policies")  # fmt: skip
     target.create(talker_policy())
     time.sleep(3)

@@ -650,6 +650,7 @@ stacks and never touches them. The Helm charts (below) run in it. Results: [the 
 | `scripts/cluster.sh secrets [--rotate GROUP]` | Creates the namespace `eshop` and the Secrets of the application (below) |
 | `scripts/cluster.sh deploy` | Everything from zero: `up`, `images`, `secrets`, Argo CD and the application as `main` describes it ([GITOPS.md](GITOPS.md)). Not yet run |
 | `scripts/cluster.sh argocd COMMAND` | Argo CD: `install`, `promote`, `check`, `verify`, `sync`, `status`, `proofs`, `ui`, `uninstall` ([GITOPS.md](GITOPS.md)). Not yet run |
+| `scripts/cluster.sh monitoring COMMAND` | Prometheus, Alertmanager and Grafana: `up`, `status`, `ui`, `tracing on`, `tracing off`, `proofs`, `down` ([MONITORING.md](MONITORING.md)). Not yet run |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
 | `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 3 minutes). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 5 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. Refuses while the application is installed (see Before the proofs) |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
@@ -799,9 +800,8 @@ drops the old MFA and notification keys.
 | PostgreSQL | 5432 | M2 |
 | Redis | 6379 | M3 |
 | Mail catcher web UI and API (Mailpit) | 8025 (SMTP 1025), bound to 127.0.0.1 | M5 (ADV, SHOP-057) |
-| Grafana | 3001 | M8 |
-| Prometheus | 9090 | M8 |
-| OpenTelemetry Collector (OTLP gRPC / HTTP) | 4317 / 4318 | M8 |
+| Grafana, Prometheus, Alertmanager, Jaeger (`scripts/cluster.sh monitoring ui`, only while it runs) | 3001, 9090, 9093, 16686, bound to 127.0.0.1 | M8 (SHOP-089) |
+| OpenTelemetry Collector (OTLP gRPC / HTTP) | 4317 / 4318, only inside the cluster | M8 (SHOP-089) |
 | Metrics of the API / the worker | 9464 / 9465, bound to 127.0.0.1, off by default | M8 (SHOP-088) |
 | Argo CD web page (`scripts/cluster.sh argocd ui`, only while it runs) | 8080, bound to 127.0.0.1 | M8 (SHOP-087) |
 | Storefront in the local Kubernetes cluster | 30080, bound to 127.0.0.1 | M8 (SHOP-085) |

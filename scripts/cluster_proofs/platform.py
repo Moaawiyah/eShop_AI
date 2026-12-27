@@ -7,7 +7,8 @@ import subprocess
 from .core import NAMESPACE, Report, Target, wait_until
 from .pods import pod
 
-USERS = {"postgres": 999, "redis": 999, "backend": 10001, "worker": 10001, "frontend": 1000, "mailpit": 1000}
+USERS = {"postgres": 999, "redis": 999, "backend": 10001, "worker": 10001, "frontend": 1000, "mailpit": 1000,
+         "watchdog": 10001}  # fmt: skip
 MACHINE = {"arm64": "aarch64", "amd64": "x86_64"}
 
 

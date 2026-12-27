@@ -1,0 +1,33 @@
+# What is measured (SHOP-089). The targets are Services with fixed names: Prometheus has no access to the Kubernetes API.
+# No label is added that could name a person; the contract of the application's metrics is ARCHITECTURE 5.2.
+global:
+  scrape_interval: 15s
+  scrape_timeout: 5s
+  evaluation_interval: 15s
+rule_files: [alerts.yml]
+alerting:
+  alertmanagers:
+    - static_configs: [{targets: ["alertmanager.monitoring.svc.cluster.local:9093"]}]
+scrape_configs:
+  - job_name: api
+    sample_limit: 20000  # about 90 routes with 18 series each; more means that a label got out of hand
+    static_configs: [{targets: ["backend-metrics.eshop.svc.cluster.local:9464"]}]
+  - job_name: worker
+    sample_limit: 5000
+    static_configs: [{targets: ["worker-metrics.eshop.svc.cluster.local:9465"]}]
+  - job_name: watchdog
+    sample_limit: 1000
+    static_configs: [{targets: ["watchdog-metrics.eshop.svc.cluster.local:9466"]}]
+  - job_name: kube-state-metrics
+    sample_limit: 5000
+    static_configs: [{targets: ["kube-state-metrics.monitoring.svc.cluster.local:8080"]}]
+  - job_name: prometheus
+    static_configs: [{targets: ["127.0.0.1:9090"]}]
+  - job_name: alertmanager
+    static_configs: [{targets: ["alertmanager.monitoring.svc.cluster.local:9093"]}]
+  # By name, so that there is no target, and no alert, in a cluster without Argo CD. Only what the dashboards show is kept.
+  - job_name: argocd
+    sample_limit: 20000
+    dns_sd_configs: [{names: ["argocd-metrics.argocd.svc.cluster.local"], type: A, port: 8082}]
+    metric_relabel_configs:
+      - {source_labels: [__name__], regex: argocd_app_info|argocd_app_sync_total, action: keep}

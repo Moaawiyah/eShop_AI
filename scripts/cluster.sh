@@ -32,6 +32,7 @@ Usage: scripts/cluster.sh COMMAND [OPTIONS]
   deploy [--revision BRANCH | --local REF]
                       everything from zero: up, images, secrets, Argo CD, and the application as Git describes it
   argocd COMMAND      install, promote, check, verify, sync, status, proofs, ui, uninstall (argocd --help, docs/GITOPS.md)
+  monitoring COMMAND  up, status, ui, tracing on|off, proofs, down (monitoring --help, docs/MONITORING.md)
   status              node, pods, memory in use
   proofs [ARGS]       install the charts in throwaway namespaces and prove them (scripts/cluster_proofs);
                       --operations proves updates, rotations and recovery, --outages failing
@@ -187,8 +188,31 @@ scan() { # image reference, output directory; always with the pinned scanner and
 }
 read_scan() { PYTHONPATH="$ROOT/scripts" python3 -m cluster_proofs.scan "$@"; }
 
+upstream() { # pinned images of others, scanned and loaded under an `eshop-local/` name
+  local ref out counts arch
+  arch="$(docker version --format '{{.Server.Arch}}')"
+  for ref in "$@"; do
+    docker image inspect "$ref" >/dev/null 2>&1 || docker pull --quiet --platform "linux/$arch" "$ref" >/dev/null
+    docker tag "$ref" "eshop-local/${ref%@*}"
+    out="$STATE/scan-$(basename "${ref%%:*}")"
+    # The project's gate doesn't cover them, so this only reports.
+    scan "eshop-local/${ref%@*}" "$out" || true
+    counts="$(read_scan "$out" 2>/dev/null)" || die "the scan of ${ref%@*} did not finish, so it is not loaded: $out/scan.log"
+    say "Upstream image ${ref%@*}: $counts findings (critical: all, high: with a fix; reported, not a gate)"
+    load "eshop-local/${ref%@*}"
+    echo "$ref" >"$STATE/loaded-$(basename "${ref%%:*}")"  # with the digest, which the node does not know
+  done
+}
+missing() { # those of the given images that this cluster does not have in this version
+  local ref
+  for ref in "$@"; do
+    if [[ "$(cat "$STATE/loaded-$(basename "${ref%%:*}")" 2>/dev/null)" != "$ref" ]] \
+      || ! docker exec "$NODE" crictl inspecti -q "eshop-local/${ref%@*}" >/dev/null 2>&1; then echo "$ref"; fi
+  done
+}
+
 images() {
-  local tag arch component ref out counts source="$ROOT"
+  local tag arch component ref out source="$ROOT"
   need_cluster
   trap 'rm -f "$STATE"/load.tar "$STATE"/scan-*/image.tar' EXIT
   if [[ -n "${1:-}" ]]; then  # another commit: from Git, so the files of this checkout play no part
@@ -211,16 +235,7 @@ images() {
     echo "    scan passed"
     load "$ref"
   done
-  for ref in "$POSTGRES_IMAGE" "$REDIS_IMAGE" "$MAILPIT_IMAGE" "$ARGOCD_IMAGE"; do
-    docker image inspect "$ref" >/dev/null 2>&1 || docker pull --quiet --platform "linux/$arch" "$ref" >/dev/null
-    docker tag "$ref" "eshop-local/${ref%@*}"
-    out="$STATE/scan-$(basename "${ref%%:*}")"
-    # Upstream images, the same versions as in Compose. The project's gate doesn't cover them, so this only reports.
-    scan "eshop-local/${ref%@*}" "$out" || true
-    counts="$(read_scan "$out" 2>/dev/null)" || die "the scan of ${ref%@*} did not finish, so it is not loaded: $out/scan.log"
-    say "Upstream image ${ref%@*}: $counts findings (critical: all, high: with a fix; reported, not a gate)"
-    load "eshop-local/${ref%@*}"
-  done
+  upstream "$POSTGRES_IMAGE" "$REDIS_IMAGE" "$MAILPIT_IMAGE" "$ARGOCD_IMAGE"
   if [[ "$source" != "$ROOT" ]]; then rm -rf "$source"; fi
   echo "$tag" >"$STATE/image-tag"
   say "Loaded: $tag"
@@ -231,6 +246,19 @@ secrets() {
   kube apply -f "$K8S/namespace.yaml" >/dev/null
   say "Secrets of the application (values are never shown)"
   python3 "$ROOT/scripts/cluster_secrets.py" --context "kind-$NAME" "$@"
+}
+
+monitoring() {
+  local wanted=() ref
+  case "${1:-} ${2:-}" in
+    "up "|proofs*) wanted=("$PROMETHEUS_IMAGE" "$ALERTMANAGER_IMAGE" "$KUBE_STATE_METRICS_IMAGE" "$GRAFANA_IMAGE") ;;
+    "tracing on") wanted=("$OTEL_COLLECTOR_IMAGE" "$JAEGER_IMAGE") ;;
+  esac
+  if (( ${#wanted[@]} )); then
+    trap 'rm -f "$STATE"/load.tar "$STATE"/scan-*/image.tar' EXIT
+    for ref in $(missing "${wanted[@]}"); do upstream "$ref"; done
+  fi
+  PYTHONPATH="$ROOT/scripts" python3 -m monitoring --cluster "$NAME" --port "$PORT" --state "$STATE" "$@"
 }
 
 gitops() { PYTHONPATH="$ROOT/scripts" python3 -m gitops --cluster "$NAME" --port "$PORT" --state "$STATE" "$@"; }
@@ -256,6 +284,7 @@ case "$COMMAND" in
   secrets) secrets "$@" ;;
   deploy) deploy "$@" ;;
   argocd) case "${1:-}" in ""|-h|--help) gitops --help ;; *) need_cluster; check_tools; gitops "$@" ;; esac ;;
+  monitoring) case "${1:-}" in ""|-h|--help) monitoring --help ;; *) need_cluster; check_tools; monitoring "$@" ;; esac ;;
   status) status ;;
   proofs) need_cluster; check_tools
           PYTHONPATH="$ROOT/scripts" exec python3 -m cluster_proofs --cluster "$NAME" --port "$PORT" --state "$STATE" "$@" ;;

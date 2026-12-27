@@ -57,8 +57,9 @@ class PinTests(unittest.TestCase):
             self.assertRegex(pins[f"{tool}_VERSION"], r"^v\d+\.\d+\.\d+$")
             for platform in PLATFORMS:
                 self.assertRegex(pins[f"{tool}_SHA256_{platform}"], r"^[0-9a-f]{64}$")
-        for image in ("NODE_IMAGE", "POSTGRES_IMAGE", "REDIS_IMAGE", "MAILPIT_IMAGE", "KUBECONFORM_IMAGE"):
-            self.assertRegex(pins[image], r"^[a-z./]+:[\w.-]+@sha256:[0-9a-f]{64}$")
+        for image in ("NODE_IMAGE", "POSTGRES_IMAGE", "REDIS_IMAGE", "MAILPIT_IMAGE", "KUBECONFORM_IMAGE", "PROMETHEUS_IMAGE",
+                      "ALERTMANAGER_IMAGE", "KUBE_STATE_METRICS_IMAGE", "GRAFANA_IMAGE", "OTEL_COLLECTOR_IMAGE", "JAEGER_IMAGE"):  # fmt: skip
+            self.assertRegex(pins[image], r"^[a-z0-9./-]+:[\w.-]+@sha256:[0-9a-f]{64}$")
         self.assertIn(f":{pins['KUBERNETES_VERSION']}@", pins["NODE_IMAGE"])
         self.assertRegex(pins["KUBERNETES_SCHEMAS_COMMIT"], r"^[0-9a-f]{40}$")
 
@@ -193,7 +194,8 @@ class ScriptTests(unittest.TestCase):
     def test_a_cluster_of_someone_else_or_another_definition_is_left_alone(self) -> None:
         for mark, expected in (("", "not created by this script"), (OTHER, "another folder (/elsewhere)")):
             for command in (("up",), ("images",), ("images", "0123abc"), ("status",), ("secrets",), ("proofs",), ("down", "--yes"),
-                            ("argocd", "status"), ("argocd", "uninstall", "--yes")):  # fmt: skip
+                            ("argocd", "status"), ("argocd", "uninstall", "--yes"),
+                            ("monitoring", "up"), ("monitoring", "down", "--yes"), ("monitoring", "tracing", "on")):  # fmt: skip
                 code, output = self.run_script(*command, STUB_CLUSTER="abc\n", STUB_MARK=mark)
                 self.assertEqual((code, expected in output), (1, True), (command, output))
         self.assertEqual(self.deletions(), [])

@@ -11,8 +11,8 @@ from .render import Document
 
 COMPONENT = "app.kubernetes.io/component"
 USERS = {"postgres": 999, "redis": 999, "mailpit": 1000, "backend": 10001, "worker": 10001, "migrate": 10001,
-         "frontend": 1000}  # fmt: skip
-SECRETS = {name: {f"{name}-secrets"} for name in ("postgres", "redis", "backend", "worker", "migrate")}
+         "frontend": 1000, "watchdog": 10001}  # fmt: skip
+SECRETS = {name: {f"{name}-secrets"} for name in ("postgres", "redis", "backend", "worker", "migrate", "watchdog")}
 KINDS = {"ConfigMap", "Deployment", "Job", "NetworkPolicy", "PersistentVolumeClaim", "Service", "StatefulSet"}
 COMMIT_IMAGE = re.compile(r"[a-z0-9./:-]+/(backend|frontend):([0-9a-f]{12}|[0-9a-f]{40})")
 VERSION_IMAGE = re.compile(r"[a-z0-9./-]+/(postgres|redis|mailpit):v?\d+\.\d+[\w.-]*")
@@ -22,6 +22,7 @@ VOLUMES = {"emptyDir", "configMap", "persistentVolumeClaim"}
 POD_SETTINGS = {"containers", "volumes", "securityContext", "enableServiceLinks", "automountServiceAccountToken",
                 "terminationGracePeriodSeconds", "restartPolicy"}  # fmt: skip
 CONNECTION_LIMIT = 80
+WATCHDOG_CONNECTIONS = 2  # fixed in the process (app/watchdog/launch.py); its database role allows 3
 
 
 def workloads(documents: list[Document]) -> dict[str, Document]:
@@ -116,7 +117,7 @@ def release_problems(documents: list[Document]) -> list[str]:
 
 def connections(documents: list[Document]) -> int:
     """Most connections at one time: old and new pods of an update together, and a migration."""
-    total = 1
+    total = 1 + WATCHDOG_CONNECTIONS
     for name, readiness in (("backend", 1), ("worker", 0)):  # the readiness check may open its own connection
         spec = workloads(documents)[name]["spec"]
         surge = spec["strategy"].get("rollingUpdate", {}).get("maxSurge", 0 if spec["strategy"]["type"] == "Recreate" else 1)

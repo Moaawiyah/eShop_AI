@@ -1,0 +1,8 @@
+# The files are the only source: a change in the web page cannot be saved.
+apiVersion: 1
+providers:
+  - name: eshop
+    type: file
+    allowUiUpdates: false
+    disableDeletion: true
+    options: {path: /etc/grafana/dashboards}

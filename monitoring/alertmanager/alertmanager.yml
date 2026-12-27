@@ -1,0 +1,49 @@
+# One outage, one mail (SHOP-089). Two rules see to that:
+# - alerts of the same name are one mail, however many pods or routes they name;
+# - an alert about a cause silences the alerts about its effects. Causes fire after 1 minute and stay for 6 more, effects
+#   need at least 2 minutes and look back 5 at most. So a cause is always there first and leaves last.
+# Lost work (ImportFailed, DeadLettersGrowing) looks back 15 minutes: silent during the outage, reported after it.
+global:
+  smtp_smarthost: mailpit.eshop.svc.cluster.local:1025
+  smtp_from: alerts@eshop.example.test
+  smtp_require_tls: false  # the local mail catcher; it takes no password
+  resolve_timeout: 5m
+route:
+  receiver: mailpit
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # The alert that always fires shows that rules, Alertmanager and mail work. `monitoring status` looks for it.
+    - matchers: [alertname = AlertingHeartbeat]
+      receiver: mailpit-heartbeat
+      group_wait: 0s
+      repeat_interval: 12h
+receivers:
+  - name: mailpit
+    email_configs: [{to: operator@eshop.example.test, send_resolved: true}]
+  - name: mailpit-heartbeat
+    email_configs: [{to: operator@eshop.example.test, send_resolved: false}]
+inhibit_rules:
+  - source_matchers: [alertname = DependencyDown, dependency = database]
+    target_matchers: ['alertname =~ "HighErrorRate|HighLatency|DatabasePoolSaturated|WorkerStale|ImportFailed|DeadLettersGrowing|ScheduleOverdue|DatabaseConnectionsHigh|MetricsSourceFailing|WatchdogFinding|AiProviderErrors"']
+  - source_matchers: [alertname = DependencyDown, dependency = database]
+    target_matchers: [alertname = PodRestarting, container =~ "postgres|backend|worker|watchdog|frontend"]
+  - source_matchers: [alertname = DependencyDown, dependency = redis]
+    target_matchers: ['alertname =~ "HighErrorRate|HighLatency|MetricsSourceFailing|WatchdogFinding|AiProviderErrors"']
+  - source_matchers: [alertname = DependencyDown, dependency = redis]
+    target_matchers: [alertname = PodRestarting, container = redis]
+  - source_matchers: [alertname = DatabasePoolSaturated]
+    target_matchers: ['alertname =~ "HighErrorRate|HighLatency|MetricsSourceFailing"']
+  - source_matchers: [alertname = TargetDown, job = api]
+    target_matchers: ['alertname =~ "HighErrorRate|HighLatency"']
+  - source_matchers: [alertname = TargetDown, job = api]
+    target_matchers: [alertname = PodRestarting, container =~ "backend|frontend"]
+  # A stopped worker is one message, not also a late schedule and a growing queue. A stuck one still answers Prometheus.
+  - source_matchers: [alertname = TargetDown, job = worker]
+    target_matchers: ['alertname =~ "WorkerStale|ScheduleOverdue|WatchdogFinding"']
+  - source_matchers: [alertname = WorkerStale]
+    target_matchers: ['alertname =~ "ScheduleOverdue|WatchdogFinding"']
+  - source_matchers: ['alertname =~ "TargetDown|WorkerStale"', 'job =~ "worker|"']
+    target_matchers: [alertname = PodRestarting, container = worker]

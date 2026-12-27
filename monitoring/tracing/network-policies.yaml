@@ -1,0 +1,40 @@
+# Traces: application -> Collector -> Jaeger. The way out of the application is in the chart, only while `tracing.enabled` is set.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: backend-to-otel-collector-in, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: otel-collector}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: eshop}}, podSelector: {matchLabels: {app.kubernetes.io/component: backend}}}]
+      ports: [{port: 4318, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: worker-to-otel-collector-in, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: otel-collector}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: eshop}}, podSelector: {matchLabels: {app.kubernetes.io/component: worker}}}]
+      ports: [{port: 4318, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: otel-collector-to-jaeger-out, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: otel-collector}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: jaeger}}}]
+      ports: [{port: 4317, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: otel-collector-to-jaeger-in, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: jaeger}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: otel-collector}}}]
+      ports: [{port: 4317, protocol: TCP}]

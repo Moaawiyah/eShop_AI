@@ -9,6 +9,17 @@ spec:
   selector: {{- include "eshop.selector" $ctx | nindent 4 }}
   ports: [{name: http, port: 8000, targetPort: 8000}]
 ---
+# For Prometheus only (network-policies.yaml), and apart from the port that visitors reach through the frontend.
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend-metrics
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false"}  # Argo CD has no right to delete a Service
+spec:
+  selector: {{- include "eshop.selector" $ctx | nindent 4 }}
+  ports: [{name: metrics, port: 9464, targetPort: 9464}]
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -33,7 +44,7 @@ spec:
           {{- include "eshop.containerSecurity" . | nindent 10 }}
           env: {{- include "eshop.env" (list (include "eshop.appConfig" .) (include "eshop.backendConfig" .)) | nindent 12 }}
           envFrom: [{secretRef: {name: backend-secrets}}]
-          ports: [{name: http, containerPort: 8000}]
+          ports: [{name: http, containerPort: 8000}, {name: metrics, containerPort: 9464}]
           # Keeps serving while the Service moves on to the new pod; otherwise an update answers 502.
           lifecycle: {preStop: {sleep: {seconds: 5}}}
           # A new pod gets visitors only after it has reached the database once, so an update with wrong settings never

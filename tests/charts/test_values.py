@@ -46,6 +46,10 @@ class RefusedValues(unittest.TestCase):
                       "frontend.service.externalTrafficPolicy=Cluster"):  # fmt: skip
             self.refused("eshop-app", "additional properties", "--set", value)
 
+    def test_tracing(self) -> None:
+        self.refused("eshop-app", "/tracing/sampleRatio", "--set", "tracing.sampleRatio=2")
+        self.refused("eshop-app", "additional properties", "--set", "tracing.endpoint=http://collector.example.test")
+
     def test_missing_or_senseless_limits(self) -> None:
         for value in ("limits=null", "limits.memory=null", "requests.cpu=null", "limits.memory=", "limits.memory=64Gi"):
             self.refused("eshop-app", "/resources/backend", "--set", f"resources.backend.{value}")

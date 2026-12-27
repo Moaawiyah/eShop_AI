@@ -20,12 +20,15 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 NAMESPACE = "eshop"
-NAMESPACES = (NAMESPACE, "eshop-proofs")  # the second is the throwaway one of `cluster.sh proofs`
+MONITORING = "monitoring"
+NAMESPACES = (NAMESPACE, "eshop-proofs", MONITORING)  # the second is the throwaway one of `cluster.sh proofs`
+GRAFANA = "grafana-secrets"  # its database is new with every pod, so the Secret alone decides about the password
 # Secret -> variable of the workload -> the value behind it. Workloads that share a value share its name here.
 HOLDERS: dict[str, dict[str, str]] = {
     "postgres-secrets": {"POSTGRES_PASSWORD": "superuser", "POSTGRES_APP_PASSWORD": "application role",
-                         "POSTGRES_MIGRATION_PASSWORD": "migration role"},
-    "redis-secrets": {"REDIS_PASSWORD": "redis"},
+                         "POSTGRES_MIGRATION_PASSWORD": "migration role", "WATCHDOG_POSTGRES_PASSWORD": "watchdog role"},
+    "redis-secrets": {"REDIS_PASSWORD": "redis", "WATCHDOG_REDIS_PASSWORD": "watchdog redis"},
+    "watchdog-secrets": {"WATCHDOG_POSTGRES_PASSWORD": "watchdog role", "WATCHDOG_REDIS_PASSWORD": "watchdog redis"},
     "migrate-secrets": {"POSTGRES_MIGRATION_PASSWORD": "migration role"},
     "worker-secrets": {"POSTGRES_PASSWORD": "application role", "REDIS_PASSWORD": "redis",
                        "LOG_PSEUDONYM_KEY": "log pseudonyms", "NOTIFICATION_ENCRYPTION_KEY": "notification sealing"},
@@ -33,12 +36,13 @@ HOLDERS: dict[str, dict[str, str]] = {
                         "LOG_PSEUDONYM_KEY": "log pseudonyms", "NOTIFICATION_ENCRYPTION_KEY": "notification sealing",
                         "MFA_ENCRYPTION_KEY": "mfa sealing", "AI_KEY_SALT": "assistant keys"},
 }  # fmt: skip
-ROLES = {"superuser": "postgres", "application role": "eshop_app", "migration role": "eshop_migrator"}
+ROLES = {"superuser": "postgres", "application role": "eshop_app", "migration role": "eshop_migrator",
+         "watchdog role": "eshop_watchdog"}  # fmt: skip
 SEALING = ("notification sealing", "mfa sealing")  # lists of keys: the first seals, all of them open
-GROUPS = {"postgres": tuple(ROLES), "redis": ("redis",), "keys": ("log pseudonyms", "assistant keys", *SEALING)}
+GROUPS = {"postgres": tuple(ROLES), "redis": ("redis", "watchdog redis"), "keys": ("log pseudonyms", "assistant keys", *SEALING)}
 GROUPS["all"] = tuple(name for names in GROUPS.values() for name in names)
-RESTART = {"postgres": ("worker", "backend"), "redis": ("redis", "worker", "backend"), "keys": ("worker", "backend"),
-           "all": ("redis", "worker", "backend")}  # fmt: skip
+RESTART = {"postgres": ("worker", "backend", "watchdog"), "redis": ("redis", "worker", "backend", "watchdog"),
+           "keys": ("worker", "backend"), "all": ("redis", "worker", "backend", "watchdog")}  # fmt: skip
 LAST = "backend-secrets"  # with new sealing keys: only after the worker, which opens what the backend seals
 Values = dict[str, str]
 
@@ -50,7 +54,7 @@ class Refused(Exception):
 def generate(name: str) -> str:
     if name in SEALING:
         return base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()  # a Fernet key
-    return secrets.token_hex(24) if name in (*ROLES, "redis") else secrets.token_urlsafe(48)
+    return secrets.token_hex(24) if name in (*ROLES, *GROUPS["redis"]) else secrets.token_urlsafe(48)
 
 
 class Cluster:
@@ -159,6 +163,18 @@ def ensure(cluster: Cluster, rotate: str | None, generate: Callable[[str], str] 
             print(f"    {workload}: restarted")
 
 
+def ensure_grafana(cluster: Cluster) -> None:
+    """The password of the monitoring pages (SHOP-089). A new one: delete the Secret, then `monitoring up`."""
+    if cluster.has("secret", GRAFANA):
+        print(f"    {GRAFANA}: unchanged")
+        return
+    data = {key: secrets.token_urlsafe(36) for key in ("GF_SECURITY_ADMIN_PASSWORD", "GF_SECURITY_SECRET_KEY")}
+    cluster.private |= set(data.values())
+    manifest = {"apiVersion": "v1", "kind": "Secret", "type": "Opaque", "metadata": {"name": GRAFANA}, "stringData": data}
+    cluster.run("create", "-f", "-", stdin=json.dumps(manifest))
+    print(f"    {GRAFANA}: created ({', '.join(data)})")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="cluster.sh secrets", description="Create missing Secrets; keep existing values.")
     parser.add_argument("--context", required=True, help=argparse.SUPPRESS)
@@ -167,8 +183,14 @@ def main() -> int:
     options = parser.parse_args()
     if not re.fullmatch(r"kind-eshop(-[a-z0-9]+)?", options.context):
         parser.error("only for the local cluster of this project")
+    if options.namespace == MONITORING and options.rotate:
+        parser.error("--rotate is for the application")
     try:
-        ensure(Cluster(options.context, options.namespace), options.rotate)
+        cluster = Cluster(options.context, options.namespace)
+        if options.namespace == MONITORING:
+            ensure_grafana(cluster)
+        else:
+            ensure(cluster, options.rotate)
     except Refused as error:
         print(f"cluster.sh: {error}. Nothing changed.", file=sys.stderr)
         return 1

@@ -1,5 +1,5 @@
 # Who may talk to whom in the namespace `argocd`. Nobody reaches it from another namespace; the web page is opened
-# through a port-forward. Metrics ports stay closed until the monitoring stack exists (SHOP-089).
+# through a port-forward. The one exception is the metrics port of the controller, for Prometheus.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: default-deny, namespace: argocd, labels: {app.kubernetes.io/part-of: eshop-gitops}}
@@ -18,6 +18,19 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchLabels: {k8s-app: kube-dns}}
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+---
+# Sync and health of the Applications as metrics (SHOP-089). They name the Applications, no secret.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-to-controller-in, namespace: argocd, labels: {app.kubernetes.io/part-of: eshop-gitops}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: argocd-application-controller}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+          podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}
+      ports: [{port: 8082, protocol: TCP}]
 ---
 # Redis: a cache for the three others.
 apiVersion: networking.k8s.io/v1

@@ -28,6 +28,8 @@ EXPECTED: dict[str, tuple[dict[str, Any] | None, ...]] = {  # in the order of PR
     "backend": (http("/health/ready", 8000), http("/health/live", 8000), http("/health/live", 8000)),
     "worker": (ALIVE, run("python", "-m", "app.worker_health"), ALIVE),
     "frontend": (http("/api/v1/config/public-flags", 3000), http("/healthz", 3000), http("/healthz", 3000)),
+    # It completes its rounds, whatever they find.
+    "watchdog": (http("/health/live", 9466),) * 3,
     "migrate": (None, None, None),
 }
 
