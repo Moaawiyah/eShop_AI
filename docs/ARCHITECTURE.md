@@ -1049,8 +1049,9 @@ a separate route group.
   `BACKEND_INTERNAL_URL`, read at request time (not `rewrites`, which are
   fixed at build time in standalone output). It uses header allow-lists in
   both directions, rejects empty, `.` and `..` segments and answers 502
-  `application/problem+json` when the backend is unreachable. `/health/*` is
-  not exposed. In the cloud, the entry point routes by path (UD-02). This
+  `application/problem+json` when the backend is unreachable. A GET or HEAD whose
+  connection the backend closes before answering is sent once more, within the same
+  time limit; other methods are never repeated (SHOP-086). `/health/*` is not exposed. In the cloud, the entry point routes by path (UD-02). This
   avoids cross-site cookies and broad CORS rules.
 - `GET /healthz` (SHOP-086) is the frontend's one probe route, for liveness
   and readiness alike. It answers 200 `{"status":"ok"}` with `no-store`,

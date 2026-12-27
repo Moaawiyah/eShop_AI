@@ -1,3 +1,4 @@
+import { fetchRepeatingReads } from "@/lib/api/repeat-read";
 import { getServerConfig } from "@/lib/config/server";
 
 import {
@@ -72,19 +73,23 @@ async function forward(
     const outgoing = filterHeaders(request.headers, REQUEST_HEADERS);
     // One ID follows the request into the backend's logs; a malformed one is replaced.
     outgoing.set(REQUEST_ID_HEADER, requestId);
-    const upstream = await fetch(url, {
-      method: request.method,
-      headers: outgoing,
-      body: body?.stream,
-      // Required by Node when streaming a request body.
-      ...(body ? { duplex: "half" } : {}),
-      // Without this, some Node versions (seen on 26.0.0) turn a 401 answer to a streamed body
-      // into a network error: `fetch` wants to resend it. The `Cookie` header is sent either way.
-      credentials: "omit",
-      redirect: "manual",
-      cache: "no-store",
-      signal: upstreamSignal(request, path),
-    });
+    const upstream = await fetchRepeatingReads(
+      url,
+      {
+        method: request.method,
+        headers: outgoing,
+        body: body?.stream,
+        // Required by Node when streaming a request body.
+        ...(body ? { duplex: "half" } : {}),
+        // Without this, some Node versions (seen on 26.0.0) turn a 401 answer to a streamed body
+        // into a network error: `fetch` wants to resend it. The `Cookie` header is sent either way.
+        credentials: "omit",
+        redirect: "manual",
+        cache: "no-store",
+        signal: upstreamSignal(request, path),
+      },
+      { logger: "frontend.proxy", requestId, client: request.signal },
+    );
     const headers = filterHeaders(upstream.headers, RESPONSE_HEADERS);
     // `Headers` joins multiple Set-Cookie values; keep them separate.
     headers.delete("set-cookie");
