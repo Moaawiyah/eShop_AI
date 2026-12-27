@@ -17,7 +17,7 @@ from app.core.settings import Settings
 from app.core.telemetry import metrics, tracing
 from app.database.engine import Database
 from app.modules.cart.maintenance import JOB_GUEST_CART_CLEANUP
-from app.platform.jobs import JobQueue, ScheduleSpec, job_stats
+from app.platform.jobs import JobQueue, ScheduleSpec, job_signals, job_stats
 from app.worker import run_worker
 from tests.integration.assistant_support import ask, assistant_settings
 from tests.integration.auth_support import CsrfClient, register, running_app, sign_in
@@ -214,10 +214,25 @@ async def test_the_state_of_the_job_system(
             text("INSERT INTO job_schedule_slots (schedule_name, slot_start) VALUES ('fired', :s)"),
             {"s": now},
         )
+    beats = [("healthy", "idle", 5), ("hung", "busy", 300), ("gone", "stopped", 5)]
+    with clean_tables.begin() as connection:
+        for worker, state, age in beats:
+            connection.execute(
+                text("INSERT INTO worker_heartbeats VALUES (:w, :start, :at, :s, :at)"),
+                {
+                    "w": worker,
+                    "s": state,
+                    "start": now - timedelta(hours=1),  # side by side, none replaced another
+                    "at": now - timedelta(seconds=age),
+                },
+            )
     database = Database(database_settings)
     async with database.session() as session:
         stats = await job_stats(session, schedules, now)
+        signals = await job_signals(session, now, timedelta(seconds=90))
     await database.dispose()
     assert (stats.due, stats.scheduled, stats.running, stats.dead_letters) == (1, 1, 0, 1)
     assert stats.overdue == {"fired": False, "missed": True}
-    assert stats.last_beat_at is None
+    assert stats.last_beat_at == now - timedelta(seconds=5)
+    # The age of the newest beat hides the hung worker.
+    assert (signals.fresh_workers, signals.stale_workers) == (1, 1)

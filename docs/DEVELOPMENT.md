@@ -319,6 +319,8 @@ both off by default):
 | `TRACING_OTLP_ENDPOINT` | `http://127.0.0.1:4318` | Base URL of the Collector (OTLP over HTTP); `/v1/traces` is added |
 | `TRACING_SAMPLE_RATIO` | `0.1` | Share of the requests that are traced (0 to 1) |
 
+With tracing on, start-up refuses `OTEL_*` variables: only the settings above apply.
+
 Try it: `METRICS_ENABLED=true uv run python -m app`, then `curl http://127.0.0.1:9464/metrics`.
 
 Watchdog (SHOP-090, [ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-090-adr-0028-implemented)), used only by

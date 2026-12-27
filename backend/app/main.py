@@ -15,7 +15,7 @@ from app.api.body_limit import BodyLimitMiddleware
 from app.api.errors import register_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.request_telemetry import route_templates
-from app.api.router import API_PREFIX, api_router, unversioned_routers
+from app.api.router import API_PREFIX, api_router, prepare_routes, unversioned_routers
 from app.api.security import OriginCheckMiddleware, SecurityHeadersMiddleware
 from app.api.security_audit import SecurityAuditMiddleware, SecurityAuditQueue
 from app.bootstrap import close_components, wire_components
@@ -136,4 +136,5 @@ def create_app(
     if settings.metrics_enabled or settings.tracing_enabled:
         app.state.route_templates = route_templates(app)
     use_api_metrics(app, settings)
+    prepare_routes(app)
     return app

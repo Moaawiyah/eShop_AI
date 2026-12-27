@@ -1044,7 +1044,7 @@ search text, message or record ID.
 
 Value sets that are fixed at start-up: `route` (route templates, `unmatched`), `job_type`, `schedule`, `tool`,
 `provider`, `rule` (names of the rate limits). Errors are `status_class="5xx"`, denied tool calls the outcomes that
-start with `denied_`, budget denials the results that contain `budget`. `eshop_schedule_overdue` allows 120 s. The
+start with `denied_` (the 5xx series of every known operation exist from the start with 0), budget denials the results that contain `budget`. `eshop_schedule_overdue` allows 120 s. The
 libraries add `process_*` (CPU, memory, open files; Linux only).
 
 **Traces.** OpenTelemetry spans go to a Collector (OTLP over HTTP, `TRACING_OTLP_ENDPOINT`), for a share of the

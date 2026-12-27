@@ -5,12 +5,14 @@
 - Names and values pass `_safe`; exceptions leave their type only. No events, no links.
 - Nothing here waits for the Collector: spans go into a bounded queue that one background thread
   sends. A full queue drops spans. `close` gives that thread a short time and then leaves it.
-- Configuration comes from `Settings` alone, not from `OTEL_*` variables or proxies.
+- Configuration comes from `Settings` alone, not from proxies or `OTEL_*` variables. The library
+  would read some of them (headers, certificates, an off switch), so start-up refuses them all.
 """
 
 from __future__ import annotations
 
 import logging
+import os
 import re
 import threading
 import time
@@ -192,7 +194,16 @@ class OtelTracer:
             logger.warning("Traces not sent at shutdown: the Collector did not answer in time")
 
 
+def refuse_library_variables(environment: Mapping[str, str]) -> None:
+    """Names only: the headers variable usually holds a credential."""
+    if found := sorted(name for name in environment if name.startswith("OTEL_")):
+        raise ValueError(
+            f"Remove {', '.join(found)}: with TRACING_ENABLED only TRACING_* settings apply"
+        )
+
+
 def build_tracer(service: str, endpoint: str, sample_ratio: float) -> OtelTracer:
+    refuse_library_variables(os.environ)
     session = requests.Session()
     session.trust_env = False  # no proxy and no .netrc from the environment
     exporter = OTLPSpanExporter(

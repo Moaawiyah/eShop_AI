@@ -27,22 +27,26 @@ from app.core.telemetry.catalog import (
 PROBE_PREFIX = "/health/"
 
 
-def route_templates(app: FastAPI) -> dict[str, str]:
-    """Operation ID -> full route template. `scope["route"]` alone knows only the part of its own
-    router, and the raw path contains parameter values."""
+Templates = Mapping[str, tuple[str, str]]
+
+
+def route_templates(app: FastAPI) -> dict[str, tuple[str, str]]:
+    """Operation ID -> method and full route template. `scope["route"]` alone knows only the part
+    of its own router, and the raw path contains parameter values."""
     paths = get_openapi(title="routes", version="0", routes=app.routes).get("paths", {})
     return {
-        operation["operationId"]: path
+        operation["operationId"]: (method.upper(), path)
         for path, item in paths.items()
-        for operation in item.values()
+        for method, operation in item.items()
         if isinstance(operation, dict) and "operationId" in operation
     }
 
 
-def route_of(scope: Scope, templates: Mapping[str, str]) -> str:
+def route_of(scope: Scope, templates: Templates) -> str:
     if scope.get("endpoint") is None:
         return UNMATCHED_ROUTE
-    return templates.get(getattr(scope.get("route"), "operation_id", None) or "", OTHER)
+    operation = getattr(scope.get("route"), "operation_id", None) or ""
+    return templates.get(operation, ("", OTHER))[1]
 
 
 class RequestResult:

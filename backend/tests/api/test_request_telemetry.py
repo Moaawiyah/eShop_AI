@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Any
 
 import httpx2 as httpx
 import pytest
 from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
 
 from app.api.request_telemetry import route_templates
 from app.core.settings import Settings
@@ -86,6 +88,34 @@ async def test_no_part_of_the_request_becomes_a_label_or_an_attribute(
     assert CANARY not in kept.dump()
 
 
+async def test_a_response_cut_off_after_its_first_line_is_an_error(
+    observed_app: FastAPI, http: httpx.AsyncClient, kept: KeptSpans
+) -> None:
+    @observed_app.get("/t/cut")
+    async def cut() -> StreamingResponse:
+        async def body() -> AsyncIterator[bytes]:
+            yield b"first"
+            raise RuntimeError(CANARY)
+
+        return StreamingResponse(body())
+
+    with contextlib.suppress(AssertionError):  # the test transport wants a complete response
+        await http.get("/t/cut")
+    assert count("other", "5xx") == 1
+    assert count("other", "2xx") == 0
+    (span,) = kept.finished()
+    assert (span.attributes or {})["error.type"] == "aborted"
+
+
+def test_error_series_of_known_routes_start_at_zero(observed_app: FastAPI) -> None:
+    """Without them `rate()` misses the first short burst of errors."""
+    text = recorded().exposition().decode()
+    lines = [line for line in text.splitlines() if line.startswith(HTTP_REQUESTS.name + "{")]
+    assert len(lines) == len(observed_app.state.route_templates)
+    assert all('status_class="5xx"' in line and line.endswith(" 0.0") for line in lines)
+    assert any('method="POST",route="/api/v1/orders"' in line for line in lines)
+
+
 async def test_errors_and_durations_are_counted(http: httpx.AsyncClient) -> None:
     await http.get("/t/boom")
     assert count("other", "5xx") == 1
@@ -116,8 +146,8 @@ async def test_the_span_has_the_template_and_the_correlation_id(
 def test_every_route_has_its_full_template(observed_app: FastAPI) -> None:
     templates = observed_app.state.route_templates
     assert len(templates) > 90
-    assert "/api/v1/products/{slug}" in templates.values()
-    assert all(path.startswith(("/api/v1/", "/health/")) for path in templates.values())
+    assert ("GET", "/api/v1/products/{slug}") in templates.values()
+    assert all(path.startswith(("/api/v1/", "/health/")) for _, path in templates.values())
     assert set(templates.items()) <= set(route_templates(observed_app).items())
 
 
