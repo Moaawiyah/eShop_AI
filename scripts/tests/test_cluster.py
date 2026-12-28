@@ -244,6 +244,8 @@ class ScriptTests(unittest.TestCase):
             loaded = self.log.read_text(encoding="utf-8").count("kind load")
             self.assertEqual(loaded, 0 if own_scan else 2, output)
         self.assertEqual(self.load_images(0, "critical high")[0], 0)
+        code = SCRIPT.read_text(encoding="utf-8")  # every image goes through the lock of `argocd unblock`
+        self.assertEqual(re.findall(r"^(.*)kind load", code, re.M), ['  PYTHONPATH="$ROOT/scripts" python3 -m cluster_proofs.lock "$STATE" '])
 
     def test_the_access_data_never_disappear_for_another_command(self) -> None:
         """`kind` fails after half of the file: the old one has to stay as it was, and nothing else may be left."""

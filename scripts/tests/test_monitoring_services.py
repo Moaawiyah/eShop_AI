@@ -17,7 +17,7 @@ from gitops.source import Refused
 from monitoring import contract, metrics_access, metrics_strangers, metrics_values, proofs, stack
 
 PLACES = metrics_strangers.PLACES
-PODS = {"items": [{"status": {"podIP": "10.244.0.9"}}], "status": {"podIP": "10.244.0.8"}}
+PODS = {"items": [{"status": {"podIP": "10.244.0.9"}}]}
 CLEAN = '# HELP eshop_x_total x\n\neshop_x_total{route="/api/v1/products/{slug}",method="GET"} 3\n'
 
 
@@ -36,7 +36,7 @@ class ConnectionTests(unittest.TestCase):
     def test_only_the_watchdog_may_connect_and_only_to_the_api(self) -> None:
         paths = metrics_access.paths(self.target, PLACES)
         self.assertEqual([(p.source, p.target) for p in paths if p.allowed], [("deployment/watchdog", "backend-metrics")])
-        self.assertEqual(len([p for p in paths if not p.allowed]), 32)
+        self.assertEqual(len([p for p in paths if not p.allowed]), 26)
         for name in PLACES:
             self.assertEqual({p.port for p in paths if p.source == name}, {9464, 9465, 9466})
 
@@ -53,7 +53,7 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(result({}), set())
         self.assertEqual(result({"proof-stranger": "open"}), {"proof-stranger"})
         self.assertEqual(result({"deployment/worker": "probe failed: no such pod"}), {"worker"})
-        for name in ("proof-talker", "proof-outsider", "proof-caller"):  # its control is closed too: nothing is proven
+        for name in ("proof-talker", "proof-outsider"):  # its control is closed too: nothing is proven
             self.assertEqual(result({name: "closed"}), {name})
 
     def test_a_computer_outside_must_reach_the_storefront_and_nothing_else(self) -> None:

@@ -978,14 +978,14 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | Batch | Tasks | Content | Status |
 |---|---|---|---|
 | A | SHOP-084, SHOP-085 | ADR-0027, ADR-0028, pinned tools, cluster scripts and proofs | SHOP-084 done; SHOP-085 implemented and proven again on 2026-12-26 with the current `main`: 92 of 92 checks passed ([report](evaluations/cluster-batch-a-2026-12.md)); merged with pull request #167 |
-| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | In review: installed and proven in the cluster on 2026-12-27, 232 of 232 checks ([report](evaluations/cluster-batch-b-2026-12.md)) |
+| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | In review: in the cluster on 2026-12-28, 245 of 246 checks passed; open: rare pages without content during an update ([report](evaluations/cluster-batch-b-2026-12.md)) |
 | C | SHOP-087 | Argo CD | In progress: run and proven in the local cluster; independent security and QA review are open |
 | D | SHOP-088 | Metrics and traces | Implemented, in review ([ARCHITECTURE section 5.2](ARCHITECTURE.md#52-metrics-and-traces-shop-088-adr-0028-implemented)) |
 | E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | SHOP-089 in progress: written and checked without a cluster, no CI run yet ([MONITORING](MONITORING.md)); the live proofs of the alerts are not complete. SHOP-090: application part implemented, in review ([ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-090-adr-0028-implemented)) |
 | F | SHOP-091 | Rollback rehearsal and runbook | Authorized |
 
 - **Kubernetes risk register** (found by the M8 readiness audit). The names in brackets are the proof groups
-  that `scripts/cluster.sh proofs` prints; last run 2026-12-27 with the charts
+  that `scripts/cluster.sh proofs` prints; last run 2026-12-28 with the charts
   ([Batch A](evaluations/cluster-batch-a-2026-12.md), [Batch B](evaluations/cluster-batch-b-2026-12.md)):
 
 | Risk | Handling (ADR-0027) | Proof | Status |

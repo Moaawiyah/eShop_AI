@@ -42,8 +42,8 @@ COPY --from=build --chown=root:root /app/.next/standalone ./
 COPY --from=build --chown=root:root /app/.next/static ./.next/static
 # Standalone output does not include public/ (demo placeholder images, SHOP-025).
 COPY --from=build --chown=root:root /app/public ./public
-# Server preloads: JSON logs (NFR-OBS-001) and the trusted-proxy boundary for X-Forwarded-For
-# (SHOP-040, SECURITY T-19).
+# Server preloads: JSON logs (NFR-OBS-001), the trusted-proxy boundary for X-Forwarded-For
+# (SHOP-040, SECURITY T-19) and the end of kept-alive connections before a stop (SHOP-086).
 COPY --from=build --chown=root:root /app/server/*.cjs ./server/
 # Everything above is root-owned and read-only for the app user. Writable paths are tmpfs
 # mounts at run time: /tmp and /app/.next/cache (Next.js image/data cache; see compose.yaml).
@@ -54,4 +54,4 @@ EXPOSE 3000
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \
     CMD ["node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-CMD ["node", "--require", "./server/json-logs.cjs", "--require", "./server/trusted-proxy.cjs", "server.js"]
+CMD ["node", "--require", "./server/json-logs.cjs", "--require", "./server/trusted-proxy.cjs", "--require", "./server/drain.cjs", "server.js"]

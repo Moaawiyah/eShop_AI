@@ -1,9 +1,9 @@
 # GitOps with Argo CD (local cluster)
 
-> **Status (2026-12-27): run in the local cluster (SHOP-087).** First deployment, promotion, repair of manual changes, rollback, a
-> failed migration, missing images, pods that don't start, removed objects, and uninstalling and installing again were tried
-> with `--local`. Following `main` itself begins with the merge. Not tried: a GitHub outage, a database outage during a sync,
-> waiting 10 minutes for "Degraded", and removing an object in the same commit as an update that fails.
+> **Status (2026-12-28): run in the local cluster (SHOP-087).** First deployment, promotion, repair of manual changes, rollback, a
+> failed migration, missing images, pods that don't start until "Degraded" (about 10 minutes; an object removed in the same
+> commit stays until the new pods work), a silent database and a missing Git server during a sync, and uninstalling and
+> installing again were tried with `--local`. Following `main` itself begins with the merge, so an outage of GitHub is not tried.
 
 Argo CD runs in the local kind cluster and makes it equal to the `main` branch on GitHub. To change what runs, you merge
 a pull request. Design and reasons: [ARCHITECTURE.md](ARCHITECTURE.md) section 10.5b and
@@ -32,9 +32,10 @@ scripts/cluster.sh argocd verify
 | Command (`scripts/cluster.sh argocd ...`) | What it does |
 |---|---|
 | `status` | Source, sync and health of both Applications, and the pods of Argo CD |
-| `verify [--wait SECONDS]` | Compares the cluster with Git: commit, health, the definition of the Applications, and the image of every pod of backend, worker and frontend. Exit code 1 on any difference |
+| `verify [--wait SECONDS]` | Compares the cluster with Git: commit, health, the definition of the Applications, the image of every pod of backend, worker and frontend, the rules of the API server, and Argo CD itself ([SECURITY.md](SECURITY.md) section 16.1). Exit code 1 on any difference, also while `argocd ui` runs |
 | `ui` | Opens the web page on `http://127.0.0.1:8080` until Ctrl+C. User `admin`; the password is copied to the clipboard and never shown |
 | `admission` | Applies the rules of the API server for Services and network policies (section 2.1). `secrets` and `install` do it too |
+| `unblock` | Ends a sync that waits for a missing image, so that a merged revert is deployed at once. Refuses if a migration may have started. `cluster.sh images` waits meanwhile; do not load images past the script (`kind load`) at the same time |
 | `sync APPLICATION` | Starts a sync by hand, needed after a failed one |
 | `proofs --local REF` | Tries forbidden changes and connections, on a test source only (section 6) |
 | `uninstall` | Removes Argo CD. The application and its data stay |

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from chart_checks import network, render, rules, services
+from chart_checks import network, probes, render, rules, services
 from cluster_secrets import HOLDERS, NAMESPACE, ROLES
 
 DATA, APP = render.local("eshop-data"), render.local("eshop-app")
@@ -157,10 +157,20 @@ class RenderedCharts(unittest.TestCase):
         self.assertNotIn("OTEL_", run.stdout)
 
     def test_time_to_stop_covers_the_work(self) -> None:
-        for name, delay in (("backend", 5), ("worker", 0)):
+        for name, delay in (("backend", probes.DRAIN_SECONDS), ("worker", 0)):
             grace = PODS[name]["spec"]["template"]["spec"]["terminationGracePeriodSeconds"]
             self.assertGreaterEqual(grace, int(settings(name)["SHUTDOWN_TIMEOUT_SECONDS"]) + delay + 3 + 5, name)
             self.assertGreaterEqual(grace, 40, name)  # measured in Batch A
+
+        frontend = PODS["frontend"]["spec"]["template"]["spec"]["terminationGracePeriodSeconds"]
+        self.assertGreaterEqual(frontend, probes.DRAIN_SECONDS + 20)  # as long as the backend works on an open request
+
+    def test_both_servers_can_mark_that_they_stop(self) -> None:
+        """The root file system is read-only, so the file needs the volume at /tmp. Both read this path by default."""
+        for name in ("backend", "frontend"):
+            self.assertIn("touch /tmp/draining ", container(name)["lifecycle"]["preStop"]["exec"]["command"][-1])
+            self.assertIn({"name": "tmp", "mountPath": "/tmp"}, container(name)["volumeMounts"])
+            self.assertNotIn("DRAIN_FILE", settings(name))
 
     def test_nothing_local_is_built_into_the_templates(self) -> None:
         run = render.template("eshop-app", *render.CLOUD)

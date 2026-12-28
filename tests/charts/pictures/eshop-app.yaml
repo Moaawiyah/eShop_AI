@@ -295,7 +295,7 @@ spec:
         fsGroup: 10001
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: {type: RuntimeDefault}
-      # 5 s before the stop signal, 20 s for open requests, 3 s for audit entries, and a margin.
+      # 6 s before the stop signal, up to 20 s for open requests, about 5 s to clean up, and a margin.
       terminationGracePeriodSeconds: 40
       containers:
         - name: backend
@@ -351,10 +351,10 @@ spec:
             - {name: SESSION_COOKIE_SECURE, value: "false"}
           envFrom: [{secretRef: {name: backend-secrets}}]
           ports: [{name: http, containerPort: 8000}, {name: metrics, containerPort: 9464}]
-          # Keeps serving while the Service moves on to the new pod. That doesn't cover connections that stay open: the old
-          # pod closes them when it stops, and a request that arrives just then gets no answer. The frontend repeats a GET or
-          # HEAD once. It never repeats a POST, which could take effect twice, so a POST can still answer 502 in that moment.
-          lifecycle: {preStop: {sleep: {seconds: 5}}}
+          # Keeps serving while the Service moves on to the new pod. While the file exists, every answer tells the frontend to
+          # close its connection, so that hardly any breaks off when the backend stops. 6 s, because the frontend itself drops
+          # a connection it hasn't used for 4 s. /tmp outlives a restarted container: the backend removes the file at its start.
+          lifecycle: {preStop: {exec: {command: [sh, -c, "touch /tmp/draining && sleep 6"]}}}
           # A new pod gets visitors only after it has reached the database once, so an update with wrong settings never
           # replaces the old pod. After that it stays in the Service during a database outage: it answers 503 at once,
           # while a Service without pods lets every visitor wait 10 s for a 502. A start may wait 10 minutes.
@@ -410,6 +410,7 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
         seccompProfile: {type: RuntimeDefault}
+      # 6 s before the stop signal, then 24 s for open requests. An assistant answer may take up to 170 s and is cut off.
       terminationGracePeriodSeconds: 30
       containers:
         - name: frontend
@@ -424,7 +425,8 @@ spec:
             - {name: BACKEND_INTERNAL_URL, value: "http://backend:8000"}
             - {name: TRUSTED_PROXY_ADDRESSES, value: ""}
           ports: [{name: http, containerPort: 3000}]
-          lifecycle: {preStop: {sleep: {seconds: 5}}}
+          # As in the backend: every answer now ends its connection. 6 s, because Node closes one that is idle for 5 s itself.
+          lifecycle: {preStop: {exec: {command: [sh, -c, "touch /tmp/draining && sleep 6"]}}}
           # Through the backend, once, at start: the policy agent drops the first packets of a new pod, and
           # visitors would wait for the retries (Batch A). Later a backend failure must not stop the storefront.
           startupProbe:

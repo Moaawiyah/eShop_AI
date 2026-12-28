@@ -24,13 +24,34 @@ REFRESH = "argocd.argoproj.io/refresh"
 Object = dict[str, Any]
 
 
-def committed(name: str) -> Object:
-    """The Application as it is in Git. kubectl reads the YAML; no cluster is asked."""
-    path = FOLDER / "apps" / f"{name}.yaml"
+def objects(text: str) -> list[Object]:
+    """What kubectl writes with `-o json`: one object after the other, or a list."""
+    decoder, position = json.JSONDecoder(), 0
+    found: list[Object] = []
+    while (position := len(text) - len(text[position:].lstrip())) < len(text):
+        item, position = decoder.raw_decode(text, position)
+        found += item["items"] if "items" in item else [item]
+    return found
+
+
+def loaded(path: Path) -> list[Object]:
+    """kubectl reads the YAML; no cluster is asked."""
     run = subprocess.run(["kubectl", "patch", "--local", "-f", str(path), "--type=merge", "-p", "{}", "-o", "json"],
                          capture_output=True, text=True, check=True)  # fmt: skip
-    loaded: Object = json.loads(run.stdout)
-    return loaded
+    return objects(run.stdout)
+
+
+def committed(name: str) -> Object:
+    """The Application as it is in Git."""
+    [application] = loaded(FOLDER / "apps" / f"{name}.yaml")
+    return application
+
+
+def put(target: Target, item: Object) -> None:
+    """Exactly this object. `apply` alone would keep what somebody added by hand, for example a parameter for Helm."""
+    target.kubectl("apply", "-f", "-", stdin=json.dumps(item))
+    exact = [{"op": "replace", "path": "/spec", "value": item["spec"]}, {"op": "add", "path": "/metadata/finalizers", "value": []}]
+    target.kubectl("-n", NAMESPACE, "patch", item["kind"].lower(), item["metadata"]["name"], "--type=json", "-p", json.dumps(exact))
 
 
 def wanted(name: str, source: Source) -> Object:
@@ -48,11 +69,11 @@ def exists(target: Target, name: str) -> bool:
     return bool(target.kubectl("-n", NAMESPACE, "get", "application", name, "--ignore-not-found", "-o", "name").stdout)
 
 
-def apply_projects(target: Target, source: Source, file: Path = FOLDER / "projects.yaml") -> None:
-    target.kubectl("apply", "-f", str(file))
-    if source.url != REPOSITORY:  # instead of the public repository, not in addition to it
-        patch = json.dumps({"spec": {"sourceRepos": [source.url]}})
-        target.kubectl("-n", NAMESPACE, "patch", "appproject", "eshop", "--type=merge", "-p", patch)
+def apply_projects(target: Target, source: Source) -> None:
+    for project in loaded(FOLDER / "projects.yaml"):
+        if project["metadata"]["name"] == "eshop":
+            project["spec"]["sourceRepos"] = [source.url]  # for a test instead of the public repository, not in addition to it
+        put(target, project)
 
 
 def refresh(target: Target, name: str) -> None:
@@ -103,7 +124,7 @@ def wait_for(target: Target, name: str, seconds: float, pause: float = 3) -> Non
 def deploy(target: Target, source: Source) -> None:
     apply_projects(target, source)
     for name, seconds in APPLICATIONS.items():
-        target.kubectl("apply", "-f", "-", stdin=json.dumps(wanted(name, source)))
+        put(target, wanted(name, source))
         refresh(target, name)
         wait_for(target, name, seconds)
 

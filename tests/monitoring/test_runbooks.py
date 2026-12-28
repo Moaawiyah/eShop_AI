@@ -12,6 +12,7 @@ from monitoring import contract, manifests
 
 PAGES = {path.name: path.read_text(encoding="utf-8") for path in (support.REPO / "docs" / "runbooks").glob("*.md")}
 SOURCE = "\n".join(path.read_text(encoding="utf-8") for path in (support.REPO / "backend" / "app").rglob("*.py"))
+SOURCE += (support.REPO / "frontend" / "src" / "lib" / "api" / "read-failures.ts").read_text(encoding="utf-8")
 CHARTS = "\n".join(path.read_text(encoding="utf-8") for path in (support.REPO / "deployment" / "helm").rglob("*.yaml"))
 # Of Kubernetes, not of this repository.
 KUBERNETES = {"OOMKilled", "CrashLoopBackOff", "ErrImageNeverPull", "ErrImagePull", "ImagePullBackOff", "InvalidImageName",

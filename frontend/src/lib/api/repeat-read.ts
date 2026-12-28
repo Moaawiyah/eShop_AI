@@ -6,6 +6,8 @@ import {
   writeLine,
 } from "../../../server/log-format.cjs";
 
+import { markRepeated } from "./read-trace";
+
 /** A connection that ended before the answer began: `fetch` rejects only until the headers. */
 const CLOSED_CODES = new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
 /** `fetch` reports the socket error as the cause of its own `TypeError`; bounded for cycles. */
@@ -59,5 +61,6 @@ export async function fetchRepeatingReads(
       }),
     );
   }
+  markRepeated();
   return fetch(input, init);
 }

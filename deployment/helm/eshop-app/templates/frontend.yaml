@@ -34,6 +34,7 @@ spec:
       labels: {{- include "eshop.labels" $ctx | nindent 8 }}
     spec:
       {{- include "eshop.podSecurity" (dict "uid" 1000) | nindent 6 }}
+      # 6 s before the stop signal, then 24 s for open requests. An assistant answer may take up to 170 s and is cut off.
       terminationGracePeriodSeconds: 30
       containers:
         - name: frontend
@@ -45,7 +46,8 @@ spec:
             - {name: BACKEND_INTERNAL_URL, value: "http://backend:8000"}
             - {name: TRUSTED_PROXY_ADDRESSES, value: ""}
           ports: [{name: http, containerPort: 3000}]
-          lifecycle: {preStop: {sleep: {seconds: 5}}}
+          # As in the backend: every answer now ends its connection. 6 s, because Node closes one that is idle for 5 s itself.
+          lifecycle: {preStop: {exec: {command: [sh, -c, "touch /tmp/draining && sleep 6"]}}}
           # Through the backend, once, at start: the policy agent drops the first packets of a new pod, and
           # visitors would wait for the retries (Batch A). Later a backend failure must not stop the storefront.
           startupProbe:

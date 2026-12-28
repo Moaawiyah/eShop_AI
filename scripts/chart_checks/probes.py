@@ -20,6 +20,10 @@ def run(*command: str) -> dict[str, Any]:
 POSTGRES = run("pg_isready", "--host=127.0.0.1", "--port=5432", "--quiet")
 ALIVE = run("python", "-m", "app.worker_health", "--live")  # both loops go round; needs no database
 REDIS = run("sh", "-c", 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --user "$REDIS_USER" ping | grep -q PONG')
+DRAIN_SECONDS = 6  # longer than an unused connection stays open: 4 s from the frontend to the backend, 5 s from a visitor
+# How a pod stops: it serves on while the Service moves to the new one. The only commands allowed here.
+DRAIN = {"preStop": run("sh", "-c", f"touch /tmp/draining && sleep {DRAIN_SECONDS}")}
+STOP: dict[str, dict[str, Any]] = {"backend": DRAIN, "frontend": DRAIN}
 EXPECTED: dict[str, tuple[dict[str, Any] | None, ...]] = {  # in the order of PROBES
     "postgres": (POSTGRES, POSTGRES, POSTGRES),
     "redis": (None, REDIS, {"tcpSocket": {"port": 6379}}),
@@ -40,6 +44,6 @@ def probe_problems(name: str, container: dict[str, Any]) -> list[str]:
         found = container.get(probe)
         if (found and {key: found[key] for key in ACTIONS if key in found}) != wanted:
             problems.append(f"{name}: {probe} is not the agreed one")
-    if name in ("backend", "frontend") and container.get("lifecycle") != {"preStop": {"sleep": {"seconds": 5}}}:
+    if name in STOP and container.get("lifecycle") != STOP[name]:
         problems.append(f"{name}: stops before the Service has moved on")
     return problems

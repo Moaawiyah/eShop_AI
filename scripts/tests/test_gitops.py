@@ -153,7 +153,8 @@ class DeploymentTests(Base):
     def test_the_database_is_healthy_before_the_application_is_created(self) -> None:
         applications.deploy(self.target, MAIN)
         steps = [c for c in self.target.calls if "<<" in c or c.startswith("read")]
-        self.assertEqual(steps[0], "apply -f - <<eshop-data")
+        projects = ["apply -f - <<eshop", "apply -f - <<default"]
+        self.assertEqual((sorted(steps[:2]), steps[2]), (sorted(projects), "apply -f - <<eshop-data"))
         self.assertLess(steps.index("read eshop-data"), steps.index("apply -f - <<eshop-app"))
         self.target.calls.clear()
         self.target.live["eshop-data"]["status"]["health"]["status"] = "Progressing"
@@ -161,11 +162,28 @@ class DeploymentTests(Base):
             applications.deploy(self.target, MAIN)
         self.assertNotIn("apply -f - <<eshop-app", self.target.calls)
 
+    def specs(self) -> dict[str, Any]:
+        """Name -> the last content that replaced the whole specification."""
+        found = {}
+        for call in (c for c in self.target.calls if "--type=json" in c):
+            [replace, finalizers] = json.loads(call[call.index("[") :])
+            self.assertEqual((replace["op"], replace["path"], finalizers["value"]), ("replace", "/spec", []))
+            found[call.split()[4]] = replace["value"]
+        return found
+
     def test_the_project_allows_a_test_source_only_when_asked(self) -> None:
-        applications.apply_projects(self.target, MAIN)
-        self.assertEqual(len(self.target.calls), 1)
-        applications.apply_projects(self.target, LOCAL)
-        self.assertIn(json.dumps([source.LOCAL_REPOSITORY]), self.target.calls[-1])
+        for at in (MAIN, LOCAL):
+            self.target.calls.clear()
+            applications.apply_projects(self.target, at)
+            specs = self.specs()
+            self.assertEqual((specs.keys(), specs["eshop"]["sourceRepos"]), ({"eshop", "default"}, [at.url]))
+            self.assertFalse(specs["default"].get("sourceRepos"))
+
+    def test_what_somebody_added_to_an_application_is_removed(self) -> None:
+        """`kubectl apply` keeps it: a parameter for Helm would survive `argocd install`."""
+        applications.deploy(self.target, MAIN)
+        for name in applications.APPLICATIONS:
+            self.assertEqual(self.specs()[name], applications.committed(name)["spec"])
 
     def test_an_old_result_is_not_taken_for_the_new_one(self) -> None:
         application = healthy("eshop-app")
@@ -231,6 +249,10 @@ class VerifyTests(Base):
     def test_a_cluster_like_git(self) -> None:
         self.assertEqual(self.problems(), [])
 
+    def test_a_finalizer_that_would_delete_everything(self) -> None:
+        self.target.live["eshop-app"]["metadata"]["finalizers"] = ["resources-finalizer.argocd.argoproj.io"]
+        self.assertEqual(self.problems(), ["eshop-app: deleting it would delete the application too (finalizer)"])
+
     def test_a_reverted_failure_is_no_difference(self) -> None:
         self.target.live["eshop-app"]["status"]["operationState"] = {"phase": "Failed", "syncResult": {"revision": "older"}}
         self.assertEqual(self.problems(), [])
@@ -288,12 +310,11 @@ class InstallTests(Base):
         self.assertFalse([c for c in self.target.calls if not c.startswith("-n eshop get")])
 
     def test_the_redis_password_is_created_once(self) -> None:
-        with mock.patch.object(install, "manifests", return_value=f"cidr: {install.API_SERVER}"):
-            install.install(self.target)
-            self.assertIn("create argocd-redis", self.target.calls)
-            self.target.calls.clear()
-            self.target.answers = {"get secret argocd-redis": "secret/argocd-redis"}
-            install.install(self.target)
+        install.prepare(self.target)
+        self.assertIn("create argocd-redis", self.target.calls)
+        self.target.calls.clear()
+        self.target.answers = {"get secret argocd-redis": "secret/argocd-redis"}
+        install.prepare(self.target)
         self.assertNotIn("create argocd-redis", self.target.calls)
 
     def test_the_network_rule_gets_the_address_of_the_api_server(self) -> None:

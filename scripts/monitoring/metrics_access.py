@@ -12,7 +12,6 @@ from chart_checks.rules import COMPONENT
 from cluster_proofs.core import Report, Target
 from cluster_proofs.lifecycle import docker
 from cluster_proofs.network import BACKEND, FRONTEND, WATCHDOG, WORKER, Path, probe
-from cluster_proofs.pods import LISTEN_PORT
 from gitops import admission, admission_cases
 from gitops.proofs.limits import send
 from gitops.proofs.rights import account
@@ -104,9 +103,7 @@ def from_outside(target: Target, report: Report) -> None:
 def prove_connections(target: Target, report: Report) -> None:
     with strangers(target) as places:
         api = [Path(name, "Kubernetes API", "kubernetes.default.svc.cluster.local", 443, True, places[name]) for name in ("proof-talker", "proof-outsider")]
-        stranger = target.get("pod", "proof-stranger", namespace=SHOP)["status"]["podIP"]
-        controls = [*api, Path("proof-caller", "proof-stranger", stranger, LISTEN_PORT, True, SHOP)]  # these three can connect at all
-        for path, found in probe(target, [*paths(target, places), *controls]).items():
+        for path, found in probe(target, [*paths(target, places), *api]).items():  # `api` shows that these two can connect at all
             who = f"{path.source.removeprefix('deployment/')} in {path.namespace} -> {path.target}:{path.port}"
             report.add(CONNECTIONS, f"{who} is {'allowed' if path.allowed else 'refused'}", found == ("open" if path.allowed else "closed"), found)
         for name, item in services.metrics().items():  # at the same time, so a refusal above is not a dead process

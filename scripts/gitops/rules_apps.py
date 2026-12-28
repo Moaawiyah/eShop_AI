@@ -13,7 +13,9 @@ HERE = {"server": "https://kubernetes.default.svc", "namespace": "eshop"}
 KINDS = {("", "ConfigMap"), ("", "PersistentVolumeClaim"), ("", "Service"), ("apps", "Deployment"),
          ("apps", "StatefulSet"), ("batch", "Job"), ("networking.k8s.io", "NetworkPolicy")}  # fmt: skip
 PRUNE = {"eshop-data": False, "eshop-app": True}
-FORBIDDEN_OPTIONS = ("Replace=true", "Force=true", "CreateNamespace=true", "Validate=false")
+OPTIONS = {"eshop-data": ["FailOnSharedResource=true"], "eshop-app": ["FailOnSharedResource=true", "PruneLast=true"]}
+TOP = {"apiVersion", "kind", "metadata", "spec"}  # not `operation`, which starts a sync of its own, and not `status`
+VERSION = "argoproj.io/v1alpha1"
 # Nothing else: `plugin`, `kustomize`, `directory` or `sourceHydrator` would render something that no check has seen.
 APPLICATION_FIELDS = {
     "metadata": {"name", "namespace"},
@@ -29,6 +31,8 @@ def project_problems(documents: list[Document]) -> list[str]:
     if specs.keys() != {"eshop", "default"}:
         return ["projects: more or fewer than agreed"]
     spec, closed = specs["eshop"], specs["default"]
+    if any(d.keys() != TOP or (d["apiVersion"], d["kind"]) != (VERSION, "AppProject") for d in documents):
+        return ["projects: not two plain AppProjects"]
     kinds = {(item["group"], item["kind"]) for item in spec.get("namespaceResourceWhitelist", [])}
     checks = {
         "eshop: another repository is allowed": spec.get("sourceRepos") == [REPOSITORY],
@@ -60,9 +64,10 @@ def application_problems(documents: list[Document]) -> list[str]:
             "does not repair changes by itself": automated.get("selfHeal") is True and automated.get("enabled", True) is True,
             "prune is not as decided": automated.get("prune") is PRUNE[name] and not automated.get("allowEmpty"),
             "repeats without a limit": 0 < policy.get("retry", {}).get("limit", -1) <= 5,
-            "has a dangerous sync option": not set(policy.get("syncOptions", [])) & set(FORBIDDEN_OPTIONS),
+            "has other sync options": policy.get("syncOptions") == OPTIONS[name],
+            "is not an Application": (document.get("apiVersion"), document["kind"]) == (VERSION, "Application"),
             "would delete the application together with itself": "finalizers" not in document["metadata"],
-            "has a setting that nobody approved": all(parts[key].keys() <= known for key, known in APPLICATION_FIELDS.items()),
+            "has a setting that nobody approved": document.keys() == TOP and all(parts[key].keys() <= known for key, known in APPLICATION_FIELDS.items()),
             "hides differences": "ignoreDifferences" not in spec,
         }  # fmt: skip
         problems += [f"{name}: {text}" for text, passed in checks.items() if not passed]

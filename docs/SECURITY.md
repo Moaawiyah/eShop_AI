@@ -1116,7 +1116,8 @@ secrets with a cryptographically secure generator, for example
   queries and error messages, so nothing they print is passed through: errors
   become type, stack frames, code and digest, and unknown text is withheld.
   `X-Request-ID` from the browser is untrusted and is replaced unless it has
-  the backend's form (8 to 64 of `A-Za-z0-9._-`). `next build` and `next dev`
+  the backend's form (8 to 64 of `A-Za-z0-9._-`). A failed read of a page logs the route
+  template, never identifiers, the query or the answer, and at most 20 lines in 10 s. `next build` and `next dev`
   output is not covered.
 - Security events identify accounts by `account_ref`: the first 12 hex characters of
   HMAC-SHA256 over the normalized email under the server-side `LOG_PSEUDONYM_KEY` (SHOP-082 L-3),
@@ -1359,14 +1360,14 @@ for that job. Controlled failing pull requests for every blocking category are l
 **Status:** Docker and Compose implemented. The Kubernetes controls are part of the Helm charts
 (SHOP-086, [ADR-0027](adr/0027-local-kubernetes-topology.md)), checked in CI and proven in a local cluster by
 `scripts/cluster.sh proofs` ([results](evaluations/cluster-batch-b-2026-12.md)). Argo CD
-(SHOP-087) is checked in CI and has not run in the cluster yet. Nothing runs in a cloud.
+(SHOP-087) is checked in CI and proven there too (section 16.1, [GITOPS.md](GITOPS.md)). Nothing runs in a cloud.
 
 | Area | Control | Milestone |
 |---|---|---|
 | Images | Multi-stage builds, bases pinned by tag and digest, non-root user, no secrets in layers, `.dockerignore`, health checks, no package managers, compilers, tests or dev dependencies in runtime images, bytecode compiled at build time (`uv sync --locked --no-dev`, `npm ci`). Implemented in SHOP-075 (verification: `docs/evaluations/images-2026-12.md`); image scanning in CI is SHOP-079 | Basic M1 (SHOP-122), hardened M7 (SHOP-075, implemented) |
 | Compose | Local launch (`scripts/up.sh`, SHOP-076): the env file is generated only when absent, from local randomness (`/dev/urandom`), mode 600, git-ignored, never printed or overwritten, and the script refuses to combine a new env file with an old database volume; the `test` overlay keeps PostgreSQL data in tmpfs; the `perf` stack is a separate project with its own volume and a database name the perf tooling accepts only if it ends in `_perf`. Ports bound to `127.0.0.1`; configuration from `.env`; named volumes; each container receives only the database credentials it needs (frontend none; backend the application role; `migrate` the migration role; PostgreSQL the bootstrap values), checked by `scripts/tests/test_compose_credentials.py`. Implemented for PostgreSQL in SHOP-022 | M1–M5 |
 | Database roles | Separate migration role (schema owner, no superuser), application role (data privileges only) and a SELECT-only MCP reader role on the catalog relations (SHOP-082, section 7.7); test and performance databases separate from development data; statement timeout on application connections ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)). Implemented in SHOP-022 and SHOP-023 | M2 |
-| Runtime | `read_only: true` with tmpfs for `/tmp` and the Next.js cache, `cap_drop: [ALL]`, `no-new-privileges`, no privileged containers, `init: true` and graceful SIGTERM shutdown for the backend, worker and frontend; PostgreSQL keeps only the capabilities its entrypoint needs (NFR-SEC-018). Implemented in SHOP-075 | M7 |
+| Runtime | `read_only: true` with tmpfs for `/tmp` and the Next.js cache, `cap_drop: [ALL]`, `no-new-privileges`, no privileged containers, `init: true` and graceful SIGTERM shutdown for the backend, worker and frontend (in Kubernetes after a drain file in `/tmp`, which only makes a server end its connections and holds nothing; the one command allowed before a stop, checked in CI); PostgreSQL keeps only the capabilities its entrypoint needs (NFR-SEC-018). Implemented in SHOP-075 | M7 |
 | Kubernetes workloads | Numeric non-root users (PostgreSQL included), no capabilities, read-only root, seccomp `RuntimeDefault`, requests and limits, no Kubernetes token, `enableServiceLinks: false`; the namespaces enforce the `restricted` Pod Security level (FR-DEV-019) | M8 (SHOP-085 proofs; SHOP-086 charts) |
 | Kubernetes network | Default deny in both directions, one rule per allowed connection. **The backend trusts `X-Forwarded-For` from the whole pod range, so the rule that only the frontend reaches port 8000 of the backend is a security control:** without it any pod could choose its own client address and avoid the sign-in limits. Policies don't bind the node itself, so whoever controls the node (or Docker) can still do that. CI compares every policy of the charts literally with a list written by hand from ADR-0027 (`scripts/chart_checks/network.py`), so any other peer, port or address range fails. That shows what the charts ask for. That the cluster enforces it is proven live for 57 connections, among them mail servers (port 25), the cloud metadata address, the Kubernetes API, and a pod that may open any connection itself | M8 (SHOP-085 proofs; SHOP-086 charts) |
 | Local cluster | API and storefront port on `127.0.0.1` only; own kubeconfig (mode 600, git-ignored); tools checked by checksum, images pinned by digest; the project's own images are scanned before loading and never published; findings in the official PostgreSQL and Redis images are reported, not gated. PostgreSQL's root helper `gosu`, which holds one critical and 29 high findings, is covered by an empty file in the pod and cannot run. In Compose it does run, once at each start. The other critical finding, `libxml2` CVE-2026-6653, has no fix in Debian yet and is in both. A scan that doesn't finish stops the load | M8 (SHOP-085) |
@@ -1433,7 +1434,12 @@ Another policy or binding can only refuse more, never allow more. How an approve
 - The project allows one repository, one namespace and the seven kinds of the charts. Argo CD does not see Secrets, roles and
   cluster-wide objects in Git: they are not applied, the sync goes on without them, and the Application shows a warning.
 - `scripts/cluster.sh argocd verify` reports missing or changed rules of the API server, existing Services, policies and addresses that
-  break them, and every manual change to Argo CD itself: settings, rights, programs, network rules and projects.
+  break them, and manual changes to Argo CD itself: every field of its settings, rights, Services, network rules and workloads
+  with their pods, its projects, and the entry for this cluster. It also reports what somebody added: another binding for an
+  account of Argo CD anywhere in the cluster, and another Secret, Application or pod in its namespace. In `eshop` it also knows the Role and
+  RoleBinding of the monitoring: they may be missing, but not differ from Git. It does not compare the
+  content of Argo CD's own Secrets, which it never reads, its definitions (CRDs), or a single running pod with its workload.
+- `scripts/cluster.sh argocd install` sets all of that back, except what somebody added: those objects stay, and `verify` names them.
 - `scripts/cluster.sh argocd proofs` tries forbidden changes and connections in the cluster. On 2026-12-27
   all 317 checks passed, with no forbidden connection open before, during or after a sync, a repair or a rollback.
 
@@ -1446,18 +1452,17 @@ Another policy or binding can only refuse more, never allow more. How an approve
 | 2. ClusterIP only, nothing public | The API server refuses every other type, `externalIPs` and load balancer addresses | `tests/charts/test_metrics_services.py`, `tests/admission`; live: refused, and no connection from this computer or one beside the cluster |
 | 3. Selectors and ports of their own pods | The API server knows one port and one selector for each name | `tests/admission`: another port, port of the pod, second port, other or wider selector, other name, new and as a change; live: the same |
 | 4. Least rights, no delete, no wildcard | get, list, watch, create, patch | `tests/argocd/test_access.py` (exact list), `tests/admission` with the real Role; live: every verb |
-| 5. Only authorized monitoring workloads connect | NetworkPolicies: 9464 accepts Prometheus and the Watchdog, 9465 and 9466 Prometheus only | `tests/charts/test_metrics_services.py`; live: 32 forbidden connections, by name and by address. The rules of the receivers are tried from pods that may leave: one in `eshop`, one in `monitoring`, one in a third namespace. The real pods and a new pod in `eshop` are already stopped by their own rules |
+| 5. Only authorized monitoring workloads connect | NetworkPolicies: 9464 accepts Prometheus and the Watchdog, 9465 and 9466 Prometheus only | `tests/charts/test_metrics_services.py`; live: 26 forbidden connections, by name and by address. From `monitoring` and a third namespace only the rules of the receivers can refuse; the pods in `eshop` are already stopped by their own rules. That the receivers also refuse a pod of their own namespace is tried by `scripts/cluster.sh proofs` in the throwaway copy, with the same policies and a pod that may leave (not run with these three Services yet) |
 | 6. No passwords, tokens, customer data, conversations or sensitive URLs | Labels have fixed values, everything else becomes `other` | `backend/tests/integration/test_metrics_privacy.py`: the real answers of all three after traffic full of markers; live: also none of the cluster's Secrets |
 | 7. Bounded labels | Closed sets (`catalog.py`); a wrong method counts as `unmatched`; `sample_limit` for each target | `test_telemetry_metrics.py` (every metric), `test_request_telemetry.py` (unknown paths, methods, codes); live: no new series |
 | 8. Expiry stays 2027-03-12 | `security/exceptions.toml` | `tests/argocd/test_access.py` compares the day of both entries; `scripts/security_gate.py check` only refuses one that has passed or is too far away |
 | 9. Restrictions verified in the running cluster | | Live only: **open** |
 | 10. Prometheus reads all three, metrics are filled | | Live only: **open**. `up`, named metrics above 0, five numbers and the finished jobs compared with PostgreSQL |
 
-**What the live proof changes while it tries the connections, a few minutes (estimate).** So that a pod in `eshop` can try the rules of the receivers, the rules of the
-API server accept five more policies by name. They let the pod `proof-caller` out to the three ports and to `proof-stranger`, and
-let that one accept it. No pod of the shop has these labels, and no rule of a receiver in the shop changes. In `monitoring`, the pod
-`proof-talker` may open any connection. All of it is removed at the end, also after Ctrl+C, SIGTERM and a closed terminal, the open
-rule first. After a kill (SIGKILL) or a crash of the computer it stays: `scripts/cluster.sh monitoring status` then fails and names it, and
+**What the live proof changes, a few minutes (estimate).** Nothing in the rules: no network policy in `eshop` and no rule of the API
+server is added or changed. It starts one pod each in `eshop`, `monitoring` and a namespace of its own; the one in `monitoring`,
+`proof-talker`, may open any connection. All of it is removed at the end, also after Ctrl+C, SIGTERM and a closed terminal, the open rule
+first. After a kill (SIGKILL) or a crash of the computer it stays: `scripts/cluster.sh monitoring status` then fails and names it, and
 `scripts/cluster.sh monitoring down` or the next run removes it.
 
 **What cannot be enforced, and the remaining risk:**

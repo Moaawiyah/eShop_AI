@@ -18,4 +18,5 @@ Customers see errors.
 
 1. Dashboard "API latency and errors", panel "Failed requests by route".
 2. Search the API log for errors: `kubectl -n eshop logs deployment/backend --since=10m | grep ERROR`. The correlation ID of a line is in all lines of the same request.
-3. Did it begin with an update? Roll back, [GITOPS](../GITOPS.md).
+3. Did customers miss a part of a page? `kubectl -n eshop logs deployment/frontend --since=10m | grep "backend read failed"` names the route: such a page may still answer 200, so it can happen without this alert. A few such lines during an update or a restart of the API are known.
+4. Did it begin with an update? Roll back, [GITOPS](../GITOPS.md).

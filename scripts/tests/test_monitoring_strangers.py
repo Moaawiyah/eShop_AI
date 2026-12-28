@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import signal
 import subprocess
@@ -13,7 +12,9 @@ from typing import Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from chart_checks import network, services
+from chart_checks import services
+from cluster_proofs import network as cluster_network
+from cluster_proofs.pods import talker_policy
 from gitops import admission
 from monitoring import __main__ as commands
 from monitoring import metrics_strangers as strangers
@@ -29,16 +30,13 @@ class Cluster:
         self.found: set[tuple[str, str, str]] = set()
         self.stuck: set[str] = set()
         self.deleted: list[str] = []
-        self.rules = ""
 
     def create(self, manifest: dict[str, Any]) -> None:
         self.found.add((manifest["metadata"].get("namespace", "default"), manifest["kind"].lower(), manifest["metadata"]["name"]))
 
     def kubectl(self, *args: str, check: bool = True, **_: Any) -> Any:
         out = ""
-        if args[:2] == ("get", strangers.RULES):
-            out = self.rules
-        elif args[2] == "get":
+        if args[2] == "get":
             out = args[4] if (args[1], args[3], args[4]) in self.found else ""
         elif args[2] == "delete":
             for name in args[4:]:
@@ -47,32 +45,33 @@ class Cluster:
                     self.deleted.append(name)
         return subprocess.CompletedProcess(args, 0, stdout=out, stderr="")
 
-    def apply(self, _: Any, content: str = "") -> None:
-        self.rules = json.dumps(content or admission.text())
-
 
 class StrangerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.target: Any = Cluster()
-        for patch in (mock.patch.object(strangers.time, "sleep"), mock.patch.object(admission, "apply", self.target.apply)):
-            patch.start()
-            self.addCleanup(patch.stop)
+        patch = mock.patch.object(strangers.time, "sleep")
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def run_until(self, stop: Any) -> None:
         with strangers.strangers(self.target):
-            self.assertEqual(len(self.target.found), 11)  # four pods, six policies, one namespace
-            self.assertEqual(len(strangers.leftovers(self.target)), 12)
+            self.assertEqual(len(self.target.found), 5)  # three pods, one policy, one namespace
+            self.assertEqual(len(strangers.leftovers(self.target)), 5)
             stop()
 
-    def test_the_ways_out_lead_to_the_three_ports_and_belong_to_no_real_pod(self) -> None:
-        ways = strangers.ways()
-        self.assertFalse(ways.keys() & network.approved().keys())
-        self.assertTrue(all("proof-caller-to-" in name for name in ways))
-        found = [admission.connection(spec) for spec in ways.values()]  # the rules of the API server can express each
-        self.assertEqual({(way["peer"], way["port"]) for way in found if way["way"] == "Egress"},
-                         {*((item.component, str(item.port)) for item in services.metrics().values()), ("proof-stranger", "8080")})  # fmt: skip
-        self.assertEqual({way["pods"] for way in found if way["way"] == "Egress"}, {"proof-caller"})
-        self.assertEqual([(way["pods"], way["peer"]) for way in found if way["way"] == "Ingress"], [("proof-stranger", "proof-caller")])
+    def test_the_shop_gets_a_pod_and_no_rule(self) -> None:
+        """The restrictions stay while they are tried: nothing touches the network rules in `eshop` or the rules of the API server."""
+        with mock.patch.object(admission, "apply") as rules:
+            self.run_until(lambda: self.assertEqual({(kind, name) for space, kind, name in self.target.found if space == "eshop"}, {("pod", "proof-stranger")}))
+        rules.assert_not_called()
+
+    def test_a_pod_of_the_same_namespace_is_tried_in_the_throwaway_copy(self) -> None:
+        """There `talker` may leave, so only the receivers can refuse it."""
+        target = mock.Mock(get=lambda *_, **__: {"status": {"podIP": "10.244.0.9"}, "items": [{"status": {"podIP": "10.244.0.9"}}]})
+        tried = {p.target: p.allowed for p in cluster_network.paths(target, "192.0.2.1") if p.source == "talker" and p.namespace == cluster_network.NAMESPACE}
+        for name in services.metrics():
+            self.assertIs(tried[name], False)
+        self.assertEqual(talker_policy()["spec"]["egress"], [{}])
 
     def test_everything_is_removed_after_success_an_error_and_each_signal(self) -> None:
         def broken() -> None:
@@ -90,7 +89,6 @@ class StrangerTests(unittest.TestCase):
             self.assertEqual(end.exception.code, 128 + number)
             self.assertEqual((self.target.found, strangers.leftovers(self.target)), (set(), []))
             self.assertEqual(self.target.deleted[0], "proof-talker")
-            self.assertNotIn("proof-talker", self.target.deleted[1:6])  # the rule was first, its pod comes after all rules
         self.assertEqual([signal.getsignal(number) for number in strangers.STOPS], handlers)
 
     def test_a_second_signal_does_not_stop_the_removal(self) -> None:
@@ -113,13 +111,13 @@ class StrangerTests(unittest.TestCase):
 
     def test_status_names_the_rest_of_a_killed_run_and_down_removes_it(self) -> None:
         self.target.create(strangers.TALKER)
-        self.target.apply(None, admission.text(strangers.ways()))
+        self.target.create({"kind": "Pod", "metadata": {"name": "proof-stranger", "namespace": "eshop"}})
         with mock.patch.object(stack, "problems", return_value=[]), mock.patch.object(stack, "describe", return_value=[]), \
                 mock.patch.object(stack, "down") as down, mock.patch("builtins.print") as shown:  # fmt: skip
             self.assertEqual(commands.run(self.target, mock.Mock(command="status")), 1)
             text = str(shown.call_args_list)
             self.assertIn("networkpolicy proof-talker", text)
-            self.assertIn("rules of the API server", text)
+            self.assertIn("pod proof-stranger", text)
             self.assertEqual(commands.run(self.target, mock.Mock(command="down", yes=True)), 0)
             down.assert_called_once()
             self.assertEqual(commands.run(self.target, mock.Mock(command="status")), 0)

@@ -158,6 +158,31 @@ tests:
       - expr: *firing
         eval_time: 10m
         exp_samples: []
+  # Two at once for 40 s after the new one is ready: 6 s, 20 s for open requests, cleaning up. All counters begin again.
+  - name: an update of the API that stops as slowly as it may
+    interval: 15s
+    input_series:
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="backend"}', values: '1x200'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="backend"}', values: '1x20 2x3 1x177'}
+      - {series: 'kube_pod_container_status_restarts_total{job="kube-state-metrics", namespace="eshop", pod="backend-1", container="backend"}', values: '0x26 stale _x173'}
+      - {series: 'kube_pod_container_status_restarts_total{job="kube-state-metrics", namespace="eshop", pod="backend-2", container="backend"}', values: '_x20 0x180'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/api/v1/products", status_class="2xx"}', values: '4000+10x22 0+10x177'}
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/api/v1/products", status_class="5xx"}', values: '4x22 0x177'}
+      - {series: 'eshop_db_server_connections{job="watchdog"}', values: '15x20 35x6 15x174'}
+      - {series: 'eshop_db_server_connections_limit{job="watchdog"}', values: '100x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 6m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 10m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 14m
+        exp_samples: []
   - name: two are wanted and one is there
     interval: 15s
     input_series:
