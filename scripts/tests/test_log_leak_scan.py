@@ -80,6 +80,23 @@ class LogLeakScanTest(unittest.TestCase):
                 self.assertIn(detector, {f["detector"] for f in report["findings"]})
                 self.assertNotIn("hunter2hunter2", output)
 
+    def test_only_the_exact_mask_of_a_pydantic_secret_is_accepted(self) -> None:
+        mask = "SecretStr('**********')"
+        clean = f"settings = Settings(db_password={mask}, api_token={mask})"
+        self.assertEqual(run([clean], [PASSWORD])[0], 0)
+        for line in (
+            "Settings(db_password=SecretStr('hunter2hunter2'))",
+            "Settings(db_password=SecretStr('**********hunter2'))",
+            "Settings(db_password='hunter2hunter2')",
+            f"Settings(db_password={mask}, api_token='hunter2hunter2')",
+            f"Settings(db_password={mask}, api_token=SecretStr('hunter2hunter2'))",
+        ):
+            with self.subTest(line):
+                code, output, report = run([line], [PASSWORD])
+                self.assertEqual((code, len(report["findings"])), (1, 1))
+                self.assertNotIn("hunter2", output)
+        self.assertEqual(run([f"{clean} {PASSWORD}"], [PASSWORD])[0], 1)
+
     def test_json_escaped_and_url_encoded_values_are_found(self) -> None:
         secret = 'pw"with/special chars-123'
         code, _, report = run(
