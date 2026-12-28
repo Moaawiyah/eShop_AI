@@ -91,8 +91,34 @@ class NumberTests(unittest.TestCase):
         self.assertEqual(failed(CLEAN), 0)
         self.assertEqual(failed(CLEAN + 'eshop_y{tool="Quokka"} 1'), 3)
         self.assertEqual(failed(CLEAN + 'eshop_y{tool="a-password-of-20"} 1'), 3)
-        self.assertEqual(failed(""), 3)
+        self.assertEqual(failed(""), 12)
         self.assertEqual(failed(CLEAN, 15_000), 3)
+
+    def test_the_message_says_what_failed(self) -> None:
+        def failed(text: str, known: tuple[str, ...] = ("a-password-of-20",)) -> set[str]:
+            with (mock.patch.object(metrics_values, "answer", return_value=text), mock.patch.object(metrics_values, "number", return_value=100.0),
+                  mock.patch.object(metrics_values, "secrets", return_value=list(known))):  # fmt: skip
+                report = quietly(metrics_values.prove_content, None)
+                self.assertNotIn("a-password-of-20", str(report.checks))
+                return {check.name for check in report.failed if not check.name.startswith(("worker", "watchdog"))}
+
+        self.assertEqual(failed(CLEAN + 'eshop_y{tool="quokka"} 1'), {"api: no marker in its answer"})
+        self.assertEqual(failed(CLEAN + 'eshop_y{tool="a-password-of-20"} 1'), {"api: no Secret in its answer"})
+        self.assertEqual(failed(CLEAN + 'eshop_y{tool="ada@example.com"} 1'), {"api: no address or ID in its answer"})
+        self.assertIn("api: its answer could be read", failed(""))
+        self.assertEqual(failed(CLEAN, known=()), {"the Secrets of the shop are known, so that they can be searched for", "api: control: a planted Secret is found"})
+        with mock.patch.object(metrics_values, "unusual", return_value=[]):  # a search that finds nothing
+            self.assertEqual(failed(CLEAN), {"api: control: a planted address or ID is found"})
+
+    def test_only_a_crash_of_the_reading_program_is_repeated(self) -> None:
+        def fetch(*codes: int) -> tuple[str, int]:
+            answers = mock.Mock(side_effect=[mock.Mock(returncode=code, stdout="" if code else "text") for code in codes])
+            return stack.fetch(mock.Mock(kubectl=answers), "prometheus", "http://x"), answers.call_count
+
+        self.assertEqual(fetch(0), ("text", 1))
+        self.assertEqual(fetch(139, 139, 0), ("text", 3))
+        self.assertEqual(fetch(1, 0), ("", 1))
+        self.assertEqual(fetch(*[139] * stack.TRIES, 0), ("", stack.TRIES))
 
     def test_a_number_that_postgresql_does_not_confirm_fails(self) -> None:
         for asked, wrong in ((7, 0), (12, len(metrics_values.AGREE))):

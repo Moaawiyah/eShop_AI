@@ -129,14 +129,26 @@ def unusual(text: str) -> list[str]:
     return [value for value in values if not re.fullmatch(r"[\w./{}+ -]{1,80}", value) or re.search(r"\d{5}|[0-9a-f]{16}", value)]
 
 
+def private(text: str, known: list[str]) -> dict[str, int]:
+    """How much there is of what must never be in an answer. Counts only: a finding is not shown."""
+    return {"marker": text.lower().count(MARK), "Secret": sum(text.count(value) for value in known), "address or ID": len(unusual(text))}
+
+
 def prove_content(target: Target, report: Report) -> None:
     known = secrets(target)
+    report.add(PROOF, "the Secrets of the shop are known, so that they can be searched for", len(known) > 0, f"{len(known)}")
     settings = (manifests.FOLDER / "prometheus" / "prometheus.yml").read_text(encoding="utf-8")
     for job, (name, _) in GROUPS.items():
         text = answer(target, name, services.APPROVED[name].port)
-        strange, leaks = unusual(text), sum(value in text for value in known)
-        good = "\neshop_" in text and bool(known) and MARK not in text.lower() and not strange and not leaks
-        report.add(PROOF, f"{job}: no marker, no Secret, no address and no ID in its answer", good, f"{len(strange)} unusual, {leaks} of {len(known)} Secrets")
+        read = "\neshop_" in text
+        report.add(PROOF, f"{job}: its answer could be read", read, f"{len(text)} characters")
+        found = private(text, known)
+        for what, number_found in found.items():
+            report.add(PROOF, f"{job}: no {what} in its answer", read and number_found == 0, str(number_found) if read else "not read, so not checked")
+        # The same search in the same answer with something private in it: it must be found, each kind by itself.
+        for what, planted in {"marker": MARK, "Secret": (known or [""])[0], "address or ID": "somebody@example.com"}.items():
+            more = private(f'{text}\neshop_planted{{value="{planted}"}} 1\n', known)
+            report.add(PROOF, f"{job}: control: a planted {what} is found", bool(planted) and more[what] > found[what])
         limit = int(re.findall(rf"job_name: {job}\n +sample_limit: (\d+)", settings)[0])
         samples = number(target, f'scrape_samples_scraped{{job="{job}"}}')
         report.add(PROOF, f"{job}: fewer than half of the samples that Prometheus accepts", 0 < samples < limit / 2, f"{samples:.0f} of {limit}")

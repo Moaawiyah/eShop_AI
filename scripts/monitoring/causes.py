@@ -188,7 +188,8 @@ CAUSES: dict[str, Cause] = {  # their order is in rounds.py
     "missing numbers": Cause(("MetricsSourceFailing source=database",), lambda t: without(t, SLOTS, "job_schedule_slots", "eshop_watchdog"), 300),
     "Watchdog away": Cause(("WatchdogStale",), lambda t: scaled_down(t, "deployment/watchdog"), 240),
     "restarted worker": Cause(("PodRestarting container=worker",), killed_worker, 420),
-    "missed schedule": Cause(("ScheduleOverdue",), missed_schedule, 600),
+    # Without a good turn of its scheduler the worker is not ready, so after 3 minutes it counts as not available either.
+    "missed schedule": Cause(("ScheduleOverdue", "WorkloadUnavailable container=worker"), missed_schedule, 600),
     "no sign of life": Cause(("WorkerStale state=hung",), lambda t: without(t, "INSERT, UPDATE", "worker_heartbeats"), 300),
     "storefront away": Cause(("WorkloadUnavailable container=frontend",), lambda t: scaled_down(t, "deployment/frontend"), 360),
     "mail catcher away": Cause(  # the first is the mail that cannot be sent

@@ -17,6 +17,7 @@ from gitops.proofs.limits import send
 from gitops.proofs.rights import account
 from gitops.rules_access import CONTROLLER
 
+from . import stack
 from .manifests import NAMESPACE as MONITORING
 from .metrics_strangers import SHOP, strangers
 
@@ -80,9 +81,7 @@ def paths(target: Target, places: dict[str, str]) -> list[Path]:
 
 def answer(target: Target, name: str, port: int) -> str:
     """What Prometheus gets, asked from inside its own pod; empty when it gets nothing."""
-    url = f"http://{name}.{SHOP}.svc.cluster.local:{port}/metrics"
-    run = target.kubectl("-n", MONITORING, "exec", "deployment/prometheus", "--", "wget", "-qO-", "-T", "5", url, check=False)
-    return run.stdout if run.returncode == 0 else ""
+    return stack.fetch(target, "prometheus", f"http://{name}.{SHOP}.svc.cluster.local:{port}/metrics")
 
 
 def from_outside(target: Target, report: Report) -> None:
