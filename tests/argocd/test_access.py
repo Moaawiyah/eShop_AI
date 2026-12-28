@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import re
 import sys
+import tomllib
 import unittest
 from collections.abc import Callable
 from pathlib import Path
@@ -12,6 +14,7 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 import security_gate
+from chart_checks import services
 from gitops import render, rules_access
 from gitops.rules_access import ROLES, access_problems
 
@@ -122,6 +125,20 @@ class Broken(unittest.TestCase):
         documents.append(next(d for d in documents if d["metadata"]["name"] == "argocd-view" and d["kind"] == "Role"))
         self.assertIn("Role: more or fewer than agreed", access_problems(documents))
         self.assertEqual(set(rules_access.ACCOUNTS.values()), {rules_access.CONTROLLER, rules_access.SERVER})
+
+
+class Texts(unittest.TestCase):
+    def test_the_accepted_risk_names_every_service(self) -> None:
+        """Whoever approves a new Service also has to look at the exception that lets Argo CD change it."""
+        exceptions = tomllib.loads((REPO / "security" / "exceptions.toml").read_text(encoding="utf-8"))["exceptions"]
+        path = "deployment/argocd/install/access-services.yaml"
+        reason = next(e["justification"] for e in exceptions if e.get("paths") == [path])
+        row = next(line for line in (REPO / "docs" / "SECURITY.md").read_text(encoding="utf-8").splitlines() if line.startswith("| Argo CD may change Services"))
+        for text in (reason.split("(")[1].split(";")[0], row):
+            named = set(re.findall(r"[a-z]+(?:-metrics)?", text))
+            self.assertEqual(services.expected().keys() - named, set())
+        self.assertIn("eight Services", reason)
+        self.assertEqual(len(services.expected()), 8)
 
 
 if __name__ == "__main__":

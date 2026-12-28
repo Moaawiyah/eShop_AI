@@ -1,5 +1,6 @@
 # The only receiver of traces. The application already sends no content (ARCHITECTURE 5.2); this second filter keeps the
-# attributes of that list and drops everything else, so a new library or a mistake cannot put personal data into Jaeger.
+# attributes of that list and drops all others, and every event and link: the application makes none. Names of spans and scopes
+# pass, because a trace is useless without them; the application builds them from fixed words and route templates.
 receivers:
   otlp:
     protocols:
@@ -12,6 +13,9 @@ processors:
       - context: resource
         statements:
           - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name"])
+      - context: scope
+        statements:
+          - keep_keys(scope.attributes, [])
       - context: span
         statements:
           - >-
@@ -21,9 +25,8 @@ processors:
             "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "eshop.outcome", "error.type"])
           - set(span.status.message, "")
           - set(span.trace_state, "")
-      - context: spanevent
-        statements:
-          - keep_keys(spanevent.attributes, [])
+          - set(span.events, nil)  # with their names; what nil does is checked in tests/monitoring/test_traces.py
+          - set(span.links, nil)
 exporters:
   otlp_grpc/jaeger:
     endpoint: jaeger.monitoring.svc.cluster.local:4317

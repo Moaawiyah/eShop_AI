@@ -1372,7 +1372,7 @@ is valid for AWS, EKS, staging or production.
 | Accepted finding (Trivy KSV-0056, HIGH) | File, one exception each | Why it is accepted |
 |---|---|---|
 | Argo CD may change NetworkPolicies | `deployment/argocd/install/access.yaml` | It deploys the policies of the application. Without this right it could neither bring a new connection nor restore the default deny after a manual change |
-| Argo CD may change Services | `deployment/argocd/install/access-services.yaml` | It deploys the five Services. Without this right it could neither create them nor repair a manual change |
+| Argo CD may change Services | `deployment/argocd/install/access-services.yaml` | It deploys the eight Services `backend`, `frontend`, `postgres`, `redis`, `mailpit`, `backend-metrics`, `worker-metrics` and `watchdog-metrics`. Without this right it could neither create them nor repair a manual change |
 
 The rule reports both because whoever can change these objects can open the network or lead traffic elsewhere.
 
@@ -1460,17 +1460,20 @@ Written and checked in CI, not yet run in the cluster ([MONITORING.md](MONITORIN
   and no exception here.
 - **Pods:** namespace on the `restricted` level, own numeric users, read-only root, no capabilities, limits. Images pinned by digest
   and never pulled by the cluster.
-- **Network:** default deny in both directions. Nothing reaches the internet. New ways into `eshop`: Prometheus to three metrics
+- **Network:** default deny in both directions. Nothing reaches the internet. kube-state-metrics reaches one address outside the pods,
+  the Kubernetes API on 6443; `monitoring up` fills it in and stops when it is not clear. New ways into `eshop`: Prometheus to three metrics
   ports, Alertmanager to Mailpit, and into `argocd`: Prometheus to the metrics port of the controller. Inside `eshop`: the Watchdog
   to PostgreSQL, Redis and the backend's metrics port. **Port 8000 of the backend, which believes the forwarded client address,
   still accepts the frontend only** (ADR-0028).
 - **Pages:** Services inside the cluster only, opened by a port-forward on `127.0.0.1`. Prometheus and Alertmanager have no sign-in,
-  so whoever controls the cluster can read them and silence alerts. Grafana needs a password: random, in a Secret, copied to the
+  so whoever controls the cluster can read them and silence alerts, and while `monitoring ui` runs, every program on this
+  computer. Prometheus allows no other web page to read its answers. Grafana needs a password: random, in a Secret, copied to the
   clipboard, never printed. Anonymous access, sign-up, sharing, plugins, usage reports and update checks are off.
 - **Content:** no label names a person (section 14); numbers about orders and queues are internal. Mails contain metric labels only
   and stay in Mailpit.
-- **Traces:** the Collector drops every attribute that is not on the list, events' and links' details, status texts and the trace
-  state. Jaeger keeps traces in memory only.
+- **Traces:** the Collector drops every attribute that is not on the list, all events and links, status texts and the trace state
+  (`tests/monitoring/test_traces.py` sends markers through the real one). Names of spans, scopes and services pass: a trace is useless
+  without them, and the application builds them from fixed words and route templates. Jaeger keeps traces in memory only.
 - **Watchdog:** its own database role and Redis account, with passwords of their own that no other pod but the servers has.
 - **Findings in the images** (Trivy, 2026-12-27, ARM64; critical / high with a fix; reported, not gated, no exception): Prometheus
   0 / 6, Alertmanager 0 / 7, Grafana 0 / 21, kube-state-metrics 0 / 0, Collector 0 / 0, Jaeger 0 / 25 (off by default). All are the

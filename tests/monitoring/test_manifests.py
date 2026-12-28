@@ -11,6 +11,7 @@ from chart_checks import network as charts
 from monitoring import manifests, network, rules
 
 Change = Callable[[Any], Any]
+ORIGIN = r"--web.cors.origin=http://127\.0\.0\.1:9090"
 
 
 def put(**values: Any) -> Change:
@@ -82,6 +83,7 @@ class ManifestTests(unittest.TestCase):
             ])  # fmt: skip
         self.expect("Deployment", "prometheus", [
             ("24 hours or 512 MB", container(lambda c: c["args"].remove("--storage.tsdb.retention.size=512MB"))),
+            ("other web pages", container(lambda c: c["args"].remove(ORIGIN))), ("other web pages", container(lambda c: c["args"].append("--web.cors.origin=.*"))),
             ("change its settings", container(lambda c: c["args"].append("--web.enable-admin-api")))])  # fmt: skip
         self.expect("Deployment", "jaeger", [("not the pinned one", container(put(image="jaeger")))], tracing=True)
 

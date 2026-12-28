@@ -5,8 +5,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from chart_checks.network import FROM_MONITORING, POD_RANGE, TO_COLLECTOR, elsewhere, pods, tcp
+from chart_checks.network import FROM_MONITORING, TO_COLLECTOR, elsewhere, pods, tcp
 from chart_checks.render import Document
+from gitops.install import API_SERVER
 
 INSIDE = (("prometheus", "alertmanager", 9093), ("prometheus", "kube-state-metrics", 8080), ("grafana", "prometheus", 9090))
 TRACES = (("otel-collector", "jaeger", 4317),)
@@ -35,14 +36,14 @@ def expected(*, tracing: bool) -> dict[str, Spec]:
            "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}}}  # fmt: skip
     controller = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "argocd"}},
                   "podSelector": {"matchLabels": {"app.kubernetes.io/name": "argocd-application-controller"}}}  # fmt: skip
-    outside = {"ipBlock": {"cidr": "0.0.0.0/0", "except": [POD_RANGE]}}  # the Kubernetes API, on the address of the node
+    api = {"ipBlock": {"cidr": API_SERVER}}  # stands for the one address of the Kubernetes API, which `up` fills in
     return pairs(INSIDE) | {f"{one}-to-{other}-out": way_out(one, elsewhere("eshop", other), port)
                             for one, other, port in FROM_MONITORING} | {
         "default-deny": {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]},
         "all-to-dns": {"podSelector": {}, "policyTypes": ["Egress"],
                        "egress": [{"to": [dns], "ports": [{"port": 53, "protocol": "UDP"}, *tcp(53)]}]},
         "prometheus-to-argocd-out": way_out("prometheus", controller, 8082),
-        "kube-state-metrics-to-api-out": way_out("kube-state-metrics", outside, 6443),
+        "kube-state-metrics-to-api-out": way_out("kube-state-metrics", api, 6443),
     }  # fmt: skip
 
 

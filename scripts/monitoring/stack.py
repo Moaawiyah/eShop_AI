@@ -11,6 +11,7 @@ from typing import Any
 from urllib.parse import quote
 
 from cluster_proofs.core import REPO, Target, wait_until
+from gitops.install import with_api_server
 from gitops.source import Refused
 
 from . import manifests
@@ -26,6 +27,8 @@ def apply(target: Target, *, tracing: bool = False, application: str = APPLICATI
     """Server-side: the dashboards are too large for the annotation that a normal apply writes. Then the settings of
     earlier versions are removed; each version of a ConfigMap has its own name."""
     text = manifests.text(tracing=tracing, application=application)
+    if not tracing:
+        text = with_api_server(target, text)
     target.kubectl("apply", "--server-side", "--force-conflicts", OWNER, "-f", "-", stdin=text)
     for name in TRACING if tracing else MAIN:
         target.kubectl("-n", NAMESPACE, "rollout", "status", f"deployment/{name}", "--timeout=240s", timeout=260)

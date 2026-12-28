@@ -25,6 +25,7 @@ TEXT = """apiVersion: v1
 kind: ConfigMap
 metadata:
   name: prometheus-config-new
+  cidr: 192.0.2.1/32
 """
 
 
@@ -35,6 +36,8 @@ class FakeTarget:
 
     def __init__(self) -> None:
         self.calls: list[str] = []
+        self.applied: list[str] = []
+        self.api = ["172.18.0.2"]
         self.deployed = {*stack.MAIN}
         self.alerts: list[dict[str, Any]] = [BEAT]
         self.down: list[str] = []
@@ -44,6 +47,7 @@ class FakeTarget:
 
     def kubectl(self, *args: str, stdin: str | None = None, check: bool = True, timeout: float = 0) -> Any:
         self.calls.append(" ".join(args))
+        self.applied += [stdin] if stdin else []
         out, code = "", 0
         if args[:2] == ("get", "namespace"):
             out = args[2] if args[2] in self.namespaces else ""
@@ -61,6 +65,8 @@ class FakeTarget:
     def get(self, kind: str, *args: str, namespace: str = "") -> dict[str, Any]:
         if kind == "secret":
             return {"data": {"GF_SECURITY_ADMIN_PASSWORD": base64.b64encode(b"hunter2-secret").decode()}}
+        if kind == "endpointslices":
+            return {"items": [{"endpoints": [{"addresses": self.api}]}]}
         return {"items": [{"metadata": {"name": name}} for name in self.items[kind]]}
 
 
@@ -94,6 +100,16 @@ class StackTests(Base):
             self.target.alerts = []
             with self.assertRaisesRegex(stack.Refused, "does not reach Alertmanager"):
                 stack.up(self.target)
+
+    def test_the_kubernetes_api_is_one_address_or_nothing_is_installed(self) -> None:
+        stack.apply(self.target)
+        self.assertIn("cidr: 172.18.0.2/32", self.target.applied[0])
+        self.assertNotIn("192.0.2.1", self.target.applied[0])
+        for addresses in ([], ["172.18.0.2", "172.18.0.3"]):
+            self.target.api, self.target.applied = addresses, []
+            with self.assertRaisesRegex(stack.Refused, "address of the Kubernetes API"):
+                stack.apply(self.target)
+            self.assertEqual(self.target.applied, [])
 
     def test_old_settings_are_removed_and_nothing_else(self) -> None:
         self.target.items["configmaps"] = ["prometheus-config-old", "prometheus-config-new", "jaeger-config-abc", "kube-root-ca.crt"]

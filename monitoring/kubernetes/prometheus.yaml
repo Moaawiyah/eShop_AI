@@ -44,6 +44,7 @@ spec:
             - --storage.tsdb.retention.time=24h
             - --storage.tsdb.retention.size=512MB  # and the write-ahead log, which this does not count
             - --web.external-url=http://127.0.0.1:9090  # links in mails, for the port-forward
+            - --web.cors.origin=http://127\.0\.0\.1:9090  # the default lets every web page read the answers during `monitoring ui`
             - --log.format=json
           ports: [{name: http, containerPort: 9090}]
           startupProbe: {httpGet: {path: /-/ready, port: 9090}, periodSeconds: 2, timeoutSeconds: 3, failureThreshold: 60}

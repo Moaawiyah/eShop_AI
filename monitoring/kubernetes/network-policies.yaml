@@ -130,7 +130,7 @@ spec:
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: eshop}}, podSelector: {matchLabels: {app.kubernetes.io/component: mailpit}}}]
       ports: [{port: 1025, protocol: TCP}]
 ---
-# The Kubernetes API: port 6443 on the node's own address, no pod.
+# The Kubernetes API, on the node's own address. The address below belongs to nobody (RFC 5737); `monitoring up` replaces it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: kube-state-metrics-to-api-out, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
@@ -138,5 +138,5 @@ spec:
   podSelector: {matchLabels: {app.kubernetes.io/component: kube-state-metrics}}
   policyTypes: [Egress]
   egress:
-    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
+    - to: [{ipBlock: {cidr: 192.0.2.1/32}}]
       ports: [{port: 6443, protocol: TCP}]

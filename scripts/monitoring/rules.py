@@ -81,7 +81,9 @@ def pod_problems(name: str, workload: Document, plan: tuple[str, int, int, int])
 def retention_problems(documents: list[Document]) -> list[str]:
     arguments = named(documents, "prometheus").get("args", [])
     wanted = {"--storage.tsdb.retention.time=24h", "--storage.tsdb.retention.size=512MB"}
-    return [] if wanted <= set(arguments) else ["prometheus: does not forget after 24 hours or 512 MB"]
+    found = [] if wanted <= set(arguments) else ["prometheus: does not forget after 24 hours or 512 MB"]
+    origins = [argument for argument in arguments if argument.startswith("--web.cors")]
+    return found + ([] if origins == [r"--web.cors.origin=http://127\.0\.0\.1:9090"] else ["prometheus: other web pages may read it"])
 
 
 def named(documents: list[Document], workload: str) -> dict[str, Any]:

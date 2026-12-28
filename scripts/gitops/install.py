@@ -45,14 +45,17 @@ def manifests(cache: Path, folder: Path = FOLDER / "install") -> str:
         return subprocess.run(["kubectl", "kustomize", str(build)], capture_output=True, text=True, check=True).stdout
 
 
-def fitted(target: Target) -> str:
-    """The manifests with the address of this API server."""
+def with_api_server(target: Target, text: str) -> str:
+    """The manifests with the address of this API server, also for scripts/monitoring."""
     subsets = target.get("endpointslices", "-l", "kubernetes.io/service-name=kubernetes", namespace="default")["items"]
     addresses = {address for item in subsets for endpoint in item["endpoints"] for address in endpoint["addresses"]}
-    text = manifests(target.state)
     if len(addresses) != 1 or text.count(API_SERVER) != 1:
         raise Refused("the address of the Kubernetes API is not clear: nothing installed")
     return text.replace(API_SERVER, f"{ip_address(addresses.pop())}/32")
+
+
+def fitted(target: Target) -> str:
+    return with_api_server(target, manifests(target.state))
 
 
 def check_ready(target: Target) -> None:
