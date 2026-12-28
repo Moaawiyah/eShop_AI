@@ -727,7 +727,7 @@ trusted-proxy rule, log pseudonyms, and one Secret per component.
 
 #### Helm charts (SHOP-086)
 
-> Run in the local cluster on 2026-12-28: 226 of 226 checks passed for the charts, operations and clusters; the outage group passed 36 of 39 because of a fault in one proof, which is corrected but not run again yet ([results, earlier failures and open points](evaluations/cluster-batch-b-2026-12.md)).
+> Run in the local cluster on 2026-12-28: 265 of 265 checks passed in the last run of each part (charts, operations, clusters and outages), not all from the same commit ([results, earlier failures and open points](evaluations/cluster-batch-b-2026-12.md)).
 
 Two charts in `deployment/helm/`, both in the namespace `eshop`. `eshop-data` holds PostgreSQL, Redis, Mailpit and
 the network rules that lead to them; `eshop-app` holds the migration, backend, worker, frontend and the volume for

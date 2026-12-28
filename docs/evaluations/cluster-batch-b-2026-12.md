@@ -15,11 +15,11 @@ charts with the real Secrets script in the namespace `eshop-proofs`. The copies 
 | Installed charts | `62cc808`, and an independent check of `963ae88` (same code) | 148 of 148, both times |
 | Operations | `62cc808` | 69 of 69 |
 | Creating and deleting clusters | Independent check of `963ae88` | 9 of 9 |
-| Outages | Independent check of `963ae88` | **36 of 39** |
+| Outages | `9efceed` | 39 of 39 |
 
-**The 3 failed outage checks are a fault in the proof, not in the charts:** it repeated the newest migration and expected it to fail,
-but 0028 only grants rights and can run twice. The proof now looks for the newest migration that creates a table. **It has not run in
-the cluster since;** the 39 of 39 before that are from commit `adec6c7`.
+**The outage group first passed only 36 of 39, in the independent check of `963ae88`.** The fault was in the proof, not in the charts:
+it repeated the newest migration and expected it to fail, but 0028 only grants rights and can run twice. The proof now looks for the
+newest migration that creates a table. With that it ran once more, in commit `9efceed`, and passed. The other parts did not run again.
 
 **Failures before that, in commit `adec6c7`:** 128 of 129 for the installed charts, because 8 of 13,212 pages arrived without their
 content while the backend was replaced 21 times, see [Requests lost during updates](#requests-lost-during-updates). A run just before
@@ -73,12 +73,12 @@ backend restarted, and 3 after it was repeated. All 9 arrived in Mailpit. 3 more
 
 | Situation | Result |
 |---|---|
-| The migration of an update fails (its table already exists; measured with `adec6c7`) | The update is reported as failed, the Job's log names the reason, and the database is unchanged. The same three pods keep running, the worker too |
+| The migration of an update fails (its table already exists) | The update is reported as failed, the Job's log names the reason, and the database is unchanged. The same three pods keep running, the worker too |
 | Two migrations at once | Both wait for the lock (a third session held it for 20 s). Both succeed, one of them changes the database |
 | Older image on a newer database | The Job logs "Database is at revision 0029, newer than this image (0028); nothing was changed" and succeeds. The older version runs |
-| Database away for 331 s | 33 requests through the storefront: all 503, the slowest in 5.1 s. 0 restarts of worker, backend and frontend. Products back 3 to 4 s after PostgreSQL was started again, the worker ready after 8 to 17 s (three runs) |
-| Database silent for 25 s (all its processes paused) | 10 requests: all 503, the slowest in 6.0 s. Nothing restarted; products and worker back in 2 s |
-| Worker process paused | Restarted by its liveness check after 135 to 141 s (four runs): 60 s until its sign of life is too old, three checks, and 40 s in which it could have stopped by itself |
+| Database away for 332 s | 33 requests through the storefront: all 503, the slowest in 5.0 s. 0 restarts of worker, backend and frontend. Products back 3 to 4 s after PostgreSQL was started again, the worker ready after 8 to 17 s (four runs) |
+| Database silent for 25 s (all its processes paused) | 13 requests: all 503, the slowest in 6.0 s. Nothing restarted; products and worker back in 2 s |
+| Worker process paused | Restarted by its liveness check after 135 to 141 s (five runs): 60 s until its sign of life is too old, three checks, and 40 s in which it could have stopped by itself |
 
 After each outage, sign-in worked and the worker sent a new mail. The two migrations at once were pods with the exact
 specification of the real Job. The paused worker shows a blocked process; one blocked loop alone is covered by the backend's tests, not here.
@@ -196,7 +196,6 @@ Mean (peak). "Other" is all of Docker minus the cluster.
 ## Still open
 
 - The cause of the read and of the product page that got no answer (see above).
-- The outage group has to run once more with the corrected proof.
 - Product pages during an update, until M8-11 is fixed.
 - A backend that starts during a database outage gets no visitors until the database is back, so visitors then do get the 502 after 10 s.
 - Mailpit v1.35.1 has 3 high findings with a fix: CVE-2026-124747 in three busybox packages of its Alpine base (`wget` with FTP).

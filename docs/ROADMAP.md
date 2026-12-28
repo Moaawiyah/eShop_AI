@@ -978,7 +978,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | Batch | Tasks | Content | Status |
 |---|---|---|---|
 | A | SHOP-084, SHOP-085 | ADR-0027, ADR-0028, pinned tools, cluster scripts and proofs | SHOP-084 done; SHOP-085 implemented and proven again on 2026-12-26 with the current `main`: 92 of 92 checks passed ([report](evaluations/cluster-batch-a-2026-12.md)); merged with pull request #167 |
-| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | In review: in the cluster on 2026-12-28, 226 of 226 checks passed for the charts, operations and clusters; outages 36 of 39 because of a fault in one proof, to be run again; open: rare reads without an answer whose cause is unknown ([report](evaluations/cluster-batch-b-2026-12.md)) |
+| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | In review: in the cluster on 2026-12-28, 265 of 265 checks passed in the last run of each part (charts, operations, clusters, outages); open: rare reads without an answer whose cause is unknown ([report](evaluations/cluster-batch-b-2026-12.md)) |
 | C | SHOP-087 | Argo CD | Authorized |
 | D | SHOP-088 | Metrics and traces | Implemented, in review ([ARCHITECTURE section 5.2](ARCHITECTURE.md#52-metrics-and-traces-shop-088-adr-0028-implemented)) |
 | E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | SHOP-090: application part implemented, in review ([ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-090-adr-0028-implemented)); its chart and SHOP-089 follow |
