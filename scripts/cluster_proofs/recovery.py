@@ -9,9 +9,9 @@ import time
 from cluster_secrets import HOLDERS
 
 from . import deploy, media
+from .browser import Customer
 from .core import NAMESPACE, Report, Target, wait_until
 from .platform import query
-from .browser import Customer
 from .rotation import staff_sign_in, works
 from .security import prove_mfa
 

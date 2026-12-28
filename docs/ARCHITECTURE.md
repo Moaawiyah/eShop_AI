@@ -679,6 +679,12 @@ one fails the build until the test is changed too.
   connection (4 s) and Uvicorn too (5 s). The API removes an old file when it starts, because `/tmp` outlives a
   restart of the container. After SIGTERM, open requests have `SHUTDOWN_TIMEOUT_SECONDS` (20 s); with the 6 s and
   about 5 s for the audit queue and traces this fits the 40 s after which Kubernetes kills the pod.
+- **Shutdown of the frontend (SHOP-086):** the same towards its visitors: same file, same 6 s, in the preload
+  `frontend/server/drain.cjs`. Node ends an idle connection of a visitor after 5 s by itself. Of the 30 s that Kubernetes
+  allows, 24 s remain for open requests. **An assistant answer that takes longer is cut off** (it may take up to 170 s).
+- **Remaining gaps of both:** an answer that began before the file existed keeps its connection. If it ends shortly before
+  the stop signal, that connection can still break off. Only Kubernetes creates the file: `docker stop`, `docker compose
+  stop` and a new container with Compose send the signal at once, so requests on kept connections can be lost there.
 - **Request scope:** FastAPI `Depends` functions provide the database
   session, current user and permissions, CSRF validation and services.
 - **Worker:** `app/worker.py` (`python -m app.worker`) builds the same database
@@ -834,7 +840,12 @@ preload `frontend/server/json-logs.cjs` (container and `npm start`, not
 with the backend's rule; the `/api/v1` proxy and server-side reads send it to
 the backend, so both sides log the same `correlation_id` (a cached public
 read carries the ID of the request that filled the cache). A failed proxy
-call logs `method`, `exc_type` and `code`, never the path or query. Whatever
+call logs `method`, `exc_type` and `code`, never the path or query. A failed
+read of a page logs `backend read failed` (`frontend/src/lib/api/read-failures.ts`),
+because the page may still answer 200 without that content: `endpoint` (the route
+template, never identifiers or the query), `status`, `exc_type`, `code`, `timed_out`
+and `repeated`. Expected answers (401, 403, 404, 422) are not logged. After 20 lines
+in 10 s only the number of further failures follows (`backend read failures not logged`). Whatever
 Next.js or React print is reduced: errors to `exc_type`, `exc_frames`, `code`
 and `digest`; the startup lines (version, listen address, ready time) are kept;
 all other text becomes `console output withheld`. The level is not
@@ -2425,7 +2436,7 @@ Design: streaming reports a turn; it does not change it.
 | Image | Build | Runtime base | Commands |
 |---|---|---|---|
 | `eshop-ai-backend` | `uv sync --locked --no-dev`, bytecode compiled in the builder stage | `python:3.13.18-slim-trixie` pinned by digest, no pip | API `python -m app`, migration `alembic upgrade head`, worker `python -m app.worker` (one image, three commands) |
-| `eshop-ai-frontend` | `npm ci`, `next build` (`output: "standalone"`) | `node:26.13.1-alpine` pinned by digest, no npm | `node --require ./server/trusted-proxy.cjs server.js` |
+| `eshop-ai-frontend` | `npm ci`, `next build` (`output: "standalone"`) | `node:26.13.1-alpine` pinned by digest, no npm | `node server.js` with three preloads from `./server/`: `json-logs.cjs`, `trusted-proxy.cjs`, `drain.cjs` |
 
 All three application containers run non-root with a read-only root file system, `/tmp`
 (and for the frontend `/app/.next/cache`) as tmpfs, all capabilities dropped and

@@ -4,7 +4,6 @@ stop working, nobody may be locked out, and no mail may be lost when the sealing
 from __future__ import annotations
 
 import json
-import secrets as random
 import subprocess
 import threading
 import time
@@ -13,8 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from . import deploy
 from .browser import Browser, Customer, totp
 from .core import NAMESPACE, Report, Target, wait_until
+from .load import load
 from .platform import query
-from .resources import load
 
 PROOF = "rotation"
 BACKEND = "deployment/backend"

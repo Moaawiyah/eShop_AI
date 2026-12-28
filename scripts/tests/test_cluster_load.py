@@ -4,12 +4,17 @@ and an honest "not ready". The proofs themselves need the cluster (`scripts/clus
 from __future__ import annotations
 
 import json
+import socket
 import sys
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from socketserver import ThreadingTCPServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cluster_proofs import resources
+from cluster_proofs import load
+from cluster_proofs.browser import KeptBrowser
 from cluster_proofs.changes import Outcome
 from cluster_proofs.core import Report, Target
 from cluster_proofs.evidence import MOST, Evidence, failed_reads
@@ -33,16 +38,16 @@ def failed(pod: str = "a", second: float = 23.2) -> str:
 class PageTests(unittest.TestCase):
     def test_a_page_without_its_content_is_not_an_answer(self) -> None:
         good = b'<a href="/p/phone">'
-        self.assertEqual(resources.answer("/", 200, good), "200")
+        self.assertEqual(load.answer("/", 200, good), "200")
         for body in (good + b"Products could not be loaded right now", good + b'<template data-dgst="1">', b"<main></main>"):
-            self.assertNotEqual(resources.answer("/", 200, body), "200")
-        self.assertEqual(resources.answer("/status", 200, b"Backend not ready"), resources.NOT_READY)
-        self.assertEqual(resources.answer("/", 502, b""), "502")
+            self.assertNotEqual(load.answer("/", 200, body), "200")
+        self.assertEqual(load.answer("/status", 200, b"Backend not ready"), load.NOT_READY)
+        self.assertEqual(load.answer("/", 502, b""), "502")
 
 
 class NotReadyTests(unittest.TestCase):
     def test_the_failed_check_of_the_same_pod_explains_it(self) -> None:
-        self.assertTrue(resources.explained("\n".join(["not JSON", refused(), failed()]), ID))
+        self.assertTrue(load.explained("\n".join(["not JSON", refused(), failed()]), ID))
 
     def test_everything_else_stays_a_failure(self) -> None:
         cases = {
@@ -55,7 +60,59 @@ class NotReadyTests(unittest.TestCase):
         }
         for name, lines in cases.items():
             with self.subTest(name):
-                self.assertFalse(resources.explained("\n".join(lines), ID))
+                self.assertFalse(load.explained("\n".join(lines), ID))
+
+
+class Shop(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    connections: set[object] = set()
+
+    def do_GET(self) -> None:
+        self.connections.add(self.client_address)
+        if self.path == "/broken":  # as a server that stops while the request arrives
+            self.connection.shutdown(socket.SHUT_RDWR)
+            self.close_connection = True
+            return
+        body = b"{" if self.path == "/half" else json.dumps({"cookie": self.headers.get("Cookie")}).encode()
+        self.send_response(404 if self.path == "/missing" else 200)
+        self.send_header("Content-Length", "50" if self.path == "/half" else str(len(body)))
+        self.send_header("Set-Cookie", "session=1; Path=/")
+        if self.path in ("/last", "/half"):
+            self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(body)
+
+    do_POST = do_GET
+
+    def log_message(self, *_: object) -> None:
+        pass
+
+
+class KeptBrowserTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.server = ThreadingTCPServer(("127.0.0.1", 0), Shop)  # `HTTPServer` looks up its host name, which can take 30 s
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        Shop.connections.clear()
+        self.browser = KeptBrowser(Target("none", self.server.server_address[1], Path()))
+        self.addCleanup(self.browser.connection.http.close)
+
+    def test_it_keeps_connection_and_cookies_and_shows_refusals(self) -> None:
+        self.assertEqual(self.browser.call("GET", "/")[:2], (200, {"cookie": None}))
+        self.assertEqual(self.browser.call("GET", "/")[:2], (200, {"cookie": "session=1"}))
+        self.assertEqual(self.browser.call("GET", "/missing")[0], 404)
+        self.assertEqual(len(Shop.connections), 1)
+
+    def test_it_follows_a_server_that_ends_the_connection(self) -> None:
+        self.assertEqual([self.browser.call("GET", path)[0] for path in ("/last", "/", "/")], [200] * 3)
+        self.assertEqual(len(Shop.connections), 2)
+
+    def test_a_lost_request_is_reported_and_not_repeated(self) -> None:
+        for path in ("/broken", "/half"):
+            with self.subTest(path):
+                self.assertEqual([self.browser.call("POST", path)[0] for path in ("/", path, "/")], [200, 0, 200])
 
 
 class EvidenceTests(unittest.TestCase):

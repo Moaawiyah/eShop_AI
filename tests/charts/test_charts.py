@@ -114,10 +114,15 @@ class RenderedCharts(unittest.TestCase):
             self.assertGreaterEqual(grace, int(settings(name)["SHUTDOWN_TIMEOUT_SECONDS"]) + delay + 3 + 5, name)
             self.assertGreaterEqual(grace, 40, name)  # measured in Batch A
 
-    def test_the_backend_can_mark_that_it_stops(self) -> None:
-        """The root file system is read-only, so the file needs the volume at /tmp."""
-        self.assertIn("touch /tmp/draining ", container("backend")["lifecycle"]["preStop"]["exec"]["command"][-1])
-        self.assertIn({"name": "tmp", "mountPath": "/tmp"}, container("backend")["volumeMounts"])
+        frontend = PODS["frontend"]["spec"]["template"]["spec"]["terminationGracePeriodSeconds"]
+        self.assertGreaterEqual(frontend, probes.DRAIN_SECONDS + 20)  # as long as the backend works on an open request
+
+    def test_both_servers_can_mark_that_they_stop(self) -> None:
+        """The root file system is read-only, so the file needs the volume at /tmp. Both read this path by default."""
+        for name in ("backend", "frontend"):
+            self.assertIn("touch /tmp/draining ", container(name)["lifecycle"]["preStop"]["exec"]["command"][-1])
+            self.assertIn({"name": "tmp", "mountPath": "/tmp"}, container(name)["volumeMounts"])
+            self.assertNotIn("DRAIN_FILE", settings(name))
 
     def test_nothing_local_is_built_into_the_templates(self) -> None:
         run = render.template("eshop-app", *render.CLOUD)

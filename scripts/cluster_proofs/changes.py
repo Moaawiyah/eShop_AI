@@ -1,4 +1,4 @@
-"""Cart changes, sign-ins and sign-outs while the backend is replaced. Each answer is compared with what really happened.
+"""Cart changes, sign-ins and sign-outs while the backend or the frontend is replaced. Each answer is compared with what really happened.
 
 The frontend never repeats these requests, so a broken connection shows here as an error. The dangerous cases are an
 answer "done" without the change, and one change that took effect twice."""
@@ -12,7 +12,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
-from .browser import Browser, Customer
+from .browser import Customer, KeptBrowser
 from .core import NAMESPACE, Report, Target
 from .evidence import Evidence
 
@@ -69,7 +69,7 @@ class Changes:
 
     def __init__(self, target: Target, evidence: Evidence) -> None:
         self.target, self.evidence, self.stop = target, evidence, threading.Event()
-        self.buyers, self.member = [Customer(target) for _ in range(2)], Customer(target)
+        self.buyers, self.member = [Customer(target, KeptBrowser(target)) for _ in range(2)], Customer(target, KeptBrowser(target))
         for customer in (*self.buyers, self.member):
             if customer.sign_in() != 200:
                 raise RuntimeError("a proof customer cannot sign in")
@@ -117,7 +117,7 @@ class Changes:
         """Every sign-in with a new browser. The limit counts only failed sign-ins, and at most five at a time."""
         step, known = 0, self._sessions()
         while not self.stop.is_set():
-            browser, step = Browser(self.target), step + 1
+            browser, step = KeptBrowser(self.target), step + 1
             browser.refresh()
             status, *_ = browser.call("POST", "/api/v1/auth/sign-in", {"email": self.member.email, "password": self.member.password})
             self._note(self.sign_in, step, status, 200)

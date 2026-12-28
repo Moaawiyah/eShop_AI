@@ -86,7 +86,6 @@ such a connection in the same moment gets no answer, and the visitor saw a 502.
 | With one repeat of GET and HEAD, first run (status only) | 21 | 14,493 | 0 |
 | With the repeat, second run (content checked too) | 21 | 13,212 | 0 |
 | With the repeat, search for the cause (content checked too) | 110 | 66,103 | 0 |
-| With connections closed before the backend stops, also cart changes, sign-ins and sign-outs | 21 | **not measured yet** | |
 
 **No request got a 502 any more: 0 of 93,808 over 152 replacements.** The frontend's log shows that the situation did occur: it
 repeated a read 561 times in these runs. Before, about 1 of 3,000 to 4,000 requests failed.
@@ -108,7 +107,7 @@ the moment the old backend closes its connections can answer 502, whether or not
 because these visitors only read.
 
 **Changed since, not measured yet:** in the 6 s before it stops, the old backend now ends each answer with `Connection: close`, and
-the frontend logs a failed read of a page. The proof now also changes carts, signs in and signs out during the 21 replacements:
+the frontend logs a failed read of a page. The proof now also changes carts, signs in and signs out during the replacements:
 
 - **What really happened** is compared with each answer. A trigger in the throwaway database records every cart change that is
   written; sign-ins and sign-outs are compared with the customer's list of sessions, which live in Redis. An answer "done" must
@@ -120,10 +119,21 @@ the frontend logs a failed read of a page. The proof now also changes carts, sig
   the unanswered DNS and connection packets that the node remembers, and the pods and addresses behind the Service.
 
 **Remaining gaps:** An answer that began before the backend was told to stop keeps its connection. If it ends within the last
-seconds and the frontend doesn't use the connection again before the stop signal, that one can still break off. The storefront has
-the same gap towards its own visitors: when it stopped, 28 of 14,118 requests on kept connections were lost (5 stops, 60 visitors
-with a request about every 30 ms, a test without the cluster). Browsers often repeat such a request themselves, but that is not
-guaranteed for a POST. Closing it needs a change in the frontend.
+seconds and the frontend doesn't use the connection again before the stop signal, that one can still break off. Compose creates no
+drain file, so a stop there can still lose requests on kept connections. An assistant answer that needs more than 24 s after the
+frontend was told to stop is cut off.
+
+**The storefront drains too, not measured in the cluster yet:** without the cluster, 0 of 77,185 requests were lost in 100
+stops, before it 395 of 359,195. The proof's visitors now keep their connections as browsers do (before, each request opened a new
+one, so this loss could not be seen), and it also replaces the frontend 10 times under the same pages, cart changes and sign-ins.
+
+| Replaced | Replacements | Requests | Lost | Pages without content | Changes lost or doubled |
+|---|---:|---:|---:|---:|---:|
+| Backend, both servers drain | 21 | **not measured yet** | | | |
+| Frontend, both servers drain | 10 | **not measured yet** | | | |
+
+**Not covered: product pages.** `/p/<slug>` never finishes when the backend answers 500 (known fault, backlog M8-11). A visitor
+would wait 30 s for it, which looks like a lost request, so the load doesn't open product pages and proves nothing about them.
 
 ## Memory and database connections
 
@@ -157,7 +167,7 @@ Mean (peak). "Other" is all of Docker minus the cluster.
 
 ## Still open
 
-- Reads that fail during an update in spite of the repeat, and that the frontend doesn't log (see above).
+- Reads that fail during an update in spite of the repeat (see above). The frontend logs them now; the next run shows whether any remain.
 - A backend that starts during a database outage gets no visitors until the database is back, so visitors then do get the 502 after 10 s.
 - Mailpit v1.35.1 has 3 high findings with a fix: CVE-2026-124747 in three busybox packages of its Alpine base (`wget` with FTP).
   It is the newest release (checked on 2026-12-27), so there is nothing to move to yet. PostgreSQL has 2 critical and 30 high (see

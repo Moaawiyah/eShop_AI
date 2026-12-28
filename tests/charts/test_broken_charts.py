@@ -112,9 +112,9 @@ class BrokenCharts(unittest.TestCase):
             ("worker", "startupProbe is not", put(startupProbe=needs_database)),
             ("backend", "stops before", drop("lifecycle")),
             ("frontend", "stops before", drop("lifecycle")),
-            ("backend", "stops before", put(lifecycle={"preStop": {"sleep": {"seconds": 5}}})),
-            ("backend", "stops before", put(lifecycle={"preStop": probes.run("sh", "-c", "sleep 6")})),
-            ("backend", "stops before", put(lifecycle={"preStop": probes.run("sh", "-c", "touch /tmp/draining && sleep 6; env")})),
+            *((name, "stops before", put(lifecycle={"preStop": hook})) for name in ("backend", "frontend")
+              for hook in ({"sleep": {"seconds": 5}}, probes.run("sh", "-c", "sleep 6"),
+                           probes.run("sh", "-c", "touch /tmp/draining && sleep 6; env"))),
         ]  # fmt: skip
         for name, expected, change in cases:
             with self.subTest(name=name, expected=expected):

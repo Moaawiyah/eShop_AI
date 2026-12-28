@@ -20,12 +20,10 @@ def run(*command: str) -> dict[str, Any]:
 POSTGRES = run("pg_isready", "--host=127.0.0.1", "--port=5432", "--quiet")
 ALIVE = run("python", "-m", "app.worker_health", "--live")  # both loops go round; needs no database
 REDIS = run("sh", "-c", 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --user "$REDIS_USER" ping | grep -q PONG')
-DRAIN_SECONDS = 6  # longer than the 4 s after which the frontend drops a connection it doesn't use
+DRAIN_SECONDS = 6  # longer than an unused connection stays open: 4 s from the frontend to the backend, 5 s from a visitor
 # How a pod stops: it serves on while the Service moves to the new one. The only commands allowed here.
-STOP: dict[str, dict[str, Any]] = {
-    "backend": {"preStop": run("sh", "-c", f"touch /tmp/draining && sleep {DRAIN_SECONDS}")},
-    "frontend": {"preStop": {"sleep": {"seconds": 5}}},
-}
+DRAIN = {"preStop": run("sh", "-c", f"touch /tmp/draining && sleep {DRAIN_SECONDS}")}
+STOP: dict[str, dict[str, Any]] = {"backend": DRAIN, "frontend": DRAIN}
 EXPECTED: dict[str, tuple[dict[str, Any] | None, ...]] = {  # in the order of PROBES
     "postgres": (POSTGRES, POSTGRES, POSTGRES),
     "redis": (None, REDIS, {"tcpSocket": {"port": 6379}}),

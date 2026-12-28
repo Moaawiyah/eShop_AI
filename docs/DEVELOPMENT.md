@@ -182,6 +182,7 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
 | Reload on change | `uv run uvicorn app.main:create_app --factory --reload` | Built in (`next dev`) |
 | Backend URL | n/a | `BACKEND_INTERNAL_URL`, read at runtime by the Next.js server; default `http://127.0.0.1:8000` |
 | Trusted proxies | n/a | `TRUSTED_PROXY_ADDRESSES`, read at runtime by `frontend/server/trusted-proxy.cjs` (default empty: trust nobody); `npm start` and the container preload it, `next dev` does not (a developer reaching it directly can spoof `X-Forwarded-For`, locally harmless) |
+| Before a stop | `DRAIN_FILE` (default `/tmp/draining`): while this file exists, every answer ends its connection | The same variable and default, read by the preload `frontend/server/drain.cjs` (`npm start` and the container, not `next dev`) |
 | Logs | `LOG_FORMAT=console` for readable lines (default `json`), `LOG_LEVEL=DEBUG` | Terminal output |
 
 - `ALLOWED_ORIGINS` (comma-separated, bare origins, no path or `*`) controls
@@ -604,7 +605,7 @@ changes the command. The frontend is a Next.js `standalone` build.
 | User | `10001:10001` | `node` (1000) |
 | Writable paths | `/tmp` (tmpfs) and the media volume (worker only; backend mounts it read-only) | `/tmp` and `/app/.next/cache` (tmpfs) |
 | Health check | `python -c urllib...` against `/health/ready`; the worker runs `python -m app.worker_health` (standard library only, about 0.1 s; the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine): the job-loop and the scheduler heartbeat must both be fresh. A job beats for up to one hour, then the worker counts as hung | `node -e fetch(...)` against `/healthz` |
-| Shutdown | `STOPSIGNAL SIGTERM`; uvicorn drains for `SHUTDOWN_TIMEOUT_SECONDS` (20), the worker finishes or releases the current job; Compose `init: true` and `stop_grace_period: 30s` | SIGTERM; `stop_grace_period: 15s` |
+| Shutdown | `STOPSIGNAL SIGTERM`; uvicorn drains for `SHUTDOWN_TIMEOUT_SECONDS` (20), the worker finishes or releases the current job; Compose `init: true` and `stop_grace_period: 30s` | SIGTERM; `stop_grace_period: 15s`. Compose creates no drain file, so a stop can lose requests on kept connections of both servers |
 
 - Compose adds `read_only: true`, `cap_drop: [ALL]` and `no-new-privileges` to every
   application container (PostgreSQL keeps the five capabilities its entrypoint needs).
@@ -689,7 +690,7 @@ stacks and never touches them. The Helm charts (below) run in it. Results: [the 
 | `scripts/cluster.sh images` | Builds both images for this computer from the checked-out commit, scans them, loads them and the pinned PostgreSQL, Redis and Mailpit images. Nothing is published |
 | `scripts/cluster.sh secrets [--rotate GROUP]` | Creates the namespace `eshop` and the Secrets of the application (below) |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
-| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 8 minutes, half of it for 21 backend replacements under load; the check of the page content can fail there, see the results). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 8 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. It uses the storefront port, so uninstall `eshop-app` first |
+| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 11 minutes, an estimate until the next run; most of it for 21 backend and 10 frontend replacements under load; the check of the page content can fail there, see the results). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 8 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. It uses the storefront port, so uninstall `eshop-app` first |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
 
 First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down` when you are done.
@@ -764,10 +765,10 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
 - **Helm was killed during an update** (for example the terminal was closed): the next command stops with "another
   operation (install/upgrade/rollback) is in progress". `helm -n eshop rollback eshop-app --wait` goes back to the last good
   revision and clears that; then repeat the update. Ctrl+C needs no repair, because Helm marks the update as failed itself.
-- **Requests during an update:** the old backend serves for 6 s more, and each of its answers then tells the frontend to close
-  the connection, so that none breaks off when it stops (`preStop`; the effect is not measured yet). An
+- **Requests during an update:** the old backend and the old frontend serve for 6 s more, and each of their answers then ends
+  its connection, so that none breaks off when they stop (`preStop`; the effect in the cluster is not measured yet). An
   answer that began before that keeps its connection, so a small gap remains.
-  As a second line, the frontend repeats a GET or HEAD once when a connection breaks.
+  Of the 30 s that the frontend gets, 24 s then remain: a longer assistant answer is cut off. As a second line, the frontend repeats a GET or HEAD once when a connection breaks.
   A POST is not repeated, because it could take effect twice. In that short moment it can answer 502: look whether the change
   arrived before you send it again. Rarely a page still arrives without a part of its content: reload it.
 - **Migration:** a Job runs before every install and upgrade, at most 10 minutes (two attempts, which may each wait
