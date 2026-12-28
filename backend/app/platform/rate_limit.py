@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 from app.core.settings_limits import LimitSettings
 from app.database.redis import RedisStore, redis_key
@@ -121,6 +121,10 @@ class RateRules:
     assistant: RateRule  # per assistant session (SHOP-065, SHOP-067)
     assistant_ip: RateRule  # per client network: rotating guest sessions does not reset it
     assistant_global: RateRule  # all clients together, per minute (cost ceiling)
+
+    def scopes(self) -> frozenset[str]:
+        """The names of all rules (metric label values)."""
+        return frozenset(getattr(self, field.name).scope for field in fields(self))
 
     @classmethod
     def from_settings(cls, settings: LimitSettings) -> RateRules:

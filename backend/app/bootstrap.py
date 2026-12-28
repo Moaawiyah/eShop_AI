@@ -18,7 +18,12 @@ from app.database.silence import ANSWER_MARGIN_SECONDS
 from app.integrations.mcp import ToolAuditLog
 from app.modules.ai.components import build_assistant_components
 from app.modules.ai.hooks import conversation_eraser
-from app.modules.ai.telemetry import StructuredLogTelemetry, turn_observer
+from app.modules.ai.telemetry import (
+    CombinedTelemetry,
+    MetricsTelemetry,
+    StructuredLogTelemetry,
+    turn_observer,
+)
 from app.modules.auth.components import build_auth_components
 from app.modules.auth.sessions import Clock, utc_now
 from app.modules.cart.hooks import guest_cart_merger
@@ -85,7 +90,8 @@ def wire_components(
     readiness.register_check("redis", redis.ping, critical=False)
     wire_integrations(app, settings)
     app.state.assistant_observer = turn_observer(  # content-free `ai_turn` events (SHOP-070)
-        StructuredLogTelemetry(), app.state.gatekeeper.cost_cents
+        CombinedTelemetry(StructuredLogTelemetry(), MetricsTelemetry()),
+        app.state.gatekeeper.cost_cents,
     )
 
 

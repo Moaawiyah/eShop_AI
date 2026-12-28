@@ -23,6 +23,7 @@ class FaultProxy:
         self._trigger: tuple[bytes, int] | None = None
         self._losing: bytes | None = None
         self._writers: set[asyncio.StreamWriter] = set()
+        self._stranded: set[asyncio.StreamWriter] = set()
 
     def hang_on(self, marker: bytes, occurrence: int = 1) -> None:
         """Go silent from the `occurrence`-th client request that contains `marker`."""
@@ -31,6 +32,10 @@ class FaultProxy:
     def lose_answers_on(self, marker: bytes) -> None:
         """Forward the client request that contains `marker`, but no answer from then on."""
         self._losing = marker
+
+    def strand_open(self) -> None:
+        """Lost packets: every connection open now stays silent for good; new ones work."""
+        self._stranded |= self._writers
 
     def cut_all(self) -> None:
         """Drop every open connection; new ones work."""
@@ -57,6 +62,8 @@ class FaultProxy:
                         self.stall_next = False
                         continue
                 lost = self.lose_answers and not client
+                if writer in self._stranded:
+                    continue
                 if writer is not None and not self.hung and not lost:
                     writer.write(data)
                     await writer.drain()

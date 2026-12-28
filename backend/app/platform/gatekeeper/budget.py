@@ -132,8 +132,19 @@ class TokenScope:
     turn_id: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class BudgetUse:
+    """Since 00:00 UTC, open reservations included."""
+
+    tokens: int
+    tokens_limit: int
+    cents: int
+    cents_limit: int
+
+
 class TokenBudget:
     def __init__(self, client: Redis, limits: TokenLimits) -> None:
+        self._client = client
         self._reserve = client.register_script(RESERVE_SCRIPT)
         self._settle = client.register_script(SETTLE_SCRIPT)
         self.limits = limits
@@ -162,6 +173,22 @@ class TokenBudget:
     def _uses_address(self, scope: TokenScope) -> bool:
         return self.limits.per_ip_per_hour > 0 and scope.client_key is not None
 
+    def _day_limits(self, provider: str, policy_cents_cap: int | None) -> tuple[int, int]:
+        """`(tokens, cents)` the provider may use a day; the mock spends no money."""
+        if is_mock_provider(provider):
+            return self.limits.per_day, 0
+        cents = self.limits.real_provider_cents_per_day
+        if policy_cents_cap is not None:
+            cents = min(cents, policy_cents_cap)
+        return min(self.limits.per_day, self.limits.real_provider_per_day), cents
+
+    async def use(self, provider: str, now: float, policy_cents_cap: int | None) -> BudgetUse:
+        """Read today's counters. Redis errors propagate."""
+        day_key, spend_key, _ = self._keys(TokenScope(provider), now)
+        tokens, cents = await self._client.mget(day_key, spend_key)
+        tokens_limit, cents_limit = self._day_limits(provider, policy_cents_cap)
+        return BudgetUse(int(tokens or 0), tokens_limit, int(cents or 0), cents_limit)
+
     async def reserve(
         self,
         scope: TokenScope,
@@ -178,7 +205,8 @@ class TokenBudget:
         Redis errors propagate."""
         if estimated < 0 or cents < 0 or estimated > self.limits.per_request:
             return REQUEST_OVER
-        per_day, cents_cap, month_cap = self.limits.per_day, 0, NO_LIMIT
+        month_cap = NO_LIMIT
+        per_day, cents_cap = self._day_limits(scope.provider, policy_cents_cap)
         if is_mock_provider(scope.provider):
             cents = 0  # the mock spends no money
         else:
@@ -186,10 +214,6 @@ class TokenBudget:
                 return REAL_PROVIDER_OFF
             if self.limits.real_provider_cents_per_day <= 0:
                 return REAL_SPEND_OFF
-            per_day = min(per_day, self.limits.real_provider_per_day)
-            cents_cap = self.limits.real_provider_cents_per_day
-            if policy_cents_cap is not None:
-                cents_cap = min(cents_cap, policy_cents_cap)
             if policy_month_cents_cap is not None:
                 month_cap = policy_month_cents_cap
         result = int(
@@ -230,4 +254,4 @@ class TokenBudget:
         )
 
 
-__all__ = ["PRICE_UNKNOWN", "TokenBudget", "TokenScope", "is_mock_provider"]
+__all__ = ["PRICE_UNKNOWN", "BudgetUse", "TokenBudget", "TokenScope", "is_mock_provider"]

@@ -802,7 +802,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
   conversation concurrency and free-text privacy landed in the same PR).
 - **Real-provider evaluation and NFR-PERF-008 (first streamed token latency):** requires SHOP-074
   or another paid API approval; not measurable on the mock provider.
-- **Prometheus AI metrics:** SHOP-088 (M8); `ai_turn` log events exist now (SHOP-070).
+- **Prometheus AI metrics:** implemented with SHOP-088 (M8); dashboards and alerts are SHOP-089.
 - **External MCP over HTTP or SSE:** out of scope per ADR-0021 (stdio only, development only).
 - **ADR-0022 section 5 wording:** it says a client disconnect "releases" the provider reservation;
   the implementation is fail-closed (a call already sent is charged its reserved estimate, only a
@@ -980,7 +980,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | A | SHOP-084, SHOP-085 | ADR-0027, ADR-0028, pinned tools, cluster scripts and proofs | SHOP-084 done; SHOP-085 implemented and proven again on 2026-12-26 with the current `main`: 92 of 92 checks passed ([report](evaluations/cluster-batch-a-2026-12.md)); merged with pull request #167 |
 | B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | In review: in the cluster on 2026-12-28, 245 of 246 checks passed; open: rare pages without content during an update ([report](evaluations/cluster-batch-b-2026-12.md)) |
 | C | SHOP-087 | Argo CD | Authorized |
-| D | SHOP-088 | Metrics and traces | Authorized |
+| D | SHOP-088 | Metrics and traces | Implemented, in review ([ARCHITECTURE section 5.2](ARCHITECTURE.md#52-metrics-and-traces-shop-088-adr-0028-implemented)) |
 | E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | Authorized |
 | F | SHOP-091 | Rollback rehearsal and runbook | Authorized |
 

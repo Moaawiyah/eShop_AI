@@ -306,6 +306,24 @@ superuser, then `alembic downgrade 0022 && alembic upgrade head` to apply the gr
 `ESHOP_MCP_CLIENT_TOKEN` is read from the process environment only. Start the server with
 `cd backend && uv run python -m app.mcp_server`.
 
+Metrics and traces (SHOP-088, [ARCHITECTURE section 5.2](ARCHITECTURE.md#52-metrics-and-traces-shop-088-adr-0028-implemented);
+both off by default):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `METRICS_ENABLED` | `false` | Start the internal metrics server in the API and the worker |
+| `METRICS_HOST` | `127.0.0.1` | Listening address; `0.0.0.0` only in a container without a published port |
+| `METRICS_PORT`, `WORKER_METRICS_PORT` | `9464`, `9465` | Ports of the API and the worker; must differ from each other and from `BACKEND_PORT` |
+| `METRICS_SAMPLE_INTERVAL_SECONDS` | `15` | How often the API reads queue, connections and budgets (1 to 300) |
+| `TRACING_ENABLED` | `false` | Send traces to a Collector |
+| `TRACING_OTLP_ENDPOINT` | `http://127.0.0.1:4318` | Base URL of the Collector (OTLP over HTTP); `/v1/traces` is added |
+| `TRACING_SAMPLE_RATIO` | `0.1` | Share of the requests that are traced (0 to 1) |
+
+With tracing on, start-up refuses `OTEL_*` variables: only the settings above apply.
+
+Try it: `METRICS_ENABLED=true uv run python -m app`, then `curl http://127.0.0.1:9464/metrics`. The API reports overdue
+schedules from its own `SCHEDULE_*` settings, so give the API and the worker the same values.
+
 AI settings (SHOP-065, ADR-0020; all validated at start-up, defaults are safe): `LLM_PROVIDER`
 (`mock` default | `anthropic`), `LLM_MODEL` (exact ID, default `claude-opus-5-5`, no date suffix),
 `LLM_API_KEY` (optional secret, never logged), `LLM_EFFORT` (`low` default), `AI_REQUEST_TIMEOUT_SECONDS`
@@ -785,6 +803,7 @@ drops the old MFA and notification keys.
 | Grafana | 3001 | M8 |
 | Prometheus | 9090 | M8 |
 | OpenTelemetry Collector (OTLP gRPC / HTTP) | 4317 / 4318 | M8 |
+| Metrics of the API / the worker | 9464 / 9465, bound to 127.0.0.1, off by default | M8 (SHOP-088) |
 | Argo CD UI (port-forward) | 8080 | M8 |
 | Storefront in the local Kubernetes cluster | 30080, bound to 127.0.0.1 | M8 (SHOP-085) |
 
@@ -1270,7 +1289,7 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   PostgreSQL 18 and ACL-protected Redis (`scripts/ci_start_services.sh`, images and digests read from
   `compose.yaml`), creates the roles and `eshop_test` with the same
   SQL files as Compose and runs its slice with `REQUIRE_DATABASE_TESTS=1` and branch coverage
-  (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration assistant`; `integration i-z`). The slices
+  (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration assistant`; `integration i-o`; `integration p-z`). The slices
   are listed in the `matrix` of `ci.yml` and are separate databases, so the TRUNCATE-based isolation of the
   integration tests is unaffected. `Backend coverage` downloads the per-shard coverage data and JUnit files,
   fails unless the number of tests that ran equals `pytest --collect-only` with none skipped or failed,
@@ -1580,6 +1599,8 @@ generated one); search the logs for it. Example JSON line:
 ```json
 {"timestamp": "2026-11-28T12:55:21.787Z", "level": "INFO", "service": "eshop-backend", "logger": "app.api.access", "event": "request completed", "correlation_id": "my-test-request-01", "method": "GET", "route": "/api/v1/example/{id}", "status_code": 200, "response_aborted": false, "duration_ms": 0.166}
 ```
+
+With tracing on, the lines of a recorded request or job also carry `trace_id`, the ID to look up in Jaeger.
 
 ### 12.2 Frontend Server Logs
 
