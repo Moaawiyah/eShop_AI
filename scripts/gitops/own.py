@@ -70,7 +70,7 @@ def compared(target: Target, every: list[Object]) -> Iterator[tuple[str, str, Ob
 
 
 def restore(target: Target, source: Source) -> None:
-    """After `apply`, which keeps what somebody added by hand: every object gets exactly the content that Git gives it. What is
+    """`apply` keeps what somebody added by hand. This does not: every object that exists gets exactly the content that Git gives it. What is
     unknown to Git stays, and `verify` reports it."""
     for space, name, live, wanted in compared(target, in_git(target, source)):
         if live is None or wanted is None or content(live) == content(wanted):
@@ -82,6 +82,13 @@ def restore(target: Target, source: Source) -> None:
         change += [{"op": "add", "path": f"/{key}", "value": value} for key, value in new.items()]
         target.kubectl("-n", space, "patch", name.lower(), "--type=json", "-p", json.dumps(change))
         print(f"    {name} in {space}: a change by hand was undone")
+
+
+def install_exactly(target: Target, source: Source) -> None:
+    """First restore, then apply: merged with a change by hand, an object can be invalid, and `apply` would stop there."""
+    install.prepare(target)
+    restore(target, source)
+    install.apply_all(target)
 
 
 def problems(target: Target, source: Source) -> list[str]:

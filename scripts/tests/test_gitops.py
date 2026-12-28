@@ -310,12 +310,11 @@ class InstallTests(Base):
         self.assertFalse([c for c in self.target.calls if not c.startswith("-n eshop get")])
 
     def test_the_redis_password_is_created_once(self) -> None:
-        with mock.patch.object(install, "manifests", return_value=f"cidr: {install.API_SERVER}"):
-            install.apply_all(self.target)
-            self.assertIn("create argocd-redis", self.target.calls)
-            self.target.calls.clear()
-            self.target.answers = {"get secret argocd-redis": "secret/argocd-redis"}
-            install.apply_all(self.target)
+        install.prepare(self.target)
+        self.assertIn("create argocd-redis", self.target.calls)
+        self.target.calls.clear()
+        self.target.answers = {"get secret argocd-redis": "secret/argocd-redis"}
+        install.prepare(self.target)
         self.assertNotIn("create argocd-redis", self.target.calls)
 
     def test_the_network_rule_gets_the_address_of_the_api_server(self) -> None:

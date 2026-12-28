@@ -28,7 +28,9 @@ def kubectl(*args: str, **options: Any) -> str:
 def setUpModule() -> None:
     server.setUpModule()
     shutil.copy(install.upstream(render.CACHE), server.target.state)
-    install.apply_all(server.target)
+    with contextlib.redirect_stdout(io.StringIO()) as said:
+        own.install_exactly(server.target, MAIN)
+    assert not said.getvalue(), f"a first installation has nothing to undo: {said.getvalue()}"
     applications.apply_projects(server.target, MAIN)
     kubectl("delete", "clusterrolebinding", "test")  # of the other tests: gives Argo CD all rights
 
@@ -75,6 +77,11 @@ class Verify(unittest.TestCase):
 
     def test_installing_again_undoes_changes_by_hand(self) -> None:
         added = {"name": "node", "hostPath": {"path": "/"}}
+        # `apply` alone would fail here: a volume with the directory of the node and the empty one of Git is invalid.
+        empty = next(i for i, v in enumerate(json.loads(kubectl("-n", "argocd", "get", REDIS, "-o", "json"))["spec"]["template"]["spec"]["volumes"])
+                     if "emptyDir" in v)  # fmt: skip
+        directory = [{"op": "remove", "path": f"{POD}/volumes/{empty}/emptyDir"}, {"op": "add", "path": f"{POD}/volumes/{empty}/hostPath", "value": {"path": "/"}}]
+        kubectl("-n", "argocd", "patch", REDIS, "--type=json", "-p", json.dumps(directory))
         for name, path, value in ((REDIS, f"{POD}/volumes/-", added), (REDIS, f"{POD}/hostPID", True), ("configmap/argocd-cm", "/data/more", "x"),
                                   ("service/argocd-server", "/spec/type", "NodePort"), ("networkpolicy/default-deny", "/spec/ingress", [{}])):  # fmt: skip
             kubectl("-n", "argocd", "patch", name, "--type=json", "-p", json.dumps([{"op": "add", "path": path, "value": value}]))
@@ -86,8 +93,7 @@ class Verify(unittest.TestCase):
         self.assertEqual(len(self.problems()), 5)
 
         with contextlib.redirect_stdout(io.StringIO()):
-            install.apply_all(server.target)
-            own.restore(server.target, MAIN)
+            own.install_exactly(server.target, MAIN)
         applications.apply_projects(server.target, MAIN)
         applications.put(server.target, applications.wanted("eshop-app", MAIN))
         self.assertEqual(self.problems(), [])

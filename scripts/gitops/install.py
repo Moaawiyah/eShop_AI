@@ -64,21 +64,24 @@ def check_ready(target: Target) -> None:
         raise Refused(f"these Secrets are missing: {', '.join(missing)}. Create them: scripts/cluster.sh secrets")
 
 
-def apply_all(target: Target) -> None:
-    """All objects of Argo CD. Returns when Kubernetes knows its new kinds."""
-    text = fitted(target)
+def apply(target: Target, manifest: str) -> None:
+    """Server side: one of the definitions is too large for the annotation that a normal `apply` writes. It also leaves alone
+    what Argo CD wrote into its own Secret."""
+    target.kubectl("apply", "--server-side", "--force-conflicts", "--field-manager=eshop-cluster", "-f", "-", stdin=manifest)
 
-    # Server side: one of the definitions is too large for the annotation that a normal `apply` writes. It also leaves
-    # alone what Argo CD wrote into its own Secret.
-    def apply(manifest: str) -> None:
-        target.kubectl("apply", "--server-side", "--force-conflicts", "--field-manager=eshop-cluster", "-f", "-", stdin=manifest)
 
-    apply((FOLDER / "install" / "namespace.yaml").read_text(encoding="utf-8"))
+def prepare(target: Target) -> None:
+    """The namespace and the password of Redis, which is created once."""
+    apply(target, (FOLDER / "install" / "namespace.yaml").read_text(encoding="utf-8"))
     name = "argocd-redis"
     if not target.kubectl("-n", NAMESPACE, "get", "secret", name, "--ignore-not-found", "-o", "name").stdout:
         target.create({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": name, "namespace": NAMESPACE},
                        "stringData": {"auth": secrets.token_hex(24)}})  # fmt: skip
-    apply(text)
+
+
+def apply_all(target: Target) -> None:
+    """All objects of Argo CD. Returns when Kubernetes knows its new kinds."""
+    apply(target, fitted(target))
     wait = ("wait", "--for=condition=Established", "--timeout=10s", "crd/applications.argoproj.io", "crd/appprojects.argoproj.io")
     # kubectl fails at once while a new definition has no status at all.
     if not wait_until(lambda: target.kubectl(*wait, check=False).returncode == 0, 60):
