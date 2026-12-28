@@ -1045,7 +1045,7 @@ search text, message or record ID.
 | `eshop_import_rows_total` | counter | `result` (created, failed, skipped, updated) | Rows of finished product imports | worker |
 | `eshop_import_rows_per_second` | histogram | none | Rows per second of one import of at least 100 rows (NFR-PERF-009 asks for 16.7) | worker |
 
-Value sets that are fixed at start-up: `route` (route templates, `unmatched`), `job_type`, `schedule`, `tool`,
+Value sets that are fixed at start-up: `route` (route templates; `unmatched` for an unknown path or a method that the path does not have), `job_type`, `schedule`, `tool`,
 `provider`, `rule` (names of the rate limits). Errors are `status_class="5xx"` (the 5xx series of every known
 operation exist from the start with 0), denied tool calls the outcomes that start with `denied_`, budget denials the
 results that contain `budget`. `eshop_schedule_overdue` allows 120 s. The
@@ -2493,7 +2493,7 @@ the job `Helm charts`). Use: [GITOPS.md](GITOPS.md).
 | Automatic sync | On for both, with repair of manual changes. A repair touches only the changed objects and does not run the migration |
 | Failed update | No automatic return to the old version. If the migration succeeded but the new pods don't start, backend and frontend stay on the old version and the worker is down until the revert is merged. Argo CD does not repeat anything, because the cluster already matches Git ([GITOPS.md](GITOPS.md) section 4) |
 | Removing (prune) | On for `eshop-app`, off for `eshop-data`. The database's StatefulSet and the product image volume are also protected by an annotation and by missing rights |
-| Rights | Exactly listed and compared in CI, only in the namespaces `eshop` and `argocd`; the owner accepted the rights on NetworkPolicies and Services for the local cluster on 2026-12-27 ([SECURITY.md](SECURITY.md) section 16.1) |
+| Rights | Exactly listed and compared in CI, only in the namespaces `eshop` and `argocd`; the owner accepted the rights on NetworkPolicies and Services for the local cluster on 2026-12-27, and on 2026-12-28 for the three metrics Services ([SECURITY.md](SECURITY.md) section 16.1) |
 | Rules of the API server | In `eshop` it refuses every Service, address list and NetworkPolicy that is not approved, for everybody (`deployment/kubernetes/admission.yaml`). Built into Kubernetes; the script applies them, and Argo CD has no right on them |
 | Image tag | One line in `deployment/helm/eshop-app/values-image.yaml`, written by `argocd promote` after the images are in the cluster |
 | Tests before a merge | The same files with another source: a pushed branch, or a commit of this computer through a small read-only Git server in the cluster |

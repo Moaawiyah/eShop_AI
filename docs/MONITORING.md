@@ -17,7 +17,7 @@ All need a running cluster with the shop (`scripts/cluster.sh deploy`).
 | `scripts/cluster.sh monitoring status` | Pods and firing alerts. Exit 1 when alerting itself does not work |
 | `scripts/cluster.sh monitoring ui` | Pages on `127.0.0.1` until Ctrl+C: Grafana 3001, Prometheus 9090, Alertmanager 9093, and Jaeger 16686 while tracing is on. User `admin`, password in the clipboard |
 | `scripts/cluster.sh monitoring tracing on` / `off` | Collector and Jaeger, and the switch of the application. With `off` all traces are gone |
-| `scripts/cluster.sh monitoring proofs [--only NAME]` | Section 6 |
+| `scripts/cluster.sh monitoring proofs [--only NAME]`, or `--services` | Section 6 |
 | `scripts/cluster.sh monitoring down` | Removes the namespace with all data. The shop stays |
 
 Mails arrive in Mailpit, like those of the shop ([runbooks](runbooks/README.md)).
@@ -101,6 +101,8 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
 - **Limits:** a replaced Alertmanager pod forgets what it has sent. During an outage it can then repeat mails and also send some
   about the effects. `DeadLettersGrowing` ends an hour after the last dead letter; another one within that hour sends no second mail. `AiProviderErrors` also ends when the budgets stop the
   calls while the provider is still down.
+- **kube-state-metrics reaches one fixed address,** that of the Kubernetes API. It changes when Docker gives the node another one, for
+  example after a restart. Then its numbers are missing or stand still until `scripts/cluster.sh monitoring up` has filled in the new one.
 
 **Changing a rule:** change the rule, its test in `monitoring/prometheus/tests/` and its page, then run
 `scripts/check_monitoring.sh`. The tests list everything that fires, at the start and at the end of each case.
@@ -114,6 +116,10 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
 | Dashboards load and every query answers; Grafana refuses anonymous visitors; pages load nothing from other hosts | By hand on 2026-12-27, containers with invented numbers and no internet |
 | The Collector drops attributes, events, scopes and messages that are not on its list | By hand on 2026-12-27, one trace with forbidden values |
 | Real causes in the cluster: alert, mail, recovery (`monitoring proofs`) | **Not complete.** An earlier version ran in part on 2026-12-28; the present causes, rules and order have not run |
+| The three metrics Services in the real shop: rights of Argo CD, connections, numbers compared with PostgreSQL (`monitoring proofs --services`) | **Not run yet.** The part about rights ran against a real API server in a container. Conditions: [SECURITY](SECURITY.md) section 16.1 |
+
+`monitoring proofs --services` is the only proof that uses the real shop. It needs `monitoring up`, starts three pods and removes
+them again. It leaves two finished clean-up jobs behind and creates no account and no order.
 
 `monitoring proofs` installs a throwaway copy of the shop and needs the cluster without the real one, like
 `scripts/cluster.sh proofs`. `--only NAME` runs one cause. Without a live cause, tested with promtool only: a worker that never

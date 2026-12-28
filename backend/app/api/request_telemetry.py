@@ -46,7 +46,10 @@ def route_of(scope: Scope, templates: Templates) -> str:
     if scope.get("endpoint") is None:
         return UNMATCHED_ROUTE
     operation = getattr(scope.get("route"), "operation_id", None) or ""
-    return templates.get(operation, ("", OTHER))[1]
+    method, path = templates.get(operation, (scope["method"], OTHER))
+    # A known path with a method that it does not have (405): otherwise anybody could create a
+    # histogram for every combination, until Prometheus refuses the whole answer.
+    return path if method == scope["method"] else UNMATCHED_ROUTE
 
 
 class RequestResult:

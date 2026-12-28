@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from chart_checks import network
+from chart_checks import network, services
 from chart_checks.rules import COMPONENT
 
 from .admission import Object, policy, service
@@ -72,6 +72,26 @@ def service_cases() -> Iterator[Case]:
     for name, text, reason, change in changes:
         yield Case(f"{name}: {text}", reason, changed(service(name), change), text not in new_only)
     yield Case("an unknown Service", "name is not approved", service("backend") | {"metadata": {"name": "extra", "namespace": "eshop"}})
+
+
+def metrics_cases() -> Iterator[Case]:
+    """The same for each of the three metrics Services, which the owner approved separately (docs/SECURITY.md 16.1)."""
+    for name, item in services.metrics().items():
+        other = "worker" if item.component == "backend" else "backend"
+        changes: list[tuple[str, str, Callable[[Any], Any]]] = [
+            ("a LoadBalancer", "only `frontend` may be a NodePort", put(type="LoadBalancer")),
+            ("a port of the node", "only `frontend` may be a NodePort", put(type="NodePort")),
+            ("another host", "only `frontend`", put(type="ExternalName", externalName="db.example.test")),
+            ("an external address", "no address outside", put(externalIPs=["203.0.113.7"])),
+            ("another port", "the port is not", port(port=item.port + 10)),
+            ("another port of the pod", "the port is not", port(targetPort=8000)),
+            ("a second port", "the port is not", lambda s: s["ports"].append({"name": "x", "port": 8000, "targetPort": 8000})),
+            ("the pods of another process", "the selector is not", put(selector={COMPONENT: other, "app.kubernetes.io/name": item.chart})),
+            ("a wider selector", "the selector is not", lambda s: s["selector"].pop(COMPONENT)),
+        ]
+        for text, reason, change in changes:
+            yield Case(f"{name}: {text}", reason, changed(service(name), change))
+        yield Case(f"{name} under another name", "name is not approved", service(name) | {"metadata": {"name": f"{name}-2", "namespace": "eshop"}})
 
 
 def small_changes(way: str, side: str) -> Iterator[tuple[str, Callable[[Any], Any]]]:
@@ -153,4 +173,4 @@ def policy_cases() -> Iterator[Case]:
 
 
 def cases() -> list[Case]:
-    return [*service_cases(), *policy_cases()]
+    return [*service_cases(), *metrics_cases(), *policy_cases()]

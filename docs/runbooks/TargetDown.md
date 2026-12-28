@@ -19,4 +19,5 @@ Fires after 1 minute (API, worker) or 2 minutes (kube-state-metrics, Alertmanage
 1. `kubectl -n eshop get pods` (or `-n monitoring`): is the pod there and ready?
 2. `kubectl -n eshop logs deployment/backend --tail=50`, and with `--previous` after a restart.
 3. The pod is healthy but the alert stays: the metrics port failed to start (log: `Metrics server not started`) or a network rule is missing: `scripts/cluster.sh monitoring status`.
-4. After a bad update: roll back, [GITOPS](../GITOPS.md).
+4. `kube-state-metrics`: did the address of the cluster change, for example after a restart of Docker? Its network rule keeps the old one. `scripts/cluster.sh monitoring up` fills in the new one.
+5. After a bad update: roll back, [GITOPS](../GITOPS.md).

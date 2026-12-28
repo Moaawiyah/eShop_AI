@@ -138,6 +138,9 @@ class Texts(unittest.TestCase):
             named = set(re.findall(r"[a-z]+(?:-metrics)?", text))
             self.assertEqual(services.expected().keys() - named, set())
         self.assertIn("eight Services", reason)
+        self.assertIn("exactly these three: backend-metrics, worker-metrics and watchdog-metrics", reason)
+        for text in (reason, row):
+            self.assertIn("2026-12-28", text)  # the day on which the owner approved the last three
         self.assertEqual(len(services.expected()), 8)
 
 

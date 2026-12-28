@@ -7,8 +7,9 @@ import logging
 import pytest
 
 from app.core.telemetry import catalog, metrics
-from app.platform.telemetry import PrometheusMetrics
-from tests.telemetry_support import parse, recorded_metrics, series, value
+from app.core.telemetry.catalog import OTHER, Kind, Metric
+from app.platform.telemetry import PrometheusMetrics, Reading
+from tests.telemetry_support import ALL_METRICS, SETS, parse, recorded_metrics, series, value
 
 EMAIL = "ada@example.com"
 
@@ -30,6 +31,33 @@ def test_the_number_of_series_does_not_grow_with_the_values() -> None:
         for number in range(500):
             metrics.count(catalog.RATE_LIMITED, rule=f"r{number}")
         assert len(parse(recorded.exposition())) == before
+
+
+LABELLED = [metric for metric in ALL_METRICS if metric.labels]
+
+
+@pytest.mark.parametrize("metric", LABELLED, ids=lambda m: m.name)
+def test_unknown_names_add_one_combination_to_each_metric(metric: Metric) -> None:
+    """Whatever its kind, and also when it is read during the scrape."""
+    unknown = [dict.fromkeys(metric.labels, f"{EMAIL}/{n}") for n in range(100)]
+    reading: Reading = {(metric, tuple(labels.items())): 1.0 for labels in unknown}
+    live = PrometheusMetrics([metric], SETS, [((metric,), lambda: reading)])
+    with recorded_metrics() as recorded:
+        before = parse(recorded.exposition())
+        for labels in unknown:
+            if metric.kind is Kind.COUNTER:
+                metrics.count(metric, **labels)
+            elif metric.kind is Kind.HISTOGRAM:
+                metrics.observe(metric, 1, **labels)
+            else:
+                metrics.change(metric, 1, **labels)
+        new = parse(recorded.exposition()).keys() - before.keys()
+    others = {"le": None} | dict.fromkeys(metric.labels, OTHER)
+    assert new
+    assert len({name for name, _ in new}) <= 3  # a histogram has three kinds of series
+    assert all(others[name] in (None, value) for _, labels in new for name, value in labels)
+    lines = [line for line in live.exposition().decode().splitlines() if line[:6] == "eshop_"]
+    assert len(lines) == 1
 
 
 def test_a_forbidden_label_is_not_recorded_and_does_not_raise(

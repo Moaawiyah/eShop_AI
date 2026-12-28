@@ -8,8 +8,9 @@ from cluster_proofs import deploy
 from cluster_proofs.core import NAMESPACE, Report, Target, wait_until
 from gitops.source import Refused
 
-from . import manifests, rounds, stack
+from . import manifests, metrics_access, metrics_values, rounds, stack
 from .causes import CAUSES
+from .manifests import APPLICATION
 
 HEARTBEAT_PROOF = "heartbeat"
 NAMES = (*CAUSES, HEARTBEAT_PROOF)
@@ -29,6 +30,17 @@ def prove_heartbeat(target: Target, report: Report) -> None:
         target.kubectl("-n", manifests.NAMESPACE, "scale", f"deployment/{name}", "--replicas=1")
         target.kubectl("-n", manifests.NAMESPACE, "rollout", "status", f"deployment/{name}", "--timeout=180s")
     report.add(HEARTBEAT_PROOF, "alerting works again", wait_until(lambda: not stack.problems(target), 120, 5))
+
+
+def prove_services(target: Target) -> Report:
+    """The three metrics Services of the real shop, with the real monitoring. Nothing is installed or removed but the pods of the proof."""
+    if not stack.exists(target, "prometheus") or not target.kubectl("get", "namespace", APPLICATION, "--ignore-not-found", "-o", "name").stdout:
+        raise Refused("this proof needs the deployed shop and its monitoring: run monitoring up first")
+    report = Report()
+    metrics_access.prove_rights(target, report)
+    metrics_access.prove_connections(target, report)
+    metrics_values.prove(target, report)
+    return report
 
 
 def prove(target: Target, only: list[str], *, keep: bool) -> Report:

@@ -148,3 +148,13 @@ production.
   `scripts/chart_checks/`, from which the rules are made), and the administrator applies the rules before the merge (`docs/GITOPS.md` section 2.1).
 - **Not enforceable:** the administrator can remove the rules, and the binding of the storefront port to 127.0.0.1 is a setting of
   kind that Kubernetes cannot check.
+
+## Amendment 2026-12-28: three metrics Services (SHOP-089)
+
+- **Decision** of the project owner on 2026-12-28, for the local kind cluster and the namespace `eshop` only: the second decision above
+  also covers exactly `backend-metrics`, `worker-metrics` and `watchdog-metrics`. The expiry stays 2027-03-12.
+- **Reason:** Prometheus needs a fixed name for each process without rights in Kubernetes, and the public Service of the backend must not
+  offer the metrics port (ADR-0028).
+- **Conditions:** ClusterIP only; own selector and port; no delete and no wildcard right; only authorized monitoring workloads connect;
+  no private content and no unbounded labels in the metrics; verified in the running cluster, where Prometheus has to read all
+  three. The list with enforcement and proof of each is in `docs/SECURITY.md` section 16.1.

@@ -26,6 +26,7 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("tracing", help="traces of the application (off by default)").add_argument("state_wanted", choices=["on", "off"], metavar="on|off")
     prove = commands.add_parser("proofs", help="cause every problem in a throwaway copy of the shop and wait for alert, mail and recovery")
     prove.add_argument("--only", action="append", choices=sorted(proofs.NAMES), help="one proof; may be repeated")
+    prove.add_argument("--services", action="store_true", help="only the three metrics Services, in the real shop: rights, connections, numbers")
     prove.add_argument("--keep", action="store_true", help="leave everything running")
     commands.add_parser("down", help="remove the monitoring and its data; the shop stays").add_argument("--yes", action="store_true")
     return main
@@ -47,8 +48,10 @@ def run(target: Target, args: argparse.Namespace) -> int:
         note = tracing.on(target) if args.state_wanted == "on" else tracing.off(target)
         print(f"==> Tracing is {args.state_wanted}{'. ' + note if note else ''}")
     elif args.command == "proofs":
-        report = proofs.prove(target, args.only or [], keep=args.keep)
-        report.write(target.state / "proofs-monitoring.json")
+        if args.services and (args.only or args.keep):
+            raise Refused("--services runs alone")
+        report = proofs.prove_services(target) if args.services else proofs.prove(target, args.only or [], keep=args.keep)
+        report.write(target.state / f"proofs-monitoring{'-services' if args.services else ''}.json")
         print(f"{len(report.checks) - len(report.failed)} of {len(report.checks)} checks passed")
         return 1 if report.failed or not report.checks else 0
     elif args.command == "down":

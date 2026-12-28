@@ -34,6 +34,11 @@ APPROVED = {
 }
 
 
+def metrics() -> dict[str, Approved]:
+    """The three that the owner approved on 2026-12-28 for Prometheus only (docs/SECURITY.md 16.1)."""
+    return {name: item for name, item in APPROVED.items() if item.label == "metrics"}
+
+
 def expected() -> dict[str, dict[str, Any]]:
     """Name of the Service -> its whole `spec`."""
     found = {}

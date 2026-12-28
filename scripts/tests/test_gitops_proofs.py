@@ -142,7 +142,7 @@ class AttemptTests(unittest.TestCase):
         self.assertGreater(refused, 25)
 
     def test_a_refused_service_that_changed_anyway_fails(self) -> None:
-        states = ({}, *({"x": 1} for _ in range(99)))
+        states = ({}, *({"x": 1} for _ in attempts.refused_by_the_api_server()))  # one before, one after each attempt
         failed = self.prove("Failed", "eshop admission 0123456789ab: no", False, states)[0].failed
         self.assertEqual(len([c for c in failed if c.name.endswith("refused by the API server")]), len(attempts.refused_by_the_api_server()))
 

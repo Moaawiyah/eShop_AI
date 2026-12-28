@@ -4,6 +4,8 @@ Called by scripts/check_argocd.sh; needs Docker and kubectl."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -18,9 +20,10 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 from chart_checks import network, services
-from cluster_proofs.core import Target, pins, wait_until
+from cluster_proofs.core import Report, Target, pins, wait_until
 from gitops import admission, admission_cases
 from gitops.proofs import limits
+from monitoring import metrics_access
 
 NAME = f"eshop-admission-test-{os.getpid()}"
 ARGOCD = "--as=system:serviceaccount:argocd:argocd-application-controller"
@@ -115,6 +118,31 @@ class Admission(unittest.TestCase):
         for manifest in approved:
             self.assertEqual(limits.send(target, manifest, ARGOCD)[0], True, manifest["metadata"]["name"])
         self.assertEqual(admission.problems(target) + admission.unapproved(target), [])
+
+    def test_2_the_three_metrics_services_with_exactly_the_rights_of_argo_cd(self) -> None:
+        """The live proof itself, here with an account that has only the real Role (docs/SECURITY.md 16.1). Without the rules or with
+        one more right it fails."""
+        for name in services.expected():
+            self.assertEqual(send(admission.service(name)), (True, ""))
+        account = "--as=system:serviceaccount:limited:argocd-application-controller"
+        role = (REPO / "deployment" / "argocd" / "install" / "access-services.yaml").read_text(encoding="utf-8")
+        self.assertEqual(role.count("namespace: argocd}"), 1)
+        role = role.replace("namespace: argocd}", "namespace: limited}")
+        self.addCleanup(target.kubectl, "-n", "eshop", "delete", "role,rolebinding", "argocd-services")
+
+        def failed() -> list[str]:
+            report = Report()
+            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(metrics_access, "ARGOCD", account):
+                metrics_access.prove_rights(target, report)
+            self.assertGreater(len(report.checks), 80)
+            return [f"{check.name}: {check.detail}" for check in report.failed]
+
+        target.kubectl("apply", "-f", "-", stdin=role)
+        self.assertTrue(wait_until(lambda: "yes" in target.kubectl("-n", "eshop", "auth", "can-i", "patch", "services", account, check=False).stdout, 20))
+        self.assertEqual(failed(), [])
+        target.kubectl("apply", "-f", "-", stdin=role.replace("create, patch]", "create, patch, delete]"))
+        self.assertTrue(wait_until(lambda: "yes" in target.kubectl("-n", "eshop", "auth", "can-i", "delete", "services", account, check=False).stdout, 20))
+        self.assertEqual(len(failed()), 4)  # the right itself, and each of the three Services
 
     def test_3_the_way_around_through_the_status(self) -> None:
         """Kubernetes itself refuses this, because no Service here can be a LoadBalancer."""
