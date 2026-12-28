@@ -982,7 +982,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | C | SHOP-087 | Argo CD | In progress: run and proven in the local cluster; independent security and QA review are open |
 | D | SHOP-088 | Metrics and traces | Implemented, in review ([ARCHITECTURE section 5.2](ARCHITECTURE.md#52-metrics-and-traces-shop-088-adr-0028-implemented)) |
 | E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | SHOP-090: application part implemented, in review ([ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-090-adr-0028-implemented)); its chart and SHOP-089 follow |
-| F | SHOP-091 | Rollback rehearsal and runbook | Authorized |
+| F | SHOP-091 | Rollback rehearsal and runbook | In progress: runbook ([GITOPS section 5](GITOPS.md#5-rollback)) and rehearsals written; not run in a cluster yet |
 
 - **Kubernetes risk register** (found by the M8 readiness audit). The names in brackets are the proof groups
   that `scripts/cluster.sh proofs` prints; last run 2026-12-28 with the charts

@@ -165,9 +165,10 @@ def prove_keys(target: Target, report: Report, customer: Customer, staff: tuple[
     report.add(PROOF, "keys: staff sign in with the second factor set up before", staff_sign_in(target, *staff) == 200)
 
 
-def staff_sign_in(target: Target, password: str, secret: str, email: str = "admin@example.test") -> int:
+def staff_sign_in(target: Target, password: str, secret: str, email: str = "admin@example.test", browser: Browser | None = None) -> int:
+    """`browser` stays signed in."""
     time.sleep(31 - time.time() % 30)  # a code works once, so wait for the next one
-    browser = Browser(target)
+    browser = browser or Browser(target)
     browser.refresh()
     status, _, _ = browser.call("POST", "/api/v1/auth/sign-in", {"email": email, "password": password})
     browser.refresh()

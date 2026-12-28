@@ -132,17 +132,70 @@ rollback only after those 10 minutes. So remove objects in a separate pull reque
 
 ## 5. Rollback
 
-Revert the pull request that changed the tag, and merge the revert. Argo CD then deploys the older images.
+For whoever is on duty. The goal is 15 minutes from the decision until the older version runs (AC-053).
 
-- The older images must still be in the cluster. They are, unless the cluster was recreated since. Check on the branch
-  of the revert: `scripts/cluster.sh argocd check`. If they are missing: `scripts/cluster.sh images TAG`.
-- **A rollback does not undo migrations** (FR-DEV-018). The older image finds a database that is newer than itself. Its
-  migration changes nothing, writes both revisions to the log and succeeds (`MIGRATION_ALLOW_NEWER_DATABASE`). This works
-  only if the older code can use the newer schema, which is why schema changes are made in two steps (expand, contract).
-- Do not use the rollback button of the web page. It is refused while automatic sync is on, and Git would still name the
-  newer version.
+### Decide first
 
-The rehearsal and the full runbook are SHOP-091.
+| Situation | Do this |
+|---|---|
+| New pods don't start, or customers see errors since the release | Roll back now, look for the mistake afterwards |
+| The database, Redis or the computer itself is down | **Don't roll back.** The older version needs them too. Repair them ([section 4](#4-when-something-goes-wrong)) |
+| Only the assistant or an import fails | **Don't roll back.** The shop sells without them |
+| The release removed or renamed a column or table that the older version uses (the "contract" step) | **Don't roll back.** The older version would fail on every request. Merge a fix |
+| The newer version has written wrong data | A rollback stops it but repairs nothing. Roll back, then correct the data in a reviewed change |
+| The release before the last one is wanted | Only if every migration since then is of the first kind (expand). Go back one release at a time |
+
+Not sure about the migrations? Look at what the release added. Only new tables, new columns that may be empty, indexes and
+rights are safe:
+
+```bash
+git diff --stat OLD_TAG NEW_TAG -- backend/migrations/versions    # the two tags of values-image.yaml
+```
+
+### Do it
+
+1. Write down the time, and the tag that runs now: `git show origin/main:deployment/helm/eshop-app/values-image.yaml`.
+2. Open the pull request of the release on GitHub and choose **Revert**. If the release came in several pull requests (tag,
+   chart, settings), revert them in one, the last first.
+3. On the branch of the revert: `scripts/cluster.sh argocd check`. If the older images are missing, run
+   `scripts/cluster.sh images OLD_TAG` first; it builds and scans them and takes some minutes.
+4. Merge the revert. Argo CD looks into Git every three minutes and then deploys the older images.
+5. If the release waits for a missing image (`ErrImageNeverPull`), also run `scripts/cluster.sh argocd unblock`. Otherwise
+   Argo CD reads the revert only after 10 minutes.
+6. `scripts/cluster.sh argocd verify --wait 900` ends without an error when the older version runs everywhere.
+7. Place an order with the simulated payment, and look at `kubectl -n eshop rollout status deployment/worker`.
+
+Don't use the rollback button of the web page, `kubectl rollout undo` or `helm rollback`: Git would still name the newer
+version, and Argo CD returns to it.
+
+### What happens to the data
+
+- **The migration stays** (FR-DEV-018). The older image finds a database that is newer than itself. Its migration changes
+  nothing, writes both revisions to the log and succeeds (`MIGRATION_ALLOW_NEWER_DATABASE`). Never run `alembic downgrade`:
+  it would delete what the newer version has stored. When the release is repaired, its migration has nothing left to do.
+- **Orders placed in between stay**, with their payment and stock. An order is one database transaction, so it exists
+  completely or not at all. A customer whose answer got lost can send the form again: the same key gives the same order.
+- **Values that only the newer version knows** (a new status, a new kind of job) are the exception. The older version cannot
+  read them, so a release must not write them before the version that reads them is the one to go back to. A job of a kind
+  that the older worker does not know fails for good; repeat it in the back office (Jobs) after the repaired release.
+- **Customers are signed out** if the release also changed Redis, because sessions live only there. Carts and orders stay.
+- **Mails and imports** wait in the database while the worker restarts. A mail is sent once; only if the worker ends in the
+  moment between sending and writing that down is it sent twice.
+
+### Rehearse it
+
+Both need a cluster that is not in use, and commit nothing to this repository:
+
+```bash
+scripts/cluster.sh images NEW_TAG
+scripts/cluster.sh deploy --local OLD
+scripts/cluster.sh rehearse rollback --old OLD --new NEW     # a real release with a migration, and back
+scripts/cluster.sh rehearse bad-releases --old OLD           # missing image, failed migration, worker that does not start
+```
+
+Customers order the whole time through the published port. Afterwards each order, payment, stock movement and mail is
+compared with what they were told. `scripts/cluster.sh rehearse failures` does the same while parts of a throwaway copy of the
+shop are missing; it needs the monitoring (SHOP-089). **Not run in a cluster yet**: the measured times will be added here.
 
 ## 6. Testing a change before the merge
 

@@ -58,9 +58,9 @@ class Outcome:
                 "happened": self.happened.total(), "happened_without_answer": self.happened.total() - statuses[done]}  # fmt: skip
 
 
-def psql(target: Target, sql: str) -> str:
+def psql(target: Target, sql: str, namespace: str = NAMESPACE) -> str:
     """As the superuser in the pod of the database: the application's role may not create a trigger."""
-    return target.kubectl("-n", NAMESPACE, "exec", "-i", "postgres-0", "--", "psql", "--no-psqlrc", "-qAt", "--set=ON_ERROR_STOP=1",
+    return target.kubectl("-n", namespace, "exec", "-i", "postgres-0", "--", "psql", "--no-psqlrc", "-qAt", "--set=ON_ERROR_STOP=1",
                           "--username=postgres", "--dbname=eshop", stdin=sql).stdout.strip()  # fmt: skip
 
 
