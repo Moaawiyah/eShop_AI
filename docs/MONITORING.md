@@ -3,8 +3,9 @@
 Prometheus, Alertmanager, Grafana and kube-state-metrics beside the shop in kind; traces on demand
 ([ADR-0028](adr/0028-local-observability-and-watchdog.md)). Local only: no cloud, no public page, no message leaves the computer.
 
-**Status:** written and checked on a developer's computer without a cluster (`scripts/check_monitoring.sh`). The CI job `Helm charts`
-will run the same script, but **there has been no CI run yet**. **The live proofs of section 6 are not complete.** The Watchdog
+**Status:** written and checked on a developer's computer without a cluster (`scripts/check_monitoring.sh`). The CI job
+`Cluster manifests (Monitoring)` runs the same script, but **no CI run has completed it yet**: the first was cut off by the time limit
+of the job it then shared with the other checks. **The live proofs of section 6 are not complete.** The Watchdog
 (SHOP-090, [ARCHITECTURE](ARCHITECTURE.md) section 5.3) is part of the shop's chart.
 
 ## 1. Commands
@@ -26,7 +27,8 @@ Mails arrive in Mailpit, like those of the shop ([runbooks](runbooks/README.md))
   `kubectl -n monitoring rollout restart deployment/grafana`.
 - **Tracing and Argo CD:** `tracing on` sets a Helm parameter on the live Application, with the rights of the person who runs it.
   Its two connections to the Collector are approved in the API server all the time ([GITOPS.md](GITOPS.md) section 2.1).
-  Until `off`, `argocd verify` reports this difference to Git. `argocd install` switches the application off again.
+  Until `off`, `argocd verify` reports this as differences to Git: the Application, its workloads and the two connections. Its advice,
+  `argocd sync`, is wrong here: it would take the setting out of the pods and Argo CD would put it back. `tracing off` ends it. `argocd install` switches the application off again.
 
 ## 2. What runs
 
@@ -115,8 +117,8 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
 
 | Proof | State |
 |---|---|
-| Rules fire and end (promtool), and the tests notice more than 50 kinds of broken rules | `scripts/check_monitoring.sh`, no CI run yet |
-| One outage with eight effects is one mail, and one at its end; every cause silences exactly the effects in the table: real Alertmanager and Mailpit in containers | `scripts/check_monitoring.sh`, no CI run yet |
+| Rules fire and end (promtool), and the tests notice more than 50 kinds of broken rules | `scripts/check_monitoring.sh`, no complete CI run yet |
+| One outage with eight effects is one mail, and one at its end; every cause silences exactly the effects in the table: real Alertmanager and Mailpit in containers | `scripts/check_monitoring.sh`, no complete CI run yet |
 | Dashboards load and every query answers; Grafana refuses anonymous visitors; pages load nothing from other hosts | By hand on 2026-12-27, containers with invented numbers and no internet |
 | The Collector drops attributes, events, scopes and messages that are not on its list | By hand on 2026-12-27, one trace with forbidden values |
 | Real causes in the cluster: alert, mail, recovery (`monitoring proofs`) | **Not complete.** An earlier version ran in part on 2026-12-28; the present causes, rules and order have not run |

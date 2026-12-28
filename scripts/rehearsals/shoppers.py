@@ -7,8 +7,10 @@ import secrets
 import threading
 import time
 from collections import Counter
+from datetime import datetime
 from itertools import count
 from types import TracebackType
+from typing import NamedTuple
 
 from cluster_proofs.browser import Browser, Customer
 from cluster_proofs.core import Report, Target, wait_until
@@ -22,7 +24,15 @@ LEAVES = 5  # every fifth order is sent without looking at the answer, as when t
 GIVES_UP = 3  # every third unclear order is never asked for again
 TWICE = 3  # every third order is sent once more after its answer, like a double click
 ORDERS = "/api/v1/orders"
+LOG = "answers other than 200 and 201"
 ADDRESS = {"full_name": "Proof Customer", "line1": "1 Example Street", "city": "Sampletown", "postal_code": "10001", "country_code": "US"}
+
+
+class Answer(NamedTuple):
+    at: float  # time.monotonic()
+    status: int  # 0: no answer
+    method: str
+    path: str
 
 
 class Shopper:
@@ -30,7 +40,7 @@ class Shopper:
         self.customer, self.products, self.pause = customer, products, pause
         self.browser: Browser = customer.browser
         self.attempts: list[Attempt] = []
-        self.answers: list[tuple[float, int]] = []  # of carts and orders, for what customers saw
+        self.answers: list[Answer] = []  # of carts and orders, for what customers saw
         self.numbers, self.unclear = count(), 0
         self.mails = 0  # asked for, work.py
         self.stop = threading.Event()
@@ -44,7 +54,7 @@ class Shopper:
             self.browser.csrf = str(answer["csrf_token"]) if status == 200 else ""
         if status == 200:
             status, answer, _ = self.browser.call(method, path, body, **headers)
-        self.answers.append((time.monotonic(), status))
+        self.answers.append(Answer(time.monotonic(), status, method, path))
         if status in (401, 403):  # signed out, for example because Redis restarted
             self.customer.sign_in()
             self.browser.csrf = ""
@@ -110,6 +120,9 @@ class Shoppers:
 
     def __init__(self, target: Target, report: Report, products: list[int], number: int = 3) -> None:
         self.people = [Shopper(Customer(target, report), products) for _ in range(number)]
+        self.report = report
+        self.aside: list[Answer] = []  # to other visitors, work.py
+        self.written: set[Answer] = set()
         self.errors: list[Exception] = []
         for person in self.people:
             if person.customer.sign_in() != 200:
@@ -141,6 +154,7 @@ class Shoppers:
             person.stop.set()
         for thread in self.threads:
             thread.join(150)
+        self.write_down()
         if self.errors and kind is None:
             raise RuntimeError("a proof customer stopped early") from self.errors[0]
 
@@ -153,4 +167,13 @@ class Shoppers:
         return round(max(firsts()) - since, 1) if wait_until(lambda: bool(self.errors) or all(firsts()), seconds, 0.5) and all(firsts()) else None
 
     def seen(self, start: float, end: float) -> Counter[int]:
-        return Counter(status for person in self.people for at, status in person.answers if start <= at <= end)
+        return Counter(answer.status for person in self.people for answer in person.answers if start <= answer.at <= end)
+
+    def write_down(self) -> None:
+        """Time and path of each error since the last call, for the result file. No names, addresses or keys."""
+        every = {answer for person in self.people for answer in person.answers} | set(self.aside)
+        new = sorted(answer for answer in every - self.written if answer.status not in (200, 201, 202))
+        self.written |= every
+        clock = time.time() - time.monotonic()
+        self.report.measurements.setdefault(LOG, []).extend(
+            f"{datetime.fromtimestamp(clock + a.at).isoformat(timespec='milliseconds')} {a.status} {a.method} {a.path}" for a in new)

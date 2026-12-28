@@ -109,20 +109,23 @@ class RollbackTests(Quiet):
             found.saw("x", now - 100, 60)
             self.assertEqual(not self.failed(), good, ages)
 
-    def back(self, seconds: float, ordered: float | None, pods: list[str]) -> bool:
+    def back(self, seconds: float, ordered: float | None, pods: list[str], changed: tuple[str, ...] = ()) -> bool:
         self.report = Report()
         found = self.rehearsal()
         found.shoppers.everyone_ordered.return_value = ordered  # type: ignore[attr-defined]
         clock = mock.Mock(monotonic=mock.Mock(side_effect=[0, 0, seconds]))
-        with mock.patch.multiple(rollback, Sampler=mock.MagicMock(), tag_at=mock.Mock(), time=clock, verify=mock.Mock(pod_problems=mock.Mock(return_value=pods))):
+        with mock.patch.multiple(rollback, Sampler=mock.MagicMock(), tag_at=mock.Mock(), time=clock, verify=mock.Mock(pod_problems=mock.Mock(return_value=pods)),
+                                 deployed=mock.Mock(problems=mock.Mock(return_value=list(changed)))):
             found.back("x", mock.Mock())
         return not self.failed()
 
-    def test_the_time_of_the_rollback_includes_the_wait_for_git(self) -> None:
-        self.assertTrue(self.back(700, 5.0, []))
-        self.assertFalse(self.back(730, 5.0, []))
+    def test_the_time_of_the_rollback_is_the_whole_way_from_the_decision(self) -> None:
+        self.assertTrue(self.back(240, 5.0, []))
+        self.assertIn("1296", str(self.report.measurements["x: seconds of the whole way"]), "with every check, over the limit: must be told")
+        self.assertFalse(self.back(241, 5.0, []))
         self.assertFalse(self.back(100, None, []))
         self.assertFalse(self.back(100, 5.0, ["backend: not ready"]))
+        self.assertFalse(self.back(100, 5.0, [], ("Deployment/worker in eshop: not as in Git",)), "Argo CD would say Synced")
 
     def test_it_refuses_main_and_two_commits_with_the_same_images(self) -> None:
         with self.assertRaisesRegex(source.Refused, "test source"):

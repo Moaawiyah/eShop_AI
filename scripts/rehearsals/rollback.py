@@ -11,7 +11,7 @@ from itertools import pairwise
 from cluster_proofs.changes import psql
 from cluster_proofs.core import Report, Target
 from cluster_proofs.sampler import Sampler
-from gitops import images, verify
+from gitops import deployed, images, verify
 from gitops.proofs.commits import Commits
 from gitops.source import LOCAL_REPOSITORY, Refused, Source, tag_at
 
@@ -22,6 +22,10 @@ from .work import Work
 SPACE = "eshop"
 LIMIT = 900  # AC-053: 15 minutes
 POLL = 180  # Argo CD looks into Git every three minutes; the rehearsal does not wait for that, so it is added
+# The way before that, on GitHub. Not measured here. The checks are real runs of 2026-12-28 (workflow CI; the others are faster):
+REVERT = 120  # an assumption: decide, "Revert", open the pull request, and later merge it
+CHECKS = 360  # no application code, such as a tag alone: 4.9 and 6.0 minutes (runs 52266474881 and 52260478397)
+ALL_CHECKS = 756  # with application code: 8.7 to 12.6 minutes (the slowest success: run 52254669750)
 PAUSE = 60.0  # the longest time without any order, when the release also restarts Redis: everyone is signed out then
 
 
@@ -49,13 +53,18 @@ class Rehearsal:
         with Sampler(self.target) as used:
             publish(revert)
             ordered = self.shoppers.everyone_ordered(time.monotonic(), 120)
-        seconds = round(time.monotonic() - started, 1)
         tag = tag_at(self.old.commit)
         found = [text for part in ("backend", "worker", "frontend") for text in verify.pod_problems(self.target, part, tag)]
-        self.report.measurements[f"{name}: seconds of the rollback"] = seconds
+        different = deployed.problems(self.target, self.old)  # Argo CD says "Synced" also when a field was added
+        seconds = round(time.monotonic() - started, 1)
+        whole = {"a revert of the tag alone": REVERT + CHECKS + POLL + seconds, "a revert with application code": REVERT + ALL_CHECKS + POLL + seconds}
+        self.report.measurements[f"{name}: seconds of the rollback in the cluster"] = seconds
+        self.report.measurements[f"{name}: seconds of the whole way"] = whole | {
+            "of these not measured here": f"GitHub, from other runs and an assumption; and up to {POLL} s until Argo CD looks into Git"}  # fmt: skip
         self.report.measurements[f"{name}: resources during the rollback"] = used.summary()
-        self.report.add(name, f"the older version runs again within {LIMIT // 60} minutes", not found and ordered is not None
-                        and seconds + POLL <= LIMIT, "; ".join(found[:3]) or f"{seconds} s, and up to {POLL} s until Argo CD looks into Git")  # fmt: skip
+        self.report.add(name, f"the older version runs again within {LIMIT // 60} minutes of the decision (revert of the tag alone)", not found and ordered is not None
+                        and whole["a revert of the tag alone"] <= LIMIT, "; ".join(found[:3]) or f"{seconds} s here; whole way {whole}")  # fmt: skip
+        self.report.add(name, "every object has the content of the older version again", not different, "; ".join(different[:3]))
 
     def release(self, new: str) -> None:
         """Forward and back between two real commits."""

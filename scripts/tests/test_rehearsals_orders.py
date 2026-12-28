@@ -7,8 +7,10 @@ import sys
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from cluster_proofs.core import Report
 from rehearsals import ledger, shoppers
 from rehearsals.ledger import Attempt, Order
 
@@ -95,7 +97,7 @@ class ShopperTests(unittest.TestCase):
         buyer = shopper(shop)
         shop.tokens = [503]
         buyer.buy()
-        self.assertEqual((buyer.attempts, [status for _, status in buyer.answers]), ([], [503]))
+        self.assertEqual((buyer.attempts, [answer.status for answer in buyer.answers]), ([], [503]))
 
     def test_after_a_declined_order_only_the_next_product_is_bought(self) -> None:
         shop = Shop()
@@ -103,6 +105,21 @@ class ShopperTests(unittest.TestCase):
         for _ in range(6):
             buyer.buy()
         self.assertEqual([len(order.items) for order in shop.orders], [1] * 6)
+
+    def test_every_answer_that_is_no_success_is_written_down_with_its_time_and_path(self) -> None:
+        """Afterwards somebody has to be able to say what a customer saw, and when."""
+        report, crowd = Report(), shoppers.Shoppers(mock.Mock(), Report(), [1], 0)
+        crowd.report, crowd.threads = report, []
+        now = shoppers.time.monotonic()
+        person = mock.Mock(answers=[shoppers.Answer(now, 200, "GET", "/a"), shoppers.Answer(now + 1, 503, "POST", "/api/v1/orders")])
+        crowd.people = [person]
+        crowd.aside.append(shoppers.Answer(now - 1, 0, "POST", "/reset"))
+        crowd.write_down()
+        person.answers.append(shoppers.Answer(now + 2, 502, "PUT", "/b"))
+        crowd.write_down()
+        lines = report.measurements["answers other than 200 and 201"]
+        self.assertEqual([line.split(" ", 1)[1] for line in lines], ["0 POST /reset", "503 POST /api/v1/orders", "502 PUT /b"])
+        self.assertRegex(lines[0], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3} ")
 
     def test_some_answers_are_never_asked_for_again(self) -> None:
         shop = Shop(*["lost", "ok"] * 10)

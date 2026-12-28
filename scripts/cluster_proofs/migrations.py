@@ -10,7 +10,7 @@ from .browser import Customer
 from .core import COMPONENT, NAMESPACE, Report, Target, wait_until
 from .resources import second_tag
 from .rotation import works
-from .safeguards import VERSIONS
+from .schema_versions import before_the_last_table, migrations
 
 PROOF = "migration"
 LOCK_KEY = 0x6553_686F_704D_4947  # migration_guard.py
@@ -39,9 +39,9 @@ def job_log(target: Target) -> str:
     return target.kubectl("-n", NAMESPACE, "logs", "job/migrate", check=False).stdout
 
 
-def prove_failure(target: Target, report: Report, customer: Customer, head: str, before: str, tag: str) -> None:
-    """The database claims to lack the newest migration, so its first statement meets a table that exists."""
-    running = workloads(target)
+def prove_failure(target: Target, report: Report, customer: Customer, head: str, tag: str) -> None:
+    """The database claims to lack a table that it has, so the update stops at the first statement of that migration."""
+    running, before = workloads(target), before_the_last_table()
     set_version(target, before)
     failed = deploy.app(target, "--set", "features.assistant=false", tag=tag, check=False)
     reason = [line for line in job_log(target).splitlines() if "already exists" in line]
@@ -112,7 +112,7 @@ def prove_older_image(target: Target, report: Report, customer: Customer, head: 
 
 
 def prove(target: Target, report: Report, customer: Customer) -> None:
-    before, head = sorted(path.name.split("_")[0] for path in VERSIONS.glob("[0-9]*.py"))[-2:]
-    prove_failure(target, report, customer, head, before, second_tag(target))
+    before, head = (migration.revision for migration in migrations()[-2:])
+    prove_failure(target, report, customer, head, second_tag(target))
     prove_two_at_once(target, report, head, before)
     prove_older_image(target, report, customer, head)

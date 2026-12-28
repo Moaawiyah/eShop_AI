@@ -1221,8 +1221,8 @@ secrets with a cryptographically secure generator, for example
 | **Dependabot** version and security updates (pip/uv, npm, GitHub Actions, Docker) | Repository | Implemented (SHOP-018): `.github/dependabot.yml` (uv, npm, Docker, GitHub Actions; weekly, minor+patch grouped) |
 | **pip-audit** against the locked backend dependencies (runtime and development) | Backend | Implemented (SHOP-079), blocking: any known vulnerability fails the job unless an active exception exists |
 | **npm audit** against every committed `package-lock.json` (runtime and development) | Frontend, end-to-end and performance tooling | Implemented (SHOP-079), blocking: `high` and `critical` fail the job unless an active exception exists; `moderate` and `low` are reported |
-| **Trivy** configuration scan of Dockerfiles, Kubernetes manifests and Helm charts; Terraform arrives with SHOP-095 | Repository | Implemented (SHOP-079, SHOP-086), blocking on HIGH and CRITICAL. The job `Trivy config scan` skips the charts, because it cannot render them; the job `Helm charts` renders them first and scans the result with the same policy |
-| Helm chart checks: Kubernetes schemas (kubeconform, image pinned by digest, schemas by commit) and the rules of section 16, each with a test that breaks the chart | Charts | Implemented (SHOP-086): job `Helm charts`, part of `CI result` |
+| **Trivy** configuration scan of Dockerfiles, Kubernetes manifests and Helm charts; Terraform arrives with SHOP-095 | Repository | Implemented (SHOP-079, SHOP-086), blocking on HIGH and CRITICAL. The job `Trivy config scan` skips the charts, because it cannot render them; the job `Cluster manifests (Helm charts)` renders them first and scans the result with the same policy |
+| Helm chart checks: Kubernetes schemas (kubeconform, image pinned by digest, schemas by commit) and the rules of section 16, each with a test that breaks the chart | Charts | Implemented (SHOP-086): job `Cluster manifests (Helm charts)`, part of `CI result` |
 | **Trivy** image scan of the backend and frontend images built in CI | Images | Implemented (SHOP-079): CRITICAL vulnerabilities and any secret block; HIGH with a fix blocks once the HIGH gate is `enforce` (see below) |
 | **SBOM** (CycloneDX JSON) per scanned image | Images | Implemented (SHOP-079): artifact `image-security-<name>` (`sbom.cdx.json`); attached to the release by `images.yml` on version tags (SHOP-080; the workflow never creates the release) through the reusable workflow `.github/workflows/image-security.yml` |
 | Third-party GitHub Actions pinned to full commit SHAs; least-privilege `permissions:`; `persist-credentials: false` | CI | Implemented for `ci.yml`, `security.yml`, `image-security.yml` and `images.yml` (checked by `scripts/tests/test_security_workflows.py` and `test_ci_workflows.py`); all other workflows, including the two Claude app workflows, are covered too (section 15.4) |
@@ -1434,11 +1434,21 @@ Another policy or binding can only refuse more, never allow more. How an approve
 - The project allows one repository, one namespace and the seven kinds of the charts. Argo CD does not see Secrets, roles and
   cluster-wide objects in Git: they are not applied, the sync goes on without them, and the Application shows a warning.
 - `scripts/cluster.sh argocd verify` reports missing or changed rules of the API server, existing Services, policies and addresses that
-  break them, and manual changes to Argo CD itself: every field of its settings, rights, Services, network rules and workloads
-  with their pods, its projects, and the entry for this cluster. It also reports what somebody added: another binding for an
-  account of Argo CD anywhere in the cluster, and another Secret, Application or pod in its namespace. In `eshop` it also knows the Role and
-  RoleBinding of the monitoring: they may be missing, but not differ from Git. It does not compare the
-  content of Argo CD's own Secrets, which it never reads, its definitions (CRDs), or a single running pod with its workload.
+  break them, and manual changes to Argo CD itself: the content of its settings, rights, Services, network rules and workloads
+  with the owners of their pods, its projects, and the entry for this cluster. The shop's workloads, Services, network policies and
+  ConfigMaps are compared in the same way, because Argo CD doesn't notice an addition inside an existing object, for example a second container
+  that uses a Secret ([GITOPS.md](GITOPS.md) section 3). `verify` reports it only when somebody runs it. Of Secrets, service
+  accounts, Ingresses and some other kinds it reads the names only. It does not see labels, annotations, finalizers and owners of an
+  object itself, here and in Argo CD's namespace, or kinds that the table in GITOPS.md does not list. It does not compare
+  `Job/migrate`: that Job may rightly differ from Git, after a reverted failure or a commit that changes only the migration. So a Job
+  that somebody created by hand under this name is not noticed.
+- What `verify` and `sync` read from the cluster decides nothing on the administrator's computer: the commit comes from this
+  computer and must be a whole hash, the repository and the value files come from the checkout, and a chart with a link or path out of
+  its folder is refused before Helm reads it.
+- `verify` also reports what somebody added: another binding for an account of Argo CD anywhere in the cluster, another Secret,
+  Application or pod in its namespace, a debug container in a pod, and another object in `eshop` ([GITOPS.md](GITOPS.md) section 3 lists
+  the kinds). There it also knows the Role and RoleBinding of the monitoring: they may be missing, but not differ from Git. It does
+  not compare the content of Argo CD's own Secrets, which it never reads, its definitions (CRDs), or a single running pod with its workload.
 - `scripts/cluster.sh argocd install` sets all of that back, except what somebody added: those objects stay, and `verify` names them.
   It also cannot change two fields that Kubernetes fixes for the life of an object: the role that a RoleBinding names (`roleRef`) and the
   selector of a workload. If somebody deleted such an object and created it differently, `install` stops with an error and `verify`

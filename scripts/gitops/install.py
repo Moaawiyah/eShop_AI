@@ -15,7 +15,7 @@ from cluster_secrets import HOLDERS
 
 from . import images
 from .applications import APPLICATIONS, FOLDER, NAMESPACE, exists, live
-from .source import LOCAL_REPOSITORY, Refused, Source
+from .source import LOCAL_REPOSITORY, Refused, Source, checked
 
 RUNNING = ("deployment/argocd-redis", "deployment/argocd-repo-server", "statefulset/argocd-application-controller")
 API_SERVER = "192.0.2.1/32"  # stands in network-policies.yaml for an address that only the cluster knows
@@ -113,7 +113,7 @@ def send(target: Target, commit: str, repository: Path = REPO) -> None:
                "+refs/eshop/local:refs/heads/local && rm /tmp/bundle")  # fmt: skip
     kubectl = ["kubectl", f"--kubeconfig={target.state / 'kubeconfig'}", f"--context=kind-{target.cluster}",
                "-n", NAMESPACE, "exec", "-i", "git-source", "--", "sh", "-c", receive]  # fmt: skip
-    subprocess.run(["git", "update-ref", "refs/eshop/local", commit], cwd=repository, check=True)
+    subprocess.run(["git", "update-ref", "refs/eshop/local", checked(commit)], cwd=repository, check=True)
     try:  # a bundle needs a name for what it holds
         with tempfile.TemporaryFile() as bundle:
             subprocess.run(

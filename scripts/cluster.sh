@@ -255,16 +255,18 @@ secrets() {
   python3 "$ROOT/scripts/cluster_secrets.py" --context "kind-$NAME" "$@"
 }
 
+load_missing() {
+  local ref
+  trap 'rm -f "$STATE"/load.tar "$STATE"/scan-*/image.tar' EXIT
+  for ref in $(missing "$@"); do upstream "$ref"; done
+}
+load_monitoring() { load_missing "$PROMETHEUS_IMAGE" "$ALERTMANAGER_IMAGE" "$KUBE_STATE_METRICS_IMAGE" "$GRAFANA_IMAGE"; }
+
 monitoring() {
-  local wanted=() ref
   case "${1:-} ${2:-}" in
-    "up "|proofs*) wanted=("$PROMETHEUS_IMAGE" "$ALERTMANAGER_IMAGE" "$KUBE_STATE_METRICS_IMAGE" "$GRAFANA_IMAGE") ;;
-    "tracing on") wanted=("$OTEL_COLLECTOR_IMAGE" "$JAEGER_IMAGE") ;;
+    "up "|proofs*) load_monitoring ;;
+    "tracing on") load_missing "$OTEL_COLLECTOR_IMAGE" "$JAEGER_IMAGE" ;;
   esac
-  if (( ${#wanted[@]} )); then
-    trap 'rm -f "$STATE"/load.tar "$STATE"/scan-*/image.tar' EXIT
-    for ref in $(missing "${wanted[@]}"); do upstream "$ref"; done
-  fi
   PYTHONPATH="$ROOT/scripts" python3 -m monitoring --cluster "$NAME" --port "$PORT" --state "$STATE" "$@"
 }
 
@@ -296,7 +298,8 @@ case "$COMMAND" in
   proofs) need_cluster; check_tools
           PYTHONPATH="$ROOT/scripts" exec python3 -m cluster_proofs --cluster "$NAME" --port "$PORT" --state "$STATE" "$@" ;;
   rehearse) case "${1:-}" in ""|-h|--help) set -- --help ;; *) need_cluster; check_tools ;; esac
-            PYTHONPATH="$ROOT/scripts" exec python3 -m rehearsals --cluster "$NAME" --port "$PORT" --state "$STATE" "$@" ;;
+            [[ "$1" != failures ]] || load_monitoring  # it installs its own
+            PYTHONPATH="$ROOT/scripts" python3 -m rehearsals --cluster "$NAME" --port "$PORT" --state "$STATE" "$@" ;;
   down) [[ $# -eq 0 || ( $# -eq 1 && "$1" = --yes ) ]] || die "unknown option: $1"; down "${1:-}" ;;
   -h|--help) usage ;;
   *) usage >&2; die "unknown command: ${COMMAND:-(none)}" ;;

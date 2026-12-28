@@ -221,7 +221,7 @@ class DeploymentTests(Base):
                 applications.wait_for(self.target, "eshop-app", 8000)
 
     def test_a_sync_by_hand_has_the_limits_of_the_automatic_one(self) -> None:
-        applications.sync(self.target, "eshop-data")
+        applications.start_sync(self.target, "eshop-data")
         patch = next(c for c in self.target.calls if '"operation"' in c)
         operation = json.loads(patch[patch.index("{"):])["operation"]
         self.assertIs(operation["sync"]["prune"], False)
@@ -235,16 +235,19 @@ class VerifyTests(Base):
             mock.patch.object(verify.admission, "problems", return_value=self.rules),
             mock.patch.object(verify.admission, "unapproved", return_value=self.unapproved),
             mock.patch.object(verify.own, "problems", return_value=self.own),
+            mock.patch.object(verify.deployed, "problems", return_value=self.deployed),
         ):
             return verify.problems(self.target, at)
 
     rules: tuple[str, ...] = ()
     unapproved: tuple[str, ...] = ()
     own: tuple[str, ...] = ()
+    deployed: tuple[str, ...] = ()
 
     def test_the_rules_of_the_api_server_are_part_of_it(self) -> None:
         self.rules, self.unapproved, self.own = ("a rule is missing",), ("a Service is not approved",), ("a role was changed",)
-        self.assertEqual(self.problems(), ["a rule is missing", "a Service is not approved", "a role was changed"])
+        self.deployed = ("a container was added",)
+        self.assertEqual(self.problems(), ["a rule is missing", "a Service is not approved", "a role was changed", "a container was added"])
 
     def test_a_cluster_like_git(self) -> None:
         self.assertEqual(self.problems(), [])

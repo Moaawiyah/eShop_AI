@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from cluster_proofs import deploy, migrations, outages
 from cluster_proofs.browser import Browser
 from cluster_proofs.core import NAMESPACE, Target
-from cluster_proofs.safeguards import VERSIONS
+from cluster_proofs.schema_versions import before_the_last_table
 
 from .causes_api import broken_assistant, hanging_api
 
@@ -148,12 +148,6 @@ def full_pool(target: Target) -> Iterator[None]:
 def failing_catalog(target: Target) -> Iterator[None]:
     with without(target, "SELECT", "products"), visitors(target, 2):
         yield
-
-
-def before_the_last_table() -> str:
-    """The revision before the newest migration that creates a table. A later one might succeed twice, a grant for example."""
-    numbers = sorted(path.name.split("_")[0] for path in VERSIONS.glob("[0-9]*.py") if "op.create_table(" in path.read_text(encoding="utf-8"))
-    return f"{int(numbers[-1]) - 1:04d}"
 
 
 @contextmanager

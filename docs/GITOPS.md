@@ -32,11 +32,11 @@ scripts/cluster.sh argocd verify
 | Command (`scripts/cluster.sh argocd ...`) | What it does |
 |---|---|
 | `status` | Source, sync and health of both Applications, and the pods of Argo CD |
-| `verify [--wait SECONDS]` | Compares the cluster with Git: commit, health, the definition of the Applications, the image of every pod of backend, worker and frontend, the rules of the API server, and Argo CD itself ([SECURITY.md](SECURITY.md) section 16.1). Exit code 1 on any difference, also while `argocd ui` runs |
+| `verify [--wait SECONDS]` | Compares the cluster with Git: commit, health, the definition of the Applications, the image of every pod of backend, worker and frontend, the content of the shop's workloads, Services, network policies and ConfigMaps, the names of other objects (section 3), the rules of the API server, and Argo CD itself ([SECURITY.md](SECURITY.md) section 16.1). Exit code 1 on any difference, also while `argocd ui` runs |
 | `ui` | Opens the web page on `http://127.0.0.1:8080` until Ctrl+C. User `admin`; the password is copied to the clipboard and never shown |
 | `admission` | Applies the rules of the API server for Services and network policies (section 2.1). `secrets` and `install` do it too |
 | `unblock` | Ends a sync that waits for a missing image, so that a merged revert is deployed at once. Refuses if a migration may have started. `cluster.sh images` waits meanwhile; do not load images past the script (`kind load`) at the same time |
-| `sync APPLICATION` | Starts a sync by hand, needed after a failed one |
+| `sync APPLICATION [--revision BRANCH \| --local REF]` | Starts a sync by hand, needed after a failed one or to remove an addition by hand (see Drift in section 3) |
 | `proofs --local REF` | Tries forbidden changes and connections, on a test source only (section 6) |
 | `uninstall` | Removes Argo CD. The application and its data stay |
 
@@ -95,8 +95,37 @@ signs everybody out.
 **What starts a sync:** a difference in a Deployment, Service or another object. A commit that changes only the migration Job is
 shown as "Synced" and does not run it. A new image tag always changes the Deployments too, so its migration runs.
 
-**Drift:** if you change something by hand, Argo CD sets it back within seconds. That repair does not run the migration.
-Something you add by hand, with a name that is not in Git, is not touched and not shown.
+**Drift:** if you change or delete something that is in Git, Argo CD sets it back. That repair does not run the migration. The
+first repair starts at once, repeated ones after 2, 6 and 18 s, and then always after 20 s (`controller.self.heal.backoff.cap.seconds`);
+new pods need their own time to start on top. Measured on 2026-12-28, each object deleted five times, 3 s after its last return: a
+network policy was back after 0.3, 0.3, 3, 15 and 17 s, the worker's Deployment after 0.3, 0.3, 2, 15 and 17 s. With Argo CD's default of
+300 s, a policy that was deleted four times came back after 0.6, 53, 162 and 300 s. The count starts again with the next commit.
+A cluster that existed before this setting needs, after `argocd install`, a new controller pod to read it:
+`kubectl -n argocd delete pod -l app.kubernetes.io/name=argocd-application-controller`.
+
+**Additions are different.** Argo CD compares only the fields that Git names. It neither repairs nor shows something that is added to
+an existing object, for example another container, a variable or `sessionAffinity`: the Application stays "Synced", and a normal
+sync keeps it. `argocd verify` finds it, and `scripts/cluster.sh argocd sync APPLICATION` removes it: after the sync has written its
+objects and before it waits for healthy pods, because the addition may be what keeps them from starting. The pods concerned restart.
+Measured on 2026-12-28 until everything was healthy again: 62 s for three additions at once, 23 s for a container without an image in
+the worker, 11 s for one in PostgreSQL. While the pod of PostgreSQL is broken or restarts, the shop answers 503.
+`sync` changes nothing if the Application follows another source or commit than the command names, so a test source needs its `--local`
+or `--revision` here too. It removes nothing while another update runs, and ends with an error if something could not be compared.
+
+What `verify` compares in the namespace of the shop:
+
+| | |
+|---|---|
+| Whole content (`spec`, `data` and so on) | Deployments, StatefulSets, Services, network policies, ConfigMaps |
+| Name only | Secrets, service accounts, volume claims, quotas, limit ranges, Ingresses, disruption budgets, autoscalers. What is right without being in a chart stands in `scripts/gitops/extras.py` |
+| Pods and what starts them | Belong to a workload in Git, and have no debug container |
+| **Not compared** | Labels, annotations, finalizers and owners of an object itself (those of its pod template are); the content of `Job/migrate` and of everything under "Name only"; other kinds, for example Leases and Events |
+
+An object that is not in Git is never deleted: `verify` names it, and you delete it by hand.
+
+Argo CD could notice more with Server-Side Diff (`controller.diff.server.side: "true"`, or for one Application the
+annotation `argocd.argoproj.io/compare-options: ServerSideDiff=true`). It is not switched on: it is not tried here, and it finds only
+what a server-side apply would change, so an added field that belongs to somebody else can stay unseen.
 
 **Secrets** are not in Git. `scripts/cluster.sh secrets` creates and rotates them. Argo CD can neither read nor delete
 them. After a rotation the script restarts the workloads by itself; Argo CD does not see that as a difference.
@@ -165,6 +194,33 @@ git diff --stat OLD_TAG NEW_TAG -- backend/migrations/versions    # the two tags
 6. `scripts/cluster.sh argocd verify --wait 900` ends without an error when the older version runs everywhere.
 7. Place an order with the simulated payment, and look at `kubectl -n eshop rollout status deployment/worker`.
 
+**How long it takes, from the decision:**
+
+| Part | Tag alone | With application code | Where the number is from |
+|---|---|---|---|
+| Decide, open the pull request, merge it | 2 min | 2 min | Assumed |
+| Required checks | up to 6 min | up to 12.6 min | CI runs of 2026-12-28 (4.9 and 6.0; 8.7 to 12.6), not measured in the rehearsal |
+| Argo CD looks into Git | up to 3 min | up to 3 min | Its setting. `scripts/cluster.sh argocd verify --wait 900` right after the merge asks it at once |
+| The older version runs, compared with Git | open | open | The rehearsal below; not run in a cluster yet |
+| Without the last row | **11 min** | **17.6 min** | The goal is 15 |
+
+So a rollback keeps to the goal only if the release's tag was merged alone, as `argocd promote` asks for: then revert only that pull
+request. A revert that also touches `backend/` or `frontend/` runs every check, and in the slowest case it takes longer than the goal.
+A repeated check adds its whole time again.
+
+**GitHub is slow or down.** The shop keeps running, and without a bad release there is nothing to do but wait. If the bad release
+already runs, take the older commit from this computer instead (its images must be in the cluster: `scripts/cluster.sh images OLD_TAG`):
+
+```bash
+scripts/cluster.sh argocd install --local OLD_COMMIT    # the last commit of main before the release; no pull request, no checks
+scripts/cluster.sh argocd verify --local OLD_COMMIT
+```
+
+`argocd status` then says TEST SOURCE, and nothing from `main` is deployed. When GitHub works again, merge the revert as above and run
+`scripts/cluster.sh argocd install`, which returns to `main`. In that order: the other way round brings the bad release back.
+If the bad release waits for a missing image, run `argocd unblock` first. **Not tried as a rollback yet**; tried is a missing Git server
+during a sync (the status at the top of this page).
+
 Don't use the rollback button of the web page, `kubectl rollout undo` or `helm rollback`: Git would still name the newer
 version, and Argo CD returns to it.
 
@@ -184,14 +240,24 @@ version, and Argo CD returns to it.
 
 ### Rehearse it
 
-Both need a cluster that is not in use, and commit nothing to this repository:
+They need a cluster that is not in use, and commit nothing to this repository. One cluster is enough, in this order: `failures` refuses
+to run beside the shop, and `rollback` runs without the monitoring.
 
 ```bash
+scripts/cluster.sh up && scripts/cluster.sh images
+scripts/cluster.sh rehearse failures                         # in a throwaway copy with its own monitoring, removed at the end
 scripts/cluster.sh images NEW_TAG
 scripts/cluster.sh deploy --local OLD
 scripts/cluster.sh rehearse rollback --old OLD --new NEW     # a real release with a migration, and back
-scripts/cluster.sh rehearse bad-releases --old OLD           # missing image, failed migration, worker that does not start
+scripts/cluster.sh images CURRENT_TAG
+scripts/cluster.sh argocd install --local CURRENT            # a commit whose images have the metrics
+scripts/cluster.sh monitoring up
+scripts/cluster.sh rehearse bad-releases --old CURRENT       # missing image, failed migration, worker that does not start
 ```
+
+The result files `.cluster/eshop/rehearsal-*.json` also hold the time and path of every answer other than 200, 201 and 202. After each
+rollback every object is compared with Git, as `argocd verify` does. If you repeat a sync by hand meanwhile, it needs the same source:
+`scripts/cluster.sh argocd sync eshop-app --local REF`; and only for the commit that Argo CD follows at that moment.
 
 `rollback` runs between the commits `15daf9c` and `9906e16`, and without the monitoring: no other pair has different images and
 a migration between them (`0026` to `0028`), and their charts don't have the Services for metrics, so the alerts about the

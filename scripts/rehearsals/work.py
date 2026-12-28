@@ -11,10 +11,11 @@ from cluster_proofs.core import Target
 from .books import Books
 from .imports import Import
 from .ledger import unclear
-from .shoppers import AGAIN, Shoppers
+from .shoppers import AGAIN, Answer, Shoppers
 
 PILE = 150  # Mailpit keeps 500 mails, and those about alerts arrive there too
 ASKS = 2  # an account may ask five times an hour, an address twenty times
+RESET = "/api/v1/auth/password-reset/request"
 QUEUE = """with new as (insert into notifications (user_id, channel, template, status, data, recipient)
     select u.id, 'email', 'password_changed', 'pending', '{{"name": "Proof"}}', u.email from
     (select id, email from users where email = '{email}') u, generate_series(1, {count}) returning id)
@@ -29,6 +30,7 @@ class Work:
         self.accepted = self.unclear = 0
         self.open: list[str] = []
         self.pile = False
+        self.answers: list[Answer] = []
 
     def start(self, kind: str, books: Books, staff: tuple[str, str]) -> None:
         """Returns while the import is at work."""
@@ -42,7 +44,8 @@ class Work:
         browser.refresh()
         if not browser.csrf:
             return False  # nothing was asked for
-        status, _, _ = browser.call("POST", "/api/v1/auth/password-reset/request", {"email": email})
+        status, _, _ = browser.call("POST", RESET, {"email": email})
+        self.answers.append(Answer(time.monotonic(), status, "POST", RESET))
         self.accepted += status == 202
         self.unclear += unclear(status)
         if status != 202 and not unclear(status):
@@ -51,6 +54,7 @@ class Work:
 
     def ask_for_mails(self, shoppers: Shoppers) -> None:
         """Once while it is broken; who gets no clear answer asks again afterwards. Those who ask change, because of the limit."""
+        self.answers = shoppers.aside
         people = [person.customer.email for person in sorted(shoppers.people, key=lambda person: person.mails)[:ASKS]]
         for person in shoppers.people:
             person.mails += person.customer.email in people

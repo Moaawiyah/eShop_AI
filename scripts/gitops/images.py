@@ -40,7 +40,7 @@ def check_tag(target: Target, tag: str) -> None:
 
 def promote(target: Target, commit: str, *, allow_unmerged: bool, file: Path = REPO / TAG_FILE) -> str:
     """Builds, scans and loads the images of `commit`, checks them in the node and only then writes the tag."""
-    full = git("rev-parse", "--verify", f"{commit}^{{commit}}")
+    full = git("rev-parse", "--verify", "--end-of-options", f"{commit}^{{commit}}")
     if not allow_unmerged:
         git("fetch", "--quiet", "--no-tags", REPOSITORY, BRANCH)
         if git("merge-base", full, "FETCH_HEAD") != full:
