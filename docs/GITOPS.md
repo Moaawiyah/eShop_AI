@@ -193,6 +193,10 @@ scripts/cluster.sh rehearse rollback --old OLD --new NEW     # a real release wi
 scripts/cluster.sh rehearse bad-releases --old OLD           # missing image, failed migration, worker that does not start
 ```
 
+`rollback` runs between the commits `15daf9c` and `9906e16`, and without the monitoring: no other pair has different images and
+a migration between them (`0026` to `0028`), and their charts don't have the Services for metrics yet, so the alerts about the
+application would be false. `bad-releases` and `failures` run with the monitoring.
+
 Customers order the whole time through the published port. Afterwards each order, payment, stock movement and mail is
 compared with what they were told. `scripts/cluster.sh rehearse failures` does the same while parts of a throwaway copy of the
 shop are missing; it needs the monitoring (SHOP-089). **Not run in a cluster yet**: the measured times will be added here.
