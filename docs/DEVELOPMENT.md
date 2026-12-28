@@ -690,7 +690,7 @@ stacks and never touches them. The Helm charts (below) run in it. Results: [the 
 | `scripts/cluster.sh images` | Builds both images for this computer from the checked-out commit, scans them, loads them and the pinned PostgreSQL, Redis and Mailpit images. Nothing is published |
 | `scripts/cluster.sh secrets [--rotate GROUP]` | Creates the namespace `eshop` and the Secrets of the application (below) |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
-| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 11 minutes, an estimate until the next run; most of it for 21 backend and 10 frontend replacements under load; the check of the page content can fail there, see the results). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 8 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. It uses the storefront port, so uninstall `eshop-app` first |
+| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 10 minutes, most of it for 21 backend and 10 frontend replacements under load). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 8 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. It uses the storefront port, so uninstall `eshop-app` first |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
 
 First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down` when you are done.
@@ -727,7 +727,7 @@ trusted-proxy rule, log pseudonyms, and one Secret per component.
 
 #### Helm charts (SHOP-086)
 
-> Run in the local cluster on 2026-12-28: 245 of 246 checks passed ([results and the failed check](evaluations/cluster-batch-b-2026-12.md)).
+> Run in the local cluster on 2026-12-28: 265 of 265 checks passed in the last run of each part ([results, earlier failures and open points](evaluations/cluster-batch-b-2026-12.md)).
 
 Two charts in `deployment/helm/`, both in the namespace `eshop`. `eshop-data` holds PostgreSQL, Redis, Mailpit and
 the network rules that lead to them; `eshop-app` holds the migration, backend, worker, frontend and the volume for
@@ -766,11 +766,11 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
   operation (install/upgrade/rollback) is in progress". `helm -n eshop rollback eshop-app --wait` goes back to the last good
   revision and clears that; then repeat the update. Ctrl+C needs no repair, because Helm marks the update as failed itself.
 - **Requests during an update:** the old backend and the old frontend serve for 6 s more, and each of their answers then ends
-  its connection, so that none breaks off when they stop (`preStop`; the effect in the cluster is not measured yet). An
+  its connection, so that none breaks off when they stop (`preStop`; in 31 replacements under load nothing was lost). An
   answer that began before that keeps its connection, so a small gap remains.
   Of the 30 s that the frontend gets, 24 s then remain: a longer assistant answer is cut off. As a second line, the frontend repeats a GET or HEAD once when a connection breaks.
   A POST is not repeated, because it could take effect twice. In that short moment it can answer 502: look whether the change
-  arrived before you send it again. Rarely a page still arrives without a part of its content: reload it.
+  arrived before you send it again. If a page arrives without a part of its content, reload it.
 - **Migration:** a Job runs before every install and upgrade, at most 10 minutes (two attempts, which may each wait
   3 minutes). Give Helm more time than that. If it fails, the old version keeps running, and
   `kubectl -n eshop logs job/migrate` shows why.
@@ -822,7 +822,7 @@ The frontend and Mailpit have none. Rotation, which restarts the workloads that 
 | `secrets --rotate all` | All of the above, for when all Secrets are lost |
 
 **Short interruption, expected:** PostgreSQL knows only one password per role. From the moment it changes until the new backend
-pod runs, the old one cannot open new database connections. With 8 visitors, 12 of 351 and 38 of 275 requests failed in that time
+pod runs, the old one cannot open new database connections. With 8 visitors, 2 of 547 to 38 of 275 requests failed in that time (three runs)
 (503, or a page without a part of its content). The proof measures this and doesn't judge it. Rotate when few people use the shop. With
 `redis` and `all`, everything that needs a session (sign-in, cart) answers 503 for about 10 seconds, the last 6 of them after
 the script has finished. `keys` interrupted nothing.
