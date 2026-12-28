@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 from functools import partial
 
-from .core import REPO, Report, Target, pins, wait_until
+from .core import Report, Target, pins, wait_until
 from .platform import query, shell
+from .schema_versions import migrations
 from .visitors import Visitors
 
-VERSIONS = REPO / "backend" / "migrations" / "versions"
 # Announces a body of 1 MiB and one byte but sends none, so the answer can only be about the size.
 TOO_LARGE = """
 import http.client, sys
@@ -41,7 +41,7 @@ EVENTS = ("auth.sign_in_failed", "auth.sign_in_locked", "access.denied")
 
 
 def prove_schema(target: Target, report: Report) -> None:
-    newest = max(path.name.split("_")[0] for path in VERSIONS.glob("[0-9]*.py"))
+    newest = migrations()[-1].revision
     found = query(target, "select version_num from alembic_version")
     report.add("migration", "the Job brought the database to the newest migration", found == newest, found)
 
