@@ -5,18 +5,16 @@ field can be compared, also one that Git does not mention."""
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Iterator
-from typing import Any
-
+from collections.abc import Iterator
 from cluster_proofs.core import Target
 
 from . import install, render
 from .applications import APPLICATIONS, FOLDER, NAMESPACE, objects
+from .contents import Object, content, named, set_back
 from .foreign import binding_problems, pod_problems
 from .rules_access import NETWORK
 from .source import REPOSITORY, Source
 
-Object = dict[str, Any]
 KINDS = {"ConfigMap": "configmaps", "Role": "roles", "RoleBinding": "rolebindings", "NetworkPolicy": f"networkpolicies.{NETWORK}",
          "Service": "services", "Deployment": "deployments.apps", "StatefulSet": "statefulsets.apps"}  # fmt: skip
 SPACES = {NAMESPACE: tuple(KINDS), "eshop": ("Role", "RoleBinding")}
@@ -37,18 +35,6 @@ def completed(target: Target, space: str, wanted: list[Object]) -> list[Object]:
     for item in found:
         item["metadata"]["name"] = item["metadata"]["name"].removesuffix(end)
     return found
-
-
-def content(item: Object) -> Object:
-    """Everything that decides: the whole object without its description, its state and the address that a Service was given."""
-    found = {key: value for key, value in item.items() if key not in ("apiVersion", "kind", "metadata", "status")}
-    if item["kind"] == "Service" and item["spec"].get("clusterIP") != "None":
-        found["spec"] = {key: value for key, value in item["spec"].items() if key not in ("clusterIP", "clusterIPs")}
-    return found
-
-
-def named(documents: Iterable[Object]) -> dict[str, Object]:
-    return {f"{d['kind']}/{d['metadata']['name']}": d for d in documents}
 
 
 def in_git(target: Target, source: Source) -> list[Object]:
@@ -75,13 +61,7 @@ def restore(target: Target, source: Source) -> None:
     for space, name, live, wanted in compared(target, in_git(target, source)):
         if live is None or wanted is None or content(live) == content(wanted):
             continue
-        new = content(wanted)
-        if name.startswith("Service/"):
-            new["spec"] |= {key: live["spec"][key] for key in ("clusterIP", "clusterIPs") if key in live["spec"]}
-        change = [{"op": "remove", "path": f"/{key}"} for key in content(live).keys() - new.keys()]
-        change += [{"op": "add", "path": f"/{key}", "value": value} for key, value in new.items()]
-        target.kubectl("-n", space, "patch", name.lower(), "--type=json", "-p", json.dumps(change))
-        print(f"    {name} in {space}: a change by hand was undone")
+        set_back(target, space, name, live, wanted)
 
 
 def install_exactly(target: Target, source: Source) -> None:
@@ -104,7 +84,7 @@ def problems(target: Target, source: Source) -> list[str]:
             found.append(f"{name} in {space}: missing or changed by hand")
     workloads = {name for name in named(every) if name.startswith(("Deployment/", "StatefulSet/"))}
     local = {"Pod/git-source"} if source.url != REPOSITORY else set()
-    found += secret_problems(target) + pod_problems(target, workloads | local) + binding_problems(target)
+    found += secret_problems(target) + pod_problems(target, workloads | local, NAMESPACE) + binding_problems(target)
     return found + application_problems(target) + project_problems(target, source)
 
 

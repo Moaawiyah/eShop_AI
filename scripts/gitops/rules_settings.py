@@ -27,6 +27,7 @@ SETTINGS: dict[str, dict[str, str]] = {
     "argocd-cmd-params-cm": {
         "controller.status.processors": "2", "controller.operation.processors": "2", "controller.kubectl.parallelism.limit": "2",
         "reposerver.parallelism.limit": "1", "reposerver.enable.git.submodule": "false",
+        "controller.self.heal.backoff.cap.seconds": "20",
         "controller.log.format": "json", "reposerver.log.format": "json", "server.log.format": "json", "server.insecure": "true",
     },
     "argocd-rbac-cm": {"policy.default": ""},

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from cluster_proofs.core import REPO, Report, Target
 
-from . import admission, applications, images, install, own, proofs, unblock, verify, web
+from . import admission, applications, deployed, images, install, own, proofs, unblock, verify, web
 from .source import TAG_FILE, Refused, read_tag, resolve, tag_at
 
 
@@ -37,7 +37,7 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("admission", help="apply the rules of the API server for Services and network policies in this checkout")
     commands.add_parser("check", help="exit 1 unless the images of the tag in this checkout are in the cluster")
     commands.add_parser("status", help="source, sync and health of both Applications, and the pods of Argo CD")
-    commands.add_parser("sync", help="start a sync by hand, after a failed one").add_argument(
+    commands.add_parser("sync", help="start a sync by hand, after a failed one; also removes additions by hand").add_argument(
         "application", choices=list(applications.APPLICATIONS))  # fmt: skip
     commands.add_parser("unblock", help="end a sync that waits for a missing image, so that a revert is deployed at once")
     commands.add_parser("ui", help="web page on 127.0.0.1 until Ctrl+C").add_argument("--ui-port", type=int, default=8080)
@@ -94,6 +94,7 @@ def run(target: Target, args: argparse.Namespace) -> int:
         print(target.kubectl("-n", applications.NAMESPACE, "get", "pods", "-o", "wide").stdout, end="")
     elif args.command == "sync":
         applications.sync(target, args.application)
+        deployed.restore(target, args.application)
     elif args.command == "unblock":
         unblock.unblock(target)
     elif args.command == "ui":

@@ -10,9 +10,16 @@ charts with the real Secrets script in the namespace `eshop-proofs`. The copies 
 
 ## Result
 
-**The last run of every part passed: 265 of 265 checks.** With commit `62cc808`, in which both servers end their connections before
-they stop: 148 of 148 for the installed charts and 69 of 69 for operations. With commit `adec6c7`, not repeated since: 39 of 39 for
-outages and 9 of 9 for creating and deleting clusters.
+| Part | Last run | Checks passed |
+|---|---|---:|
+| Installed charts | `62cc808`, and an independent check of `963ae88` (same code) | 148 of 148, both times |
+| Operations | `62cc808` | 69 of 69 |
+| Creating and deleting clusters | Independent check of `963ae88` | 9 of 9 |
+| Outages | `9efceed` | 39 of 39 |
+
+**The outage group first passed only 36 of 39, in the independent check of `963ae88`.** The fault was in the proof, not in the charts:
+it repeated the newest migration and expected it to fail, but 0028 only grants rights and can run twice. The proof now looks for the
+newest migration that creates a table. With that it ran once more, in commit `9efceed`, and passed. The other parts did not run again.
 
 **Failures before that, in commit `adec6c7`:** 128 of 129 for the installed charts, because 8 of 13,212 pages arrived without their
 content while the backend was replaced 21 times, see [Requests lost during updates](#requests-lost-during-updates). A run just before
@@ -68,10 +75,10 @@ backend restarted, and 3 after it was repeated. All 9 arrived in Mailpit. 3 more
 |---|---|
 | The migration of an update fails (its table already exists) | The update is reported as failed, the Job's log names the reason, and the database is unchanged. The same three pods keep running, the worker too |
 | Two migrations at once | Both wait for the lock (a third session held it for 20 s). Both succeed, one of them changes the database |
-| Older image on a newer database | The Job logs "Database is at revision 0027, newer than this image (0026); nothing was changed" and succeeds. The older version runs |
-| Database away for 331 s | 33 requests through the storefront: all 503, the slowest in 5.1 s. 0 restarts of worker, backend and frontend. Products back 3 to 4 s after PostgreSQL was started again, the worker ready after 8 to 17 s (three runs) |
-| Database silent for 25 s (all its processes paused) | 10 requests: all 503, the slowest in 6.0 s. Nothing restarted; products and worker back in 2 s |
-| Worker process paused | Restarted by its liveness check after 135 to 141 s (four runs): 60 s until its sign of life is too old, three checks, and 40 s in which it could have stopped by itself |
+| Older image on a newer database | The Job logs "Database is at revision 0029, newer than this image (0028); nothing was changed" and succeeds. The older version runs |
+| Database away for 332 s | 33 requests through the storefront: all 503, the slowest in 5.0 s. 0 restarts of worker, backend and frontend. Products back 3 to 4 s after PostgreSQL was started again, the worker ready after 8 to 17 s (four runs) |
+| Database silent for 25 s (all its processes paused) | 13 requests: all 503, the slowest in 6.0 s. Nothing restarted; products and worker back in 2 s |
+| Worker process paused | Restarted by its liveness check after 135 to 141 s (five runs): 60 s until its sign of life is too old, three checks, and 40 s in which it could have stopped by itself |
 
 After each outage, sign-in worked and the worker sent a new mail. The two migrations at once were pods with the exact
 specification of the real Job. The paused worker shows a blocked process; one blocked loop alone is covered by the backend's tests, not here.
@@ -118,8 +125,19 @@ repeats. So no connection was seen to break off, and the repeat hides nothing. (
 moments of a stopped frontend pod may be missing.) Without the cluster, the storefront lost
 0 of 77,185 requests in 100 stops, before the change 395 of 359,195.
 
-**Not settled: the read without any answer.** It did not appear in this run, but it had appeared only once in 131 replacements before,
-so 31 replacements without it prove nothing. Its cause is still unknown. If it returns, the proof saves the evidence listed below.
+**Independent check of commit `963ae88`,** with its own load, which also opened product pages and placed orders:
+
+| Drain file | Replacements | Requests | Failed |
+|---|---:|---:|---|
+| Created, as in the charts | 80 | 54,261 | **1:** a product page got no answer for 30 s. No 502 and no broken connection |
+| Not created (control) | 24 | 58,835 | 183 |
+
+Carts and orders matched the database. The control shows that this load notices the fault and that the drain file removes it.
+
+**Not settled: requests without any answer.** The one product page above waited while backend and frontend were being replaced. It
+may be the known fault M8-11 (see below) or the same as the read that got no answer in the runs before the change (1 in 131
+replacements). **Neither is proven, and the cause of that read is still unknown.** It did not appear in the 31 replacements of our own
+run, which are too few to rule it out. If it returns there, the proof saves the evidence listed below.
 
 **A POST** is still never repeated, because it could take effect twice. In this run none of the 176 sign-ins, 176 sign-outs and 6,820
 cart changes failed. If a connection does break off (see the gaps below), such a request can answer 502 whether or not it took effect.
@@ -141,7 +159,7 @@ drain file, so a stop there can still lose requests on kept connections. An assi
 frontend was told to stop is cut off.
 
 **Not covered: product pages.** `/p/<slug>` never finishes when the backend answers 500 (known fault, backlog M8-11). A visitor
-would wait 30 s for it, which looks like a lost request, so the load doesn't open product pages and proves nothing about them.
+would wait 30 s for it, which looks like a lost request, so the load of the proof doesn't open product pages and proves nothing about them.
 
 ## Memory and database connections
 
@@ -157,7 +175,7 @@ Mean (peak). "Other" is all of Docker minus the cluster.
 | 40 visitors during an update | 2,227 (2,483) | 2,052 (2,139) | 4,279 (4,487) | 2.81 (4.15) | 11 (15) |
 
 - The highest value is 4,487 MiB (4,739 in an earlier run) of the 6,347 MiB budget (80%). No process was killed for lack of memory. Limits add up to 2,464 MiB, requests to 832 MiB.
-- The highest number of connections was 11 to 18, depending on the run (the last one had 18, 17 of them from the application; it also changes carts), of 33 that the settings allow and 100 that
+- The highest number of connections was 11 to 19, depending on the run (18 in our last one, 17 of them from the application, and 19 in the independent check; both also change carts), of 33 that the settings allow and 100 that
   PostgreSQL offers. The count is taken twice a second, and a process opens connections only when
   requests overlap, so the peak depends on what the old and new pod do in the seconds they run together. The frontend
   keeps many of these pages in its cache, so this load does not push the database to its limit. The bound of 33 comes from the settings: 11 per API process, 10 per worker, 1 per migration run.
@@ -169,14 +187,15 @@ Mean (peak). "Other" is all of Docker minus the cluster.
   start and then stays in the Service. The outage was repeated with the change; it needs a review.
 - `secrets --rotate all` is new; without it, losing all Secrets needed two commands, each of which refused because of the other.
 - After a new Redis password the old backend pod still gets some requests for about 5 s while it stops. Accepted for a rotation by hand.
-- The proofs were wrong seven times and were corrected: pods that were still stopping were counted as running, a port that the
+- The proofs were wrong eight times and were corrected: pods that were still stopping were counted as running, a port that the
   Mailpit Service doesn't have, a session token that was not counted, old
   passwords that PostgreSQL still shows in its environment after a rotation, a storefront port that was asked too early, pages counted as good by their status alone, and a check after
-  `helm rollback` that expected the killed revision to change its status, which Helm leaves as it is.
+  `helm rollback` that expected the killed revision to change its status, which Helm leaves as it is, and a
+  migration that was expected to fail when repeated but only grants rights.
 
 ## Still open
 
-- The cause of the one read that got no answer (see above).
+- The cause of the read and of the product page that got no answer (see above).
 - Product pages during an update, until M8-11 is fixed.
 - A backend that starts during a database outage gets no visitors until the database is back, so visitors then do get the 502 after 10 s.
 - Mailpit v1.35.1 has 3 high findings with a fix: CVE-2026-124747 in three busybox packages of its Alpine base (`wget` with FTP).

@@ -36,6 +36,9 @@ data:
   controller.kubectl.parallelism.limit: "2"
   reposerver.parallelism.limit: "1"
   reposerver.enable.git.submodule: "false"
+  # A change by hand that is repeated is undone after 2, 6 and 18 s, then always after 20 s (default: 300 s). The count starts
+  # again only with the next commit. An addition that Argo CD cannot settle costs one small sync every 20 s.
+  controller.self.heal.backoff.cap.seconds: "20"
   controller.log.format: json
   reposerver.log.format: json
   server.log.format: json
