@@ -132,7 +132,7 @@ def scale_worker(target: Target, replicas: int) -> None:
 def prove_keys(target: Target, report: Report, customer: Customer, staff: tuple[str, str]) -> None:
     """Mail waits in the queue with the old key, across a broken-off and a repeated rotation, and with the new key."""
     before = mails(target)
-    customers = [Customer(target) for _ in range(3)]
+    customers = [Customer(target, report) for _ in range(3)]
     scale_worker(target, 0)
     asked = [person.ask_for_reset() for person in customers]
     code, output = rotate(target, "keys", "worker-secrets: updated")
@@ -175,7 +175,7 @@ def staff_sign_in(target: Target, password: str, secret: str, email: str = "admi
 
 
 def prove(target: Target, report: Report, staff: tuple[str, str]) -> Customer:
-    customer = Customer(target)
+    customer = Customer(target, report)
     report.add(PROOF, "a customer can sign in before", customer.sign_in() == 200)
     prove_password(target, report, "postgres", POSTGRES, customer)
     prove_password(target, report, "redis", REDIS, customer)

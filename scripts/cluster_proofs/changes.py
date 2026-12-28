@@ -67,9 +67,9 @@ def psql(target: Target, sql: str) -> str:
 class Changes:
     """Three customers that change something while the `with` block runs: two their carts, one signs in and out."""
 
-    def __init__(self, target: Target, evidence: Evidence) -> None:
+    def __init__(self, target: Target, report: Report, evidence: Evidence) -> None:
         self.target, self.evidence, self.stop = target, evidence, threading.Event()
-        self.buyers, self.member = [Customer(target, KeptBrowser(target)) for _ in range(2)], Customer(target, KeptBrowser(target))
+        *self.buyers, self.member = [Customer(target, report, KeptBrowser(target)) for _ in range(3)]
         for customer in (*self.buyers, self.member):
             if customer.sign_in() != 200:
                 raise RuntimeError("a proof customer cannot sign in")

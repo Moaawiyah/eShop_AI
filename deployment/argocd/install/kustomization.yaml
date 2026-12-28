@@ -1,0 +1,45 @@
+# Argo CD in the local cluster (SHOP-087, ADR-0027): the official manifest, reduced to what this project uses.
+# Built and applied only by scripts/cluster.sh argocd, because the official manifest is not in Git (upstream/).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [upstream, namespace.yaml, access.yaml, access-services.yaml, network-policies.yaml]
+patches:
+  # No single sign-on, no notifications, no ApplicationSets.
+  - target: {labelSelector: "app.kubernetes.io/component in (dex-server, notifications-controller, applicationset-controller)"}
+    patch: |
+      $patch: delete
+      kind: Any
+      metadata: {name: any}
+  # No rights in the whole cluster; access.yaml and access-services.yaml have the ones for the application's namespace.
+  - target: {group: rbac.authorization.k8s.io, kind: ClusterRole}
+    patch: |
+      $patch: delete
+      kind: ClusterRole
+      metadata: {name: any}
+  - target: {group: rbac.authorization.k8s.io, kind: ClusterRoleBinding}
+    patch: |
+      $patch: delete
+      kind: ClusterRoleBinding
+      metadata: {name: any}
+  # Upstream lets every namespace in and everything out; network-policies.yaml starts with "deny everything".
+  - target: {kind: NetworkPolicy, labelSelector: app.kubernetes.io/part-of=argocd}
+    patch: |
+      $patch: delete
+      kind: NetworkPolicy
+      metadata: {name: any}
+  # Redis gets its password from the script, so it needs no account that may create Secrets.
+  - target: {group: rbac.authorization.k8s.io, name: argocd-redis}
+    patch: |
+      $patch: delete
+      kind: Any
+      metadata: {name: any}
+  # Start containers that are not needed: one copies 200 MB for plugins, the other creates the password of Redis.
+  - target: {kind: Deployment, name: argocd-(repo-server|redis)}
+    patch: |
+      - {op: remove, path: /spec/template/spec/initContainers}
+  - path: settings.yaml
+  - path: server-access.yaml
+  - path: controller-access.yaml
+  - path: workloads.yaml
+images:  # loaded into the node by scripts/cluster.sh images, which pulls them by digest
+  - {name: quay.io/argoproj/argocd, newName: eshop-local/quay.io/argoproj/argocd}

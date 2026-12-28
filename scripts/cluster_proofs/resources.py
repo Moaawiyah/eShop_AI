@@ -112,11 +112,11 @@ def prove(target: Target, report: Report, seconds: float) -> None:
     under_load(target, report, "application_load", lambda: time.sleep(seconds))
     measured["pods_load"] = per_pod(target)
     tag = second_tag(target)
-    with Changes(target, Evidence(target, report, "application_update, changes")) as changes:
+    with Changes(target, report, Evidence(target, report, "application_update, changes")) as changes:
         under_load(target, report, "application_update", lambda: update_often(target, tag))
     changes.judge(report, "application_update")
     measured["application_update"]["backend_replacements"] = REPLACEMENTS + 1
-    with Changes(target, Evidence(target, report, "frontend_update, changes")) as changes:
+    with Changes(target, report, Evidence(target, report, "frontend_update, changes")) as changes:
         under_load(target, report, "frontend_update", lambda: replace(target, "frontend", FRONTEND_REPLACEMENTS))
     changes.judge(report, "frontend_update")
     measured["frontend_update"]["frontend_replacements"] = FRONTEND_REPLACEMENTS

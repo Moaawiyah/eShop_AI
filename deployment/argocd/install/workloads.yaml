@@ -1,0 +1,95 @@
+# Limits for one small cluster, and the security settings of the pod where upstream has them on the container only.
+# GOMEMLIMIT makes the Go runtime clean up before Kubernetes ends the process.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: argocd-application-controller
+spec:
+  template:
+    spec:
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: argocd-application-controller
+          imagePullPolicy: Never
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          env: [{name: GOMEMLIMIT, value: 320MiB}]
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 384Mi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-repo-server
+spec:
+  strategy: {type: Recreate, rollingUpdate: null}
+  template:
+    spec:
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: argocd-repo-server
+          imagePullPolicy: Never
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          env: [{name: GOMEMLIMIT, value: 200MiB}]  # the rest is for git and helm, which run beside it
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: "1", memory: 384Mi}
+---
+# The Redis that the application uses as well: one image to scan and update instead of two. Cache only.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-redis
+spec:
+  strategy: {type: Recreate, rollingUpdate: null}
+  template:
+    spec:
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, seccompProfile: {type: RuntimeDefault}}
+      automountServiceAccountToken: false
+      containers:
+        - name: redis
+          image: eshop-local/redis:8.12.2-trixie
+          imagePullPolicy: Never
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          args:
+            - --save
+            - ""
+            - --appendonly
+            - "no"
+            - --maxmemory
+            - 40mb
+            - --maxmemory-policy
+            - allkeys-lru
+            - --requirepass $(REDIS_PASSWORD)
+          readinessProbe: {tcpSocket: {port: 6379}, periodSeconds: 5, timeoutSeconds: 3}
+          livenessProbe: {tcpSocket: {port: 6379}, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 6}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 250m, memory: 64Mi}
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes: [{name: data, emptyDir: {sizeLimit: 8Mi}}]
+---
+# The web page. Off until `scripts/cluster.sh argocd ui` starts it, and off again when that command ends: deploying does
+# not need it, and a server that does not run costs no memory and cannot be attacked.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-server
+spec:
+  replicas: 0
+  strategy: {type: Recreate, rollingUpdate: null}
+  template:
+    spec:
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: argocd-server
+          imagePullPolicy: Never
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          env: [{name: GOMEMLIMIT, value: 160MiB}]
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 192Mi}

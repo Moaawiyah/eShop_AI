@@ -5,6 +5,7 @@ kind: NetworkPolicy
 metadata:
   name: eshop-data-default-deny
   labels: {app.kubernetes.io/part-of: eshop}
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false,Delete=false"}  # stays even if it disappears from Git
 spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
@@ -611,6 +612,7 @@ metadata:
     app.kubernetes.io/instance: eshop-data
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: eshop
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false,Delete=false"}
 spec:
   serviceName: postgres
   replicas: 1
@@ -692,7 +694,10 @@ spec:
         - {name: no-gosu, configMap: {name: postgres-no-gosu, defaultMode: 0444}}
   volumeClaimTemplates:
     # Kubernetes keeps this volume when the chart is removed; deleting the cluster deletes it.
-    - metadata: {name: data}
+    # Both type fields are written out, or Argo CD sees a difference that is none.
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: {name: data}
       spec:
         accessModes: [ReadWriteOnce]
         resources: {requests: {storage: "2Gi"}}

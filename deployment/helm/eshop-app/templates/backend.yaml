@@ -4,6 +4,7 @@ kind: Service
 metadata:
   name: backend
   labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false"}  # Argo CD has no right to delete a Service
 spec:
   selector: {{- include "eshop.selector" $ctx | nindent 4 }}
   ports: [{name: http, port: 8000, targetPort: 8000}]

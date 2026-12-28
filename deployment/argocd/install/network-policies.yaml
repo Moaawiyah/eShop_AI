@@ -1,0 +1,85 @@
+# Who may talk to whom in the namespace `argocd`. Nobody reaches it from another namespace; the web page is opened
+# through a port-forward. Metrics ports stay closed until the monitoring stack exists (SHOP-089).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: argocd, labels: {app.kubernetes.io/part-of: eshop-gitops}}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: all-to-dns, namespace: argocd, labels: {app.kubernetes.io/part-of: eshop-gitops}}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+---
+# Redis: a cache for the three others.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: redis-in, namespace: argocd, labels: {app.kubernetes.io/part-of: eshop-gitops}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: argocd-redis}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [argocd-application-controller, argocd-repo-server, argocd-server]
+      ports: [{port: 6379, protocol: TCP}]
+---
+# Repo server: renders the charts for the controller and the web page.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: repo-server-in, namespace: argocd, labels: {app.kubernetes.io/part-of: eshop-gitops}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: argocd-repo-server}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app.kubernetes.io/name, operator: In, values: [argocd-application-controller, argocd-server]}
+      ports: [{port: 8081, protocol: TCP}]
+---
+# Controller and web page: the cache, the repo server and the Kubernetes API. The address below belongs to nobody (RFC 5737);
+# `argocd install` replaces it with that of the API server. So neither of them reaches the internet or the local network.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: controller-and-server-out, namespace: argocd, labels: {app.kubernetes.io/part-of: eshop-gitops}}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [argocd-application-controller, argocd-server]}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: argocd-redis}}}]
+      ports: [{port: 6379, protocol: TCP}]
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: argocd-repo-server}}}]
+      ports: [{port: 8081, protocol: TCP}]
+    - to: [{ipBlock: {cidr: 192.0.2.1/32}}]
+      ports: [{port: 6443, protocol: TCP}]
+---
+# Repo server: the cache, and HTTPS to public addresses for the Git repository. No private address, so a manipulated
+# manifest cannot make it call something in this cluster or in the local network.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: repo-server-out, namespace: argocd, labels: {app.kubernetes.io/part-of: eshop-gitops}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: argocd-repo-server}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: argocd-redis}}}]
+      ports: [{port: 6379, protocol: TCP}]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{port: 443, protocol: TCP}]

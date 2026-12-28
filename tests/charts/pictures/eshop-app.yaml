@@ -5,6 +5,7 @@ kind: NetworkPolicy
 metadata:
   name: eshop-app-default-deny
   labels: {app.kubernetes.io/part-of: eshop}
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false,Delete=false"}  # stays even if it disappears from Git
 spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
@@ -68,7 +69,9 @@ metadata:
     app.kubernetes.io/instance: eshop-app
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: eshop
-  annotations: {helm.sh/resource-policy: keep}  # removing the chart keeps the images, like the database
+  annotations:  # neither Helm nor Argo CD removes the images, like the database
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   accessModes: [ReadWriteOnce]
   resources: {requests: {storage: "1Gi"}}
@@ -85,6 +88,7 @@ metadata:
     app.kubernetes.io/instance: eshop-app
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: eshop
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false"}  # Argo CD has no right to delete a Service
 spec:
   selector:
     app.kubernetes.io/name: eshop-app
@@ -103,6 +107,7 @@ metadata:
     app.kubernetes.io/instance: eshop-app
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: eshop
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false"}  # Argo CD has no right to delete a Service
 spec:
   type: NodePort
   externalTrafficPolicy: Local  # keeps the visitor's address, which the network rule and the limits need
@@ -277,7 +282,7 @@ spec:
             httpGet: {path: /api/v1/config/public-flags, port: 3000}
             periodSeconds: 2
             timeoutSeconds: 2
-            failureThreshold: 90
+            failureThreshold: 300  # as long as the backend may wait for the database
           readinessProbe: {httpGet: {path: /healthz, port: 3000}, periodSeconds: 5, timeoutSeconds: 3}
           livenessProbe: {httpGet: {path: /healthz, port: 3000}, periodSeconds: 10, timeoutSeconds: 3}
           resources:

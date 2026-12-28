@@ -1,0 +1,11 @@
+# The controller in its own namespace, with fewer rights than upstream: it cannot create or delete Applications, and it
+# cannot change a project, which would widen its own limits. Secrets are those of Argo CD itself.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-application-controller
+rules:
+  - {apiGroups: [""], resources: [configmaps, secrets], verbs: [get, list, watch]}
+  - {apiGroups: [argoproj.io], resources: [applications], verbs: [get, list, watch, update, patch]}
+  - {apiGroups: [argoproj.io], resources: [appprojects], verbs: [get, list, watch]}
+  - {apiGroups: [""], resources: [events], verbs: [create]}

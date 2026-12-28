@@ -687,19 +687,28 @@ stacks and never touches them. The Helm charts (below) run in it. Results: [the 
 |---|---|
 | `scripts/cluster.sh tools [--install]` | Checks kind, Helm and `kubectl` against `deployment/kubernetes/versions.env`. `--install` downloads kind and Helm from their official releases into `~/.local/bin` after a checksum check |
 | `scripts/cluster.sh up` | Creates the cluster (about 30 s). If it exists, starts it when stopped and changes nothing else |
-| `scripts/cluster.sh images` | Builds both images for this computer from the checked-out commit, scans them, loads them and the pinned PostgreSQL, Redis and Mailpit images. Nothing is published |
-| `scripts/cluster.sh secrets [--rotate GROUP]` | Creates the namespace `eshop` and the Secrets of the application (below) |
+| `scripts/cluster.sh images [COMMIT]` | Builds both images for this computer from the checked-out or the given commit, scans them, loads them and the pinned PostgreSQL, Redis, Mailpit and Argo CD images. Nothing is published |
+| `scripts/cluster.sh secrets [--rotate GROUP]` | Creates the rules of the API server, the namespace `eshop` and the Secrets of the application (below) |
+| `scripts/cluster.sh deploy` | Everything from zero: `up`, `images`, `secrets`, Argo CD and the application as `main` describes it ([GITOPS.md](GITOPS.md)) |
+| `scripts/cluster.sh argocd COMMAND` | Argo CD: `install`, `promote`, `check`, `verify`, `sync`, `unblock`, `status`, `proofs`, `ui`, `uninstall` ([GITOPS.md](GITOPS.md)) |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
-| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 10 minutes, most of it for 21 backend and 10 frontend replacements under load). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 8 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. It uses the storefront port, so uninstall `eshop-app` first |
+| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 10 minutes, most of it for 21 backend and 10 frontend replacements under load). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 8 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. Refuses while the application is installed (see Before the proofs) |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
 
 First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down` when you are done.
 
+- **Before the proofs:** they take the storefront port and cause outages, so nothing may run in the namespace `eshop`.
+  Installed with Helm: `helm -n eshop uninstall eshop-app eshop-data`. Installed with Argo CD, which would bring everything
+  back: first `scripts/cluster.sh argocd uninstall`, then
+  `kubectl -n eshop delete deployment,statefulset,job,service --all`. Both keep the volumes, so the data is there again
+  after the next installation. After the second way, install with Argo CD again: Helm refuses the objects that remain.
 - **Requirements:** Docker Desktop (Engine 28 or newer) with 8 GB and about 3 GB of free disk space. Other running
   stacks use the same 8 GB. `kubectl` must be version 1.35 to 1.37; if Docker Desktop brings an older one, update it.
 - **Isolation:** the script uses its own `.cluster/<name>/kubeconfig` (git-ignored) and never reads or writes
   `~/.kube`. It refuses names other than `eshop` or `eshop-<word>`, and it changes or deletes only a cluster
   that was created from the same checkout. A second worktree needs its own `ESHOP_CLUSTER_NAME` and `ESHOP_CLUSTER_PORT`.
+  With another port, `deploy` still takes `publicOrigin` with port 30080 from `values-local.yaml`, so the backend refuses sign-in
+  and other changes from the browser: set it there too, in a local commit.
   After an interrupted `up`, run `down`, then `up`. The storefront port (30080) and the Kubernetes API listen on `127.0.0.1` only.
 - **Images:** the tag is the commit, so commit changes in `backend/` and `frontend/` first. Any finding
   of the gates stops the load, and so does a scan that doesn't finish. The official PostgreSQL, Redis and Mailpit images are
@@ -828,8 +837,15 @@ pod runs, the old one cannot open new database connections. With 8 visitors, 2 o
 the script has finished. `keys` interrupted nothing.
 
 **Lost MFA key:** `backend-secrets` is the only place that holds it. After `--rotate keys` the stored MFA secrets cannot be
-read, so staff cannot sign in with them (503). Create new accounts (section 8.0) or start with an empty cluster. If the
-notification key is lost too, unsent mail stays unreadable.
+read, so staff cannot sign in with them (503). Start with an empty cluster,
+or create a new account with another email. The command asks for the password without showing it:
+
+```bash
+kubectl -n eshop exec -it deployment/backend -- \
+  python -m app.manage create-admin --email new-admin@example.com --display-name "New admin"
+```
+
+If the notification key is lost too, unsent mail stays unreadable.
 
 If a rotation stops halfway, run it again. Until then the plain command changes nothing and names the one to repeat, also when
 all Secrets are new already but a workload still runs with the old values (it leaves a ConfigMap `unfinished-rotation-<group>`). Values that were exposed: recreate the cluster (`down`, `up`), which also
@@ -847,9 +863,9 @@ drops the old MFA and notification keys.
 | Grafana | 3001 | M8 |
 | Prometheus | 9090 | M8 |
 | OpenTelemetry Collector (OTLP gRPC / HTTP) | 4317 / 4318 | M8 |
+| Argo CD web page (`scripts/cluster.sh argocd ui`, only while it runs) | 8080, bound to 127.0.0.1 | M8 (SHOP-087) |
 | Metrics of the API / the worker | 9464 / 9465, bound to 127.0.0.1, off by default | M8 (SHOP-088) |
 | Watchdog: metrics, status, liveness | 9466, bound to 127.0.0.1 | M8 (SHOP-090) |
-| Argo CD UI (port-forward) | 8080 | M8 |
 | Storefront in the local Kubernetes cluster | 30080, bound to 127.0.0.1 | M8 (SHOP-085) |
 
 If a port is in use, override it in `.env`; never change the defaults in
@@ -930,14 +946,13 @@ There are no default administrator credentials. Create the first administrator
 on a migrated database (from `backend/`, as the application role):
 
 ```bash
-ESHOP_ADMIN_PASSWORD='a long unique passphrase' \
-  uv run python -m app.manage create-admin --email admin@example.com --display-name "Admin"
+uv run python -m app.manage create-admin --email admin@example.com --display-name "Admin"
 uv run python -m app.manage grant-role --email someone@example.com --role administrator
 ```
 
-- The password is read from `ESHOP_ADMIN_PASSWORD` or, when unset, a hidden prompt
-  (asked twice); there is no `--password` option, so it never reaches the process list or
-  shell history. The password policy applies and an existing email is refused.
+- The command asks for the password twice without showing it. There is no `--password` option, so the
+  password isn't in the process list. Scripts can set `ESHOP_ADMIN_PASSWORD` instead. Don't type
+  `ESHOP_ADMIN_PASSWORD='...'` in front of the command: that line stays in your shell history. The password policy applies and an existing email is refused.
 - Both commands write an audit entry with the actor `system:cli`; `grant-role` also ends
   the account's sessions. Exit codes: 0 success, 1 refused, 2 invalid input.
 - With `APP_ENV=staging` or `production` they refuse to run unless you add
@@ -1228,7 +1243,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | Seed demo data | `uv run python -m app.seed demo` (`backend/`; Compose: `docker compose run --rm backend python -m app.seed demo`) | **Available now** |
 | End-to-end tests | `npm test` in `tests/e2e/` against a running stack (section 10.4; ADR-0013) | **Available now** (storefront, account, cart, wishlist, simulated checkout, orders and the back office) |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
-| Local Kubernetes | `scripts/cluster.sh up`, `images`, `proofs`, `down` (section 7.4) | **Available now** (Argo CD later in M8) |
+| Local Kubernetes | `scripts/cluster.sh up`, `images`, `proofs`, `down` (section 7.4) | **Available now** (`deploy` and `argocd`: [GITOPS.md](GITOPS.md)) |
 | Helm chart checks | `scripts/check_charts.sh` (section 7.4; no cluster needed) | **Available now** |
 
 A new module, or a new call between modules, needs the "Calls modules" column of ARCHITECTURE 3.3,

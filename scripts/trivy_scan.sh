@@ -26,7 +26,9 @@ case "$mode" in
 esac
 mkdir -p "$out/cache"
 out="$(cd "$out" && pwd)"
-python3 "$repo/scripts/security_gate.py" trivy-ignore > "$out/.trivyignore.yaml"
+ignore=(trivy-ignore)
+[ "$mode" = image ] || ignore+=(--config)  # exceptions for misconfigurations exist in the config scan only
+python3 "$repo/scripts/security_gate.py" "${ignore[@]}" > "$out/.trivyignore.yaml"
 
 trivy() {
   docker run --rm -e TRIVY_CACHE_DIR=/w/cache -e TRIVY_NO_PROGRESS=true -e TRIVY_DISABLE_TELEMETRY=true \

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from chart_checks import check, inventory, picture, render, rules, sources
 
 APP = render.local("eshop-app")
-LOCAL = ("values-local.yaml",)
+LOCAL = picture.USED["eshop-app"]
 HIDDEN_JOB = """
 apiVersion: batch/v1
 kind: Job
@@ -85,12 +85,13 @@ class Picture(Copies):
         self.assertNotEqual(picture.differences(self.app, LOCAL, pictures=self.charts), [])
 
     def test_a_values_file_that_names_the_commit(self) -> None:
-        """As the Application of Argo CD does it."""
-        (self.app / "values-image.yaml").write_text('image:\n  tag: "f9f8fc5c3a7c"\n', encoding="utf-8")
-        used = {"eshop-data": (), "eshop-app": (*LOCAL, "values-image.yaml")}
-        self.assertEqual(check.problems(used, folder=self.charts), [])
-        self.assertIn("f9f8fc5c3a7c", picture.rendered(self.app, *picture.arguments(self.app, used["eshop-app"])))
-        self.assertEqual(sources.problems(self.app, LOCAL), ["eshop-app/values-image.yaml: not allowed in a chart"])
+        """As the Application of Argo CD does it. Without that file the scripts pass a commit of their own."""
+        (self.app / "values-image.yaml").write_text('image:\n  tag: "abcdef012345"\n', encoding="utf-8")
+        self.assertEqual(check.problems(folder=self.charts), [])
+        self.assertIn("abcdef012345", picture.rendered(self.app, *picture.arguments(self.app, LOCAL)))
+        self.assertEqual(sources.problems(self.app, LOCAL[:1]), ["eshop-app/values-image.yaml: not allowed in a chart"])
+        (self.app / "values-image.yaml").unlink()
+        self.assertEqual(check.problems({"eshop-data": (), "eshop-app": LOCAL[:1]}, folder=self.charts), [])
 
     def test_the_script_checks_what_is_used(self) -> None:
         for name, args in render.LOCAL.items():

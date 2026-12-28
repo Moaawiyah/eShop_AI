@@ -33,18 +33,33 @@ class Visitors:
         self.address = self.node = ""
 
     def __enter__(self) -> Visitors:
-        self.stop()
+        self.close()  # what a killed run left behind
+        try:
+            self._start()
+        except BaseException:
+            self.close()
+            raise
+        return self
+
+    def _start(self) -> None:
         for name in self.names:
             docker("run", "--detach", "--name", name, "--network", "kind", "--memory", "64m", "--read-only",
                    "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pull", "never",
                    f"eshop-local/backend:{self.target.image_tag}", "python", "-c", SERVER)  # fmt: skip
         self.address, self.node = self._address(self.names[0]), self._address(self.target.node)
         self.target.node_exec("iptables", "-t", "nat", "-I", *self.redirect, f"{self.address}:80")
-        return self
 
     def __exit__(self, *_: type[BaseException] | BaseException | TracebackType | None) -> None:
-        self.target.node_exec("iptables", "-t", "nat", "-D", *self.redirect, f"{self.address}:80")
-        self.stop()
+        self.close()
+
+    def close(self) -> None:
+        """The containers go even if the node is gone and its redirects can't be read."""
+        try:
+            for rule in self.target.node_exec("iptables", "-t", "nat", "-S", "PREROUTING").splitlines():
+                if f" -d {METADATA}/32 " in rule and " -j DNAT " in rule:  # whatever address an older run had
+                    self.target.node_exec("iptables", "-t", "nat", "-D", *rule.split()[1:])
+        finally:
+            self.stop()
 
     def _address(self, name: str) -> str:
         return docker("inspect", "--format", "{{.NetworkSettings.Networks.kind.IPAddress}}", name)

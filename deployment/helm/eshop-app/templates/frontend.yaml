@@ -4,6 +4,7 @@ kind: Service
 metadata:
   name: frontend
   labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false"}  # Argo CD has no right to delete a Service
 spec:
   type: {{ .Values.frontend.service.type }}
   {{- if eq .Values.frontend.service.type "NodePort" }}
@@ -53,7 +54,7 @@ spec:
             httpGet: {path: /api/v1/config/public-flags, port: 3000}
             periodSeconds: 2
             timeoutSeconds: 2
-            failureThreshold: 90
+            failureThreshold: 300  # as long as the backend may wait for the database
           readinessProbe: {httpGet: {path: /healthz, port: 3000}, periodSeconds: 5, timeoutSeconds: 3}
           livenessProbe: {httpGet: {path: /healthz, port: 3000}, periodSeconds: 10, timeoutSeconds: 3}
           resources: {{- include "eshop.resources" (dict "component" "frontend" "resources" .Values.resources.frontend) | nindent 12 }}

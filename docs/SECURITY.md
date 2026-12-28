@@ -379,12 +379,12 @@ There are no default credentials. The first administrator is created from the
 command line (as the application role, never from the API):
 
 ```text
-ESHOP_ADMIN_PASSWORD=... uv run python -m app.manage create-admin --email ... --display-name ...
+uv run python -m app.manage create-admin --email ... --display-name ...
 uv run python -m app.manage grant-role --email ... --role administrator
 ```
 
-The password comes from `ESHOP_ADMIN_PASSWORD` or a hidden prompt, never from
-arguments; the password policy applies; an existing email is refused; each
+The password comes from a hidden prompt or, for scripts, from `ESHOP_ADMIN_PASSWORD`, never from
+arguments. Typing the variable in front of the command would leave it in the shell history; the password policy applies; an existing email is refused; each
 command writes an audit entry with the actor `system:cli`. Both refuse
 `APP_ENV=staging|production` unless `--confirm-shared-environment` is given.
 
@@ -1251,14 +1251,17 @@ remains. Local reproduction and the exact policy: `scripts/trivy_scan.sh`.
 
 - A finding is fixed (upgrade, override, replace the base image) before it is excepted.
 - An exception lives only in `security/exceptions.toml` and has an id, scanner, justification, owner and
-  expiry date no more than 90 days away; secret exceptions are limited to file paths. Nothing else
+  expiry date no more than 90 days away; secret exceptions are limited to file paths. An
+  exception for a misconfiguration names one rule and exactly one file, without wildcards, and reaches only the
+  Trivy config scan. Nothing else
   (inline ignores, `.trivyignore`, `--ignore-vuln` in a workflow) may carry an exception.
 - Job "Security exceptions" (`scripts/security_gate.py check`) and every scanner step fail when an entry
   is expired or incomplete. Renewal is a reviewed pull request that restates the justification.
 - An npm exception names the original advisory. A package that is affected only through its dependencies
   passes when every blocking advisory in its chain has an active exception; a chain that cannot be followed
   to an advisory fails.
-- Active exceptions: two. Trivy rule `gcp-service-account` under `site-packages/anthropic/**`, a false
+- Active exceptions: four. Trivy rule `KSV-0056` twice, each for one file, for Argo CD in the local cluster (both expire
+  2027-03-12, section 16.1). Trivy rule `gcp-service-account` under `site-packages/anthropic/**`, a false
   positive on SDK docstring text (expires 2027-02-12). pip-audit `CVE-2026-137940` (Pillow), described below
   (expires 2027-01-21). The former Alpine busybox exception (`CVE-2026-38754`) was removed on 2026-12-24:
   the frontend image installs the fixed package.
@@ -1355,7 +1358,8 @@ for that job. Controlled failing pull requests for every blocking category are l
 
 **Status:** Docker and Compose implemented. The Kubernetes controls are part of the Helm charts
 (SHOP-086, [ADR-0027](adr/0027-local-kubernetes-topology.md)), checked in CI and proven in a local cluster by
-`scripts/cluster.sh proofs` ([results](evaluations/cluster-batch-b-2026-12.md)). Nothing runs in a cloud.
+`scripts/cluster.sh proofs` ([results](evaluations/cluster-batch-b-2026-12.md)). Argo CD
+(SHOP-087) is checked in CI and proven there too (section 16.1, [GITOPS.md](GITOPS.md)). Nothing runs in a cloud.
 
 | Area | Control | Milestone |
 |---|---|---|
@@ -1367,7 +1371,111 @@ for that job. Controlled failing pull requests for every blocking category are l
 | Kubernetes network | Default deny in both directions, one rule per allowed connection. **The backend trusts `X-Forwarded-For` from the whole pod range, so the rule that only the frontend reaches the backend is a security control:** without it any pod could choose its own client address and avoid the sign-in limits. Policies don't bind the node itself, so whoever controls the node (or Docker) can still do that. CI compares every policy of the charts literally with a list written by hand from ADR-0027 (`scripts/chart_checks/network.py`), so any other peer, port or address range fails. That shows what the charts ask for. That the cluster enforces it is proven live for 57 connections, among them mail servers (port 25), the cloud metadata address, the Kubernetes API, and a pod that may open any connection itself | M8 (SHOP-085 proofs; SHOP-086 charts) |
 | Local cluster | API and storefront port on `127.0.0.1` only; own kubeconfig (mode 600, git-ignored); tools checked by checksum, images pinned by digest; the project's own images are scanned before loading and never published; findings in the official PostgreSQL and Redis images are reported, not gated. PostgreSQL's root helper `gosu`, which holds one critical and 29 high findings, is covered by an empty file in the pod and cannot run. In Compose it does run, once at each start. The other critical finding, `libxml2` CVE-2026-6653, has no fix in Debian yet and is in both. A scan that doesn't finish stops the load | M8 (SHOP-085) |
 | Secrets in Kubernetes | Local: one Secret per workload with only what it needs, from random values, never in Git, in Helm values or in the output; the values reach `kubectl` through standard input, not as arguments (SHOP-092). The frontend and Mailpit have none, and only the migration has the migration role. Stored unencrypted in the node, so for throwaway values only (ADR-0027). Cloud: a managed secrets service (SHOP-093, SHOP-100) | M8 (SHOP-092) |
-| GitOps | Argo CD deploys only from Git; no manual cluster changes (FR-DEV-013) | M8 |
+| GitOps | Argo CD deploys only from Git, and manual changes are undone (FR-DEV-013). Checked in CI and proven in the local cluster on 2026-12-27. **Kubernetes rights are the limit, not Argo CD's own settings:** in the namespace `eshop` it can write the seven kinds of the charts, cannot read or change Secrets, cannot delete volumes, Services, ConfigMaps or the database's StatefulSet, and has no rights in the rest of the cluster. Every right and the accepted finding: section 16.1. Its project allows one repository, one namespace and the same kinds; the project `default` is closed. Repository access is read-only without credentials | M8 (SHOP-087) |
+| Argo CD itself | Manifest pinned by commit and checksum, images by digest, namespace on the `restricted` level, default deny in both directions; only the repo server reaches the internet, on port 443 and public addresses only; the controller and the web server reach the Kubernetes API at its one address, which the script fills in. All settings, arguments and fixed variables are compared as a whole in CI (`scripts/gitops/rules_settings.py`), so a further key such as `server.disable.auth` fails. Kustomize and Jsonnet are off. The web server runs only during `argocd ui`, reachable through a port-forward on `127.0.0.1`; no anonymous access, no API tokens, sessions of 8 hours, and the admin password goes to the clipboard, never to the screen. Whoever can merge to `main` decides what runs | M8 (SHOP-087) |
+| Findings in the Argo CD image | v3.6.7 is the newest release (checked 2026-12-26) and fixes all advisories published for Argo CD. Trivy reports 1 critical and 34 high findings in the bundled libraries and tools. The critical one, CVE-2026-37236 in grpc-gateway, bypasses method rules of a proxy in front of the server; there is no such proxy, and the server is normally off. Reported, not gated, like the other upstream images | M8 (SHOP-087) |
+
+### 16.1 Argo CD: exact rights and the two accepted findings KSV-0056
+
+**Decisions:** approved by the project owner on 2026-12-27, for M8 Batch C (SHOP-087) and the local kind cluster only. Neither
+is valid for AWS, EKS, staging or production.
+
+| Accepted finding (Trivy KSV-0056, HIGH) | File, one exception each | Why it is accepted |
+|---|---|---|
+| Argo CD may change NetworkPolicies | `deployment/argocd/install/access.yaml` | It deploys the policies of the application. Without this right it could neither bring a new connection nor restore the default deny after a manual change |
+| Argo CD may change Services | `deployment/argocd/install/access-services.yaml` | It deploys the five Services. Without this right it could neither create them nor repair a manual change |
+
+The rule reports both because whoever can change these objects can open the network or lead traffic elsewhere.
+
+| Account and namespace | Rights |
+|---|---|
+| Controller in `eshop`, role `argocd-network-policies` (first finding) | NetworkPolicies: get, list, watch, create, patch, delete. `delete`, because a rule that disappears from Git must stop allowing its connection |
+| Controller in `eshop`, role `argocd-services` (second finding) | Services: get, list, watch, create, patch. No update and no delete: neither is needed |
+| Controller in `eshop`, role `argocd-deploy` | ConfigMaps, volume claims, StatefulSets: get, list, watch, create, patch. Deployments: also delete. Jobs: also update and delete, because the migration is replaced before every sync. Pods, ReplicaSets: get, list, watch |
+| Controller in `argocd` | Its ConfigMaps, Secrets and projects: get, list, watch. Applications: also update and patch. Events: create |
+| Web server in `eshop`, role `argocd-view` | Get on the same kinds, list on events |
+| Web server in `argocd` | ConfigMaps, projects: get, list, watch. Applications: also update and patch. Secrets: get, list, watch, create, and update or patch only for its password hash and signing key. Events: create, list |
+
+There is no ClusterRole and no ClusterRoleBinding. What remains outside these roles is what Kubernetes gives every account:
+reading the list of API kinds and asking about its own rights. The Secrets in `argocd` are those of Argo CD itself, and it
+cannot run without them; it has no direct right on any Secret in `eshop`.
+
+**What the API server itself refuses** (`deployment/kubernetes/admission.yaml`, built into Kubernetes as
+ValidatingAdmissionPolicy, `failurePolicy: Fail`). It applies in `eshop` to everybody, the administrator included, for new and
+changed objects:
+
+| Object | Allowed |
+|---|---|
+| Services | Only `backend`, `frontend`, `postgres`, `redis` and `mailpit`, each with exactly its port and selector. All are ClusterIP; only `frontend` is a NodePort, on 30080. No LoadBalancer, ExternalName, external address, headless Service or named port, also not through the status |
+| Endpoints and EndpointSlices | Written only by the controllers of Kubernetes, so nobody can lead `postgres` to another address by hand |
+| NetworkPolicies | Only the 18 of ADR-0027, each with exactly its pods, peers and ports |
+| Default deny | Argo CD may not delete it |
+
+Argo CD has no right on these rules, so a merged commit cannot change them. The setup script applies them before it creates the
+namespace, and continues only when the API server really refuses a forbidden object with this version of the rules.
+Another policy or binding can only refuse more, never allow more. How an approved change is made:
+[GITOPS.md](GITOPS.md) section 2.1.
+
+**What else keeps it narrow:**
+
+- `scripts/gitops/rules_access.py` lists every right by hand, and CI compares it exactly. This is needed: Trivy itself doesn't
+  notice when somebody adds Ingresses, roles or all verbs to an excepted file (tried on 2026-12-27).
+- `scripts/chart_checks/network.py` and `services.py` hold every NetworkPolicy and Service literally, and CI compares them with
+  what the Applications really render, including their values files.
+- CI renders the charts with the Helm in Argo CD's own image and the options of the Applications, and compares the result with
+  the committed pictures (`tests/charts/pictures`). The Applications can use nothing but Helm and the two reviewed value files.
+  Every object, label and setting in the pictures is approved by hand in `scripts/chart_checks`.
+- Nothing may hide a change there: no Git attribute that suppresses a diff, no unusual characters, no very long lines, and no
+  links except the four to shared files.
+- `tests/admission` starts a real API server of the pinned version in CI, without a node, and sends it about 200 forbidden
+  objects, as new ones and as changes.
+- The project allows one repository, one namespace and the seven kinds of the charts. Argo CD does not see Secrets, roles and
+  cluster-wide objects in Git: they are not applied, the sync goes on without them, and the Application shows a warning.
+- `scripts/cluster.sh argocd verify` reports missing or changed rules of the API server, existing Services, policies and addresses that
+  break them, and manual changes to Argo CD itself: the content of its settings, rights, Services, network rules and workloads
+  with the owners of their pods, its projects, and the entry for this cluster. The shop's workloads, Services, network policies and
+  ConfigMaps are compared in the same way, because Argo CD doesn't notice an addition inside an existing object, for example a second container
+  that uses a Secret ([GITOPS.md](GITOPS.md) section 3). `verify` reports it only when somebody runs it. Of Secrets, service
+  accounts, Ingresses and some other kinds it reads the names only. It does not see labels, annotations, finalizers and owners of an
+  object itself, here and in Argo CD's namespace, or kinds that the table in GITOPS.md does not list. It does not compare
+  `Job/migrate`: that Job may rightly differ from Git, after a reverted failure or a commit that changes only the migration. So a Job
+  that somebody created by hand under this name is not noticed.
+- What `verify` and `sync` read from the cluster decides nothing on the administrator's computer: the commit comes from this
+  computer and must be a whole hash, the repository and the value files come from the checkout, and a chart with a link or path out of
+  its folder is refused before Helm reads it.
+- `verify` also reports what somebody added: another binding for an account of Argo CD anywhere in the cluster, and another
+  Secret, Application or pod in its namespace, and a debug container in a pod. It does not compare the content of Argo CD's
+  own Secrets, which it never reads, its definitions (CRDs), or a single running pod with its workload.
+- `scripts/cluster.sh argocd install` sets all of that back, except what somebody added: those objects stay, and `verify` names them.
+  It also cannot change two fields that Kubernetes fixes for the life of an object: the role that a RoleBinding names (`roleRef`) and the
+  selector of a workload. If somebody deleted such an object and created it differently, `install` stops with an error and `verify`
+  still reports it: delete that object by hand, then run `install` again (from the code, not tried in a cluster).
+- `scripts/cluster.sh argocd proofs` tries forbidden changes and connections in the cluster. On 2026-12-27
+  all 317 checks passed, with no forbidden connection open before, during or after a sync, a repair or a rollback.
+
+**What cannot be enforced, and the remaining risk:**
+
+- **The administrator of the cluster can remove the rules.** Whoever has the kubeconfig of the local cluster can do everything.
+  `verify` notices it afterwards; nothing prevents it.
+- **The binding of the storefront port to 127.0.0.1 is a setting of kind and Docker.** Kubernetes neither sees nor enforces it.
+  CI checks the definition, `cluster.sh up` refuses a cluster made from another one, and the live proofs check the real binding.
+- **The API server checks neither labels, images nor Secrets of a pod.** A pod that calls itself `backend` gets the connections of
+  the backend; one that calls itself `postgres` or `redis` also receives part of their traffic, passwords included. Any pod in
+  `eshop` can mount any Secret of that namespace. Whoever takes over the controller could do this. Against a merged commit
+  stand the chart checks and the review.
+- **The owner's GitHub account alone decides what runs.** Argo CD does not check signatures of commits, and the ruleset of `main`
+  requires checks but no approval by a second person (single maintainer). Whoever takes over that account can merge.
+- **The web page can change what an Application follows.** Whoever is signed in as `admin`, or has taken over the controller, can point an
+  Application at another commit or branch of the same repository or override its values, without a merge. The rules of the API
+  server, the project and the rights still hold. `verify` reports it; `argocd install` sets it back.
+- **Argo CD can delete a single NetworkPolicy that is not a default deny.** That closes a connection and opens none.
+- **Whoever can merge to `main` and gets the administrator to apply weaker rules** can open the network. Two steps are needed, and
+  the review stands against both.
+- **Objects from before the rules** are refused only when they change. `verify` finds them.
+
+**End:** both exceptions expire on 2027-03-12. Remove one when Argo CD no longer manages that kind, and both before this
+installation is used for anything but the local cluster. A renewal needs a new review and the owner's approval. The final state
+needs an independent security and QA review before Batch C is merged, and both exceptions belong in the M8 acceptance report.
 
 ## 17. AWS IAM and Least Privilege
 

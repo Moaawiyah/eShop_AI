@@ -86,6 +86,71 @@ class ExceptionPolicyTests(unittest.TestCase):
         self.assertEqual(run(["--file", str(path), "ids", "pip-audit"])[1].strip(), "")
 
 
+class MisconfigurationTests(unittest.TestCase):
+    """The exception for Trivy KSV-0056 (owner's decision of 2026-12-27): one rule, one file, one scan, at most 90 days."""
+
+    FILE = "deployment/argocd/install/access.yaml"
+
+    def entry(self, *, expires: str = "2027-03-10", **changes: str) -> Path:
+        fields = {"id": '"KSV-0056"', "scanner": '"trivy"', "kind": '"misconfiguration"', "paths": f'["{self.FILE}"]',
+                  "justification": '"Needed for the local cluster only, checked elsewhere."', "owner": '"owner"'} | changes  # fmt: skip
+        return write("[[exceptions]]\n" + "".join(f"{k} = {v}\n" for k, v in fields.items() if v) + f"expires = {expires}\n")
+
+    def ignored(self, path: Path, *options: str) -> dict[str, list[dict[str, object]]]:
+        code, out = run(["--file", str(path), "trivy-ignore", *options])
+        self.assertEqual(code, 0, out)
+        found: dict[str, list[dict[str, object]]] = json.loads(out)
+        return found
+
+    def test_it_reaches_only_the_config_scan(self) -> None:
+        path = self.entry()
+        [item] = self.ignored(path, "--config")["misconfigurations"]
+        self.assertEqual((item["id"], item["paths"], item["expired_at"]), ("KSV-0056", [self.FILE], "2027-03-10T23:59:59Z"))
+        self.assertEqual(self.ignored(path), {"vulnerabilities": [], "secrets": []})  # the image scan
+        self.assertEqual([v for k, v in self.ignored(path, "--config").items() if k != "misconfigurations"], [[], []])
+        for scanner in ("npm-audit", "pip-audit"):
+            self.assertEqual(run(["--file", str(path), "ids", scanner])[1].strip(), "")
+
+    def test_anything_wider_is_refused_by_every_command(self) -> None:
+        wrong = [f'["{p}"]' for p in ("**", "*", "deployment/argocd/install/*.yaml", "deployment/**/access.yaml", "deployment/argocd/install/acces?.yaml",
+                                      "deployment/argocd/install/{access,server-access}.yaml", "deployment/argocd/install/[a]ccess.yaml",
+                                      "deployment/argocd/install/", "/deployment/argocd/install/access.yaml", "deployment/../access.yaml", "!x", "")]  # fmt: skip
+        cases = [{"paths": p} for p in [*wrong, "", "[]", f'"{self.FILE}"', f'["{self.FILE}", "compose.yaml"]', "[7]"]]
+        cases += [{"id": i} for i in ('"*"', '"KSV-*"', '"KSV"', '"KSV-0056,KSV-0041"')]
+        cases += [{"scanner": s} for s in ('"pip-audit"', '"npm-audit"')]
+        for change in cases:
+            path = self.entry(**change)
+            for command in (["check"], ["trivy-ignore", "--config"], ["ids", "pip-audit"]):
+                with self.subTest(change=change, command=command):
+                    code, out = run(["--file", str(path), *command])
+                    self.assertEqual((code, "a misconfiguration exception" in out), (1, True), out)
+
+    def test_expiry(self) -> None:
+        for expires, expected in (("2026-12-16", "expired on"), ("2027-03-18", "more than 90 days")):
+            for command in (["check"], ["trivy-ignore", "--config"]):
+                code, out = run(["--file", str(self.entry(expires=expires)), *command])
+                self.assertEqual((code, expected in out), (1, True), out)
+
+    def test_every_file_needs_its_own_entry_and_has_only_one(self) -> None:
+        first, second = self.entry().read_text(encoding="utf-8"), self.entry(paths='["compose.yaml"]').read_text(encoding="utf-8")
+        both = write(first + "\n" + second)
+        self.assertEqual([item["paths"] for item in self.ignored(both, "--config")["misconfigurations"]], [[self.FILE], ["compose.yaml"]])
+        code, out = run(["--file", str(write(first + "\n" + first)), "check"])
+        self.assertEqual((code, "duplicate for scanner trivy" in out), (1, True), out)
+        for kind in ('"secret"', '"vulnerability"'):  # there the path does not make a second entry possible
+            other = second.replace('"misconfiguration"', kind)
+            code, out = run(["--file", str(write(first.replace('"misconfiguration"', kind) + "\n" + other)), "check"])
+            self.assertEqual((code, "duplicate for scanner trivy" in out), (1, True), out)
+
+    def test_an_unknown_kind_is_refused(self) -> None:
+        self.assertEqual(run(["--file", str(self.entry(kind='"misconfig"')), "check"])[0], 1)
+
+    def test_the_scan_asks_for_it_only_in_config_mode(self) -> None:
+        script = (REPO / "scripts" / "trivy_scan.sh").read_text(encoding="utf-8")
+        self.assertIn('[ "$mode" = image ] || ignore+=(--config)', script)
+        self.assertEqual(script.count("--config)"), 1)
+
+
 class NpmGateTests(unittest.TestCase):
     EMPTY = write("exceptions = []\n")
 

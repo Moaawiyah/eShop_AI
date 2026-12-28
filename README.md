@@ -16,7 +16,8 @@ observability, AWS and agentic AI. It runs **locally** in Docker with one comman
 > `ghcr.io/moaawiyah/eshop-ai-backend` and `ghcr.io/moaawiyah/eshop-ai-frontend`; arm64 publishing is deferred
 > until Alpine ships the aarch64 busybox fix for CVE-2026-124747. Deferred: SHOP-009, SHOP-060,
 > SHOP-072, SHOP-074 (needs paid API approval) and SHOP-125. **M8 has started:** the
-> application runs in a local Kubernetes cluster from Helm charts ([guide](docs/DEVELOPMENT.md), section 7.4). **Planned, not built:** Argo CD, the observability stack, AWS staging and the DevOps AI assistant.
+> application runs in a local Kubernetes cluster from Helm charts ([guide](docs/DEVELOPMENT.md), section 7.4). Argo CD
+> ([guide](docs/GITOPS.md)) is written and checked in CI, and has not run in it yet. **Planned, not built:** the observability stack, AWS staging and the DevOps AI assistant.
 
 ## Screenshots
 
@@ -54,9 +55,10 @@ pictures show the design on `main` (SHOP-127), which is newer than `v0.2.1`. Ful
 
 - Local Kubernetes: one scripted kind cluster with pinned tools, and automated proofs for network policies, rootless
   PostgreSQL, secret isolation and memory. Helm charts, checked in CI, and a script that creates and rotates their
-  secrets (SHOP-086, SHOP-092).
+  secrets (SHOP-086, SHOP-092). Argo CD, with rights in one namespace only and no access to Secrets, is
+  checked in CI and proven in the local cluster (SHOP-087).
 
-**Planned** (not implemented): Argo CD; Prometheus, Grafana and OpenTelemetry; Terraform and
+**Planned** (not implemented): Prometheus, Grafana and OpenTelemetry; Terraform and
 cost-approved AWS staging; DevOps AI assistant; semantic retrieval (deferred, ADR-0023); a real LLM provider
 (needs paid API approval).
 
@@ -255,6 +257,7 @@ vulnerability privately.
 | [Decisions](docs/DECISIONS.md) | Index of Architecture Decision Records |
 | [Security](docs/SECURITY.md) | Security baseline, threat model, incident response |
 | [Development Guide](docs/DEVELOPMENT.md) | Setup, commands and workflow |
+| [GitOps Guide](docs/GITOPS.md) | Deployment, promotion and rollback in the local cluster with Argo CD |
 | [Contributing](CONTRIBUTING.md) | Branches, commits, reviews and Definition of Done |
 
 ## Contributing

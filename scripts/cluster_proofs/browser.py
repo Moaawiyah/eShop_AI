@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from .core import Target
+from .core import Report, Target
 
 
 class Browser:
@@ -91,8 +91,9 @@ class KeptBrowser(Browser):
 
 
 class Customer:
-    def __init__(self, target: Target, browser: Browser | None = None) -> None:
+    def __init__(self, target: Target, report: Report, browser: Browser | None = None) -> None:
         self.browser, self.password = browser or Browser(target), f"proof {random.token_hex(16)} pass"
+        report.private.add(self.password)
         self.email = f"proof-{random.token_hex(6)}@example.test"
         self.browser.refresh()
         self.browser.call("POST", "/api/v1/auth/register",

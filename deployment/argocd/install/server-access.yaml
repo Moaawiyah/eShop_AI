@@ -1,0 +1,17 @@
+# The web server with fewer rights than upstream. It cannot create or delete Applications, projects, repositories,
+# clusters or accounts: those come from Git through scripts/cluster.sh argocd. It may start a sync.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-server
+rules:
+  - {apiGroups: [""], resources: [configmaps, secrets], verbs: [get, list, watch]}
+  # At its first start it writes the hash of the admin password and its signing key.
+  - {apiGroups: [""], resources: [secrets], verbs: [create]}
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [argocd-secret, argocd-initial-admin-secret]
+    verbs: [update, patch]
+  - {apiGroups: [argoproj.io], resources: [applications], verbs: [get, list, watch, update, patch]}
+  - {apiGroups: [argoproj.io], resources: [appprojects, applicationsets], verbs: [get, list, watch]}
+  - {apiGroups: [""], resources: [events], verbs: [create, list]}

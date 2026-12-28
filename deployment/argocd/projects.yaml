@@ -1,0 +1,35 @@
+# What the Applications may use (SHOP-087). Applied by scripts/cluster.sh argocd and not by Argo CD itself: a merged
+# commit can change what runs in the namespace `eshop`, but not what Argo CD is allowed to do.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: eshop
+  namespace: argocd
+spec:
+  description: The eShop_AI application in the local cluster
+  sourceRepos: ["https://github.com/Moaawiyah/eShop_AI.git"]
+  destinations: [{server: https://kubernetes.default.svc, namespace: eshop}]
+  clusterResourceWhitelist: []
+  # The kinds of the two charts. A Secret or role in Git is not applied: Argo CD does not even see such kinds
+  # (resource.inclusions), so the sync goes on without them and the Application shows a warning.
+  namespaceResourceWhitelist:
+    - {group: "", kind: ConfigMap}
+    - {group: "", kind: PersistentVolumeClaim}
+    - {group: "", kind: Service}
+    - {group: apps, kind: Deployment}
+    - {group: apps, kind: StatefulSet}
+    - {group: batch, kind: Job}
+    - {group: networking.k8s.io, kind: NetworkPolicy}
+---
+# Argo CD creates this project by itself, and then it allows everything. Here it allows nothing.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: default
+  namespace: argocd
+spec:
+  description: Closed on purpose, use the project eshop
+  sourceRepos: []
+  destinations: []
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist: []

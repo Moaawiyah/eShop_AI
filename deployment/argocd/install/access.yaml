@@ -1,0 +1,103 @@
+# What Argo CD may do to the application (SHOP-087). Kubernetes enforces this, whatever a manifest in Git, a project
+# setting or a click in the web page says:
+# - no access to Secrets: it can neither read, show, change nor delete them;
+# - no `delete` for volumes, the database's StatefulSet and ConfigMaps;
+# - nothing outside the namespace `eshop`, no cluster-wide objects, no roles.
+# `kubectl apply` inside Argo CD needs get, create and patch, its view of the namespace needs list and watch. Every other
+# verb has its reason here. scripts/gitops/rules_access.py holds the same list by hand; a difference fails in CI.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-deploy
+  namespace: eshop
+  labels: {app.kubernetes.io/part-of: eshop-gitops}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps, persistentvolumeclaims]
+    verbs: [get, list, watch, create, patch]
+  - apiGroups: [apps]
+    resources: [statefulsets]
+    verbs: [get, list, watch, create, patch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, patch, delete]  # delete: a rollback removes a workload that the old version lacks
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, create, update, patch, delete]  # the migration is replaced before every sync
+  # Only to show what belongs to a Deployment or Job, and whether it is healthy.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+---
+# Trivy KSV-0056, accepted by the owner on 2026-12-27 for the local kind cluster only (docs/SECURITY.md 16.1). The exception
+# is for this file, so no other right on networking may be added here.
+# `delete`: when a connection disappears from Git, the rule that allowed it has to go too.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-network-policies
+  namespace: eshop
+  labels: {app.kubernetes.io/part-of: eshop-gitops}
+rules:
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch, create, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-deploy
+  namespace: eshop
+  labels: {app.kubernetes.io/part-of: eshop-gitops}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: argocd-deploy}
+subjects: [{kind: ServiceAccount, name: argocd-application-controller, namespace: argocd}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-network-policies
+  namespace: eshop
+  labels: {app.kubernetes.io/part-of: eshop-gitops}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: argocd-network-policies}
+subjects: [{kind: ServiceAccount, name: argocd-application-controller, namespace: argocd}]
+---
+# The web page shows the state of single objects. No logs: use kubectl.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-view
+  namespace: eshop
+  labels: {app.kubernetes.io/part-of: eshop-gitops}
+rules:
+  - {apiGroups: [""], resources: [configmaps, services, persistentvolumeclaims, pods], verbs: [get]}
+  - {apiGroups: [apps], resources: [deployments, replicasets, statefulsets], verbs: [get]}
+  - {apiGroups: [batch], resources: [jobs], verbs: [get]}
+  - {apiGroups: [networking.k8s.io], resources: [networkpolicies], verbs: [get]}
+  - {apiGroups: [""], resources: [events], verbs: [list]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-view
+  namespace: eshop
+  labels: {app.kubernetes.io/part-of: eshop-gitops}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: argocd-view}
+subjects: [{kind: ServiceAccount, name: argocd-server, namespace: argocd}]
+---
+# Limits Argo CD to one namespace of its own cluster. This is a setting, not a secret: Argo CD reads it from this kind
+# of object, and without a credential in `config` it uses the short-lived token of its own pod.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: in-cluster
+  namespace: argocd
+  labels: {app.kubernetes.io/part-of: eshop-gitops, argocd.argoproj.io/secret-type: cluster}
+type: Opaque
+stringData:
+  name: in-cluster
+  server: https://kubernetes.default.svc
+  namespaces: eshop
+  config: "{}"

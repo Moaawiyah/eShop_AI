@@ -24,10 +24,15 @@ Usage: scripts/cluster.sh COMMAND [OPTIONS]
   tools [--install]   check kind, Helm and kubectl against versions.env; --install downloads kind and
                       Helm from their official releases into ~/.local/bin after a checksum check
   up                  create the cluster, or start and check the existing one
-  images              build, scan and load the images of the checked-out commit (nothing is published)
+  images [COMMIT]     build, scan and load the images of a commit, by default the checked-out one, and the
+                      pinned images of PostgreSQL, Redis, Mailpit and Argo CD (nothing is published)
   secrets [--rotate postgres|redis|keys|all]
-                      create the namespace and the missing Secrets of the application from random values;
-                      existing values are kept. --rotate sets new ones for a group and restarts its users
+                      create the network rules of the API server, the namespace, and the missing Secrets of the
+                      application from random values; existing values are kept.
+                      --rotate sets new ones for a group and restarts its users
+  deploy [--revision BRANCH | --local REF]
+                      everything from zero: up, images, secrets, Argo CD, and the application as Git describes it
+  argocd COMMAND      install, promote, check, verify, sync, unblock, status, proofs, ui, uninstall (argocd --help, docs/GITOPS.md)
   status              node, pods, memory in use
   proofs [ARGS]       install the charts in throwaway namespaces and prove them (scripts/cluster_proofs);
                       --operations proves updates, rotations and recovery, --outages failing
@@ -66,7 +71,11 @@ need_docker() {
   docker info >/dev/null 2>&1 || die "the Docker daemon is not running"
 }
 need_cluster() { need_docker; exists || die "no cluster '$NAME': run scripts/cluster.sh up"; require_own; write_kubeconfig; }
-write_kubeconfig() { mkdir -p "$STATE"; (umask 077; kind get kubeconfig --name "$NAME" >"$KUBECONFIG"); }
+write_kubeconfig() { # in one step: another command may be reading the file
+  mkdir -p "$STATE"
+  (umask 077; kind get kubeconfig --name "$NAME" >"$KUBECONFIG.$$") || { rm -f "$KUBECONFIG.$$"; die "kind does not give the access data of cluster '$NAME'"; }
+  mv -f "$KUBECONFIG.$$" "$KUBECONFIG"
+}
 
 # --- tools ---------------------------------------------------------------------------------------------
 platform() { echo "$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')"; }
@@ -167,7 +176,8 @@ load() { # image reference on this computer
   local tar="$STATE/load.tar" arch found
   arch="$(docker version --format '{{.Server.Arch}}')"
   docker save --platform "linux/$arch" -o "$tar" "$1"
-  kind load image-archive "$tar" --name "$NAME"
+  # Not while `argocd unblock` ends a sync because an image is missing.
+  PYTHONPATH="$ROOT/scripts" python3 -m cluster_proofs.lock "$STATE" kind load image-archive "$tar" --name "$NAME"
   rm -f "$tar"
   found="$(docker exec "$NODE" crictl inspecti -o json "$1")"
   [[ "$found" =~ \"architecture\":\ *\"$arch\" ]] || die "$1 is not a linux/$arch image in the node"
@@ -184,22 +194,30 @@ scan() { # image reference, output directory; always with the pinned scanner and
 read_scan() { PYTHONPATH="$ROOT/scripts" python3 -m cluster_proofs.scan "$@"; }
 
 images() {
-  local tag arch component ref out counts
+  local tag arch component ref out counts source="$ROOT"
   need_cluster
   trap 'rm -f "$STATE"/load.tar "$STATE"/scan-*/image.tar' EXIT
-  [[ -z "$(git -C "$ROOT" status --porcelain -- backend frontend)" ]] || die "backend/ or frontend/ has uncommitted changes; the image tag is the commit, so commit first"
-  tag="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
+  if [[ -n "${1:-}" ]]; then  # another commit: from Git, so the files of this checkout play no part
+    [[ "$1" =~ ^[0-9a-f]{7,40}$ ]] || die "'$1' is not a commit"
+    tag="$(git -C "$ROOT" rev-parse --verify --quiet --short=12 "$1^{commit}")" || die "commit $1 is unknown here: git fetch"
+    source="$STATE/source"
+    rm -rf "$source"; mkdir -p "$source"
+    git -C "$ROOT" archive "$tag" backend frontend | tar -x -C "$source"
+  else
+    [[ -z "$(git -C "$ROOT" status --porcelain -- backend frontend)" ]] || die "backend/ or frontend/ has uncommitted changes; the image tag is the commit, so commit first"
+    tag="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
+  fi
   arch="$(docker version --format '{{.Server.Arch}}')"
   # All images get an `eshop-local/` name: no tag of the Compose stacks or of a release is ever replaced.
   for component in backend frontend; do
     ref="eshop-local/$component:$tag" out="$STATE/scan-$component"
     say "Building $ref (linux/$arch)"
-    docker buildx build --quiet --platform "linux/$arch" --provenance=false --sbom=false --load -t "$ref" "$ROOT/$component" >/dev/null
+    docker buildx build --quiet --platform "linux/$arch" --provenance=false --sbom=false --load -t "$ref" "$source/$component" >/dev/null
     scan "$ref" "$out" || die "the scan of $ref has findings or did not finish, so it is not loaded: $out/scan.log"
     echo "    scan passed"
     load "$ref"
   done
-  for ref in "$POSTGRES_IMAGE" "$REDIS_IMAGE" "$MAILPIT_IMAGE"; do
+  for ref in "$POSTGRES_IMAGE" "$REDIS_IMAGE" "$MAILPIT_IMAGE" "$ARGOCD_IMAGE"; do
     docker image inspect "$ref" >/dev/null 2>&1 || docker pull --quiet --platform "linux/$arch" "$ref" >/dev/null
     docker tag "$ref" "eshop-local/${ref%@*}"
     out="$STATE/scan-$(basename "${ref%%:*}")"
@@ -209,8 +227,24 @@ images() {
     say "Upstream image ${ref%@*}: $counts findings (critical: all, high: with a fix; reported, not a gate)"
     load "eshop-local/${ref%@*}"
   done
+  if [[ "$source" != "$ROOT" ]]; then rm -rf "$source"; fi
   echo "$tag" >"$STATE/image-tag"
   say "Loaded: $tag"
+}
+
+secrets() {
+  need_cluster
+  gitops admission  # the rules of the API server come before the namespace, so nothing can slip in
+  say "Secrets of the application (values are never shown)"
+  python3 "$ROOT/scripts/cluster_secrets.py" --context "kind-$NAME" "$@"
+}
+
+gitops() { PYTHONPATH="$ROOT/scripts" python3 -m gitops --cluster "$NAME" --port "$PORT" --state "$STATE" "$@"; }
+
+deploy() { # the tag comes first: a wrong option or an unknown branch stops before anything is created
+  local tag
+  tag="$(gitops tag "$@")"
+  up; images "$tag"; secrets; gitops install "$@"
 }
 
 status() {
@@ -224,11 +258,10 @@ COMMAND="${1:-}"; [[ $# -gt 0 ]] && shift
 case "$COMMAND" in
   tools) case "${1:-}" in "") ;; --install) install_tools ;; *) die "unknown option: $1" ;; esac; check_tools ;;
   up) [[ $# -eq 0 ]] || die "unknown option: $1"; up ;;
-  images) [[ $# -eq 0 ]] || die "unknown option: $1"; images ;;
-  secrets) need_cluster
-           kube apply -f "$K8S/namespace.yaml" >/dev/null
-           say "Secrets of the application (values are never shown)"
-           python3 "$ROOT/scripts/cluster_secrets.py" --context "kind-$NAME" "$@" ;;
+  images) [[ $# -le 1 ]] || die "unknown option: $2"; images "$@" ;;
+  secrets) secrets "$@" ;;
+  deploy) deploy "$@" ;;
+  argocd) case "${1:-}" in ""|-h|--help) gitops --help ;; *) need_cluster; check_tools; gitops "$@" ;; esac ;;
   status) status ;;
   proofs) need_cluster; check_tools
           PYTHONPATH="$ROOT/scripts" exec python3 -m cluster_proofs --cluster "$NAME" --port "$PORT" --state "$STATE" "$@" ;;

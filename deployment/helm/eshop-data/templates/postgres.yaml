@@ -34,6 +34,7 @@ kind: StatefulSet
 metadata:
   name: postgres
   labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false,Delete=false"}
 spec:
   serviceName: postgres
   replicas: 1
@@ -91,7 +92,10 @@ spec:
         - {name: no-gosu, configMap: {name: postgres-no-gosu, defaultMode: 0444}}
   volumeClaimTemplates:
     # Kubernetes keeps this volume when the chart is removed; deleting the cluster deletes it.
-    - metadata: {name: data}
+    # Both type fields are written out, or Argo CD sees a difference that is none.
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: {name: data}
       spec:
         accessModes: [ReadWriteOnce]
         {{- with .Values.postgres.storage.storageClassName }}
