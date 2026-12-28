@@ -1,0 +1,14 @@
+# Product images (risk K5). One node, so one ReadWriteOnce volume serves both pods. Several nodes need another
+# storage adapter or a shared volume first.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: media
+  labels: {{- include "eshop.labels" (dict "root" . "component" "media") | nindent 4 }}
+  annotations: {helm.sh/resource-policy: keep}  # removing the chart keeps the images, like the database
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.media.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources: {requests: {storage: {{ .Values.media.size | quote }}}}

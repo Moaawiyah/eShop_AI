@@ -1,0 +1,52 @@
+{{- $ctx := dict "root" . "component" "backend" -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+spec:
+  selector: {{- include "eshop.selector" $ctx | nindent 4 }}
+  ports: [{name: http, port: 8000, targetPort: 8000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1  # risk K7: some limits are counted per process
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
+  selector:
+    matchLabels: {{- include "eshop.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "eshop.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "eshop.podSecurity" (dict "uid" 10001 "fsGroup" true) | nindent 6 }}
+      # 6 s before the stop signal, up to 20 s for open requests, about 5 s to clean up, and a margin.
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: backend
+          image: {{ printf "%s/backend:%s" .Values.image.registry .Values.image.tag | quote }}
+          imagePullPolicy: Never
+          {{- include "eshop.containerSecurity" . | nindent 10 }}
+          env: {{- include "eshop.env" (list (include "eshop.appConfig" .) (include "eshop.backendConfig" .)) | nindent 12 }}
+          envFrom: [{secretRef: {name: backend-secrets}}]
+          ports: [{name: http, containerPort: 8000}]
+          # Keeps serving while the Service moves on to the new pod. While the file exists, every answer tells the frontend to
+          # close its connection, so that hardly any breaks off when the backend stops. 6 s, because the frontend itself drops
+          # a connection it hasn't used for 4 s. /tmp outlives a restarted container: the backend removes the file at its start.
+          lifecycle: {preStop: {exec: {command: [sh, -c, "touch /tmp/draining && sleep 6"]}}}
+          # A new pod gets visitors only after it has reached the database once, so an update with wrong settings never
+          # replaces the old pod. After that it stays in the Service during a database outage: it answers 503 at once,
+          # while a Service without pods lets every visitor wait 10 s for a 502. A start may wait 10 minutes.
+          startupProbe: {httpGet: {path: /health/ready, port: 8000}, periodSeconds: 2, timeoutSeconds: 3, failureThreshold: 300}
+          readinessProbe: {httpGet: {path: /health/live, port: 8000}, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3}
+          livenessProbe: {httpGet: {path: /health/live, port: 8000}, periodSeconds: 10, timeoutSeconds: 3}
+          resources: {{- include "eshop.resources" (dict "component" "backend" "resources" .Values.resources.backend) | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: media, mountPath: /var/media, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+        - {name: media, persistentVolumeClaim: {claimName: media}}

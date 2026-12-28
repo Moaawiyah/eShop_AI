@@ -9,16 +9,16 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cluster_proofs import lifecycle, scan
+from cluster_proofs import lifecycle, pods, scan
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "cluster.sh"
@@ -36,6 +36,8 @@ case "{name} $*" in
   "docker info --format"*) echo "${{STUB_MEMORY:-8319705088}}" ;;
   "docker inspect --format {{{{range"*) echo "/lib/modules:/lib/modules:ro"; echo "${{STUB_MARK:-}}" ;;
   "docker inspect"*) echo true ;;
+  "docker version"*) echo arm64 ;;
+  "docker exec"*crictl*) echo '"architecture": "arm64"' ;;
   "kind version"*) echo "kind ${{STUB_KIND:-v0.33.0}} go1.26.7 darwin/arm64" ;;
   "helm version"*) printf 'v4.3.3' ;;
   "kubectl version"*) echo '{{"clientVersion": {{"gitVersion": "'"${{STUB_KUBECTL:-v1.36.1}}"'"}}}}' ;;
@@ -48,12 +50,6 @@ def versions() -> dict[str, str]:
     return dict(line.split("=", 1) for line in lines if line and not line.startswith("#"))
 
 
-def documents() -> list[tuple[str, str]]:
-    """Every object of the proof manifests as (file name, text)."""
-    return [(path.name, text) for path in sorted(PROOFS.glob("*.yaml"))
-            for text in re.split(r"^---$", path.read_text(encoding="utf-8"), flags=re.M)]  # fmt: skip
-
-
 class PinTests(unittest.TestCase):
     def test_tools_have_a_checksum_per_platform_and_images_a_digest(self) -> None:
         pins = versions()
@@ -61,48 +57,45 @@ class PinTests(unittest.TestCase):
             self.assertRegex(pins[f"{tool}_VERSION"], r"^v\d+\.\d+\.\d+$")
             for platform in PLATFORMS:
                 self.assertRegex(pins[f"{tool}_SHA256_{platform}"], r"^[0-9a-f]{64}$")
-        for image in ("NODE_IMAGE", "POSTGRES_IMAGE", "REDIS_IMAGE"):
-            self.assertRegex(pins[image], r"^[a-z/]+:[\w.-]+@sha256:[0-9a-f]{64}$")
+        for image in ("NODE_IMAGE", "POSTGRES_IMAGE", "REDIS_IMAGE", "MAILPIT_IMAGE", "KUBECONFORM_IMAGE"):
+            self.assertRegex(pins[image], r"^[a-z./]+:[\w.-]+@sha256:[0-9a-f]{64}$")
         self.assertIn(f":{pins['KUBERNETES_VERSION']}@", pins["NODE_IMAGE"])
+        self.assertRegex(pins["KUBERNETES_SCHEMAS_COMMIT"], r"^[0-9a-f]{40}$")
 
     def test_data_images_have_the_versions_of_compose(self) -> None:
         compose = (REPO / "compose.yaml").read_text(encoding="utf-8")
-        manifests = (PROOFS / "data.yaml").read_text(encoding="utf-8")
-        for key in ("POSTGRES_IMAGE", "REDIS_IMAGE"):
+        for key in ("POSTGRES_IMAGE", "REDIS_IMAGE", "MAILPIT_IMAGE"):
             image = versions()[key]
             self.assertIn(f"image: {image}\n", compose)  # tag and digest
-            self.assertIn(f"image: eshop-local/{image.split('@')[0]}\n", manifests)
 
 
 class ScanTests(unittest.TestCase):
-    def verdict(self, critical: list[str], high: list[str]) -> tuple[bool, str]:
-        with tempfile.TemporaryDirectory() as folder:
-            for gate, ids in (("critical", critical), ("high", high)):
-                found = [{"VulnerabilityID": item, "PkgName": "p"} for item in ids]
-                (Path(folder) / f"gate-{gate}.json").write_text(json.dumps({"Results": [{"Vulnerabilities": found}]}))
-            return scan.only_known(Path(folder), "CVE-1")
-
-    def test_only_the_known_finding_is_accepted(self) -> None:
-        self.assertTrue(self.verdict([], ["CVE-1"])[0])
-        self.assertEqual(self.verdict(["CVE-2"], ["CVE-1"]), (False, "CVE-2"))
-        self.assertFalse(self.verdict([], [])[0])  # the scanner failed for another reason
-
     def test_an_unfinished_scan_is_not_a_pass(self) -> None:
-        with tempfile.TemporaryDirectory() as folder, self.assertRaises(FileNotFoundError):
-            scan.only_known(Path(folder), "CVE-1")
+        with tempfile.TemporaryDirectory() as folder:
+            for gate in scan.GATES:
+                with self.assertRaises(FileNotFoundError):
+                    scan.main([folder])
+                (Path(folder) / f"gate-{gate}.json").write_text("{}")
+            self.assertEqual(scan.main([folder]), 0)
+            (Path(folder) / "gate-high.json").write_text("")  # broken off while writing
+            with self.assertRaises(json.JSONDecodeError):
+                scan.main([folder])
 
 
 class InventoryTests(unittest.TestCase):
-    def containers(self, *lines: str) -> list[str]:
-        with mock.patch.object(lifecycle, "docker", return_value="\n".join(lines)):
-            return lifecycle.inventory()["containers"]
+    def changes(self, before: list[str], after: list[str]) -> list[str]:
+        empty: dict[str, list[str]] = {kind: [] for kind in lifecycle.LISTS}
+        return lifecycle.changes(empty | {"containers": before}, empty | {"containers": after})
 
-    def test_only_a_crash_loop_may_change_its_state(self) -> None:
-        before = self.containers("1 shop running", "2 looping restarting")
-        self.assertEqual(before, self.containers("1 shop running", "2 looping running"))
-        for state in ("exited", "paused"):
-            self.assertNotEqual(before, self.containers(f"1 shop {state}", "2 looping running"))
-        self.assertNotEqual(before, self.containers("1 shop running"))
+    def test_only_a_known_crash_loop_may_change_its_state(self) -> None:
+        before = ["1 shop running", "2 looping restarting"]
+        self.assertEqual(self.changes(before, before), [])
+        self.assertEqual(self.changes(before, ["1 shop running", "2 looping running"]), [])
+        for after in (["1 shop restarting", "2 looping running"], ["1 shop exited", "2 looping running"],
+                      ["1 shop running", "2 looping exited"], ["1 shop running"], [*before, "3 new running"]):  # fmt: skip
+            self.assertNotEqual(self.changes(before, after), [], after)
+        other = {kind: [] for kind in lifecycle.LISTS} | {"volumes": ["data"]}
+        self.assertEqual(lifecycle.changes({kind: [] for kind in lifecycle.LISTS}, other), ["data"])
 
 
 class ManifestTests(unittest.TestCase):
@@ -112,63 +105,28 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(text.count("containerPort:"), 1)
         self.assertEqual(text.count("listenAddress: 127.0.0.1"), 1)
         self.assertEqual(text.count("role:"), 1)
-        pod_range = re.search(r"podSubnet: (\S+)", text)
-        assert pod_range
-        self.assertIn(f"FORWARDED_ALLOW_IPS, value: {pod_range[1]}}}", (PROOFS / "app.yaml").read_text(encoding="utf-8"))
 
-    def test_every_pod_is_locked_down(self) -> None:
-        pods = [(name, text) for name, text in documents() if "containers:" in text]
-        self.assertEqual(len(pods), 11)
-        for name, text in pods:
-            for line in ("enableServiceLinks: false", "automountServiceAccountToken: false", "runAsNonRoot: true",
-                         "seccompProfile: {type: RuntimeDefault}", "allowPrivilegeEscalation: false",
-                         "readOnlyRootFilesystem: true", "capabilities: {drop: [ALL]}",
-                         "imagePullPolicy: Never"):  # fmt: skip
-                self.assertEqual(text.count(line), 1, f"{name}: {line}")
-            self.assertRegex(text, r"limits: \{.*memory: \d+Mi\}", name)
-            self.assertNotIn(":latest", text)
-            self.assertNotRegex(text, r"hostNetwork|hostPath|hostPort|privileged: true")
+    def test_the_application_namespace_refuses_unsafe_pods(self) -> None:
+        text = (K8S / "namespace.yaml").read_text(encoding="utf-8")
+        minor = versions()["KUBERNETES_VERSION"].rsplit(".", 1)[0]
+        self.assertIn("pod-security.kubernetes.io/enforce: restricted\n", text)
+        self.assertIn(f"pod-security.kubernetes.io/enforce-version: {minor}\n", text)
 
-    def test_a_stopping_pod_may_finish_its_work(self) -> None:
-        # 5 s until the Service has moved, 20 s for open requests or the running job, 3 s for audit entries.
-        for component in ("backend", "worker"):
-            pod = next(text for _, text in documents() if f"name: {component}," in text and "containers:" in text)
-            grace = re.search(r"terminationGracePeriodSeconds: (\d+)", pod)
-            assert grace
-            self.assertGreaterEqual(int(grace[1]), 40, component)
+    def test_the_proofs_use_the_charts_in_equally_strict_namespaces(self) -> None:
+        self.assertEqual([path.name for path in PROOFS.iterdir()], ["namespaces.yaml"])  # no copies of the charts
+        text = (PROOFS / "namespaces.yaml").read_text(encoding="utf-8")
+        for line in re.findall(r"pod-security\S+ \S+", (K8S / "namespace.yaml").read_text(encoding="utf-8")):
+            self.assertEqual(text.count(line), 2, line)
 
-    def test_the_frontend_has_the_memory_limit_of_compose(self) -> None:
-        compose = (REPO / "compose.yaml").read_text(encoding="utf-8")
-        frontend = next(text for _, text in documents() if "name: frontend," in text and "containers:" in text)
-        self.assertIn("limits: {memory: 768M}", compose)  # measured, docs/SECURITY.md section 9
-        self.assertIn("limits: {memory: 768Mi}", frontend)
-
-    def test_postgresql_cannot_run_the_root_helper_of_its_image(self) -> None:
-        postgres = next(text for _, text in documents() if "kind: StatefulSet" in text)
-        self.assertIn("mountPath: /usr/local/bin/gosu, subPath: gosu, readOnly: true", postgres)
-        self.assertRegex(postgres, r"name: no-gosu, configMap: \{name: postgres-no-gosu, defaultMode: 0444\}")
-
-    def test_secrets_are_never_in_a_manifest_and_the_frontend_gets_none(self) -> None:
-        for name, text in documents():
-            self.assertNotRegex(text, r"kind: Secret\b", name)
-            self.assertNotRegex(text, r"(?i)(password|_key|salt)\w*(:|, value:)", name)
-        frontend = [text for _, text in documents() if "name: frontend" in text and "containers:" in text]
-        self.assertEqual(len(frontend), 1)
-        self.assertNotRegex(frontend[0], r"secretRef|configMapRef|secretKeyRef")
-
-    def test_only_the_migration_job_gets_the_migration_secret(self) -> None:
-        users = [text for _, text in documents() if "migrate-secrets" in text and "containers:" in text]
-        self.assertEqual(len(users), 1)
-        self.assertIn("kind: Job", users[0])
-
-    def test_policies_start_with_deny_and_only_the_frontend_is_open_to_the_host(self) -> None:
-        policies = [text for name, text in documents() if name == "network-policies.yaml"]
-        self.assertIn("podSelector: {}\n  policyTypes: [Ingress, Egress]\n", policies[0])
-        self.assertNotRegex(policies[0], r"(?m)^  (ingress|egress):")
-        open_to_host = [text for text in policies if "ipBlock" in text]
-        self.assertEqual(len(open_to_host), 1)
-        self.assertIn("metadata: {name: frontend,", open_to_host[0])
-        self.assertIn("except: [10.244.0.0/16]", open_to_host[0])
+    def test_helper_pods_are_locked_down(self) -> None:
+        for pod in pods.helpers("abc"):
+            spec = pod["spec"]
+            self.assertEqual((spec["enableServiceLinks"], spec["automountServiceAccountToken"]), (False, False))
+            self.assertEqual(spec["securityContext"], {"runAsUser": 10001, "runAsNonRoot": True,
+                                                       "seccompProfile": {"type": "RuntimeDefault"}})  # fmt: skip
+            for container in spec["containers"]:
+                self.assertEqual((container["securityContext"], container["imagePullPolicy"]), (pods.LOCKED, "Never"))
+                self.assertIn("memory", container["resources"]["limits"])
 
 
 class ScriptTests(unittest.TestCase):
@@ -210,6 +168,22 @@ class ScriptTests(unittest.TestCase):
             self.assertEqual(self.run_script("up", ESHOP_CLUSTER_PORT=port)[0], 1, port)
         self.assertEqual(self.log.read_text(encoding="utf-8"), "")
 
+    def test_a_download_with_another_checksum_is_not_installed(self) -> None:
+        """`curl` writes a file that is not the pinned one, first for kind and then for Helm."""
+        good = versions()
+        for bad in ("kind", "helm"):
+            (self.home / "curl").write_text('#!/usr/bin/env bash\nwhile [ $# -gt 1 ]; do [ "$1" != -o ] || out="$2"; shift; done\n'
+                                            'echo "$1" > "$out"\n', encoding="utf-8")  # fmt: skip
+            sha = f"#!/usr/bin/env bash\ncase \"$*\" in *{bad}*) echo {'0' * 64} ;; *) echo \"$GOOD\" ;; esac\n"
+            for name, text in (("sha256sum", sha), ("tar", "#!/usr/bin/env bash\n"), ("install", '#!/usr/bin/env bash\necho "install $*" >> "$STUB_LOG"\n')):  # fmt: skip
+                (self.home / name).write_text(text, encoding="utf-8")
+            for name in ("curl", "sha256sum", "tar", "install"):
+                (self.home / name).chmod(0o755)
+            platform = f"{os.uname().sysname.lower()}_{os.uname().machine.replace('x86_64', 'amd64').replace('aarch64', 'arm64')}"
+            code, output = self.run_script("tools", "--install", GOOD=good[f"KIND_SHA256_{platform}"])
+            self.assertEqual((code, "checksum mismatch" in output), (1, True), output)
+            self.assertNotIn("install ", self.log.read_text(encoding="utf-8"))
+
     def test_wrong_tool_versions_stop_before_anything_is_created(self) -> None:
         for env in ({"STUB_KIND": "v0.32.0"}, {"STUB_KUBECTL": "v1.34.0"}, {"STUB_KUBECTL": "v1.38.0"}):
             self.assertEqual(self.run_script("up", **env)[0], 1, env)
@@ -218,10 +192,37 @@ class ScriptTests(unittest.TestCase):
 
     def test_a_cluster_of_someone_else_or_another_definition_is_left_alone(self) -> None:
         for mark, expected in (("", "not created by this script"), (OTHER, "another folder (/elsewhere)")):
-            for command in (("up",), ("images",), ("status",), ("proofs",), ("down", "--yes")):
+            for command in (("up",), ("images",), ("status",), ("secrets",), ("proofs",), ("down", "--yes")):
                 code, output = self.run_script(*command, STUB_CLUSTER="abc\n", STUB_MARK=mark)
                 self.assertEqual((code, expected in output), (1, True), (command, output))
         self.assertEqual(self.deletions(), [])
+
+    def load_images(self, own_scan: int, gates: str) -> tuple[int, str]:
+        """`images` in a copy of the script, with a scanner that ends as told and leaves these gate files."""
+        copy = self.home.resolve() / "copy"
+        for folder in ("scripts/cluster_proofs", "deployment/kubernetes"):
+            shutil.copytree(REPO / folder, copy / folder, ignore=shutil.ignore_patterns("__pycache__"), dirs_exist_ok=True)
+        shutil.copy(SCRIPT, copy / "scripts")
+        (copy / "scripts" / "trivy_scan.sh").write_text(
+            f'#!/usr/bin/env bash\ncase "$3" in *backend|*frontend) exit {own_scan} ;; esac\n'
+            f'for gate in {gates}; do echo "{{}}" > "$3/gate-$gate.json"; done\nexit 1\n', encoding="utf-8")  # fmt: skip
+        (copy / "scripts" / "trivy_scan.sh").chmod(0o755)
+        (self.home / "git").write_text('#!/usr/bin/env bash\ncase "$*" in *rev-parse*) echo 0123456789ab ;; esac\n', encoding="utf-8")
+        (self.home / "git").chmod(0o755)
+        self.log.write_text("", encoding="utf-8")
+        run = subprocess.run(["bash", str(copy / "scripts" / "cluster.sh"), "images"], capture_output=True, text=True, check=False,
+                             env={"PATH": f"{self.home}:{os.environ['PATH']}", "HOME": str(self.home), "STUB_LOG": str(self.log),
+                                  "STUB_CLUSTER": "abc\n", "STUB_MARK": f"{copy}/.cluster/eshop/kind-cluster.yaml:/etc/eshop-ai-cluster.yaml:ro"})  # fmt: skip
+        return run.returncode, run.stdout + run.stderr
+
+    def test_an_image_with_a_finding_or_without_a_finished_scan_is_not_loaded(self) -> None:
+        for own_scan, gates, expected in ((1, "critical high", "the scan of eshop-local/backend"),
+                                          (0, "critical", "the scan of postgres:"), (0, "", "the scan of postgres:")):  # fmt: skip
+            code, output = self.load_images(own_scan, gates)
+            self.assertEqual((code, expected in output), (1, True), output)
+            loaded = self.log.read_text(encoding="utf-8").count("kind load")
+            self.assertEqual(loaded, 0 if own_scan else 2, output)
+        self.assertEqual(self.load_images(0, "critical high")[0], 0)
 
     def test_kubectl_never_uses_the_home_folder(self) -> None:
         self.run_script("status", STUB_CLUSTER="abc\n", STUB_MARK=OWN)

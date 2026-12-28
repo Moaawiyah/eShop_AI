@@ -64,10 +64,16 @@ async def outage(kind: str, settings: Settings) -> AsyncIterator[tuple[int, Rest
         yield proxy.port, answer
 
 
-async def finishes_a_job(engine: Engine) -> None:
+def replace_jobs(engine: Engine) -> None:
     with engine.begin() as conn:
         conn.execute(text("TRUNCATE jobs CASCADE"))
     enqueue(engine, "demo.long", 1)
+
+
+async def finishes_a_job(engine: Engine) -> None:
+    """In a thread: TRUNCATE may wait for the lock of a worker that was just killed, and PostgreSQL
+    learns of its end only through a forwarder that runs in this event loop."""
+    await asyncio.to_thread(replace_jobs, engine)
     done = "SELECT 1 FROM jobs WHERE status = 'succeeded'"
     await asyncio.to_thread(wait_for, lambda: one(engine, done), 60)
 
@@ -95,7 +101,7 @@ async def test_an_outage_never_ends_the_worker(
             worker(through(silent_port), folders["silent"]) as silent,
         ):
             with worker(through(proxy.port), folders["busy"]):
-                enqueue(clean_tables, "demo.long", 600)
+                await asyncio.to_thread(enqueue, clean_tables, "demo.long", 600)
                 await asyncio.to_thread(wait_for, lambda: running(clean_tables, "demo.long"))
                 proxy.hung = True
                 for folder in folders.values():

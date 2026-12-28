@@ -13,8 +13,8 @@
 > **Implementation status (2026-12-18, M7):** the modular monolith, the frontend, the worker, the
 > internal SDK, the Gatekeeper, the assistant (deterministic mock provider) and the local Docker
 > Compose stack are implemented; sections 2.5a, 10.4, 10.5 and 10.6 describe what runs today.
-> M8 has started: a local kind cluster with proofs exists (SHOP-085, ADR-0027). Helm, Argo CD, the
-> observability stack, AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
+> M8 has started: a local kind cluster exists (SHOP-085, ADR-0027), and the Helm charts run in it
+> (SHOP-086, section 10.5a). Argo CD, the observability stack, AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
 > and are referenced by ID rather than repeated here.
 
 ## Status Legend
@@ -273,7 +273,8 @@ flowchart LR
 
 What `scripts/up.sh --seed` starts today (Docker Compose project `eshop`, ports bound to `127.0.0.1`,
 hardened images: non-root, read-only root file system, all capabilities dropped). Nothing here is
-deployed to a cloud account. The local kind cluster (ADR-0027) runs only proofs so far; Helm, observability and AWS are planned.
+deployed to a cloud account. The same images also run in the local kind cluster with the Helm charts (ADR-0027, section 10.5a). Observability
+and AWS are planned.
 
 ```mermaid
 flowchart LR
@@ -669,6 +670,21 @@ one fails the build until the test is changed too.
   Redis client, shared HTTP client, provider adapters selected by
   configuration and feature flags, and platform components. They are
   stored on the application state and closed on shutdown.
+- **Shutdown of the API (SHOP-086):** Uvicorn closes every idle connection at once when it gets SIGTERM, and a request
+  that arrives on one just then is lost. So the API drains first: while the file `DRAIN_FILE` (`/tmp/draining`) exists,
+  every answer carries `Connection: close` (`app/api/draining.py`, the outermost middleware: also errors, 304, HEAD and
+  streams, which are never cut). Uvicorn ends the connection after the answer and the client drops it from its pool. The
+  file is looked for at most four times a second. New connections and the health endpoints are served as before, and
+  the metrics port is not affected. The chart creates the file 6 s before SIGTERM: longer than Node keeps an idle
+  connection (4 s) and Uvicorn too (5 s). The API removes an old file when it starts, because `/tmp` outlives a
+  restart of the container. After SIGTERM, open requests have `SHUTDOWN_TIMEOUT_SECONDS` (20 s); with the 6 s and
+  about 5 s for the audit queue and traces this fits the 40 s after which Kubernetes kills the pod.
+- **Shutdown of the frontend (SHOP-086):** the same towards its visitors: same file, same 6 s, in the preload
+  `frontend/server/drain.cjs`. Node ends an idle connection of a visitor after 5 s by itself. Of the 30 s that Kubernetes
+  allows, 24 s remain for open requests. **An assistant answer that takes longer is cut off** (it may take up to 170 s).
+- **Remaining gaps of both:** an answer that began before the file existed keeps its connection. If it ends shortly before
+  the stop signal, that connection can still break off. Only Kubernetes creates the file: `docker stop`, `docker compose
+  stop` and a new container with Compose send the signal at once, so requests on kept connections can be lost there.
 - **Request scope:** FastAPI `Depends` functions provide the database
   session, current user and permissions, CSRF validation and services.
 - **Worker:** `app/worker.py` (`python -m app.worker`) builds the same database
@@ -824,7 +840,12 @@ preload `frontend/server/json-logs.cjs` (container and `npm start`, not
 with the backend's rule; the `/api/v1` proxy and server-side reads send it to
 the backend, so both sides log the same `correlation_id` (a cached public
 read carries the ID of the request that filled the cache). A failed proxy
-call logs `method`, `exc_type` and `code`, never the path or query. Whatever
+call logs `method`, `exc_type` and `code`, never the path or query. A failed
+read of a page logs `backend read failed` (`frontend/src/lib/api/read-failures.ts`),
+because the page may still answer 200 without that content: `endpoint` (the route
+template, never identifiers or the query), `status`, `exc_type`, `code`, `timed_out`
+and `repeated`. Expected answers (401, 403, 404, 422) are not logged. After 20 lines
+in 10 s only the number of further failures follows (`backend read failures not logged`). Whatever
 Next.js or React print is reduced: errors to `exc_type`, `exc_frames`, `code`
 and `digest`; the startup lines (version, listen address, ready time) are kept;
 all other text becomes `console output withheld`. The level is not
@@ -1166,8 +1187,9 @@ a separate route group.
   `BACKEND_INTERNAL_URL`, read at request time (not `rewrites`, which are
   fixed at build time in standalone output). It uses header allow-lists in
   both directions, rejects empty, `.` and `..` segments and answers 502
-  `application/problem+json` when the backend is unreachable. `/health/*` is
-  not exposed. In the cloud, the entry point routes by path (UD-02). This
+  `application/problem+json` when the backend is unreachable. A GET or HEAD whose
+  connection the backend closes before answering is sent once more, within the same
+  time limit; other methods are never repeated (SHOP-086). `/health/*` is not exposed. In the cloud, the entry point routes by path (UD-02). This
   avoids cross-site cookies and broad CORS rules.
 - `GET /healthz` (SHOP-086) is the frontend's one probe route, for liveness
   and readiness alike. It answers 200 `{"status":"ok"}` with `no-store`,
@@ -2380,7 +2402,7 @@ Design: streaming reports a turn; it does not change it.
 | Container registry | Local images | GHCR images published on version tags, M7 (ADR-0025, implemented; amd64 only for now); ECR or alternative, M9 | Approved |
 | Terraform | Offline `fmt`/`validate`, M9 | Approved foundation, M9; environments, M10 | Approved tool; resources need approval |
 | Kubernetes | kind, M8 ([ADR-0027](adr/0027-local-kubernetes-topology.md)) | Cloud only if UD-01 selects Kubernetes | Approved (local) |
-| Helm | Charts, M8 | Per-environment values, M10 | Approved |
+| Helm | Charts, M8 (SHOP-086: checked in CI and proven in the local cluster, section 10.5a) | Per-environment values, M10 | Approved |
 | Argo CD | kind, M8 | Cloud only if Kubernetes-based | Approved (local) |
 | Monitoring and alerts | Health checks, M1; application metrics, M8 (SHOP-088, implemented) | Prometheus, Grafana, Alertmanager, M8 ([ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
 | Logging | Structured JSON with correlation IDs, M1 | `kubectl logs` in M8, no aggregation (ADR-0028); CloudWatch Logs, M10 | Approved |
@@ -2414,7 +2436,7 @@ Design: streaming reports a turn; it does not change it.
 | Image | Build | Runtime base | Commands |
 |---|---|---|---|
 | `eshop-ai-backend` | `uv sync --locked --no-dev`, bytecode compiled in the builder stage | `python:3.13.18-slim-trixie` pinned by digest, no pip | API `python -m app`, migration `alembic upgrade head`, worker `python -m app.worker` (one image, three commands) |
-| `eshop-ai-frontend` | `npm ci`, `next build` (`output: "standalone"`) | `node:26.13.1-alpine` pinned by digest, no npm | `node --require ./server/trusted-proxy.cjs server.js` |
+| `eshop-ai-frontend` | `npm ci`, `next build` (`output: "standalone"`) | `node:26.13.1-alpine` pinned by digest, no npm | `node server.js` with three preloads from `./server/`: `json-logs.cjs`, `trusted-proxy.cjs`, `drain.cjs` |
 
 All three application containers run non-root with a read-only root file system, `/tmp`
 (and for the frontend `/app/.next/cache`) as tmpfs, all capabilities dropped and
@@ -2440,6 +2462,37 @@ generates the git-ignored env file with throwaway secrets when none exists.
 Nothing here reaches a cloud account; the same images are the ones Kubernetes (M8) and the cloud (M9/M10) will
 promote by digest (section 10.3).
 
+### 10.5a Helm Charts (SHOP-086)
+
+**Status:** checked in CI (`scripts/check_charts.sh`) and run in the local cluster on 2026-12-28 with `scripts/cluster.sh proofs`
+([results](evaluations/cluster-batch-b-2026-12.md)). Use: `docs/DEVELOPMENT.md` section 7.4.
+
+| Chart | Content |
+|---|---|
+| `eshop-data` | PostgreSQL (StatefulSet, volume), Redis, Mailpit, and both directions of every network rule that leads to them and to the DNS |
+| `eshop-app` | Migration Job, backend, worker, frontend, settings, the product image volume, and the rules visitor to frontend and frontend to backend |
+
+- **Order:** the migration is a Helm hook before install and upgrade, which Argo CD runs before each sync. At that moment
+  the rest of `eshop-app` does not exist, so its network rule is part of `eshop-data` and its settings are in the Job.
+- **Network rules** are a list of connections in one template per chart. Each chart closes the namespace by itself, so
+  `eshop-app` without `eshop-data` can reach nothing.
+- **Settings** are part of the pod, not of a ConfigMap, so old and new pods never share them, also after a failed
+  update and under Argo CD. A change replaces the pods.
+  Secrets are created outside the charts (`docs/SECURITY.md` section 16).
+- **Probes:** the worker's liveness check asks only whether both of its loops go round. A database outage makes the
+  worker unready but doesn't restart it. The backend must reach the database once to start (up to 10 minutes), so an
+  update with wrong settings never replaces the old pod. After that it stays in its Service during an outage and
+  answers 503 at once; without any pod in the Service, visitors would wait 10 s for a 502. So Kubernetes shows the backend
+  as ready then: monitoring must ask `/health/ready` itself.
+- **Product images:** one volume, written by the worker and mounted read-only in the backend. This works on one node;
+  several nodes need shared or object storage first.
+- **Database connections:** at most 11 per API process (10, and 1 for its readiness check), 10 per worker and 1 per
+  migration run. The most at one time is 33: 22 for the backend during an update, 10 for the worker, 1 for the migration (limit 80 of 100).
+- **Memory:** requests 832 MiB and limits 2,464 MiB for the running pods. The migration adds a limit of 384 MiB before
+  an update, and a second backend and frontend pod add 1,280 MiB during it.
+- **Shared files:** `deployment/helm/shared/` and the database start scripts are used through symbolic links, so there
+  is one copy of each. All links stay inside the repository.
+
 ### 10.6 CI/CD Pipeline (SHOP-080)
 
 Diagram: [CICD_PIPELINE.md](CICD_PIPELINE.md). Decision: [ADR-0025](adr/0025-container-registry-and-image-publishing.md).
@@ -2447,7 +2500,7 @@ Diagram: [CICD_PIPELINE.md](CICD_PIPELINE.md). Decision: [ADR-0025](adr/0025-con
 | Stage | Workflow | Behaviour |
 |---|---|---|
 | Change detection | `ci.yml` `changes` | Path filter on pull requests; push, manual and scheduled runs run every job |
-| Verify | `ci.yml` | Lint, types and import contracts; four backend shards with PostgreSQL and Redis; combined coverage with an 80% gate per critical module (`scripts/coverage_gate.py`); AI evaluation; frontend; API drift; end-to-end split over four jobs; repository checks |
+| Verify | `ci.yml` | Lint, types and import contracts; four backend shards with PostgreSQL and Redis; combined coverage with an 80% gate per critical module (`scripts/coverage_gate.py`); AI evaluation; frontend; API drift; end-to-end split over four jobs; repository checks; Helm charts (always, section 10.5a) |
 | Gate | `CI result`, `Security result`, `Gitleaks` | Required checks; both aggregators fail closed (only success, or a PR skip proven unnecessary) |
 | Scan | `security.yml`, `image-security.yml` | Secrets, dependencies, Trivy config and images (CRITICAL, fixable HIGH), CycloneDX SBOM |
 | Build once | `image-security.yml` | One build per image and architecture, layer cache in the GitHub Actions cache, archive exported |

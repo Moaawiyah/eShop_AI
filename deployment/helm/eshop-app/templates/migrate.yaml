@@ -1,0 +1,45 @@
+{{- /* One migration before each install and upgrade (risk K6). Argo CD runs the same hook as `PreSync`. If it
+       fails, nothing else of the release is changed: the old version keeps running. The Job stays for its logs
+       until the next one replaces it. Hooks run before ConfigMaps exist, so its settings are written here.
+       No rollback undoes a migration (FR-DEV-018). `helm rollback` does not run this Job; an older image tag
+       (`helm upgrade`, Argo CD) does, and then finds a database that is newer than itself. */ -}}
+{{- $ctx := dict "root" . "component" "migrate" -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  # One attempt may wait 60 s for PostgreSQL and 120 s for another migration. Two attempts take 6 minutes, which
+  # leaves 4 for the changes themselves. A stopped migration is rolled back completely.
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels: {{- include "eshop.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "eshop.podSecurity" (dict "uid" 10001) | nindent 6 }}
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: migrate
+          image: {{ printf "%s/backend:%s" .Values.image.registry .Values.image.tag | quote }}
+          imagePullPolicy: Never
+          command: [alembic, upgrade, head]
+          {{- include "eshop.containerSecurity" . | nindent 10 }}
+          env:
+            - {name: APP_ENV, value: {{ .Values.environment }}}
+            - {name: POSTGRES_HOST, value: {{ .Values.hosts.postgres | quote }}}
+            - {name: POSTGRES_PORT, value: "5432"}
+            - {name: POSTGRES_DB, value: eshop}
+            - {name: POSTGRES_MIGRATION_USER, value: eshop_migrator}
+            # Database newer than this image: change nothing, say so in the log and succeed.
+            - {name: MIGRATION_ALLOW_NEWER_DATABASE, value: "true"}
+          # The only workload with the migration role.
+          envFrom: [{secretRef: {name: migrate-secrets}}]
+          resources: {{- include "eshop.resources" (dict "component" "migrate" "resources" .Values.resources.migrate) | nindent 12 }}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {sizeLimit: 64Mi}}]

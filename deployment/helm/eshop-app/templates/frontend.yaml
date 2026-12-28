@@ -1,0 +1,65 @@
+{{- $ctx := dict "root" . "component" "frontend" -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+spec:
+  type: {{ .Values.frontend.service.type }}
+  {{- if eq .Values.frontend.service.type "NodePort" }}
+  externalTrafficPolicy: Local  # keeps the visitor's address, which the network rule and the limits need
+  {{- end }}
+  selector: {{- include "eshop.selector" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+      {{- with .Values.frontend.service.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
+  selector:
+    matchLabels: {{- include "eshop.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "eshop.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "eshop.podSecurity" (dict "uid" 1000) | nindent 6 }}
+      # 6 s before the stop signal, then 24 s for open requests. An assistant answer may take up to 170 s and is cut off.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: frontend
+          image: {{ printf "%s/frontend:%s" .Values.image.registry .Values.image.tag | quote }}
+          imagePullPolicy: Never
+          {{- include "eshop.containerSecurity" . | nindent 10 }}
+          # No Secret and no backend setting: only where the backend is.
+          env:
+            - {name: BACKEND_INTERNAL_URL, value: "http://backend:8000"}
+            - {name: TRUSTED_PROXY_ADDRESSES, value: ""}
+          ports: [{name: http, containerPort: 3000}]
+          # As in the backend: every answer now ends its connection. 6 s, because Node closes one that is idle for 5 s itself.
+          lifecycle: {preStop: {exec: {command: [sh, -c, "touch /tmp/draining && sleep 6"]}}}
+          # Through the backend, once, at start: the policy agent drops the first packets of a new pod, and
+          # visitors would wait for the retries (Batch A). Later a backend failure must not stop the storefront.
+          startupProbe:
+            httpGet: {path: /api/v1/config/public-flags, port: 3000}
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 90
+          readinessProbe: {httpGet: {path: /healthz, port: 3000}, periodSeconds: 5, timeoutSeconds: 3}
+          livenessProbe: {httpGet: {path: /healthz, port: 3000}, periodSeconds: 10, timeoutSeconds: 3}
+          resources: {{- include "eshop.resources" (dict "component" "frontend" "resources" .Values.resources.frontend) | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: cache, mountPath: /app/.next/cache}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+        - {name: cache, emptyDir: {sizeLimit: 128Mi}}

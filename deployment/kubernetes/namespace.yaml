@@ -1,0 +1,10 @@
+# The namespace of the application (SHOP-092). Created by scripts/cluster.sh secrets, before the charts.
+# `restricted` makes Kubernetes itself refuse root, added capabilities and privileged pods.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: eshop
+  labels:
+    app.kubernetes.io/part-of: eshop
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.36

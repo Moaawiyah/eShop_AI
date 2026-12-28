@@ -12,14 +12,13 @@
 set -eu
 
 : "${REDIS_USER:?REDIS_USER must be set}"
-: "${REDIS_PASSWORD:?REDIS_PASSWORD must be set}"
+[ -n "${REDIS_PASSWORD-}" ] || { echo "REDIS_PASSWORD must be set" >&2; exit 1; }
 case "$REDIS_USER$REDIS_PASSWORD" in
   *[[:space:]]*) echo "REDIS_USER and REDIS_PASSWORD must not contain whitespace" >&2; exit 1 ;;
 esac
 
 watchdog_user="${WATCHDOG_REDIS_USER:-eshop_watchdog}"
-watchdog_password="${WATCHDOG_REDIS_PASSWORD:-}"
-case "$watchdog_user$watchdog_password" in
+case "$watchdog_user${WATCHDOG_REDIS_PASSWORD-}" in
   *[[:space:]]*) echo "WATCHDOG_REDIS_* must not contain whitespace" >&2; exit 1 ;;
 esac
 if [ "$watchdog_user" = "$REDIS_USER" ]; then
@@ -30,9 +29,9 @@ umask 077
 acl_file=/tmp/users.acl
 printf 'user default off\nuser %s on >%s resetchannels ~eshop:* +@all -@admin -@dangerous\n' \
   "$REDIS_USER" "$REDIS_PASSWORD" > "$acl_file"
-if [ -n "$watchdog_password" ]; then
+if [ -n "${WATCHDOG_REDIS_PASSWORD-}" ]; then
   printf 'user %s on >%s resetchannels %%R~eshop:gk:ai:*:day:* %%R~eshop:gk:out:*:req:d:* %%R~eshop:gk:out:*:spend:* -@all +ping +mget\n' \
-    "$watchdog_user" "$watchdog_password" >> "$acl_file"
+    "$watchdog_user" "$WATCHDOG_REDIS_PASSWORD" >> "$acl_file"
 fi
 
 exec redis-server \

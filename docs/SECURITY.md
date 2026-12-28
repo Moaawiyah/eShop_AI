@@ -13,8 +13,8 @@
 > **Implementation status (2026-12-19, M7):** the application controls of M1
 > to M7 are implemented; each section and table row states its own status and
 > the task behind it. For Kubernetes, the controls are proven in a local test
-> cluster (M8 Batch A, section 16); the Helm charts, AWS and the DevOps AI
-> assistant are **planned**.
+> cluster with the Helm charts (M8 Batches A and B, section 16). AWS and the DevOps AI assistant are
+> **planned**.
 
 Normative rules live in `CLAUDE.md` section 11 and
 `.claude/rules/security.md`; requirements live in PRD section 13
@@ -1082,6 +1082,7 @@ must never be exposed to the public internet.
 | Environment | Storage | Status |
 |---|---|---|
 | Local | `.env` copied from `.env.example`, git-ignored | Implemented (ignore rules); Planned (application settings, SHOP-016) |
+| Local Kubernetes | Kubernetes Secrets with random values, created by `scripts/cluster.sh secrets`; rotation: `docs/DEVELOPMENT.md` section 7.4 | Implemented (SHOP-092), proven in the local cluster |
 | CI | GitHub Actions encrypted secrets, scoped to the workflows that need them; OIDC for cloud | Planned, SHOP-017 |
 | Cloud | Managed secrets service (Secrets Manager or SSM Parameter Store, decided by cost in SHOP-093) | Deferred |
 
@@ -1115,7 +1116,8 @@ secrets with a cryptographically secure generator, for example
   queries and error messages, so nothing they print is passed through: errors
   become type, stack frames, code and digest, and unknown text is withheld.
   `X-Request-ID` from the browser is untrusted and is replaced unless it has
-  the backend's form (8 to 64 of `A-Za-z0-9._-`). `next build` and `next dev`
+  the backend's form (8 to 64 of `A-Za-z0-9._-`). A failed read of a page logs the route
+  template, never identifiers, the query or the answer, and at most 20 lines in 10 s. `next build` and `next dev`
   output is not covered.
 - Security events identify accounts by `account_ref`: the first 12 hex characters of
   HMAC-SHA256 over the normalized email under the server-side `LOG_PSEUDONYM_KEY` (SHOP-082 L-3),
@@ -1218,7 +1220,8 @@ secrets with a cryptographically secure generator, for example
 | **Dependabot** version and security updates (pip/uv, npm, GitHub Actions, Docker) | Repository | Implemented (SHOP-018): `.github/dependabot.yml` (uv, npm, Docker, GitHub Actions; weekly, minor+patch grouped) |
 | **pip-audit** against the locked backend dependencies (runtime and development) | Backend | Implemented (SHOP-079), blocking: any known vulnerability fails the job unless an active exception exists |
 | **npm audit** against every committed `package-lock.json` (runtime and development) | Frontend, end-to-end and performance tooling | Implemented (SHOP-079), blocking: `high` and `critical` fail the job unless an active exception exists; `moderate` and `low` are reported |
-| **Trivy** configuration scan of Dockerfiles and, as they appear, Helm and Terraform | Repository | Implemented (SHOP-079), blocking on HIGH and CRITICAL. Terraform and Helm do not exist yet; Terraform scanning arrives with SHOP-095 |
+| **Trivy** configuration scan of Dockerfiles, Kubernetes manifests and Helm charts; Terraform arrives with SHOP-095 | Repository | Implemented (SHOP-079, SHOP-086), blocking on HIGH and CRITICAL. The job `Trivy config scan` skips the charts, because it cannot render them; the job `Helm charts` renders them first and scans the result with the same policy |
+| Helm chart checks: Kubernetes schemas (kubeconform, image pinned by digest, schemas by commit) and the rules of section 16, each with a test that breaks the chart | Charts | Implemented (SHOP-086): job `Helm charts`, part of `CI result` |
 | **Trivy** image scan of the backend and frontend images built in CI | Images | Implemented (SHOP-079): CRITICAL vulnerabilities and any secret block; HIGH with a fix blocks once the HIGH gate is `enforce` (see below) |
 | **SBOM** (CycloneDX JSON) per scanned image | Images | Implemented (SHOP-079): artifact `image-security-<name>` (`sbom.cdx.json`); attached to the release by `images.yml` on version tags (SHOP-080; the workflow never creates the release) through the reusable workflow `.github/workflows/image-security.yml` |
 | Third-party GitHub Actions pinned to full commit SHAs; least-privilege `permissions:`; `persist-credentials: false` | CI | Implemented for `ci.yml`, `security.yml`, `image-security.yml` and `images.yml` (checked by `scripts/tests/test_security_workflows.py` and `test_ci_workflows.py`); all other workflows, including the two Claude app workflows, are covered too (section 15.4) |
@@ -1350,20 +1353,20 @@ for that job. Controlled failing pull requests for every blocking category are l
 
 ## 16. Docker and Kubernetes Security
 
-**Status:** Docker and Compose implemented. Kubernetes proven in a local test cluster by `scripts/cluster.sh proofs`
-(SHOP-085, [ADR-0027](adr/0027-local-kubernetes-topology.md)); the Helm charts (SHOP-086) must bring the same
-controls. Nothing runs in a cloud.
+**Status:** Docker and Compose implemented. The Kubernetes controls are part of the Helm charts
+(SHOP-086, [ADR-0027](adr/0027-local-kubernetes-topology.md)), checked in CI and proven in a local cluster by
+`scripts/cluster.sh proofs` ([results](evaluations/cluster-batch-b-2026-12.md)). Nothing runs in a cloud.
 
 | Area | Control | Milestone |
 |---|---|---|
 | Images | Multi-stage builds, bases pinned by tag and digest, non-root user, no secrets in layers, `.dockerignore`, health checks, no package managers, compilers, tests or dev dependencies in runtime images, bytecode compiled at build time (`uv sync --locked --no-dev`, `npm ci`). Implemented in SHOP-075 (verification: `docs/evaluations/images-2026-12.md`); image scanning in CI is SHOP-079 | Basic M1 (SHOP-122), hardened M7 (SHOP-075, implemented) |
 | Compose | Local launch (`scripts/up.sh`, SHOP-076): the env file is generated only when absent, from local randomness (`/dev/urandom`), mode 600, git-ignored, never printed or overwritten, and the script refuses to combine a new env file with an old database volume; the `test` overlay keeps PostgreSQL data in tmpfs; the `perf` stack is a separate project with its own volume and a database name the perf tooling accepts only if it ends in `_perf`. Ports bound to `127.0.0.1`; configuration from `.env`; named volumes; each container receives only the database credentials it needs (frontend none; backend the application role; `migrate` the migration role; PostgreSQL the bootstrap values), checked by `scripts/tests/test_compose_credentials.py`. Implemented for PostgreSQL in SHOP-022 | M1–M5 |
 | Database roles | Separate migration role (schema owner, no superuser), application role (data privileges only) and a SELECT-only MCP reader role on the catalog relations (SHOP-082, section 7.7); test and performance databases separate from development data; statement timeout on application connections ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)). Implemented in SHOP-022 and SHOP-023 | M2 |
-| Runtime | `read_only: true` with tmpfs for `/tmp` and the Next.js cache, `cap_drop: [ALL]`, `no-new-privileges`, no privileged containers, `init: true` and graceful SIGTERM shutdown for the backend, worker and frontend; PostgreSQL keeps only the capabilities its entrypoint needs (NFR-SEC-018). Implemented in SHOP-075 | M7 |
+| Runtime | `read_only: true` with tmpfs for `/tmp` and the Next.js cache, `cap_drop: [ALL]`, `no-new-privileges`, no privileged containers, `init: true` and graceful SIGTERM shutdown for the backend, worker and frontend (in Kubernetes after a drain file in `/tmp`, which only makes a server end its connections and holds nothing; the one command allowed before a stop, checked in CI); PostgreSQL keeps only the capabilities its entrypoint needs (NFR-SEC-018). Implemented in SHOP-075 | M7 |
 | Kubernetes workloads | Numeric non-root users (PostgreSQL included), no capabilities, read-only root, seccomp `RuntimeDefault`, requests and limits, no Kubernetes token, `enableServiceLinks: false`; the namespaces enforce the `restricted` Pod Security level (FR-DEV-019) | M8 (SHOP-085 proofs; SHOP-086 charts) |
-| Kubernetes network | Default deny in both directions, one rule per allowed connection. **The backend trusts `X-Forwarded-For` from the whole pod range, so the rule that only the frontend reaches the backend is a security control:** without it any pod could choose its own client address and avoid the sign-in limits. Policies don't bind the node itself, so whoever controls the node (or Docker) can still do that | M8 (SHOP-085 proofs; SHOP-086 charts) |
-| Local cluster | API and storefront port on `127.0.0.1` only; own kubeconfig (mode 600, git-ignored); tools checked by checksum, images pinned by digest; the project's own images are scanned before loading and never published; findings in the official PostgreSQL and Redis images are reported, not gated. PostgreSQL's root helper `gosu`, which holds one critical and 29 high findings, is covered by an empty file in the pod and cannot run | M8 (SHOP-085) |
-| Secrets in Kubernetes | Local: one Secret per component from random values created at run time, never in Git; stored unencrypted in the node, so for throwaway values only (ADR-0027). Cloud: a managed secrets service (SHOP-093, SHOP-100) | M8 (SHOP-085 proofs; SHOP-086 charts) |
+| Kubernetes network | Default deny in both directions, one rule per allowed connection. **The backend trusts `X-Forwarded-For` from the whole pod range, so the rule that only the frontend reaches the backend is a security control:** without it any pod could choose its own client address and avoid the sign-in limits. Policies don't bind the node itself, so whoever controls the node (or Docker) can still do that. CI compares every policy of the charts literally with a list written by hand from ADR-0027 (`scripts/chart_checks/network.py`), so any other peer, port or address range fails. That shows what the charts ask for. That the cluster enforces it is proven live for 57 connections, among them mail servers (port 25), the cloud metadata address, the Kubernetes API, and a pod that may open any connection itself | M8 (SHOP-085 proofs; SHOP-086 charts) |
+| Local cluster | API and storefront port on `127.0.0.1` only; own kubeconfig (mode 600, git-ignored); tools checked by checksum, images pinned by digest; the project's own images are scanned before loading and never published; findings in the official PostgreSQL and Redis images are reported, not gated. PostgreSQL's root helper `gosu`, which holds one critical and 29 high findings, is covered by an empty file in the pod and cannot run. In Compose it does run, once at each start. The other critical finding, `libxml2` CVE-2026-6653, has no fix in Debian yet and is in both. A scan that doesn't finish stops the load | M8 (SHOP-085) |
+| Secrets in Kubernetes | Local: one Secret per workload with only what it needs, from random values, never in Git, in Helm values or in the output; the values reach `kubectl` through standard input, not as arguments (SHOP-092). The frontend and Mailpit have none, and only the migration has the migration role. Stored unencrypted in the node, so for throwaway values only (ADR-0027). Cloud: a managed secrets service (SHOP-093, SHOP-100) | M8 (SHOP-092) |
 | GitOps | Argo CD deploys only from Git; no manual cluster changes (FR-DEV-013) | M8 |
 
 ## 17. AWS IAM and Least Privilege

@@ -2,7 +2,8 @@
 # Trivy scans with the SHOP-079 policy (docs/SECURITY.md section 15). Same script in CI and locally.
 #
 #   scripts/trivy_scan.sh image <image.tar> <out-dir>   (tar from `docker save`)
-#   scripts/trivy_scan.sh config <out-dir>              (Dockerfiles and other IaC in the repo)
+#   scripts/trivy_scan.sh config <out-dir> [<folder>]   (Dockerfiles and other IaC in the repo, or only in
+#                                                        <folder>: the rendered Helm charts, SHOP-086)
 #
 # Image policy:   fail on any CRITICAL vulnerability or secret (fixed or not);
 #                 fail on HIGH only when a fix exists (--ignore-unfixed).
@@ -17,10 +18,10 @@ TRIVY_IMAGE="${TRIVY_IMAGE:-aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a88
 HIGH_GATE="${HIGH_GATE:-enforce}"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-mode="${1:?usage: trivy_scan.sh image <image.tar> <out-dir> | config <out-dir>}"
+mode="${1:?usage: trivy_scan.sh image <image.tar> <out-dir> | config <out-dir> [<folder>]}"
 case "$mode" in
   image) tar_path="$(cd "$(dirname "${2:?image tar}")" && pwd)/$(basename "$2")"; out="${3:?out dir}" ;;
-  config) out="${2:?out dir}" ;;
+  config) out="${2:?out dir}"; src="$(cd "${3:-$repo}" && pwd)" ;;
   *) echo "unknown mode: $mode" >&2; exit 2 ;;
 esac
 mkdir -p "$out/cache"
@@ -71,7 +72,7 @@ if [ "$mode" = image ]; then
     else echo "::warning::HIGH findings with a fix exist; HIGH_GATE=$HIGH_GATE does not fail the job."; fi
   fi
 else
-  EXTRA_MOUNTS=(-v "$repo:/src:ro")
+  EXTRA_MOUNTS=(-v "$src:/src:ro")
   echo "::group::Gate: HIGH and CRITICAL misconfigurations"
   trivy config --quiet --severity HIGH,CRITICAL --ignorefile /w/.trivyignore.yaml --exit-code 1 \
     --skip-dirs '**/node_modules' --format json -o /w/trivy.json /src || status=1

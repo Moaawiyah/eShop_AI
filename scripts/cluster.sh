@@ -16,9 +16,6 @@ NAME="${ESHOP_CLUSTER_NAME:-eshop}"
 PORT="${ESHOP_CLUSTER_PORT:-30080}"
 MARK=/etc/eshop-ai-cluster.yaml         # mount in the node that shows which folder created it (kind-cluster.yaml)
 MIN_MEMORY_MIB=7600                     # Docker at 8 GB reports about 7,930 MiB
-# The one finding that the owner allowed in local ARM64 images (ADR-0027). Alpine 3.24 has the fix since
-# December 2026 and the scan of 2026-12-26 is clean, so this is no longer needed. CI never accepted it.
-LOCAL_ONLY_FINDING="CVE-2026-124747"
 
 usage() {
   cat <<'EOF'
@@ -28,8 +25,13 @@ Usage: scripts/cluster.sh COMMAND [OPTIONS]
                       Helm from their official releases into ~/.local/bin after a checksum check
   up                  create the cluster, or start and check the existing one
   images              build, scan and load the images of the checked-out commit (nothing is published)
+  secrets [--rotate postgres|redis|keys|all]
+                      create the namespace and the missing Secrets of the application from random values;
+                      existing values are kept. --rotate sets new ones for a group and restarts its users
   status              node, pods, memory in use
-  proofs [ARGS]       run the Batch A proofs in throwaway namespaces (scripts/cluster_proofs)
+  proofs [ARGS]       install the charts in throwaway namespaces and prove them (scripts/cluster_proofs);
+                      --operations proves updates, rotations and recovery, --outages failing
+                      migrations and database outages, --lifecycle the cluster itself
   down [--yes]        delete the cluster and its data (asks first)
   -h, --help          this text
 
@@ -182,7 +184,7 @@ scan() { # image reference, output directory; always with the pinned scanner and
 read_scan() { PYTHONPATH="$ROOT/scripts" python3 -m cluster_proofs.scan "$@"; }
 
 images() {
-  local tag arch component ref out reason
+  local tag arch component ref out counts
   need_cluster
   trap 'rm -f "$STATE"/load.tar "$STATE"/scan-*/image.tar' EXIT
   [[ -z "$(git -C "$ROOT" status --porcelain -- backend frontend)" ]] || die "backend/ or frontend/ has uncommitted changes; the image tag is the commit, so commit first"
@@ -193,22 +195,18 @@ images() {
     ref="eshop-local/$component:$tag" out="$STATE/scan-$component"
     say "Building $ref (linux/$arch)"
     docker buildx build --quiet --platform "linux/$arch" --provenance=false --sbom=false --load -t "$ref" "$ROOT/$component" >/dev/null
-    if scan "$ref" "$out"; then
-      echo "    scan passed"
-    elif reason="$(read_scan verdict "$out" "$LOCAL_ONLY_FINDING" 2>&1)"; then
-      echo "    scan: only the known $LOCAL_ONLY_FINDING. This image may run here and must not be published."
-    else
-      die "the scan of $ref does not allow loading it: $reason ($out/scan.log)"
-    fi
+    scan "$ref" "$out" || die "the scan of $ref has findings or did not finish, so it is not loaded: $out/scan.log"
+    echo "    scan passed"
     load "$ref"
   done
-  for ref in "$POSTGRES_IMAGE" "$REDIS_IMAGE"; do
+  for ref in "$POSTGRES_IMAGE" "$REDIS_IMAGE" "$MAILPIT_IMAGE"; do
     docker image inspect "$ref" >/dev/null 2>&1 || docker pull --quiet --platform "linux/$arch" "$ref" >/dev/null
     docker tag "$ref" "eshop-local/${ref%@*}"
-    out="$STATE/scan-${ref%%:*}"
+    out="$STATE/scan-$(basename "${ref%%:*}")"
     # Upstream images, the same versions as in Compose. The project's gate doesn't cover them, so this only reports.
     scan "eshop-local/${ref%@*}" "$out" || true
-    say "Upstream image ${ref%@*}: $(read_scan count "$out") findings (critical: all, high: with a fix; reported, not a gate)"
+    counts="$(read_scan "$out" 2>/dev/null)" || die "the scan of ${ref%@*} did not finish, so it is not loaded: $out/scan.log"
+    say "Upstream image ${ref%@*}: $counts findings (critical: all, high: with a fix; reported, not a gate)"
     load "eshop-local/${ref%@*}"
   done
   echo "$tag" >"$STATE/image-tag"
@@ -227,6 +225,10 @@ case "$COMMAND" in
   tools) case "${1:-}" in "") ;; --install) install_tools ;; *) die "unknown option: $1" ;; esac; check_tools ;;
   up) [[ $# -eq 0 ]] || die "unknown option: $1"; up ;;
   images) [[ $# -eq 0 ]] || die "unknown option: $1"; images ;;
+  secrets) need_cluster
+           kube apply -f "$K8S/namespace.yaml" >/dev/null
+           say "Secrets of the application (values are never shown)"
+           python3 "$ROOT/scripts/cluster_secrets.py" --context "kind-$NAME" "$@" ;;
   status) status ;;
   proofs) need_cluster; check_tools
           PYTHONPATH="$ROOT/scripts" exec python3 -m cluster_proofs --cluster "$NAME" --port "$PORT" --state "$STATE" "$@" ;;

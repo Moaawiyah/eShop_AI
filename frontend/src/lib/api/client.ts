@@ -23,7 +23,7 @@ const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 export type ApiClientOptions = {
   /** Base URL, or a function evaluated per request (runtime configuration). */
   baseUrl: string | (() => string);
-  fetch?: typeof fetch;
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
   /** Browser only: sends the session cookie to the same origin. */
   credentials?: RequestCredentials;
   /** Supplies the CSRF token for unsafe methods (sync or async). */
@@ -36,6 +36,8 @@ export type ApiClientOptions = {
   /** Fixed extra request headers, e.g. the forwarded `cookie` on the server. */
   headers?: Readonly<Record<string, string>>;
   timeoutMs?: number;
+  /** Runs every GET, from sending it to its parsed body; `endpoint` is the path template. */
+  aroundRead?: <T>(endpoint: string, read: () => Promise<T>) => Promise<T>;
 };
 
 export type MutationRequest = RequestOptions & {
@@ -46,7 +48,7 @@ export type MutationRequest = RequestOptions & {
 
 export type ApiClient = ReturnType<typeof createApiClient>;
 
-function isTimeout(error: unknown): boolean {
+export function isTimeout(error: unknown): boolean {
   // Structural: DOMException is not an `Error` instance in every runtime.
   return (
     typeof error === "object" &&
@@ -108,16 +110,32 @@ export function createApiClient(options: ApiClientOptions) {
       });
     } catch (error) {
       if (signal?.aborted) throw error; // caller cancelled: not an API failure
-      throw isTimeout(error) ? timeoutError() : networkError();
+      throw isTimeout(error) ? timeoutError(error) : networkError(error);
     }
   }
 
   async function readJson<T>(response: Response): Promise<T> {
     try {
       return (await response.json()) as T; // typed by the OpenAPI schema
-    } catch {
-      throw invalidResponseError(response.status);
+    } catch (error) {
+      throw invalidResponseError(response.status, error);
     }
+  }
+
+  /** Sends a GET and reads its answer. */
+  function read<T>(
+    endpoint: string,
+    target: string,
+    request: RequestOptions | undefined,
+    accept: (response: Response) => boolean,
+    parse: (response: Response) => Promise<T>,
+  ): Promise<T> {
+    const run = async () => {
+      const response = await send("GET", target, request);
+      if (!accept(response)) throw await errorFromResponse(response);
+      return parse(response);
+    };
+    return options.aroundRead ? options.aroundRead(endpoint, run) : run();
   }
 
   /** GET a path and return its typed 200 body; any other status throws. */
@@ -128,9 +146,13 @@ export function createApiClient(options: ApiClientOptions) {
     const target =
       fillPath(path, request?.path as Record<string, string> | undefined) +
       toQueryString(request?.query as Record<string, never> | undefined);
-    const response = await send("GET", target, request);
-    if (!response.ok) throw await errorFromResponse(response);
-    return readJson<GetResponse<P>>(response);
+    return read(
+      path,
+      target,
+      request,
+      (response) => response.ok,
+      readJson<GetResponse<P>>,
+    );
   }
 
   /**
@@ -145,15 +167,17 @@ export function createApiClient(options: ApiClientOptions) {
     statuses: readonly S[],
     request?: RequestOptions,
   ): Promise<ApiResult<P, S>> {
-    const response = await send("GET", path, request);
-    if (!(statuses as readonly number[]).includes(response.status)) {
-      throw await errorFromResponse(response);
-    }
-    const data = await readJson<unknown>(response);
-    return { status: response.status, ok: response.ok, data } as ApiResult<
-      P,
-      S
-    >;
+    return read(
+      path,
+      path,
+      request,
+      ({ status }) => (statuses as readonly number[]).includes(status),
+      async (response) => {
+        const data = await readJson<unknown>(response);
+        const { status, ok } = response;
+        return { status, ok, data } as ApiResult<P, S>;
+      },
+    );
   }
 
   async function isCsrfFailure(response: Response): Promise<boolean> {

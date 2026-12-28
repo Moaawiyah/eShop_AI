@@ -77,7 +77,7 @@ class PermissionsAndUntrustedInputTests(unittest.TestCase):
 
 class CiResultFailClosedTests(unittest.TestCase):
     JOBS = ("changes", "backend-lint", "backend-tests", "backend-coverage", "ai-evals", "frontend",
-            "api-types", "e2e", "repository")
+            "api-types", "e2e", "repository", "charts")
 
     def test_aggregator_needs_every_other_job(self) -> None:
         all_jobs = jobs("ci.yml")
@@ -88,7 +88,7 @@ class CiResultFailClosedTests(unittest.TestCase):
 
     def test_every_gated_job_runs_on_push_manual_and_scheduled_events(self) -> None:
         for job, block in jobs("ci.yml").items():
-            if job in ("changes", "repository", "ci-result"):
+            if job in ("changes", "repository", "charts", "ci-result"):
                 self.assertNotIn("\n    if: needs.changes", block)
                 continue
             self.assertRegex(block, r"\n    if: [^\n]*github\.event_name != 'pull_request'", job)
@@ -119,11 +119,25 @@ class CiResultFailClosedTests(unittest.TestCase):
         self.assertFalse(passes("pull_request", {"api-types": "skipped"}, backend="true", frontend="false", e2e="false"))
         self.assertFalse(passes("pull_request", {"e2e": "skipped"}, **(none | {"e2e": ""})))
         self.assertFalse(passes("pull_request", {"repository": "skipped"}))
+        self.assertFalse(passes("pull_request", {"charts": "skipped"}))
         self.assertFalse(passes("pull_request", skipped_all | {"changes": "failure"}, **none))
         self.assertFalse(passes("pull_request", skipped_all | {"changes": "skipped"}, **none))
         for bad in ("failure", "cancelled"):
             for job in self.JOBS:
                 self.assertFalse(passes("pull_request", {job: bad}), f"{job}: {bad}")
+
+
+class ChartJobTests(unittest.TestCase):
+    def test_helm_is_installed_from_the_pin_after_a_checksum_check(self) -> None:
+        job = jobs("ci.yml")["charts"]
+        self.assertIn("source deployment/kubernetes/versions.env", job)
+        self.assertIn('echo "${HELM_SHA256_linux_amd64}  $RUNNER_TEMP/$archive" | sha256sum --check --strict', job)
+        self.assertLess(job.index("sha256sum"), job.index("tar -xzf"))
+        self.assertIn("scripts/check_charts.sh", job)
+        script = (WORKFLOWS.parents[1] / "scripts" / "check_charts.sh").read_text(encoding="utf-8")
+        for step in ("helm lint --strict", "-strict", "tests/charts", "trivy_scan.sh\" config"):
+            self.assertIn(step, script)
+        self.assertNotIn("|| true", script)
 
 
 class LogScanPathFilterTests(unittest.TestCase):

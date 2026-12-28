@@ -1,0 +1,61 @@
+{{- $ctx := dict "root" . "component" "redis" -}}
+{{- $start := required "files/redis is missing" (.Files.Get "files/redis/start-redis.sh") -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-start
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+data:
+  # The script that Compose and CI use: the default user is off, the application user is limited (ADR-0012).
+  start-redis.sh: |- {{- $start | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+spec:
+  selector: {{- include "eshop.selector" $ctx | nindent 4 }}
+  ports: [{port: 6379, targetPort: 6379}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "eshop.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "eshop.labels" $ctx | nindent 8 }}
+      annotations: {checksum/start: {{ $start | sha256sum }}}
+    spec:
+      {{- include "eshop.podSecurity" (dict "uid" 999) | nindent 6 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: redis
+          image: {{ .Values.images.redis | quote }}
+          imagePullPolicy: Never
+          command: [sh, /opt/eshop/redis/start-redis.sh]
+          {{- include "eshop.containerSecurity" . | nindent 10 }}
+          env: [{name: REDIS_USER, value: eshop_app}]
+          envFrom: [{secretRef: {name: redis-secrets}}]
+          ports: [{name: redis, containerPort: 6379}]
+          readinessProbe:
+            # Signs in like the application; the password stays in the environment, not in the arguments.
+            exec:
+              command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --user "$REDIS_USER" ping | grep -q PONG']
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe: {tcpSocket: {port: 6379}, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 6}
+          resources: {{- include "eshop.resources" (dict "component" "redis" "resources" .Values.resources.redis) | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: start, mountPath: /opt/eshop/redis, readOnly: true}
+      volumes:
+        # Holds the ACL file with the password: in memory only. Redis itself keeps nothing on disk.
+        - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 8Mi}}
+        - {name: start, configMap: {name: redis-start}}

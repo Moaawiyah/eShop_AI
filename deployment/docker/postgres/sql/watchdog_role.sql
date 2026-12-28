@@ -7,6 +7,7 @@
 -- A failed statement is logged with its text, here a password (for example when a role exists already).
 SET log_min_error_statement = panic;
 CREATE ROLE :"watchdog_user" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS
-  CONNECTION LIMIT 3 PASSWORD :'watchdog_password';
+  CONNECTION LIMIT 3 PASSWORD
+  :'watchdog_password';
 ALTER ROLE :"watchdog_user" SET default_transaction_read_only = on;
 ALTER ROLE :"watchdog_user" SET statement_timeout = '2s';

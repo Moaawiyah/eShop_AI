@@ -1,0 +1,698 @@
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: eshop-data-default-deny
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+# Every pod may ask the cluster DNS, and only that.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: all-to-dns
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-to-postgres-out
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: backend}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: postgres}}}]
+      ports: [{port: 5432, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-to-postgres-in
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: postgres}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: backend}}}]
+      ports: [{port: 5432, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: worker-to-postgres-out
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: worker}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: postgres}}}]
+      ports: [{port: 5432, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: worker-to-postgres-in
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: postgres}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: worker}}}]
+      ports: [{port: 5432, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: migrate-to-postgres-out
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: migrate}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: postgres}}}]
+      ports: [{port: 5432, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: migrate-to-postgres-in
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: postgres}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: migrate}}}]
+      ports: [{port: 5432, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-to-redis-out
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: backend}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: redis}}}]
+      ports: [{port: 6379, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-to-redis-in
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: redis}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: backend}}}]
+      ports: [{port: 6379, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: worker-to-redis-out
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: worker}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: redis}}}]
+      ports: [{port: 6379, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: worker-to-redis-in
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: redis}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: worker}}}]
+      ports: [{port: 6379, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: worker-to-mailpit-out
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: worker}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: mailpit}}}]
+      ports: [{port: 1025, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: worker-to-mailpit-in
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: mailpit}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: worker}}}]
+      ports: [{port: 1025, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/postgres.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  labels:
+    app.kubernetes.io/name: eshop-data
+    app.kubernetes.io/component: postgres
+    app.kubernetes.io/instance: eshop-data
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: eshop
+data:
+  # The scripts that Compose and CI use (deployment/docker/postgres): same roles, same rights.
+  10-eshop.sh: |-
+    #!/usr/bin/env bash
+    # Runs once, when the PostgreSQL data volume is first initialized (SHOP-022).
+    # Creates the migration and application roles and three databases:
+    #   POSTGRES_APP_DB (development), <db>_test (automated tests) and
+    #   <db>_perf (performance dataset, SHOP-028), so tests and performance data
+    #   never touch development data. Credentials come from .env via Compose.
+    # When MCP_POSTGRES_PASSWORD is set, also creates the read-only role of the external MCP
+    # server (SHOP-082); without it the role is not created and the MCP server cannot start.
+    # WATCHDOG_POSTGRES_PASSWORD does the same for the read-only role of the Watchdog (SHOP-090).
+    set -euo pipefail
+    
+    for required in POSTGRES_APP_DB POSTGRES_MIGRATION_USER POSTGRES_MIGRATION_PASSWORD \
+      POSTGRES_APP_USER POSTGRES_APP_PASSWORD; do
+      if [ -z "$(printenv "$required")" ]; then echo "$required must be set" >&2; exit 1; fi
+    done
+    
+    SQL_DIR=/opt/eshop/sql
+    run_psql() {
+      psql -v ON_ERROR_STOP=1 --no-psqlrc --username "$POSTGRES_USER" --dbname postgres "$@"
+    }
+    
+    # psql reads the passwords from the environment itself: arguments are visible in the process list.
+    run_psql -v migrator_user="$POSTGRES_MIGRATION_USER" -v app_user="$POSTGRES_APP_USER" \
+      -c '\getenv migrator_password POSTGRES_MIGRATION_PASSWORD' \
+      -c '\getenv app_password POSTGRES_APP_PASSWORD' \
+      -f "$SQL_DIR/roles.sql"
+    
+    MCP_USER="${MCP_POSTGRES_USER:-eshop_mcp_reader}"
+    if [ -n "$(printenv MCP_POSTGRES_PASSWORD)" ]; then
+      run_psql -v mcp_user="$MCP_USER" -c '\getenv mcp_password MCP_POSTGRES_PASSWORD' -f "$SQL_DIR/mcp_role.sql"
+    fi
+    WATCHDOG_USER="${WATCHDOG_POSTGRES_USER:-eshop_watchdog}"
+    if [ -n "$(printenv WATCHDOG_POSTGRES_PASSWORD)" ]; then
+      run_psql -v watchdog_user="$WATCHDOG_USER" \
+        -c '\getenv watchdog_password WATCHDOG_POSTGRES_PASSWORD' -f "$SQL_DIR/watchdog_role.sql"
+    fi
+    
+    for db in "$POSTGRES_APP_DB" "${POSTGRES_APP_DB}_test" "${POSTGRES_APP_DB}_perf"; do
+      run_psql -v db="$db" -v migrator_user="$POSTGRES_MIGRATION_USER" \
+        -v app_user="$POSTGRES_APP_USER" -f "$SQL_DIR/database.sql"
+      if [ -n "$(printenv MCP_POSTGRES_PASSWORD)" ]; then
+        run_psql -v db="$db" -v mcp_user="$MCP_USER" -f "$SQL_DIR/mcp_access.sql"
+      fi
+      if [ -n "$(printenv WATCHDOG_POSTGRES_PASSWORD)" ]; then
+        run_psql -v db="$db" -v watchdog_user="$WATCHDOG_USER" -f "$SQL_DIR/watchdog_access.sql"
+      fi
+    done
+    
+  database.sql: |-
+    -- One application database (SHOP-022, ADR-0011). Run by a superuser with psql:
+    --   psql -v ON_ERROR_STOP=1 -v db=... -v migrator_user=... -v app_user=... -f database.sql
+    -- The migration role owns the database and its public schema (DDL, trusted
+    -- extensions such as pg_trgm). The application role only reads and writes
+    -- data in tables the migration role creates.
+    CREATE DATABASE :"db" OWNER :"migrator_user";
+    \connect :"db"
+    REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
+    GRANT CONNECT, TEMPORARY ON DATABASE :"db" TO :"app_user";
+    ALTER SCHEMA public OWNER TO :"migrator_user";
+    REVOKE ALL ON SCHEMA public FROM PUBLIC;
+    GRANT USAGE ON SCHEMA public TO :"app_user";
+    -- The application stores no large objects; without this every role could, also the read-only ones.
+    REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea) FROM PUBLIC;
+    ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_user" IN SCHEMA public
+      GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"app_user";
+    ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_user" IN SCHEMA public
+      GRANT USAGE, SELECT ON SEQUENCES TO :"app_user";
+    
+  mcp_access.sql: |-
+    -- Lets the MCP role connect to one database and see its public schema (SHOP-082). Run by a
+    -- superuser after database.sql:  psql -v ON_ERROR_STOP=1 -v db=... -v mcp_user=... -f mcp_access.sql
+    \connect :"db"
+    GRANT CONNECT ON DATABASE :"db" TO :"mcp_user";
+    GRANT USAGE ON SCHEMA public TO :"mcp_user";
+    
+  mcp_role.sql: |-
+    -- Read-only role of the external MCP server (SHOP-082, ADR-0021). Run by a superuser with psql:
+    --   psql -v ON_ERROR_STOP=1 -v <name>=<value> ... -f mcp_role.sql    (variables: mcp_user, mcp_password)
+    -- Cluster-level; the role itself holds no privilege (create it once per cluster).
+    -- Table privileges are granted by migration 0023 (SELECT on the catalog tables and the
+    -- availability view); CONNECT and schema USAGE per database come from mcp_access.sql.
+    -- A failed statement is logged with its text, here a password (for example when a role exists already).
+    SET log_min_error_statement = panic;
+    CREATE ROLE :"mcp_user" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION CONNECTION LIMIT 5 PASSWORD
+      :'mcp_password';
+    ALTER ROLE :"mcp_user" SET default_transaction_read_only = on;
+    ALTER ROLE :"mcp_user" SET statement_timeout = '5s';
+    
+  roles.sql: |-
+    -- Local and CI database roles (SHOP-022, ADR-0011). Run by a superuser with psql:
+    --   psql -v ON_ERROR_STOP=1 -v <name>=<value> ... -f roles.sql
+    -- Variables: migrator_user, migrator_password, app_user, app_password.
+    -- Neither role is a superuser or may create databases or roles.
+    -- A failed statement is logged with its text, here a password (for example when a role exists already).
+    SET log_min_error_statement = panic;
+    CREATE ROLE :"migrator_user" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD
+      :'migrator_password';
+    CREATE ROLE :"app_user" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD
+      :'app_password';
+    -- Everyone may connect to these two by default; only the superuser needs them.
+    REVOKE ALL ON DATABASE postgres, template1 FROM PUBLIC;
+    
+  watchdog_access.sql: |-
+    -- Lets the Watchdog role connect to one database and see its public schema (SHOP-090). Run by a
+    -- superuser after database.sql:
+    --   psql -v ON_ERROR_STOP=1 -v db=... -v watchdog_user=... -f watchdog_access.sql
+    \connect :"db"
+    GRANT CONNECT ON DATABASE :"db" TO :"watchdog_user";
+    GRANT USAGE ON SCHEMA public TO :"watchdog_user";
+    
+  watchdog_role.sql: |-
+    -- Read-only role of the Watchdog (SHOP-090, ADR-0028). Run by a superuser with psql:
+    --   psql -v ON_ERROR_STOP=1 -v <name>=<value> ... -f watchdog_role.sql
+    -- Variables: watchdog_user, watchdog_password (read it with \getenv: arguments are visible to others).
+    -- Cluster-level; the role itself holds no privilege (create it once per cluster).
+    -- Migration 0028 grants SELECT on the few columns it needs; CONNECT and schema USAGE per database
+    -- come from watchdog_access.sql. The Watchdog opens two connections; the third covers a restart.
+    -- A failed statement is logged with its text, here a password (for example when a role exists already).
+    SET log_min_error_statement = panic;
+    CREATE ROLE :"watchdog_user" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS
+      CONNECTION LIMIT 3 PASSWORD
+      :'watchdog_password';
+    ALTER ROLE :"watchdog_user" SET default_transaction_read_only = on;
+    ALTER ROLE :"watchdog_user" SET statement_timeout = '2s';
+    
+
+---
+# Source: eshop-data/templates/postgres.yaml
+# An empty file that nobody may execute, mounted over `gosu`. The image uses that helper only to change from
+# root to `postgres`; this pod never starts as root. The upstream build has known findings in its Go library.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-no-gosu
+  labels:
+    app.kubernetes.io/name: eshop-data
+    app.kubernetes.io/component: postgres
+    app.kubernetes.io/instance: eshop-data
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: eshop
+data: {gosu: ""}
+
+---
+# Source: eshop-data/templates/redis.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-start
+  labels:
+    app.kubernetes.io/name: eshop-data
+    app.kubernetes.io/component: redis
+    app.kubernetes.io/instance: eshop-data
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: eshop
+data:
+  # The script that Compose and CI use: the default user is off, the application user is limited (ADR-0012).
+  start-redis.sh: |-
+    #!/bin/sh
+    # Redis for local development and CI (SHOP-030, ADR-0012).
+    #
+    # Writes the ACL file to tmpfs at start-up so the password never appears in
+    # process arguments or in the image, then replaces this shell with Redis.
+    # - The default user is disabled: every client must authenticate.
+    # - The application user may only touch keys under `eshop:` and may not run
+    #   administrative or dangerous commands (CONFIG, FLUSHALL, KEYS, DEBUG, ...).
+    # - Optional: with WATCHDOG_REDIS_PASSWORD, a user for the Watchdog (SHOP-090) that may only PING
+    #   and read the Gatekeeper's daily counters. Never sessions, carts or conversations.
+    # - No persistence: sessions and rate-limit counters are ephemeral by design.
+    set -eu
+    
+    : "${REDIS_USER:?REDIS_USER must be set}"
+    [ -n "${REDIS_PASSWORD-}" ] || { echo "REDIS_PASSWORD must be set" >&2; exit 1; }
+    case "$REDIS_USER$REDIS_PASSWORD" in
+      *[[:space:]]*) echo "REDIS_USER and REDIS_PASSWORD must not contain whitespace" >&2; exit 1 ;;
+    esac
+    
+    watchdog_user="${WATCHDOG_REDIS_USER:-eshop_watchdog}"
+    case "$watchdog_user${WATCHDOG_REDIS_PASSWORD-}" in
+      *[[:space:]]*) echo "WATCHDOG_REDIS_* must not contain whitespace" >&2; exit 1 ;;
+    esac
+    if [ "$watchdog_user" = "$REDIS_USER" ]; then
+      echo "WATCHDOG_REDIS_USER must differ from REDIS_USER" >&2; exit 1
+    fi
+    
+    umask 077
+    acl_file=/tmp/users.acl
+    printf 'user default off\nuser %s on >%s resetchannels ~eshop:* +@all -@admin -@dangerous\n' \
+      "$REDIS_USER" "$REDIS_PASSWORD" > "$acl_file"
+    if [ -n "${WATCHDOG_REDIS_PASSWORD-}" ]; then
+      printf 'user %s on >%s resetchannels %%R~eshop:gk:ai:*:day:* %%R~eshop:gk:out:*:req:d:* %%R~eshop:gk:out:*:spend:* -@all +ping +mget\n' \
+        "$watchdog_user" "$WATCHDOG_REDIS_PASSWORD" >> "$acl_file"
+    fi
+    
+    exec redis-server \
+      --aclfile "$acl_file" \
+      --bind 0.0.0.0 \
+      --port 6379 \
+      --dir /tmp \
+      --save "" \
+      --appendonly no \
+      --maxmemory 64mb \
+      --maxmemory-policy volatile-ttl
+    
+
+---
+# Source: eshop-data/templates/mailpit.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  labels:
+    app.kubernetes.io/name: eshop-data
+    app.kubernetes.io/component: mailpit
+    app.kubernetes.io/instance: eshop-data
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: eshop
+spec:
+  selector:
+    app.kubernetes.io/name: eshop-data
+    app.kubernetes.io/component: mailpit
+  ports: [{name: smtp, port: 1025, targetPort: 1025}]
+
+---
+# Source: eshop-data/templates/postgres.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: eshop-data
+    app.kubernetes.io/component: postgres
+    app.kubernetes.io/instance: eshop-data
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: eshop
+spec:
+  selector:
+    app.kubernetes.io/name: eshop-data
+    app.kubernetes.io/component: postgres
+  ports: [{port: 5432, targetPort: 5432}]
+
+---
+# Source: eshop-data/templates/redis.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  labels:
+    app.kubernetes.io/name: eshop-data
+    app.kubernetes.io/component: redis
+    app.kubernetes.io/instance: eshop-data
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: eshop
+spec:
+  selector:
+    app.kubernetes.io/name: eshop-data
+    app.kubernetes.io/component: redis
+  ports: [{port: 6379, targetPort: 6379}]
+
+---
+# Source: eshop-data/templates/mailpit.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+  labels:
+    app.kubernetes.io/name: eshop-data
+    app.kubernetes.io/component: mailpit
+    app.kubernetes.io/instance: eshop-data
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: eshop
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: eshop-data
+      app.kubernetes.io/component: mailpit
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: eshop-data
+        app.kubernetes.io/component: mailpit
+        app.kubernetes.io/instance: eshop-data
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: eshop
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: mailpit
+          image: "eshop-local/axllent/mailpit:v1.35.1"
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: MP_SMTP_BIND_ADDR, value: "0.0.0.0:1025"}
+            - {name: MP_UI_BIND_ADDR, value: "0.0.0.0:8025"}
+            - {name: MP_MAX_MESSAGES, value: "500"}
+          ports: [{name: smtp, containerPort: 1025}, {name: web, containerPort: 8025}]
+          readinessProbe: {httpGet: {path: /readyz, port: 8025}, periodSeconds: 5, timeoutSeconds: 3}
+          livenessProbe: {httpGet: {path: /livez, port: 8025}, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 6}
+          resources:
+            limits:
+              cpu: 250m
+              memory: 96Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {sizeLimit: 128Mi}}]
+
+---
+# Source: eshop-data/templates/redis.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  labels:
+    app.kubernetes.io/name: eshop-data
+    app.kubernetes.io/component: redis
+    app.kubernetes.io/instance: eshop-data
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: eshop
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: eshop-data
+      app.kubernetes.io/component: redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: eshop-data
+        app.kubernetes.io/component: redis
+        app.kubernetes.io/instance: eshop-data
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: eshop
+      annotations: {checksum/start: b103e2bf395e6eff8814c7935c1153cfa7e4df9f69200e0e34088754c257f8a5}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: redis
+          image: "eshop-local/redis:8.12.2-trixie"
+          imagePullPolicy: Never
+          command: [sh, /opt/eshop/redis/start-redis.sh]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env: [{name: REDIS_USER, value: eshop_app}]
+          envFrom: [{secretRef: {name: redis-secrets}}]
+          ports: [{name: redis, containerPort: 6379}]
+          readinessProbe:
+            # Signs in like the application; the password stays in the environment, not in the arguments.
+            exec:
+              command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --user "$REDIS_USER" ping | grep -q PONG']
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe: {tcpSocket: {port: 6379}, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 6}
+          resources:
+            limits:
+              cpu: 500m
+              memory: 128Mi
+            requests:
+              cpu: 50m
+              memory: 32Mi
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: start, mountPath: /opt/eshop/redis, readOnly: true}
+      volumes:
+        # Holds the ACL file with the password: in memory only. Redis itself keeps nothing on disk.
+        - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 8Mi}}
+        - {name: start, configMap: {name: redis-start}}
+
+---
+# Source: eshop-data/templates/postgres.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: eshop-data
+    app.kubernetes.io/component: postgres
+    app.kubernetes.io/instance: eshop-data
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: eshop
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: eshop-data
+      app.kubernetes.io/component: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: eshop-data
+        app.kubernetes.io/component: postgres
+        app.kubernetes.io/instance: eshop-data
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: eshop
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: postgres
+          image: "eshop-local/postgres:18.7-trixie"
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: POSTGRES_USER, value: postgres}
+            - {name: POSTGRES_DB, value: postgres}
+            - {name: POSTGRES_APP_DB, value: eshop}
+            - {name: POSTGRES_APP_USER, value: eshop_app}
+            - {name: POSTGRES_MIGRATION_USER, value: eshop_migrator}
+          # Passwords only. PostgreSQL reads them when it creates its volume; later: DEVELOPMENT 7.4, rotation.
+          envFrom: [{secretRef: {name: postgres-secrets}}]
+          ports: [{name: postgres, containerPort: 5432}]
+          # TCP: the temporary server during initialization listens on the socket only.
+          startupProbe:
+            exec: {command: [pg_isready, --host=127.0.0.1, --port=5432, --quiet]}
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            exec: {command: [pg_isready, --host=127.0.0.1, --port=5432, --quiet]}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec: {command: [pg_isready, --host=127.0.0.1, --port=5432, --quiet]}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            limits:
+              cpu: "2"
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 192Mi
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql}
+            - {name: run, mountPath: /var/run/postgresql}
+            - {name: shm, mountPath: /dev/shm}
+            - {name: tmp, mountPath: /tmp}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d/10-eshop.sh, subPath: 10-eshop.sh, readOnly: true}
+            - {name: init, mountPath: /opt/eshop/sql, readOnly: true}
+            - {name: no-gosu, mountPath: /usr/local/bin/gosu, subPath: gosu, readOnly: true}
+      volumes:
+        - {name: run, emptyDir: {medium: Memory, sizeLimit: 8Mi}}
+        - {name: shm, emptyDir: {medium: Memory, sizeLimit: 128Mi}}  # parallel queries; as in Compose
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+        - {name: init, configMap: {name: postgres-init}}
+        - {name: no-gosu, configMap: {name: postgres-no-gosu, defaultMode: 0444}}
+  volumeClaimTemplates:
+    # Kubernetes keeps this volume when the chart is removed; deleting the cluster deletes it.
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: "2Gi"}}

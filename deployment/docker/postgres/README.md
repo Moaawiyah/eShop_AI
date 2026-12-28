@@ -11,3 +11,8 @@
 
 CI runs the same SQL files against its PostgreSQL service container. See
 `docs/DEVELOPMENT.md` section 8 and ADR-0011.
+
+The `eshop-data` Helm chart puts these files and `../redis/start-redis.sh` into ConfigMaps (SHOP-086). Trivy
+(KSV-0109) reports a ConfigMap as a stored secret when a line has `password` directly followed by `=` or `:` and
+some text. The scripts hold no secret, so they avoid that form, and the rule stays on for every ConfigMap.
+Passwords reach `psql` through its environment (`\getenv`), not through its arguments.

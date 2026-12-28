@@ -1,0 +1,43 @@
+{{- /* Local mail catcher (ADR-0019). Web page: kubectl port-forward, DEVELOPMENT 7.4. It cannot send mail on:
+       no relay is configured, and the network rules let it reach nothing but the DNS. */ -}}
+{{- $ctx := dict "root" . "component" "mailpit" -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+spec:
+  selector: {{- include "eshop.selector" $ctx | nindent 4 }}
+  ports: [{name: smtp, port: 1025, targetPort: 1025}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "eshop.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "eshop.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "eshop.podSecurity" (dict "uid" 1000) | nindent 6 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: mailpit
+          image: {{ .Values.images.mailpit | quote }}
+          imagePullPolicy: Never
+          {{- include "eshop.containerSecurity" . | nindent 10 }}
+          env:
+            - {name: MP_SMTP_BIND_ADDR, value: "0.0.0.0:1025"}
+            - {name: MP_UI_BIND_ADDR, value: "0.0.0.0:8025"}
+            - {name: MP_MAX_MESSAGES, value: "500"}
+          ports: [{name: smtp, containerPort: 1025}, {name: web, containerPort: 8025}]
+          readinessProbe: {httpGet: {path: /readyz, port: 8025}, periodSeconds: 5, timeoutSeconds: 3}
+          livenessProbe: {httpGet: {path: /livez, port: 8025}, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 6}
+          resources: {{- include "eshop.resources" (dict "component" "mailpit" "resources" .Values.resources.mailpit) | nindent 12 }}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {sizeLimit: 128Mi}}]

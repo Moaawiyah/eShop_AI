@@ -79,7 +79,7 @@ estimated at 1.2 to 1.6 GB of limits (ADR-0028), so it must be measured again th
 - The ARM64 frontend image still has CVE-2026-124747 and stays unpublished (ADR-0025). (Fixed in Alpine by 2026-12-26, see below.)
 - Network policies don't bind the node itself: the kubelet reaches the backend for its checks although no rule allows it.
 - Not shown: HTTPS with `Secure` cookies, several nodes, and behaviour on other computers.
-- These are proof manifests. The Helm charts (SHOP-086) must bring the same controls and pass the same checks.
+- These are proof manifests. The Helm charts (SHOP-086) must bring the same controls and pass the same checks. (Done: [Batch B](cluster-batch-b-2026-12.md), which removed the proof manifests.)
 
 ## Repetition on 2026-12-26
 

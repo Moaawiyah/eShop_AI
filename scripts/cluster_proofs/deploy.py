@@ -1,43 +1,38 @@
-"""Installs the throwaway workloads of the proofs: Secrets, data services, migration, application."""
+"""Installs the real Helm charts and the real Secrets script in the throwaway namespace, in the order of
+docs/DEVELOPMENT.md section 7.4: Secrets, `eshop-data`, `eshop-app` (which starts with the migration)."""
 
 from __future__ import annotations
 
 import base64
-import secrets
+import gzip
+import os
+import subprocess
+import sys
 import time
-from pathlib import Path
+
+from cluster_secrets import HOLDERS
 
 from .core import MANIFESTS, NAMESPACE, OUTSIDE, REPO, Report, Target
+from .pods import helpers
 
-DOCKER = REPO / "deployment" / "docker"
-CONFIG_MAPS: dict[str, Path] = {
-    "postgres-initdb": DOCKER / "postgres" / "initdb",
-    "postgres-sql": DOCKER / "postgres" / "sql",
-    "redis-start": DOCKER / "redis",
-}
+CHARTS = REPO / "deployment" / "helm"
 
 
-def fernet_key() -> str:
-    return base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
+def secrets_command(target: Target, *args: str) -> tuple[list[str], dict[str, str]]:
+    command = [sys.executable, "-u", str(REPO / "scripts" / "cluster_secrets.py"),
+               "--context", f"kind-{target.cluster}", "--namespace", NAMESPACE, *args]  # fmt: skip
+    return command, {**os.environ, "KUBECONFIG": str(target.state / "kubeconfig")}
 
 
-def secret_values() -> dict[str, dict[str, str]]:
-    """New random values for every run, one Secret per component with only what it needs. They exist in
-    this process and in the cluster, never in a file, an argument list or the output."""
-    superuser, migrator, app, redis = (secrets.token_hex(24) for _ in range(4))
-    pseudonym = secrets.token_hex(32)
-    stores = {"POSTGRES_PASSWORD": app, "REDIS_PASSWORD": redis, "LOG_PSEUDONYM_KEY": pseudonym}
-    return {
-        "postgres-bootstrap": {
-            "POSTGRES_USER": "postgres", "POSTGRES_PASSWORD": superuser, "POSTGRES_DB": "postgres",
-            "POSTGRES_APP_DB": "eshop", "POSTGRES_APP_USER": "eshop_app", "POSTGRES_APP_PASSWORD": app,
-            "POSTGRES_MIGRATION_USER": "eshop_migrator", "POSTGRES_MIGRATION_PASSWORD": migrator,
-        },
-        "redis-auth": {"REDIS_USER": "eshop_app", "REDIS_PASSWORD": redis},
-        "migrate-secrets": {"POSTGRES_MIGRATION_PASSWORD": migrator},
-        "worker-secrets": stores,
-        "backend-secrets": {**stores, "MFA_ENCRYPTION_KEY": fernet_key(), "AI_KEY_SALT": secrets.token_hex(32)},
-    }  # fmt: skip
+def secrets(target: Target, *args: str) -> subprocess.CompletedProcess[str]:
+    command, environment = secrets_command(target, *args)
+    return subprocess.run(command, env=environment, capture_output=True, text=True, timeout=900, check=False)
+
+
+def secret_values(target: Target) -> dict[str, dict[str, str]]:
+    """Secret -> variable -> value, for the search for leaks. They stay in this process."""
+    found = {item["metadata"]["name"]: item.get("data", {}) for item in target.get("secrets")["items"]}
+    return {name: {key: base64.b64decode(value).decode() for key, value in found[name].items()} for name in HOLDERS}
 
 
 def remove(target: Target) -> None:
@@ -48,37 +43,53 @@ def remove(target: Target) -> None:
     target.kubectl("delete", "namespace", NAMESPACE, OUTSIDE, "--ignore-not-found", "--wait=true", timeout=300)
 
 
-def rollout(target: Target, *workloads: str) -> None:
-    for workload in workloads:
-        target.kubectl("-n", NAMESPACE, "rollout", "status", workload, "--timeout=180s")
+def require_free_port(target: Target) -> None:
+    """Both would want the storefront port of the node."""
+    if target.kubectl("-n", "eshop", "get", "service", "frontend", "--ignore-not-found", "-o", "name").stdout.strip():
+        raise SystemExit("the application is installed in the namespace `eshop`: run `helm uninstall eshop-app` first")
 
 
-def install(target: Target, report: Report) -> dict[str, dict[str, str]]:
-    """Returns the generated values, so the isolation proof can search for them."""
+def data(target: Target) -> None:
+    target.helm("upgrade", "--install", "eshop-data", str(CHARTS / "eshop-data"), "--wait", "--timeout", "5m")
+
+
+def app_arguments(target: Target, *args: str, tag: str = "") -> list[str]:
+    return ["upgrade", "--install", "eshop-app", str(CHARTS / "eshop-app"), "--wait", "--timeout", "15m",
+            "--values", str(CHARTS / "eshop-app" / "values-local.yaml"),
+            "--set", f"publicOrigin={target.origin}", "--set-string", f"image.tag={tag or target.image_tag}", *args]  # fmt: skip
+
+
+def app(target: Target, *args: str, tag: str = "", check: bool = True) -> subprocess.CompletedProcess[str]:
+    return target.helm(*app_arguments(target, *args, tag=tag), check=check)
+
+
+def releases(target: Target) -> dict[str, str]:
+    """What Helm stores about every revision (values, manifests, notes), readable: Secret name -> JSON."""
+    stored = {i["metadata"]["name"]: i for i in target.get("secrets")["items"] if i["type"] == "helm.sh/release.v1"}
+    return {name: gzip.decompress(base64.b64decode(base64.b64decode(item["data"]["release"]))).decode()
+            for name, item in stored.items()}  # fmt: skip
+
+
+def seed(target: Target) -> None:
+    target.kubectl("-n", NAMESPACE, "exec", "deployment/backend", "--", "python", "-m", "app.seed", "demo")
+
+
+def install(target: Target, report: Report) -> None:
+    require_free_port(target)
+    target.kubectl("apply", "-f", str(MANIFESTS / "namespaces.yaml"))
     started = time.monotonic()
-    target.apply("namespaces.yaml")
-    values = secret_values()
-    for name, data in values.items():
-        target.create({"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
-                       "metadata": {"name": name, "namespace": NAMESPACE}, "stringData": data})  # fmt: skip
-    for name, folder in CONFIG_MAPS.items():
-        files = {path.name: path.read_text(encoding="utf-8") for path in sorted(folder.iterdir()) if path.is_file()}
-        target.create({"apiVersion": "v1", "kind": "ConfigMap",
-                       "metadata": {"name": name, "namespace": NAMESPACE}, "data": files})  # fmt: skip
-    target.apply("data.yaml")
-    rollout(target, "statefulset/postgres", "deployment/redis")
-    target.apply("app.yaml")
-    target.apply("probes.yaml")
-    target.kubectl("-n", NAMESPACE, "wait", "--for=condition=complete", "job/migrate", "--timeout=180s")
-    # The application may have started before the schema existed; from here on it must be healthy.
-    rollout(target, "deployment/backend", "deployment/worker", "deployment/frontend")
+    created = secrets(target)
+    if created.returncode != 0:
+        raise RuntimeError(f"the Secrets script failed: {created.stderr[-400:]}")
+    data(target)
+    app(target)
+    seed(target)
+    report.measurements["install_seconds"] = round(time.monotonic() - started, 1)
+
+
+def add_helpers(target: Target) -> None:
+    for manifest in helpers(target.image_tag):
+        target.create(manifest)
     for namespace in (NAMESPACE, OUTSIDE):
         target.kubectl("-n", namespace, "wait", "--for=condition=Ready", "pod", "--timeout=120s",
                        "--field-selector=status.phase!=Succeeded", "--all")  # fmt: skip
-    target.kubectl("-n", NAMESPACE, "exec", "deployment/backend", "--", "python", "-m", "app.seed", "demo")
-    report.measurements["install_seconds"] = round(time.monotonic() - started, 1)
-    return values
-
-
-def apply_policies(target: Target) -> None:
-    target.kubectl("apply", "-f", str(MANIFESTS / "network-policies.yaml"))
