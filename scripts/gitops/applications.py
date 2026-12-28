@@ -129,16 +129,19 @@ def deploy(target: Target, source: Source) -> None:
         wait_for(target, name, seconds)
 
 
-def sync(target: Target, name: str) -> None:
-    """The same sync that Argo CD starts by itself. Needed after a failed one: it doesn't repeat a commit that failed."""
+def start_sync(target: Target, name: str) -> None:
+    """The same sync that Argo CD starts by itself. Needed after a failed one: it doesn't repeat a commit that failed. Returns when
+    all objects are written, which is before the new pods are ready."""
     policy = committed(name)["spec"]["syncPolicy"]
     operation = {"initiatedBy": {"username": "cluster.sh"}, "retry": policy["retry"],
                  "sync": {"prune": policy["automated"]["prune"], "syncOptions": policy["syncOptions"]}}  # fmt: skip
-    refresh(target, name)
     target.kubectl("-n", NAMESPACE, "patch", "application", name, "--type=merge", "-p", json.dumps({"operation": operation}))
-    # The old result stays visible until the controller starts.
-    wait_until(lambda: "operation" not in live(target, name) or state(live(target, name))[2] == "Running", 30)
-    wait_for(target, name, APPLICATIONS[name])
+    # Argo CD removes `operation` at the end, after the last repeat. Until it starts, the old result stays visible.
+    if not wait_until(lambda: "operation" not in live(target, name), APPLICATIONS[name]):
+        raise Refused(f"the sync of {name} did not end within {APPLICATIONS[name]} s: scripts/cluster.sh argocd status")
+    last = live(target, name).get("status", {}).get("operationState", {})
+    if last.get("phase") != "Succeeded":
+        raise Refused(f"the sync of {name} failed and is not repeated: {last.get('message', '')[-400:]} (docs/GITOPS.md, recovery)")
 
 
 def followed(application: Object) -> str:

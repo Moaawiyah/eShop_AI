@@ -10,7 +10,7 @@ from pathlib import Path
 
 from cluster_proofs.core import REPO, Report, Target
 
-from . import admission, applications, deployed, images, install, own, proofs, unblock, verify, web
+from . import admission, applications, images, install, own, proofs, repair, unblock, verify, web
 from .source import TAG_FILE, Refused, read_tag, resolve, tag_at
 
 
@@ -94,8 +94,7 @@ def run(target: Target, args: argparse.Namespace) -> int:
             print(f"{name}: {', '.join(applications.state(application))}; follows {applications.followed(application)}")
         print(target.kubectl("-n", applications.NAMESPACE, "get", "pods", "-o", "wide").stdout, end="")
     elif args.command == "sync":
-        applications.sync(target, args.application)
-        deployed.restore(target, args.application, resolve(args.revision, args.local))
+        repair.sync(target, args.application, resolve(args.revision, args.local))
     elif args.command == "unblock":
         unblock.unblock(target)
     elif args.command == "ui":
