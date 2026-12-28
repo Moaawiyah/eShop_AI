@@ -45,5 +45,8 @@ def pod_problems(target: Target, known: set[str], space: str) -> list[str]:
         [owner] = [o for o in item["metadata"].get("ownerReferences", []) if o.get("controller")] or [{"kind": "", "name": ""}]
         owners[f"{item['kind']}/{item['metadata']['name']}"] = f"{owner['kind']}/{owner['name']}"
     fine = known | {name for name, owner in owners.items() if name.startswith("ReplicaSet/") and owner in known}
-    return [f"{name} in {space}: does not belong to a workload in Git" for name, owner in sorted(owners.items())
-            if name not in fine and owner not in fine]  # fmt: skip
+    found = [f"{name} in {space}: does not belong to a workload in Git" for name, owner in sorted(owners.items())
+             if name not in fine and owner not in fine]  # fmt: skip
+    # The only containers that a running pod can get; its workload does not show them.
+    return found + [f"{item['kind']}/{item['metadata']['name']} in {space}: somebody added a debug container; delete the pod"
+                    for item in items if item.get("spec", {}).get("ephemeralContainers")]  # fmt: skip

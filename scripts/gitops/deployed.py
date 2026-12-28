@@ -1,5 +1,5 @@
 """Do the objects of the shop have exactly the content that Git gives them? Argo CD compares only the fields that Git names: it
-neither notices nor removes an addition inside an object, such as another container. `restore` does, the rest only reads."""
+neither notices nor removes an addition inside an object, such as another container. Only reads; repair.py removes them."""
 
 from __future__ import annotations
 
@@ -16,7 +16,8 @@ from chart_checks.sources import link_problems
 from cluster_proofs.core import REPO, Target
 
 from . import applications
-from .contents import Object, content, named, set_back
+from .contents import Object, content, named
+from .extras import extra_problems
 from .foreign import pod_problems
 from .rules_access import NETWORK
 from .source import Refused, Source, checked
@@ -89,29 +90,16 @@ def compared(target: Target, name: str, source: Source) -> tuple[dict[str, tuple
 
 def problems(target: Target, source: Source) -> list[str]:
     found: list[str] = []
-    known: set[str] = set()
+    every: list[Object] = []
     again = "" if source.is_main else " with the same --local or --revision"
     for name in applications.APPLICATIONS:
         different, others = compared(target, name, source)
         found += [f"{key} in {SPACE}: not as in Git, and Argo CD may not see it. Set it back: scripts/cluster.sh argocd sync {name}{again}" for key in different]
         found += others
-        known |= named(rendered(name, source)).keys()
+        every += rendered(name, source)
+    known = named(every).keys()
     kinds = ",".join(plural for kind, plural in KINDS.items() if kind != "ConfigMap")  # Kubernetes itself adds one of those
     live = named(applications.objects(target.kubectl("-n", SPACE, "get", kinds, "-o", "json").stdout))
     found += [f"{key} in {SPACE}: unknown to Git" for key in sorted(live.keys() - known)]
+    found += extra_problems(target, every, SPACE)
     return found + pod_problems(target, {key for key in known | live.keys() if key.startswith(STARTS_PODS)}, SPACE)
-
-
-def restore(target: Target, name: str, source: Source) -> None:
-    """After a sync, so that nothing but additions can differ. `source` comes from this computer. The Application in the cluster is only
-    compared with it: whoever has taken Argo CD over could write there what this command then runs."""
-    revision = applications.live(target, name).get("status", {}).get("sync", {}).get("revision")
-    if revision != source.commit:
-        raise Refused(f"{name} does not run commit {source.commit[:12]}, so additions by hand were not removed. Is it a test source (--local REF, "
-                      "--revision BRANCH), or was something merged meanwhile? Then repeat")  # fmt: skip
-    different, _ = compared(target, name, source)
-    for key, (live, wanted) in different.items():
-        set_back(target, SPACE, key, live, wanted)
-    for key in different:
-        if key.startswith(STARTS_PODS):
-            target.kubectl("-n", SPACE, "rollout", "status", key.lower(), "--timeout=300s", timeout=320)

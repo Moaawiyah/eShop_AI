@@ -32,7 +32,7 @@ scripts/cluster.sh argocd verify
 | Command (`scripts/cluster.sh argocd ...`) | What it does |
 |---|---|
 | `status` | Source, sync and health of both Applications, and the pods of Argo CD |
-| `verify [--wait SECONDS]` | Compares the cluster with Git: commit, health, the definition of the Applications, the image of every pod of backend, worker and frontend, every field of the shop's workloads, Services, network policies and ConfigMaps, the rules of the API server, and Argo CD itself ([SECURITY.md](SECURITY.md) section 16.1). Exit code 1 on any difference, also while `argocd ui` runs |
+| `verify [--wait SECONDS]` | Compares the cluster with Git: commit, health, the definition of the Applications, the image of every pod of backend, worker and frontend, the content of the shop's workloads, Services, network policies and ConfigMaps, the names of other objects (section 3), the rules of the API server, and Argo CD itself ([SECURITY.md](SECURITY.md) section 16.1). Exit code 1 on any difference, also while `argocd ui` runs |
 | `ui` | Opens the web page on `http://127.0.0.1:8080` until Ctrl+C. User `admin`; the password is copied to the clipboard and never shown |
 | `admission` | Applies the rules of the API server for Services and network policies (section 2.1). `secrets` and `install` do it too |
 | `unblock` | Ends a sync that waits for a missing image, so that a merged revert is deployed at once. Refuses if a migration may have started. `cluster.sh images` waits meanwhile; do not load images past the script (`kind load`) at the same time |
@@ -97,17 +97,33 @@ shown as "Synced" and does not run it. A new image tag always changes the Deploy
 
 **Drift:** if you change or delete something that is in Git, Argo CD sets it back. That repair does not run the migration. The
 first repair starts at once, repeated ones after 2, 6 and 18 s, and then always after 20 s (`controller.self.heal.backoff.cap.seconds`);
-new pods need their own time to start on top. With Argo CD's default of 300 s, a policy that was deleted four times came back after 0.6, 53,
-162 and 300 s (measured on 2026-12-28). The count starts again with the next commit.
+new pods need their own time to start on top. Measured on 2026-12-28, each object deleted five times, 3 s after its last return: a
+network policy was back after 0.3, 0.3, 3, 15 and 17 s, the worker's Deployment after 0.3, 0.3, 2, 15 and 17 s. With Argo CD's default of
+300 s, a policy that was deleted four times came back after 0.6, 53, 162 and 300 s. The count starts again with the next commit.
 A cluster that existed before this setting needs, after `argocd install`, a new controller pod to read it:
 `kubectl -n argocd delete pod -l app.kubernetes.io/name=argocd-application-controller`.
 
 **Additions are different.** Argo CD compares only the fields that Git names. It neither repairs nor shows something that is added to
 an existing object, for example another container, a variable or `sessionAffinity`: the Application stays "Synced", and a normal
-sync keeps it. `argocd verify` finds it, because it compares every field, and `scripts/cluster.sh argocd sync APPLICATION` removes it after
-the sync; the pods concerned restart. A test source needs the same `--local` or `--revision` as its installation. If the cluster does
-not run the newest commit of its source, `sync` says so and removes nothing. An object with a name that is not in Git is not touched
-either; `verify` reports it, and you delete it by hand. Argo CD could notice more with Server-Side Diff (`controller.diff.server.side: "true"`, or for one Application the
+sync keeps it. `argocd verify` finds it, and `scripts/cluster.sh argocd sync APPLICATION` removes it: after the sync has written its
+objects and before it waits for healthy pods, because the addition may be what keeps them from starting. The pods concerned restart.
+Measured on 2026-12-28 until everything was healthy again: 62 s for three additions at once, 23 s for a container without an image in
+the worker, 11 s for one in PostgreSQL. While the pod of PostgreSQL is broken or restarts, the shop answers 503.
+`sync` changes nothing if the Application follows another source or commit than the command names, so a test source needs its `--local`
+or `--revision` here too. It removes nothing while another update runs, and ends with an error if something could not be compared.
+
+What `verify` compares in the namespace of the shop:
+
+| | |
+|---|---|
+| Whole content (`spec`, `data` and so on) | Deployments, StatefulSets, Services, network policies, ConfigMaps |
+| Name only | Secrets, service accounts, volume claims, quotas, limit ranges, Ingresses, disruption budgets, autoscalers. What is right without being in a chart stands in `scripts/gitops/extras.py` |
+| Pods and what starts them | Belong to a workload in Git, and have no debug container |
+| **Not compared** | Labels, annotations, finalizers and owners of an object itself (those of its pod template are); the content of `Job/migrate` and of everything under "Name only"; other kinds, for example Leases and Events |
+
+An object that is not in Git is never deleted: `verify` names it, and you delete it by hand.
+
+Argo CD could notice more with Server-Side Diff (`controller.diff.server.side: "true"`, or for one Application the
 annotation `argocd.argoproj.io/compare-options: ServerSideDiff=true`). It is not switched on: it is not tried here, and it finds only
 what a server-side apply would change, so an added field that belongs to somebody else can stay unseen.
 

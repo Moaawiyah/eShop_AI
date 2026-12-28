@@ -16,7 +16,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from chart_checks import render
 from cluster_proofs.core import REPO
-from gitops import applications, deployed, source
+from gitops import applications, deployed, repair, source
 
 HERE = source.resolve(local="HEAD")
 
@@ -48,10 +48,11 @@ class Untrusted(unittest.TestCase):
     def test_restore_uses_the_commit_of_this_computer_only(self) -> None:
         """An Application is written by Argo CD, so by whoever has taken it over."""
         for revision in [*self.bad(), "b" * 40, None]:
-            application: dict[str, Any] = applications.wanted("eshop-app", HERE) | {"status": {"sync": {"revision": revision}}}
+            application: dict[str, Any] = applications.wanted("eshop-app", HERE) | {"status": {
+                "sync": {"revision": revision}, "operationState": {"phase": "Succeeded", "syncResult": {"revision": revision}}}}  # fmt: skip
             with self.subTest(revision), mock.patch.object(applications, "live", return_value=application), mock.patch.object(
-                deployed, "compared") as compared, self.assertRaisesRegex(source.Refused, "--local"):  # fmt: skip
-                deployed.restore(mock.Mock(), "eshop-app", HERE)
+                deployed, "compared") as compared, self.assertRaisesRegex(source.Refused, "repeat"):  # fmt: skip
+                repair.restore(mock.Mock(), "eshop-app", HERE)
             compared.assert_not_called()
         self.assertEqual(self.file.read_text(encoding="utf-8"), "content")
 

@@ -1,5 +1,5 @@
 """`argocd verify` against a real API server: what Git says is no difference, whatever Kubernetes adds to it, and an addition inside
-an object of the shop is one, although Argo CD doesn't see it (scripts/gitops/deployed.py, SHOP-087). Nothing starts: no node."""
+an object of the shop is one, although Argo CD doesn't see it (scripts/gitops/deployed.py, repair.py, SHOP-087). Nothing starts: no node."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_admission as server
 from chart_checks import render, services
 from cluster_proofs.pods import pod
-from gitops import applications, deployed, own, source
+from gitops import applications, deployed, own, repair, source
 from monitoring.metrics_strangers import PLACES, SHOP
 
 HERE = source.resolve(local="HEAD")
@@ -55,7 +55,8 @@ class Shop(unittest.TestCase):
         return deployed.problems(server.target, HERE)
 
     def restore(self, name: str) -> str:
-        application = applications.wanted(name, HERE) | {"status": {"sync": {"revision": HERE.commit}}}
+        application = applications.wanted(name, HERE) | {"status": {
+            "sync": {"revision": HERE.commit}, "operationState": {"phase": "Succeeded", "syncResult": {"revision": HERE.commit}}}}  # fmt: skip
         kubectl_of = server.target.kubectl
 
         def without_rollout(*args: str, **options: Any) -> Any:  # no controller runs here
@@ -63,8 +64,8 @@ class Shop(unittest.TestCase):
 
         said = io.StringIO()
         with mock.patch.object(applications, "live", return_value=application), contextlib.redirect_stdout(said), mock.patch.object(
-            type(server.target), "kubectl", side_effect=without_rollout):  # fmt: skip
-            deployed.restore(server.target, name, HERE)
+            type(server.target), "kubectl", side_effect=without_rollout), mock.patch.object(repair, "replace_stuck"):  # fmt: skip
+            repair.restore(server.target, name, HERE)
         return said.getvalue()
 
     def test_what_git_says_is_no_difference(self) -> None:
@@ -131,6 +132,41 @@ class Shop(unittest.TestCase):
             off = install("false")
             kubectl("delete", *(name.lower() for name in on.keys() - off.keys()))  # Argo CD does this: prune
         self.assertEqual(self.problems(), [])
+
+    def test_an_addition_that_the_api_server_does_not_compare_is_an_error(self) -> None:
+        """The rules refuse the object of Git here, as after an update without `argocd admission`."""
+        add("deployment/backend", f"{POD}/containers/0/env/-", {"name": "X", "value": "1"})
+        real = deployed.rendered
+
+        def invalid(name: str, at: source.Source) -> list[dict[str, Any]]:
+            items = real(name, at)
+            for item in items:
+                if (item["kind"], item["metadata"]["name"]) == ("Deployment", "worker"):
+                    item["spec"]["template"]["spec"]["containers"][0]["name"] = "Not Valid"
+            return items
+
+        try:
+            with mock.patch.object(deployed, "rendered", side_effect=invalid), self.assertRaisesRegex(source.Refused, "Deployment/worker.*cannot be compared"):
+                self.restore("eshop-app")
+            self.assertEqual(self.problems(), [], "what can be compared was set back all the same")
+        finally:
+            self.restore("eshop-app")
+
+    def test_more_objects_of_other_kinds(self) -> None:
+        extra = {"configmap": ["--from-literal=a=b"], "serviceaccount": [], "ingress": ["--rule=h/=backend:8000"],
+                 "poddisruptionbudget": ["--selector=a=b", "--min-available=1"], "resourcequota": ["--hard=pods=0"]}  # fmt: skip
+        try:
+            for kind, args in extra.items():
+                kubectl("create", kind, "extra", *args)
+            kubectl("create", "secret", "generic", "extra", "--from-literal=a=hunter2")
+            kubectl("create", "secret", "generic", "backend-secrets", "--from-literal=a=hunter2")  # as `cluster.sh secrets`
+            found = self.problems()
+            self.assertEqual({line.split(" ")[0] for line in found}, {f"{kind}/extra" for kind in (*extra, "secret")}, found)
+            self.assertNotIn("hunter2", str(found))
+        finally:
+            for kind in (*extra, "secret"):
+                kubectl("delete", kind, "extra", "--ignore-not-found")
+            kubectl("delete", "secret", "backend-secrets", "--ignore-not-found")
 
     def test_missing_and_foreign_objects(self) -> None:
         kubectl("create", "deployment", "extra", "--image=x")

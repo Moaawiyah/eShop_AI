@@ -221,7 +221,7 @@ class DeploymentTests(Base):
                 applications.wait_for(self.target, "eshop-app", 8000)
 
     def test_a_sync_by_hand_has_the_limits_of_the_automatic_one(self) -> None:
-        applications.sync(self.target, "eshop-data")
+        applications.start_sync(self.target, "eshop-data")
         patch = next(c for c in self.target.calls if '"operation"' in c)
         operation = json.loads(patch[patch.index("{"):])["operation"]
         self.assertIs(operation["sync"]["prune"], False)
