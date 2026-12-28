@@ -6,6 +6,7 @@ What is measured, and how the cluster is kept apart from the other stacks: sampl
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import urllib.error
@@ -29,6 +30,11 @@ PEAK_WORKERS, PEAK_SLOWEST_MS = 40, 15000
 REPLACEMENTS = 20
 SLOWEST_MS = 3000  # a dropped packet costs 5 s or more, so this separates a slow page from a lost request
 PAGES = ("/", "/c/laptops-computers", "/api/v1/products?page_size=24", "/status")
+# A page answers 200 also when one of its reads failed: it then shows one of these instead of the content.
+# `data-dgst` marks an error boundary in the HTML of React.
+FAILED_PART = re.compile(rb"could not be loaded right now|could not load this page|Backend unreachable|Backend not ready"
+                         rb"|Status unavailable|data-dgst")
+CONTENT = {"/": b'href="/p/', "/c/laptops-computers": b'href="/p/', "/status": b"Backend ready"}
 UNITS = {"Ki": 1 / 1024, "Mi": 1.0, "Gi": 1024.0}
 
 
@@ -54,6 +60,16 @@ def measure(target: Target, report: Report, phase: str, seconds: float) -> None:
     report.measurements[phase] = sampler.summary()
 
 
+def answer(path: str, status: int, body: bytes) -> str:
+    """The status, or what is wrong with a page that arrived without a part of its content."""
+    if status == 200 and path in CONTENT:
+        if failed := FAILED_PART.search(body):
+            return f"200 {path}: {failed[0].decode()}"
+        if CONTENT[path] not in body:
+            return f"200 {path}: content missing"
+    return str(status)
+
+
 def load(target: Target, finished: threading.Event, workers: int = 8) -> dict[str, Any]:
     """Visitors that open pages one after the other until `finished` is set."""
     started, results, times = time.monotonic(), Counter[str](), []
@@ -62,10 +78,10 @@ def load(target: Target, finished: threading.Event, workers: int = 8) -> dict[st
         step = number
         while not finished.is_set():
             before, step = time.monotonic(), step + 1
+            path = PAGES[step % len(PAGES)]
             try:
-                with urllib.request.urlopen(target.origin + PAGES[step % len(PAGES)], timeout=30) as response:
-                    response.read()
-                    results[str(response.status)] += 1
+                with urllib.request.urlopen(target.origin + path, timeout=30) as response:
+                    results[answer(path, response.status, response.read())] += 1
             except urllib.error.HTTPError as error:
                 results[str(error.code)] += 1
             except OSError as error:  # no answer: time-out, reset or refused connection

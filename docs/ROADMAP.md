@@ -978,14 +978,14 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | Batch | Tasks | Content | Status |
 |---|---|---|---|
 | A | SHOP-084, SHOP-085 | ADR-0027, ADR-0028, pinned tools, cluster scripts and proofs | SHOP-084 done; SHOP-085 implemented and proven again on 2026-12-26 with the current `main`: 92 of 92 checks passed ([report](evaluations/cluster-batch-a-2026-12.md)); merged with pull request #167 |
-| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | In review: installed and proven in the cluster on 2026-12-27, 232 of 232 checks ([report](evaluations/cluster-batch-b-2026-12.md)) |
+| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | In review: in the cluster on 2026-12-28, 245 of 246 checks passed; open: rare pages without content during an update ([report](evaluations/cluster-batch-b-2026-12.md)) |
 | C | SHOP-087 | Argo CD | Authorized |
 | D | SHOP-088 | Metrics and traces | Authorized |
 | E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | Authorized |
 | F | SHOP-091 | Rollback rehearsal and runbook | Authorized |
 
 - **Kubernetes risk register** (found by the M8 readiness audit). The names in brackets are the proof groups
-  that `scripts/cluster.sh proofs` prints; last run 2026-12-27 with the charts
+  that `scripts/cluster.sh proofs` prints; last run 2026-12-28 with the charts
   ([Batch A](evaluations/cluster-batch-a-2026-12.md), [Batch B](evaluations/cluster-batch-b-2026-12.md)):
 
 | Risk | Handling (ADR-0027) | Proof | Status |

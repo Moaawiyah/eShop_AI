@@ -633,7 +633,7 @@ stacks and never touches them. The Helm charts (below) run in it. Results: [the 
 | `scripts/cluster.sh images` | Builds both images for this computer from the checked-out commit, scans them, loads them and the pinned PostgreSQL, Redis and Mailpit images. Nothing is published |
 | `scripts/cluster.sh secrets [--rotate GROUP]` | Creates the namespace `eshop` and the Secrets of the application (below) |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
-| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 8 minutes, half of it for 21 backend replacements under load). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 5 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. It uses the storefront port, so uninstall `eshop-app` first |
+| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 8 minutes, half of it for 21 backend replacements under load; the check of the page content can fail there, see the results). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 8 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. It uses the storefront port, so uninstall `eshop-app` first |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
 
 First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down` when you are done.
@@ -670,7 +670,7 @@ trusted-proxy rule, log pseudonyms, and one Secret per component.
 
 #### Helm charts (SHOP-086)
 
-> Installed and proven in the local cluster on 2026-12-27 ([results](evaluations/cluster-batch-b-2026-12.md)).
+> Run in the local cluster on 2026-12-28: 245 of 246 checks passed ([results and the failed check](evaluations/cluster-batch-b-2026-12.md)).
 
 Two charts in `deployment/helm/`, both in the namespace `eshop`. `eshop-data` holds PostgreSQL, Redis, Mailpit and
 the network rules that lead to them; `eshop-app` holds the migration, backend, worker, frontend and the volume for
@@ -710,7 +710,7 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
   revision and clears that; then repeat the update. Ctrl+C needs no repair, because Helm marks the update as failed itself.
 - **Requests during an update:** the frontend repeats a GET or HEAD once when the old backend closes the connection under it.
   A POST is not repeated, because it could take effect twice. In that short moment it can answer 502: look whether the change
-  arrived before you send it again.
+  arrived before you send it again. Rarely a page still arrives without a part of its content: reload it.
 - **Migration:** a Job runs before every install and upgrade, at most 10 minutes (two attempts, which may each wait
   3 minutes). Give Helm more time than that. If it fails, the old version keeps running, and
   `kubectl -n eshop logs job/migrate` shows why.
@@ -761,7 +761,7 @@ The frontend and Mailpit have none. Rotation, which restarts the workloads that 
 | `secrets --rotate keys` | New keys. The worker restarts first and must be ready before the backend gets them, so it can open every mail that the backend seals. Old MFA and notification keys stay behind the new one, so existing data remains readable. Log references and assistant conversations start again |
 | `secrets --rotate all` | All of the above, for when all Secrets are lost |
 
-**Short interruption:** with 8 visitors, 13 to 48 of 480 to 570 requests failed with 503 while the database passwords changed. With
+**Short interruption:** with 8 visitors, 12 of 351 and 38 of 275 requests failed (503, or a page without its content) while the database passwords changed. With
 `redis` and `all`, everything that needs a session (sign-in, cart) answers 503 for about 10 seconds, the last 5 of them after
 the script has finished. `keys` interrupted nothing.
 

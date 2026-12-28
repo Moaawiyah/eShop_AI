@@ -2326,7 +2326,7 @@ promote by digest (section 10.3).
 
 ### 10.5a Helm Charts (SHOP-086)
 
-**Status:** checked in CI (`scripts/check_charts.sh`) and proven in the local cluster on 2026-12-27 with `scripts/cluster.sh proofs`
+**Status:** checked in CI (`scripts/check_charts.sh`) and run in the local cluster on 2026-12-28 with `scripts/cluster.sh proofs`
 ([results](evaluations/cluster-batch-b-2026-12.md)). Use: `docs/DEVELOPMENT.md` section 7.4.
 
 | Chart | Content |

@@ -69,24 +69,34 @@ def prove_automatic_return(target: Target, report: Report, customer: Customer) -
     report.add(PROOF, "the shop works after the automatic return", *works(target, customer))
 
 
-def pending(target: Target) -> bool:
-    labels = [i["metadata"].get("labels", {}) for i in target.get("secrets")["items"] if i["type"] == "helm.sh/release.v1"]
-    return any(label.get("name") == "eshop-app" and label.get("status") == "pending-upgrade" for label in labels)
+def revisions(target: Target) -> list[str]:
+    """Status of every stored revision of `eshop-app`, oldest first."""
+    stored = [i["metadata"]["labels"] for i in target.get("secrets")["items"] if i["type"] == "helm.sh/release.v1"]
+    own = sorted((int(label["version"]), label["status"]) for label in stored if label["name"] == "eshop-app")
+    return [status for _, status in own]
+
+
+def error_lines(text: str) -> str:
+    """Helm also writes notes about the symbolic links of the charts to its error output."""
+    return " ".join(line for line in text.splitlines() if not line.startswith("level="))[-160:]
 
 
 def prove_killed_helm(target: Target, report: Report, customer: Customer) -> None:
     """Helm is killed in the middle of an update, so nobody marks the revision as failed."""
     command = target.helm_command(*deploy.app_arguments(target, "--set", "features.assistant=false"))
     with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as run:
-        begun = wait_until(lambda: pending(target), 30, 0.2)
+        begun = wait_until(lambda: revisions(target)[-1] == "pending-upgrade", 30, 0.2)
         run.kill()
     refused = deploy.app(target, check=False)
     report.add(PROOF, "after Helm was killed the next update is refused", begun and refused.returncode != 0
-               and "another operation" in refused.stderr, refused.stderr.strip()[-90:])  # fmt: skip
+               and "another operation" in refused.stderr, error_lines(refused.stderr))  # fmt: skip
     back = target.helm("rollback", "eshop-app", "--wait", "--timeout", "5m", check=False)
-    report.add(PROOF, "helm rollback repairs it", back.returncode == 0 and not pending(target), back.stderr.strip()[-120:])
+    history = revisions(target)  # the killed revision keeps its status; only the newest one counts for Helm
+    report.add(PROOF, "helm rollback repairs it", back.returncode == 0 and history[-1] == "deployed",
+               f"last revisions: {', '.join(history[-3:])} {error_lines(back.stderr)}")  # fmt: skip
+    report.add(PROOF, "the shop works after the rollback", *works(target, customer))
     again = deploy.app(target, check=False)
-    report.add(PROOF, "and the next update works", *(again.returncode == 0 and works(target, customer)[0], again.stderr.strip()[-120:]))
+    report.add(PROOF, "and the next update works", again.returncode == 0 and works(target, customer)[0], error_lines(again.stderr))
 
 
 def prove_lost_secrets(target: Target, report: Report, customer: Customer, staff: tuple[str, str]) -> None:
