@@ -133,7 +133,8 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
 `monitoring proofs --services` is the only proof that uses the real shop. It needs `monitoring up`, starts three pods and
 one network rule in `monitoring` and removes them again, also when it is interrupted ([SECURITY](SECURITY.md) section 16.1). It leaves two finished
 clean-up jobs behind and creates no account and no order. **Nobody may use the shop while it runs:** it counts its own visits exactly, and
-one more fails the check.
+one more fails the check. It keeps the three answers of the metrics Services in `.cluster/eshop/metrics-answers` until `cluster.sh down`
+or the next run; the command to search them again is at the top of `scripts/monitoring/metrics_private.py`.
 
 `monitoring proofs` installs a throwaway copy of the shop and needs the cluster without the real one, like
 `scripts/cluster.sh proofs`. `--only NAME` runs one cause. Three causes need a trick, only in the copy: for `AiProviderErrors` and the slow assistant, the API starts with a command

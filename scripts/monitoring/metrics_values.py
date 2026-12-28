@@ -14,7 +14,7 @@ from cluster_proofs.core import Report, Target, wait_until
 
 from . import contract, manifests, stack
 from .metrics_access import answer
-from .metrics_private import MARK, PLANTED, private
+from .metrics_private import MARK, PLANTED, private, save
 from .metrics_strangers import SHOP
 
 PROOF = "metrics Services: numbers"
@@ -133,6 +133,8 @@ def prove_content(target: Target, report: Report) -> None:
         read = "\neshop_" in text
         report.add(PROOF, f"{job}: its answer could be read", read, f"{len(text)} characters")
         found = private(text, known)
+        kept = save(target.state / "metrics-answers", job, text, known)
+        report.add(PROOF, f"{job}: the answer is saved for a later search", kept is not None, kept.name if kept else "not saved")
         for what, number_found in found.items():
             report.add(PROOF, f"{job}: no {what} in its answer", read and number_found == 0, str(number_found) if read else "not read, so not checked")
         # The same search in the same answer with something private in it: it must be found, each kind by itself.

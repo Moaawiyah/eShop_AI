@@ -10,6 +10,7 @@ import json
 import random
 import re
 import sys
+import tempfile
 import unittest
 import uuid
 from pathlib import Path
@@ -75,6 +76,11 @@ class ConnectionTests(unittest.TestCase):
 
 
 class NumberTests(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.target = mock.Mock(state=Path(folder.name))
+
     def test_the_named_metrics_exist_in_their_process(self) -> None:
         for job, names in metrics_values.ABOVE_ZERO.items():
             served = {m.name for m in getattr(contract.catalog(), metrics_values.GROUPS[job][1])}
@@ -110,29 +116,31 @@ class NumberTests(unittest.TestCase):
         def failed(text: str, samples: float = 100) -> int:
             with (mock.patch.object(metrics_values, "answer", return_value=text), mock.patch.object(metrics_values, "number", return_value=samples),
                   mock.patch.object(metrics_values, "secrets", return_value=["a-password-of-20"])):  # fmt: skip
-                return len(quietly(metrics_values.prove_content, None).failed)
+                return len(quietly(metrics_values.prove_content, self.target).failed)
 
         self.assertEqual(failed(CLEAN), 0)
         self.assertEqual(failed(CLEAN + 'eshop_y{tool="Quokka"} 1'), 3)
-        self.assertEqual(failed(CLEAN + 'eshop_y{tool="a-password-of-20"} 1'), 3)
-        self.assertEqual(failed(""), 12)  # three answers: not read, and each of the three searches
+        self.assertEqual(failed(CLEAN + 'eshop_y{tool="a-password-of-20"} 1'), 6)  # found, and therefore not saved
+        self.assertEqual(failed(""), 15)  # three answers: not read, not saved, and each of the three searches
         self.assertEqual(failed(CLEAN, 15_000), 3)
 
     def test_the_message_says_what_failed(self) -> None:
         def failed(text: str, known: tuple[str, ...] = ("a-password-of-20",)) -> set[str]:
             with (mock.patch.object(metrics_values, "answer", return_value=text), mock.patch.object(metrics_values, "number", return_value=100.0),
                   mock.patch.object(metrics_values, "secrets", return_value=list(known))):  # fmt: skip
-                report = quietly(metrics_values.prove_content, None)
+                report = quietly(metrics_values.prove_content, self.target)
                 self.assertNotIn("a-password-of-20", str(report.checks))
                 return {check.name for check in report.failed if not check.name.startswith(("worker", "watchdog"))}
 
+        unsaved = "api: the answer is saved for a later search"
         self.assertEqual(failed(CLEAN + 'eshop_y{tool="quokka"} 1'), {"api: no marker in its answer"})
-        self.assertEqual(failed(CLEAN + 'eshop_y{tool="a-password-of-20"} 1'), {"api: no Secret in its answer"})
+        self.assertEqual(failed(CLEAN + 'eshop_y{tool="a-password-of-20"} 1'), {"api: no Secret in its answer", unsaved})
         self.assertEqual(failed(CLEAN + 'eshop_y{tool="ada@example.com"} 1'), {"api: no address or ID in its answer"})
         self.assertIn("api: its answer could be read", failed(""))
-        self.assertEqual(failed(CLEAN, known=()), {"the Secrets of the shop are known, so that they can be searched for", "api: control: a planted Secret is found"})
+        unknown = "api: control: a planted Secret is found"
+        self.assertEqual(failed(CLEAN, known=()), {"the Secrets of the shop are known, so that they can be searched for", unknown, unsaved})
         with mock.patch.object(metrics_private, "unusual", return_value=[]):  # a search that finds nothing
-            self.assertEqual(failed(CLEAN), {f"api: control: a planted {what} is found" for what in ("address", "UUID", "token")})
+            self.assertEqual(failed(CLEAN), {f"api: control: a planted {what} is found" for what in metrics_private.PLANTED})
 
     def test_only_a_crash_of_the_reading_program_is_repeated(self) -> None:
         def fetch(*codes: int) -> tuple[str, int]:
