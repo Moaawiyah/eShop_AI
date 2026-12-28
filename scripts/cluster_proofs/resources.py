@@ -11,14 +11,18 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from typing import Any
 
 from . import deploy
+from .changes import Changes
 from .connections import LIMIT, Connections
 from .core import COMPONENT, NAMESPACE, Report, Target, wait_until
+from .evidence import Evidence
 from .platform import USERS
 from .sampler import MIB, Sampler
 
@@ -35,6 +39,9 @@ PAGES = ("/", "/c/laptops-computers", "/api/v1/products?page_size=24", "/status"
 FAILED_PART = re.compile(rb"could not be loaded right now|could not load this page|Backend unreachable|Backend not ready"
                          rb"|Status unavailable|data-dgst")
 CONTENT = {"/": b'href="/p/', "/c/laptops-computers": b'href="/p/', "/status": b"Backend ready"}
+NOT_READY = "200 /status: Backend not ready"
+EXPLAINED = "200 /status: not ready, and the backend's database check had failed"
+EXPLAINED_SHARE = 0.001  # more would be a slow database, not a computer that was busy for a second (measured: 3 of 48,233)
 UNITS = {"Ki": 1 / 1024, "Mi": 1.0, "Gi": 1024.0}
 
 
@@ -70,7 +77,34 @@ def answer(path: str, status: int, body: bytes) -> str:
     return str(status)
 
 
-def load(target: Target, finished: threading.Event, workers: int = 8) -> dict[str, Any]:
+def explained(text: str, request_id: str) -> bool:
+    """Whether the logs of the backends (`kubectl logs --prefix`) prove an honest "not ready": the pod that answered this
+    request with 503 reports a failed check of its database within 2 s, and wasn't stopping."""
+    lines = []
+    for line in text.splitlines():
+        pod, _, entry = line.partition(" ")
+        try:
+            lines.append((pod, json.loads(entry)))
+        except ValueError:
+            continue
+    mine = [(pod, datetime.fromisoformat(e["timestamp"])) for pod, e in lines
+            if e.get("correlation_id") == request_id and e.get("route") == "/health/ready" and e.get("status_code") == 503]  # fmt: skip
+    stopping = {pod for pod, e in lines if e["event"] == "Readiness withdrawn"}
+    return any(pod == other and pod not in stopping and e["event"] == "Database readiness check failed"
+               and abs((datetime.fromisoformat(e["timestamp"]) - at).total_seconds()) < 2
+               for pod, at in mine for other, e in lines)  # fmt: skip
+
+
+def explain(target: Target, result: str, request_id: str) -> str:
+    """Asks at once, while the pod still exists. What cannot be proven stays a failure."""
+    if result != NOT_READY:
+        return result
+    time.sleep(2)
+    logs = target.kubectl("-n", NAMESPACE, "logs", "-l", f"{COMPONENT}=backend", "--prefix", "--tail=-1", "--since=30s", check=False)
+    return EXPLAINED if explained(logs.stdout, request_id) else result
+
+
+def load(target: Target, finished: threading.Event, workers: int = 8, evidence: Evidence | None = None) -> dict[str, Any]:
     """Visitors that open pages one after the other until `finished` is set."""
     started, results, times = time.monotonic(), Counter[str](), []
 
@@ -79,14 +113,19 @@ def load(target: Target, finished: threading.Event, workers: int = 8) -> dict[st
         while not finished.is_set():
             before, step = time.monotonic(), step + 1
             path = PAGES[step % len(PAGES)]
+            request = urllib.request.Request(target.origin + path, headers={"X-Request-ID": uuid.uuid4().hex})
             try:
-                with urllib.request.urlopen(target.origin + path, timeout=30) as response:
-                    results[answer(path, response.status, response.read())] += 1
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    result = answer(path, response.status, response.read())
             except urllib.error.HTTPError as error:
-                results[str(error.code)] += 1
+                result = str(error.code)
             except OSError as error:  # no answer: time-out, reset or refused connection
-                results[f"no answer ({type(error).__name__})"] += 1
+                result = f"no answer ({type(error).__name__})"
             times.append(time.monotonic() - before)
+            request_id = request.get_header("X-request-id", "")
+            if evidence and result not in ("200", NOT_READY):
+                evidence.take(result, request_id)
+            results[explain(target, result, request_id)] += 1
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         list(pool.map(client, range(workers)))
@@ -101,16 +140,19 @@ def under_load(
 ) -> None:
     finished = threading.Event()
     with Sampler(target) as sampler, Connections(target) as connections, ThreadPoolExecutor() as pool:
-        visitors = pool.submit(load, target, finished, workers)
+        visitors = pool.submit(load, target, finished, workers, Evidence(target, report, phase))
         try:
             action()
         finally:
             finished.set()
         result = visitors.result()
     report.measurements[phase] = sampler.summary() | connections.summary() | result
-    good = set(result["statuses"]) == {"200"} and result["slowest_ms"] < slowest_ms
+    honest = result["statuses"].get(EXPLAINED, 0)
+    good = set(result["statuses"]) <= {"200", EXPLAINED} and result["slowest_ms"] < slowest_ms
     report.add("under load", f"{phase}: every request is answered, none waits {slowest_ms // 1000} s", good,
                f"{result['statuses']}, p95 {result['p95_ms']} ms, slowest {result['slowest_ms']} ms")  # fmt: skip
+    report.add("under load", f"{phase}: the backend was seldom not ready", honest <= result["requests"] * EXPLAINED_SHARE,
+               f"{honest} of {result['requests']} requests, each explained by its log")  # fmt: skip
 
 
 def second_tag(target: Target) -> str:
@@ -125,7 +167,7 @@ def second_tag(target: Target) -> str:
 def update(target: Target, tag: str) -> None:
     """The documented update: the migration first, then new pods."""
     deploy.app(target, tag=tag)
-    time.sleep(8)  # the old pods serve for 5 s more; connections to them must end cleanly
+    time.sleep(8)  # the old pods serve for 5 to 6 s more; connections to them must end cleanly
 
 
 def replace_backend(target: Target, times: int) -> None:
@@ -151,7 +193,9 @@ def prove(target: Target, report: Report, seconds: float) -> None:
     under_load(target, report, "application_load", lambda: time.sleep(seconds))
     measured["pods_load"] = per_pod(target)
     tag = second_tag(target)
-    under_load(target, report, "application_update", lambda: update_often(target, tag))
+    with Changes(target, Evidence(target, report, "application_update, changes")) as changes:
+        under_load(target, report, "application_update", lambda: update_often(target, tag))
+    changes.judge(report, "application_update")
     measured["application_update"]["backend_replacements"] = REPLACEMENTS + 1
     images = {c["image"] for p in target.get("pods", "-l", f"{COMPONENT} in (backend,frontend)")["items"]
               for c in p["spec"]["containers"]}  # fmt: skip

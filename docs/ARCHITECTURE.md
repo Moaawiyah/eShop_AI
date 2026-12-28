@@ -669,6 +669,15 @@ one fails the build until the test is changed too.
   Redis client, shared HTTP client, provider adapters selected by
   configuration and feature flags, and platform components. They are
   stored on the application state and closed on shutdown.
+- **Shutdown of the API (SHOP-086):** Uvicorn closes every idle connection at once when it gets SIGTERM, and a request
+  that arrives on one just then is lost. So the API drains first: while the file `DRAIN_FILE` (`/tmp/draining`) exists,
+  every answer carries `Connection: close` (`app/api/draining.py`, the outermost middleware: also errors, 304, HEAD and
+  streams, which are never cut). Uvicorn ends the connection after the answer and the client drops it from its pool. The
+  file is looked for at most four times a second. New connections and the health endpoints are served as before, and
+  the metrics port is not affected. The chart creates the file 6 s before SIGTERM: longer than Node keeps an idle
+  connection (4 s) and Uvicorn too (5 s). The API removes an old file when it starts, because `/tmp` outlives a
+  restart of the container. After SIGTERM, open requests have `SHUTDOWN_TIMEOUT_SECONDS` (20 s); with the 6 s and
+  about 5 s for the audit queue and traces this fits the 40 s after which Kubernetes kills the pod.
 - **Request scope:** FastAPI `Depends` functions provide the database
   session, current user and permissions, CSRF validation and services.
 - **Worker:** `app/worker.py` (`python -m app.worker`) builds the same database

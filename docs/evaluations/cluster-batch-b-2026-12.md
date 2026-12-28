@@ -86,6 +86,7 @@ such a connection in the same moment gets no answer, and the visitor saw a 502.
 | With one repeat of GET and HEAD, first run (status only) | 21 | 14,493 | 0 |
 | With the repeat, second run (content checked too) | 21 | 13,212 | 0 |
 | With the repeat, search for the cause (content checked too) | 110 | 66,103 | 0 |
+| With connections closed before the backend stops, also cart changes, sign-ins and sign-outs | 21 | **not measured yet** | |
 
 **No request got a 502 any more: 0 of 93,808 over 152 replacements.** The frontend's log shows that the situation did occur: it
 repeated a read 561 times in these runs. Before, about 1 of 3,000 to 4,000 requests failed.
@@ -105,6 +106,24 @@ So the complete proof failed one check in its second run, and it can fail again 
 **Still possible for a POST:** it is never repeated, because it could take effect twice. A sign-in, a cart change or an order sent in
 the moment the old backend closes its connections can answer 502, whether or not it took effect. How often was not measured,
 because these visitors only read.
+
+**Changed since, not measured yet:** in the 6 s before it stops, the old backend now ends each answer with `Connection: close`, and
+the frontend logs a failed read of a page. The proof now also changes carts, signs in and signs out during the 21 replacements:
+
+- **What really happened** is compared with each answer. A trigger in the throwaway database records every cart change that is
+  written; sign-ins and sign-outs are compared with the customer's list of sessions, which live in Redis. An answer "done" must
+  match exactly one change, a refusal none, and after an error it may be none or one.
+- **An honest "Backend not ready"** is counted separately, and only if the log of the pod that answered shows a failed check of its
+  database within 2 s and the pod wasn't stopping. All three cases above meet this. Everything else stays a failure, and
+  more than 1 in 1,000 requests fails too.
+- **For the read without any answer:** right after a failure the proof saves the frontend's log of failed reads, the state of CoreDNS,
+  the unanswered DNS and connection packets that the node remembers, and the pods and addresses behind the Service.
+
+**Remaining gaps:** An answer that began before the backend was told to stop keeps its connection. If it ends within the last
+seconds and the frontend doesn't use the connection again before the stop signal, that one can still break off. The storefront has
+the same gap towards its own visitors: when it stopped, 28 of 14,118 requests on kept connections were lost (5 stops, 60 visitors
+with a request about every 30 ms, a test without the cluster). Browsers often repeat such a request themselves, but that is not
+guaranteed for a POST. Closing it needs a change in the frontend.
 
 ## Memory and database connections
 

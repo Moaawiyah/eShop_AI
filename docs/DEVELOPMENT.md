@@ -207,7 +207,8 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
   root); the frontend never does (set `BACKEND_INTERNAL_URL` in
   the shell if needed). `.env` and `.env.*` are git-ignored, except examples.
 - Supported variables today: `APP_ENV`, `APP_DEBUG`, `BACKEND_HOST`,
-  `BACKEND_PORT`, `ALLOWED_ORIGINS`, `SHUTDOWN_TIMEOUT_SECONDS`, `LOG_LEVEL`,
+  `BACKEND_PORT`, `ALLOWED_ORIGINS`, `SHUTDOWN_TIMEOUT_SECONDS`, `DRAIN_FILE`
+  (default `/tmp/draining`, an absolute path; while it exists, every answer of the API ends its connection), `LOG_LEVEL`,
   `LOG_FORMAT`, `FEATURE_*`, `POSTGRES_*`, `DATABASE_*`, `REDIS_*`,
   `SESSION_*`, `ADMIN_SESSION_IDLE_TIMEOUT_MINUTES` (default 15, 1 to 240) and
   `ADMIN_SESSION_ABSOLUTE_TIMEOUT_HOURS` (default 8, 1 to 72; both never above the
@@ -726,7 +727,10 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
 - **Helm was killed during an update** (for example the terminal was closed): the next command stops with "another
   operation (install/upgrade/rollback) is in progress". `helm -n eshop rollback eshop-app --wait` goes back to the last good
   revision and clears that; then repeat the update. Ctrl+C needs no repair, because Helm marks the update as failed itself.
-- **Requests during an update:** the frontend repeats a GET or HEAD once when the old backend closes the connection under it.
+- **Requests during an update:** the old backend serves for 6 s more, and each of its answers then tells the frontend to close
+  the connection, so that none breaks off when it stops (`preStop`; the effect is not measured yet). An
+  answer that began before that keeps its connection, so a small gap remains.
+  As a second line, the frontend repeats a GET or HEAD once when a connection breaks.
   A POST is not repeated, because it could take effect twice. In that short moment it can answer 502: look whether the change
   arrived before you send it again. Rarely a page still arrives without a part of its content: reload it.
 - **Migration:** a Job runs before every install and upgrade, at most 10 minutes (two attempts, which may each wait
@@ -779,8 +783,10 @@ The frontend and Mailpit have none. Rotation, which restarts the workloads that 
 | `secrets --rotate keys` | New keys. The worker restarts first and must be ready before the backend gets them, so it can open every mail that the backend seals. Old MFA and notification keys stay behind the new one, so existing data remains readable. Log references and assistant conversations start again |
 | `secrets --rotate all` | All of the above, for when all Secrets are lost |
 
-**Short interruption:** with 8 visitors, 12 of 351 and 38 of 275 requests failed (503, or a page without its content) while the database passwords changed. With
-`redis` and `all`, everything that needs a session (sign-in, cart) answers 503 for about 10 seconds, the last 5 of them after
+**Short interruption, expected:** PostgreSQL knows only one password per role. From the moment it changes until the new backend
+pod runs, the old one cannot open new database connections. With 8 visitors, 12 of 351 and 38 of 275 requests failed in that time
+(503, or a page without a part of its content). The proof measures this and doesn't judge it. Rotate when few people use the shop. With
+`redis` and `all`, everything that needs a session (sign-in, cart) answers 503 for about 10 seconds, the last 6 of them after
 the script has finished. `keys` interrupted nothing.
 
 **Lost MFA key:** `backend-secrets` is the only place that holds it. After `--rotate keys` the stored MFA secrets cannot be

@@ -8,7 +8,8 @@ from typing import Any
 from . import deploy
 from .core import COMPONENT, NAMESPACE, Report, Target, wait_until
 from .resources import second_tag
-from .rotation import Customer, works
+from .browser import Customer
+from .rotation import works
 from .safeguards import VERSIONS
 
 PROOF = "migration"

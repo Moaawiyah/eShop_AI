@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import deploy, lifecycle, media, migrations, network, outages, platform, recovery, resources, rotation, safeguards, security
+from .browser import Customer
 from .core import Report, Target
 from .visitors import Visitors
 
@@ -64,7 +65,7 @@ def outage(target: Target, report: Report, *, keep: bool) -> None:
     try:
         deploy.install(target, report)
         security.prove_mfa(target, report)
-        customer = rotation.Customer(target)
+        customer = Customer(target)
         migrations.prove(target, report, customer)
         outages.prove(target, report, customer)
         security.prove_secrets(target, report)

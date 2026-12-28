@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from . import inventory
-from .probes import probe_problems
+from .probes import STOP, probe_problems
 from .render import Document, pins
 from .settings import setting_problems
 
@@ -31,7 +31,6 @@ COMMANDS = {
 }  # fmt: skip
 CONFIG_MAPS = {"postgres": {"postgres-init", "postgres-no-gosu"}, "redis": {"redis-start"}}
 SHARED_FILES = {"postgres", "backend", "worker"}  # write to a volume, so it belongs to their group
-LIFECYCLE = {"preStop": {"sleep": {"seconds": 5}}}  # of the backend and the frontend; a command here would be a hidden program
 CLAIM = {"accessModes", "resources", "storageClassName"}  # not `volumeName` or `dataSource`: another volume or its content
 CONTAINER = {"name", "image", "imagePullPolicy", "command", "securityContext", "env", "envFrom", "ports", "lifecycle", "resources",
              "volumeMounts", "startupProbe", "readinessProbe", "livenessProbe"}  # fmt: skip
@@ -95,8 +94,7 @@ def container_problems(name: str, container: dict[str, Any]) -> list[str]:
         "container setting is not allowed": container.keys() <= CONTAINER,
         "runs another command": container.get("command") == COMMANDS.get(name),
         "setting exists twice": len({e["name"] for e in env}) == len(env),
-        "command before the start or stop is not allowed": container.get("lifecycle")
-        == (LIFECYCLE if name in ("backend", "frontend") else None),
+        "command before the start or stop is not allowed": container.get("lifecycle") == STOP.get(name),
         "image could be pulled": container.get("imagePullPolicy") == "Never",
         "requests or limits are missing": all({"cpu", "memory"} <= resources.get(k, {}).keys() for k in ("requests", "limits")),
         "debug mode is on": settings(container).get("APP_DEBUG", "false") == "false",

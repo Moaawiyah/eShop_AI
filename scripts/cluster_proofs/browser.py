@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import http.cookiejar
 import json
+import secrets as random
 import struct
 import time
 import urllib.error
@@ -48,6 +49,23 @@ class Browser:
         _, payload, headers = self.call("GET", "/api/v1/auth/csrf")
         self.csrf = payload.get("csrf_token", "") if isinstance(payload, dict) else ""
         return headers
+
+
+class Customer:
+    def __init__(self, target: Target) -> None:
+        self.browser, self.password = Browser(target), f"proof {random.token_hex(16)} pass"
+        self.email = f"proof-{random.token_hex(6)}@example.test"
+        self.browser.refresh()
+        self.browser.call("POST", "/api/v1/auth/register",
+                          {"email": self.email, "display_name": "Proof", "password": self.password})  # fmt: skip
+
+    def sign_in(self) -> int:
+        self.browser.refresh()
+        return self.browser.call("POST", "/api/v1/auth/sign-in", {"email": self.email, "password": self.password})[0]
+
+    def ask_for_reset(self) -> int:
+        self.browser.refresh()
+        return self.browser.call("POST", "/api/v1/auth/password-reset/request", {"email": self.email})[0]
 
 
 def totp(secret: str) -> str:

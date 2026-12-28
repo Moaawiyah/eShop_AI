@@ -7,10 +7,10 @@ from collections.abc import Callable
 from functools import partial
 from typing import Any
 
-from .browser import Browser
+from .browser import Browser, Customer
 from .core import COMPONENT, NAMESPACE, Report, Target, wait_until
 from .recovery import POSTGRES, ready
-from .rotation import Customer, mails, settled, works
+from .rotation import mails, settled, works
 
 PROOF = "outage"
 AWAY_SECONDS = 330  # longer than 5 minutes

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from chart_checks import network, render, rules
+from chart_checks import network, probes, render, rules
 
 Change = Callable[[Any], Any]
 
@@ -112,6 +112,9 @@ class BrokenCharts(unittest.TestCase):
             ("worker", "startupProbe is not", put(startupProbe=needs_database)),
             ("backend", "stops before", drop("lifecycle")),
             ("frontend", "stops before", drop("lifecycle")),
+            ("backend", "stops before", put(lifecycle={"preStop": {"sleep": {"seconds": 5}}})),
+            ("backend", "stops before", put(lifecycle={"preStop": probes.run("sh", "-c", "sleep 6")})),
+            ("backend", "stops before", put(lifecycle={"preStop": probes.run("sh", "-c", "touch /tmp/draining && sleep 6; env")})),
         ]  # fmt: skip
         for name, expected, change in cases:
             with self.subTest(name=name, expected=expected):
