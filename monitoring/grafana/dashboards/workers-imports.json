@@ -691,7 +691,7 @@
   {
    "type": "timeseries",
    "title": "Run time by kind of job, p95",
-   "description": "95% of the executions of the last 15 minutes were faster.",
+   "description": "95% of the executions of the last 15 minutes were faster. A kind of job appears with its second execution.",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"

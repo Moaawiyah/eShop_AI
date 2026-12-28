@@ -620,6 +620,9 @@
     "orientation": "horizontal",
     "showUnfilled": true,
     "valueMode": "text",
+    "sizing": "auto",
+    "minVizWidth": 8,
+    "minVizHeight": 8,
     "reduceOptions": {
      "calcs": [
       "lastNotNull"

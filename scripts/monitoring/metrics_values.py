@@ -14,11 +14,12 @@ from cluster_proofs.core import Report, Target, wait_until
 
 from . import contract, manifests, stack
 from .metrics_access import answer
+from .metrics_private import MARK, PLANTED, private
 from .metrics_strangers import SHOP
 
 PROOF = "metrics Services: numbers"
 GROUPS = {"api": ("backend-metrics", "API_METRICS"), "worker": ("worker-metrics", "WORKER_METRICS"), "watchdog": ("watchdog-metrics", "WATCHDOG_METRICS")}
-VISITS, MARK, JOB = 20, "quokka", "cleanup.sessions"
+VISITS, JOB = 20, "cleanup.sessions"
 # After the traffic these are above 0. All others of the contract have to be there, but 0 is a healthy value for them.
 ABOVE_ZERO = {
     "api": ("eshop_http_requests_total", "eshop_http_request_duration_seconds_count", "eshop_db_pool_limit", "eshop_dependency_up", "eshop_sample_ok",
@@ -123,17 +124,6 @@ def secrets(target: Target) -> list[str]:
     return [value for value in values if len(value) >= 12]
 
 
-def unusual(text: str) -> list[str]:
-    """Label values that look like an address, a question or an ID instead of a fixed word or a route template."""
-    values = set(re.findall(r'="((?:[^"\\]|\\.)*)"', text))
-    return [value for value in values if not re.fullmatch(r"[\w./{}+ -]{1,80}", value) or re.search(r"\d{5}|[0-9a-f]{16}", value)]
-
-
-def private(text: str, known: list[str]) -> dict[str, int]:
-    """How much there is of what must never be in an answer. Counts only: a finding is not shown."""
-    return {"marker": text.lower().count(MARK), "Secret": sum(text.count(value) for value in known), "address or ID": len(unusual(text))}
-
-
 def prove_content(target: Target, report: Report) -> None:
     known = secrets(target)
     report.add(PROOF, "the Secrets of the shop are known, so that they can be searched for", len(known) > 0, f"{len(known)}")
@@ -146,9 +136,10 @@ def prove_content(target: Target, report: Report) -> None:
         for what, number_found in found.items():
             report.add(PROOF, f"{job}: no {what} in its answer", read and number_found == 0, str(number_found) if read else "not read, so not checked")
         # The same search in the same answer with something private in it: it must be found, each kind by itself.
-        for what, planted in {"marker": MARK, "Secret": (known or [""])[0], "address or ID": "somebody@example.com"}.items():
+        for what, planted in {"marker": MARK, "Secret": (known or [""])[0], **PLANTED}.items():
+            kind = "address or ID" if what in PLANTED else what
             more = private(f'{text}\neshop_planted{{value="{planted}"}} 1\n', known)
-            report.add(PROOF, f"{job}: control: a planted {what} is found", bool(planted) and more[what] > found[what])
+            report.add(PROOF, f"{job}: control: a planted {what} is found", bool(planted) and more[kind] > found[kind])
         limit = int(re.findall(rf"job_name: {job}\n +sample_limit: (\d+)", settings)[0])
         samples = number(target, f'scrape_samples_scraped{{job="{job}"}}')
         report.add(PROOF, f"{job}: fewer than half of the samples that Prometheus accepts", 0 < samples < limit / 2, f"{samples:.0f} of {limit}")

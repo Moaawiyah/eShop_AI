@@ -3,10 +3,15 @@ notices what it should. Its part about rights runs against a real API server in 
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import io
+import json
+import random
+import re
 import sys
 import unittest
+import uuid
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -14,7 +19,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cluster_proofs.core import Report
 from gitops.source import Refused
-from monitoring import contract, metrics_access, metrics_strangers, metrics_values, proofs, stack
+from monitoring import contract, metrics_access, metrics_private, metrics_strangers, metrics_values, proofs, stack
 
 PLACES = metrics_strangers.PLACES
 PODS = {"items": [{"status": {"podIP": "10.244.0.9"}}]}
@@ -78,9 +83,28 @@ class NumberTests(unittest.TestCase):
             self.assertEqual(contract.problems(expression, contract.application()), [])
 
     def test_private_content_is_found(self) -> None:
-        self.assertEqual(metrics_values.unusual(CLEAN), [])
+        self.assertEqual(metrics_private.unusual(CLEAN), [])
         for value in ("ada@example.com", "a?token=x", "https://x.test", "1234567", "3f2a9c0de41b77aa", "x" * 81):
-            self.assertEqual(metrics_values.unusual(f'eshop_x_total{{route="{value}"}} 1'), [value])
+            self.assertEqual(metrics_private.unusual(f'eshop_x_total{{route="{value}"}} 1'), [value])
+
+    def test_every_random_id_is_found_in_every_form(self) -> None:
+        """An earlier search missed half of all UUIDs: it knew only long runs of digits or of hexadecimal characters."""
+        dice = random.Random(89)
+        for _ in range(20_000):
+            raw = dice.randbytes(16)
+            one, code = uuid.UUID(bytes=raw, version=4), base64.b64encode(raw).decode()
+            for value in (str(one), one.hex, str(one).upper(), f"/api/v1/orders/{one}", f"cart-{one}", raw[:8].hex(), raw.hex().upper(),
+                          base64.urlsafe_b64encode(raw).decode().rstrip("="), code, code.rstrip("="), base64.b32encode(raw).decode().rstrip("=")):  # fmt: skip
+                self.assertEqual(metrics_private.unusual(f'eshop_x{{a="{value}"}} 1'), [value])
+
+    def test_what_the_application_really_writes_is_not_private(self) -> None:
+        """Every fixed word of the contract, every route of the API and the limits of every histogram."""
+        words = {str(value) for labels in contract.application().values() for values in labels.values() for value in values or ()}
+        routes = set(json.loads((contract.REPO / "frontend/src/lib/api/openapi.json").read_text(encoding="utf-8"))["paths"])
+        self.assertGreater(min(len(words), len(routes)), 50)
+        text = "".join(f'eshop_x{{a="{value}"}} 1\n' for value in words | routes)
+        self.assertEqual(metrics_private.unusual(text), [])
+        self.assertEqual(len(set(re.findall('a="(.*?)"', text))), len(words | routes))
 
     def test_a_marker_a_secret_or_too_many_samples_fail(self) -> None:
         def failed(text: str, samples: float = 100) -> int:
@@ -91,7 +115,7 @@ class NumberTests(unittest.TestCase):
         self.assertEqual(failed(CLEAN), 0)
         self.assertEqual(failed(CLEAN + 'eshop_y{tool="Quokka"} 1'), 3)
         self.assertEqual(failed(CLEAN + 'eshop_y{tool="a-password-of-20"} 1'), 3)
-        self.assertEqual(failed(""), 12)
+        self.assertEqual(failed(""), 12)  # three answers: not read, and each of the three searches
         self.assertEqual(failed(CLEAN, 15_000), 3)
 
     def test_the_message_says_what_failed(self) -> None:
@@ -107,12 +131,12 @@ class NumberTests(unittest.TestCase):
         self.assertEqual(failed(CLEAN + 'eshop_y{tool="ada@example.com"} 1'), {"api: no address or ID in its answer"})
         self.assertIn("api: its answer could be read", failed(""))
         self.assertEqual(failed(CLEAN, known=()), {"the Secrets of the shop are known, so that they can be searched for", "api: control: a planted Secret is found"})
-        with mock.patch.object(metrics_values, "unusual", return_value=[]):  # a search that finds nothing
-            self.assertEqual(failed(CLEAN), {"api: control: a planted address or ID is found"})
+        with mock.patch.object(metrics_private, "unusual", return_value=[]):  # a search that finds nothing
+            self.assertEqual(failed(CLEAN), {f"api: control: a planted {what} is found" for what in ("address", "UUID", "token")})
 
     def test_only_a_crash_of_the_reading_program_is_repeated(self) -> None:
         def fetch(*codes: int) -> tuple[str, int]:
-            answers = mock.Mock(side_effect=[mock.Mock(returncode=code, stdout="" if code else "text") for code in codes])
+            answers = mock.Mock(side_effect=[mock.Mock(returncode=code, stdout="half an answer" if code else "text") for code in codes])
             return stack.fetch(mock.Mock(kubectl=answers), "prometheus", "http://x"), answers.call_count
 
         self.assertEqual(fetch(0), ("text", 1))

@@ -979,9 +979,9 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 |---|---|---|---|
 | A | SHOP-084, SHOP-085 | ADR-0027, ADR-0028, pinned tools, cluster scripts and proofs | SHOP-084 done; SHOP-085 implemented and proven again on 2026-12-26 with the current `main`: 92 of 92 checks passed ([report](evaluations/cluster-batch-a-2026-12.md)); merged with pull request #167 |
 | B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | In review: in the cluster on 2026-12-28, 265 of 265 checks passed in the last run of each part (charts, operations, clusters, outages); open: rare reads without an answer whose cause is unknown ([report](evaluations/cluster-batch-b-2026-12.md)) |
-| C | SHOP-087 | Argo CD | In progress: run and proven in the local cluster; independent security and QA review are open |
+| C | SHOP-087 | Argo CD | Merged with pull request #198 after independent security and QA reviews; run and proven in the local cluster ([GITOPS](GITOPS.md)) |
 | D | SHOP-088 | Metrics and traces | Implemented, in review ([ARCHITECTURE section 5.2](ARCHITECTURE.md#52-metrics-and-traces-shop-088-adr-0028-implemented)) |
-| E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | SHOP-089 in progress: written and checked without a cluster, no CI run yet ([MONITORING](MONITORING.md)); the live proofs of the alerts are not complete. SHOP-090: application part implemented, in review ([ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-090-adr-0028-implemented)) |
+| E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | SHOP-089 in review: run in the local cluster on 2026-12-28. Every cause passed, but in two runs (64 of 66 checks, then 14 of 14); metrics Services 174 of 174, with one search to repeat ([MONITORING](MONITORING.md) section 6, [SECURITY](SECURITY.md) section 16.1). SHOP-090: application part implemented, in review ([ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-090-adr-0028-implemented)) |
 | F | SHOP-091 | Rollback rehearsal and runbook | Authorized |
 
 - **Kubernetes risk register** (found by the M8 readiness audit). The names in brackets are the proof groups
@@ -997,7 +997,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | K5: product images are shared between worker and backend | One volume: the worker writes, the backend only reads | Batch B (`product images`, 4 checks; `recovery`) | Proven on one node |
 | K6: migrations may run late or twice | Separate data chart; one Job before each sync; a lock if needed | Batch B (`migration`, `recovery`) | Proven: order, repetition, failure, two at once, an older image. With Argo CD (Batch C): order, failure and an update whose pods don't start |
 | K7: limits kept in process memory multiply with replicas | One replica each | Batch B, before any second replica (chart test) | One replica fixed in the charts and checked in CI. A second one needs shared limits first |
-| K8: database connections grow with processes and updates | 11 per API process (10 and one for readiness), 10 per worker, 2 for the Watchdog (its role allows 3, so never two at once: `Recreate`), 1 per migration run; at most 80 of 100 | Batch B under load; alert in Batch E | At most 35 by the settings with the Watchdog, checked in CI; highest measured 11 to 19, depending on the run (`database connections`), before the Watchdog. Alert written and tested, not yet run in the cluster |
+| K8: database connections grow with processes and updates | 11 per API process (10 and one for readiness), 10 per worker, 2 for the Watchdog (its role allows 3, so never two at once: `Recreate`), 1 per migration run; at most 80 of 100 | Batch B under load; alert in Batch E | At most 35 by the settings with the Watchdog, checked in CI; highest measured 11 to 19, depending on the run (`database connections`), before the Watchdog; with it 11 to 21 on 2026-12-28. The alert fired in the cluster after 157 s |
 
 - **Future observability improvement:** central ingestion of security log events (includes the
   MCP server's AI tool denials, SECURITY 7.3).

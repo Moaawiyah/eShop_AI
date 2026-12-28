@@ -687,11 +687,11 @@ stacks and never touches them. The Helm charts (below) run in it. Results: [the 
 |---|---|
 | `scripts/cluster.sh tools [--install]` | Checks kind, Helm and `kubectl` against `deployment/kubernetes/versions.env`. `--install` downloads kind and Helm from their official releases into `~/.local/bin` after a checksum check |
 | `scripts/cluster.sh up` | Creates the cluster (about 30 s). If it exists, starts it when stopped and changes nothing else |
-| `scripts/cluster.sh images [COMMIT]` | Builds both images for this computer from the checked-out or the given commit, scans them, loads them and the pinned PostgreSQL, Redis, Mailpit and Argo CD images. Nothing is published |
+| `scripts/cluster.sh images [COMMIT]` | Builds both images for this computer from the checked-out or the given commit, scans them, loads them and the pinned PostgreSQL, Redis, Mailpit and Argo CD images. An image with a file that its own user cannot read is refused. Nothing is published |
 | `scripts/cluster.sh secrets [--rotate GROUP]` | Creates the rules of the API server, the namespace `eshop` and the Secrets of the application (below) |
 | `scripts/cluster.sh deploy` | Everything from zero: `up`, `images`, `secrets`, Argo CD and the application as `main` describes it ([GITOPS.md](GITOPS.md)) |
 | `scripts/cluster.sh argocd COMMAND` | Argo CD: `install`, `promote`, `check`, `verify`, `sync`, `unblock`, `status`, `proofs`, `ui`, `uninstall` ([GITOPS.md](GITOPS.md)) |
-| `scripts/cluster.sh monitoring COMMAND` | Prometheus, Alertmanager and Grafana: `up`, `status`, `ui`, `tracing on`, `tracing off`, `proofs`, `down` ([MONITORING.md](MONITORING.md)). Not yet run |
+| `scripts/cluster.sh monitoring COMMAND` | Prometheus, Alertmanager and Grafana: `up`, `status`, `ui`, `tracing on`, `tracing off`, `proofs`, `down` ([MONITORING.md](MONITORING.md)) |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
 | `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 10 minutes, most of it for 21 backend and 10 frontend replacements under load). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 8 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. Refuses while the application is installed (see Before the proofs) |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
@@ -820,11 +820,12 @@ or an MFA or notification key is lost everywhere, the script changes nothing and
 
 | Secret | Holds |
 |---|---|
-| `postgres-secrets` | Superuser, application and migration password (to create the roles) |
-| `redis-secrets` | Redis password |
+| `postgres-secrets` | Superuser, application, migration and Watchdog password (to create the roles) |
+| `redis-secrets` | Redis passwords of the application and of the Watchdog |
 | `migrate-secrets` | Migration password; no other application workload has it |
 | `backend-secrets` | Application and Redis password, keys for log pseudonyms, notifications, MFA and the assistant |
 | `worker-secrets` | Application and Redis password, keys for log pseudonyms and notifications |
+| `watchdog-secrets` | The Watchdog's own passwords: in PostgreSQL it reads a few columns, in Redis it may only `PING` |
 
 The frontend and Mailpit have none. Rotation, which restarts the workloads that use the values:
 

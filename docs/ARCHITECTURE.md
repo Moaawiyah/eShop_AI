@@ -15,7 +15,7 @@
 > Compose stack are implemented; sections 2.5a, 10.4, 10.5 and 10.6 describe what runs today.
 > M8 has started: a local kind cluster exists (SHOP-085, ADR-0027), and the Helm charts run in it
 > (SHOP-086, section 10.5a). Argo CD deploys them from Git
-> (SHOP-087, section 10.5b). The monitoring stack is written and checked statically, and has not run in the cluster yet
+> (SHOP-087, section 10.5b). The monitoring stack ran in the cluster on 2026-12-28
 > (SHOP-089, section 10.5c). AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
 > and are referenced by ID rather than repeated here.
 
@@ -2520,8 +2520,8 @@ the job `Cluster manifests (Argo CD and admission)`). Use: [GITOPS.md](GITOPS.md
 
 ### 10.5c Monitoring (SHOP-089)
 
-**Status:** written and checked without a cluster (`scripts/check_monitoring.sh`, in CI the job
-`Cluster manifests (Monitoring)`, which has not completed a run yet). The live proofs in kind are not complete. Use, memory, connections and proofs: [MONITORING.md](MONITORING.md).
+**Status:** checked in CI (`scripts/check_monitoring.sh`, job `Cluster manifests (Monitoring)`) and run in kind on 2026-12-28. Every cause passed
+there, but not all in one run. Use, memory, connections and proofs: [MONITORING.md](MONITORING.md).
 
 | Part | Decision and reason |
 |---|---|
@@ -2530,6 +2530,7 @@ the job `Cluster manifests (Argo CD and admission)`). Use: [GITOPS.md](GITOPS.md
 | kube-state-metrics | Two Roles instead of a ClusterRole: list and watch pods, Deployments and StatefulSets in `eshop` and `monitoring`. Ten metrics are exported |
 | Alerts | 18 names, tested with promtool. A cause silences only its own effects in Alertmanager (table: `tests/monitoring/silence.py`). Missing numbers are an alert of their own; one alert always fires |
 | Contract | A test reads `catalog.py` and refuses alerts and dashboards with an unknown metric, label or value |
+| Grafana | Only the data source for Prometheus starts. The other 15 of its image were a process each and used up its memory limit of 320 MiB; a test compares the list with the image |
 | Traces | Collector and Jaeger in a separate folder, off by default. The Collector keeps only the attributes of section 5.2 |
 | Watchdog | Its pod, Secret and network rules are in the chart `eshop-app`; the process is in section 5.3. It asks the API on `backend-metrics:9464`; port 8000 accepts the frontend only |
 

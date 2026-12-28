@@ -226,7 +226,8 @@ images() {
     tag="$(git -C "$ROOT" rev-parse --verify --quiet --short=12 "$1^{commit}")" || die "commit $1 is unknown here: git fetch"
     source="$STATE/source"
     rm -rf "$source"; mkdir -p "$source"
-    git -C "$ROOT" archive "$tag" backend frontend | tar -x -C "$source"
+    # The images keep these modes: with the caller's 077 their users could not read a file.
+    (umask 022; git -C "$ROOT" archive "$tag" backend frontend | tar -x -C "$source")
   else
     [[ -z "$(git -C "$ROOT" status --porcelain -- backend frontend)" ]] || die "backend/ or frontend/ has uncommitted changes; the image tag is the commit, so commit first"
     tag="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
@@ -237,6 +238,8 @@ images() {
     ref="eshop-local/$component:$tag" out="$STATE/scan-$component"
     say "Building $ref (linux/$arch)"
     docker buildx build --quiet --platform "linux/$arch" --provenance=false --sbom=false --load -t "$ref" "$source/$component" >/dev/null
+    docker run --rm --network=none --memory=64m --entrypoint=sh "$ref" -c 'test -z "$(find /app ! -perm -004 | head -n 1)"' \
+      || die "the user of $ref cannot read every file of /app, so it is not loaded: umask of the checkout?"
     scan "$ref" "$out" || die "the scan of $ref has findings or did not finish, so it is not loaded: $out/scan.log"
     echo "    scan passed"
     load "$ref"

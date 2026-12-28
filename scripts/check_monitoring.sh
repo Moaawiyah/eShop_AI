@@ -35,6 +35,7 @@ if report="$(conform "$out/broken" "$out/schema-cache" 2>&1)"; then die "kubecon
 say "Project rules, alerts, dashboards and mail, with their negative tests"
 # Two files at a time: nearly all of the time is waiting for promtool in one file and for mails in another.
 rm -rf "$out/tests"; mkdir -p "$out/tests"
+[[ -n "$(find "$ROOT/tests/monitoring" -maxdepth 1 -name 'test*.py')" ]] || die "tests/monitoring has no test file"  # the line below would pass
 # shellcheck disable=SC2016 -- expanded by the inner shell
 find "$ROOT/tests/monitoring" -maxdepth 1 -name 'test*.py' -exec basename {} \; | sort | xargs -P 2 -I{} bash -c '
   code=0; python3 -m unittest discover -s "$1" -p "$2" >"$3/$2.log" 2>&1 || code=1
