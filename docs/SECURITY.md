@@ -1440,6 +1440,9 @@ Another policy or binding can only refuse more, never allow more. How an approve
   RoleBinding of the monitoring: they may be missing, but not differ from Git. It does not compare the
   content of Argo CD's own Secrets, which it never reads, its definitions (CRDs), or a single running pod with its workload.
 - `scripts/cluster.sh argocd install` sets all of that back, except what somebody added: those objects stay, and `verify` names them.
+  It also cannot change two fields that Kubernetes fixes for the life of an object: the role that a RoleBinding names (`roleRef`) and the
+  selector of a workload. If somebody deleted such an object and created it differently, `install` stops with an error and `verify`
+  still reports it: delete that object by hand, then run `install` again (from the code, not tried in a cluster).
 - `scripts/cluster.sh argocd proofs` tries forbidden changes and connections in the cluster. On 2026-12-27
   all 317 checks passed, with no forbidden connection open before, during or after a sync, a repair or a rollback.
 

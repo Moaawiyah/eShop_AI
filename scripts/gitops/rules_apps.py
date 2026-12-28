@@ -64,6 +64,7 @@ def application_problems(documents: list[Document]) -> list[str]:
             "does not repair changes by itself": automated.get("selfHeal") is True and automated.get("enabled", True) is True,
             "prune is not as decided": automated.get("prune") is PRUNE[name] and not automated.get("allowEmpty"),
             "repeats without a limit": 0 < policy.get("retry", {}).get("limit", -1) <= 5,
+            "does not use a fix that is merged during its attempts": policy.get("retry", {}).get("refresh") is True,
             "has other sync options": policy.get("syncOptions") == OPTIONS[name],
             "is not an Application": (document.get("apiVersion"), document["kind"]) == (VERSION, "Application"),
             "would delete the application together with itself": "finalizers" not in document["metadata"],

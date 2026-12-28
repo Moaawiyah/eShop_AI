@@ -14,7 +14,7 @@
 > internal SDK, the Gatekeeper, the assistant (deterministic mock provider) and the local Docker
 > Compose stack are implemented; sections 2.5a, 10.4, 10.5 and 10.6 describe what runs today.
 > M8 has started: a local kind cluster exists (SHOP-085, ADR-0027), and the Helm charts run in it
-> (SHOP-086, section 10.5a). Argo CD is written and checked statically, but has not run yet
+> (SHOP-086, section 10.5a). Argo CD deploys them from Git
 > (SHOP-087, section 10.5b). The monitoring stack is written and checked statically, and has not run in the cluster yet
 > (SHOP-089, section 10.5c). AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
 > and are referenced by ID rather than repeated here.

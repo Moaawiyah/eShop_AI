@@ -86,6 +86,7 @@ class Broken(unittest.TestCase):
             ("prune", at(*automated, allowEmpty=True)),
             ("without a limit", at("spec", "syncPolicy", "retry", limit=-1)),
             ("without a limit", lambda app: app["spec"]["syncPolicy"].pop("retry")),
+            ("merged during", at("spec", "syncPolicy", "retry", refresh=False)),
             *(("other sync options", lambda app, option=option: app["spec"]["syncPolicy"]["syncOptions"].append(option))
               for option in ("Replace=true", "CreateNamespace=true", "RespectIgnoreDifferences=true", "FailOnSharedResource=false", "New=true")),
             ("other sync options", lambda app: app["spec"]["syncPolicy"].pop("syncOptions")),
