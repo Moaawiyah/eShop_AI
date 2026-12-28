@@ -28,7 +28,7 @@ receivers:
 # Each rule silences only what comes from its own cause: tests/monitoring/silence.py has the whole table and the reasons.
 inhibit_rules:
   - source_matchers: [alertname = DependencyDown, dependency = database]
-    target_matchers: ['alertname =~ "HighErrorRate|HighLatency|DatabasePoolSaturated|DatabaseConnectionsHigh|WorkerStale|ScheduleOverdue|ImportFailed|DeadLettersGrowing"']
+    target_matchers: ['alertname =~ "HighErrorRate|HighLatency|DatabasePoolSaturated|DatabaseConnectionsHigh|WorkerStale|ScheduleOverdue|ImportFailed|DeadLettersGrowing|MigrationFailed"']
   - source_matchers: [alertname = DependencyDown, dependency = database]
     target_matchers: [alertname = MetricsSourceFailing, source = database]
   - source_matchers: [alertname = DependencyDown, dependency = database]

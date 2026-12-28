@@ -9,8 +9,20 @@ SLOW = {"catalog": 'route=~"/api/v1/(products|search|categories)"}', "product": 
 SOURCES = ("database", "budgets", "dependencies", "requests", "pool", "worker_pool", "assistant", "jobs", "imports", "kubernetes_pods",
            "kubernetes_deployments", "kubernetes_statefulsets")  # fmt: skip
 KEEPS = ("DependencyDown", "WorkloadUnavailable", "PodRestarting", "WatchdogFinding", "WorkerStale", "DatabaseConnectionsHigh", "ScheduleOverdue",
-         "DeadLettersGrowing")  # fmt: skip
+         "DeadLettersGrowing", "MigrationFailed")  # fmt: skip
+MIGRATE = 'kube_pod_status_phase{pod=~"migrate-.+", phase='
 CASES: list[tuple[str, str, str, str]] = [
+    ("MigrationFailed", "one failed attempt is enough", "== 1) >= 2", "== 1) >= 1"),
+    ("MigrationFailed", "three attempts are needed", "== 1) >= 2", "== 1) >= 3"),
+    ("MigrationFailed", "attempts are forgotten when Argo CD repeats", "[15m])) == 1)", "[15s])) == 1)"),
+    ("MigrationFailed", "the second attempt is not waited for", MIGRATE + '~"Pending|Running"}) == 1\n            )', MIGRATE + '"x"}) == 1\n            )'),
+    ("MigrationFailed", "an attempt that the time limit ended", f'max by (namespace) ({MIGRATE}"Failed"}})', f'max by (namespace) ({MIGRATE}"x"}})'),
+    ("MigrationFailed", "a migration that hangs", "offset 6m", "offset 6h"),
+    ("MigrationFailed", "its image is missing", 'waiting_reason{container="migrate"', 'waiting_reason{container="x"'),
+    ("MigrationFailed", "two alerts for one pod", 'waiting_reason{container!="migrate", ', "waiting_reason{"),
+    ("MigrationFailed", "a good release does not end it", MIGRATE + '"Succeeded"', MIGRATE + '"x"'),
+    ("MigrationFailed", "a revert does not end it", 'sync_status="Synced"', 'sync_status="x"'),
+    ("MigrationFailed", "another Application ends it", 'name="eshop-app", ', ""),
     ("HighErrorRate", "probes count as requests", '{route!~"/health/.*"}[5m]', "[5m]"),
     ("HighErrorRate", "a first burst is not seen", "and on (job) (up{job=\"api\"} offset 5m)", "and on (job) (up{job=\"nobody\"} offset 5m)"),
     ("TargetDown", "a target that is gone", 'or absent(up{job="api"}) == 1', ""),

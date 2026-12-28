@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import sys
 import unittest
@@ -13,7 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cluster_proofs.core import Report, wait_until
-from monitoring import causes_api, rounds
+from monitoring import causes, causes_api, rounds
 from monitoring.causes import CAUSES, NO_MAIL, Cause
 
 
@@ -145,6 +146,23 @@ class RoundTests(unittest.TestCase):
                                    ("HighLatency area=catalog", "TargetDown job=worker", False), ("WorkerStale state=hung", "ScheduleOverdue", True),
                                    ("PodRestarting container=worker", "TargetDown job=api", False), ("HighLatency area=a", "HighLatency area=b", True)):  # fmt: skip
             self.assertEqual(rounds.related(one, other), wanted, f"{one} / {other}")
+
+
+class MigrationTests(unittest.TestCase):
+    def test_the_version_is_set_back_and_the_update_repeated_whatever_happens(self) -> None:
+        for code, error in ((1, ""), (0, "did not fail")):
+            with self.subTest(code=code), mock.patch.object(causes.migrations, "admin", return_value="0099"), \
+                    mock.patch.object(causes.migrations, "set_version") as version, mock.patch.object(causes.deploy, "app") as app:  # fmt: skip
+                app.return_value.returncode = code
+                with self.assertRaisesRegex(RuntimeError, error) if error else contextlib.nullcontext(), causes.failed_migration(mock.Mock()):
+                    pass
+                self.assertEqual([call.args[1] for call in version.call_args_list], [causes.before_the_last_table(), "0099"])
+                self.assertEqual([call.kwargs for call in app.call_args_list], [{"check": False}, {}])
+
+    def test_the_repeated_migration_creates_a_table(self) -> None:
+        [file] = causes.VERSIONS.glob(f"{int(causes.before_the_last_table()) + 1:04d}_*.py")
+        upgrade = file.read_text(encoding="utf-8").split("def upgrade()")[1]
+        self.assertRegex(upgrade.strip(), r"op\.create_table\(")
 
 
 class ApiTests(unittest.TestCase):

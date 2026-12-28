@@ -283,7 +283,7 @@ groups:
         expr: |-
           sum by (namespace, container) (increase(kube_pod_container_status_restarts_total[5m])) > 0
           or
-          max by (namespace, container) (kube_pod_container_status_waiting_reason{reason=~"CrashLoopBackOff|ErrImage.*|ImagePullBackOff|InvalidImageName|CreateContainer.*Error|RunContainerError"}) == 1
+          max by (namespace, container) (kube_pod_container_status_waiting_reason{container!="migrate", reason=~"CrashLoopBackOff|ErrImage.*|ImagePullBackOff|InvalidImageName|CreateContainer.*Error|RunContainerError"}) == 1
           or
           (
             max by (namespace, container) (ALERTS{alertname="PodRestarting", alertstate="firing"}) == 1
@@ -297,6 +297,39 @@ groups:
           impact: "Short interruptions; permanent if it never starts."
           action: "kubectl logs --previous shows the end of the old container, kubectl describe pod the reason (OOMKilled: too little memory)."
           runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/PodRestarting.md
+      # The migration before an update: a Job with two attempts and a limit of 10 minutes. Numbers of its pods are enough. In this
+      # order: two attempts failed (Argo CD repeats and removes the old pods, hence the 15 minutes); one failed and no other follows,
+      # because the time was up; one has run or waited for 6 minutes and still does; its container cannot start. It ends when a
+      # migration succeeds, or when the cluster matches Git again: after a revert Argo CD has nothing to do and runs none.
+      - alert: MigrationFailed
+        expr: |-
+          (
+            count by (namespace) (max by (namespace, uid) (max_over_time(kube_pod_status_phase{pod=~"migrate-.+", phase="Failed"}[15m])) == 1) >= 2
+            or
+            (
+              max by (namespace) (kube_pod_status_phase{pod=~"migrate-.+", phase="Failed"}) == 1
+              unless on (namespace) max by (namespace) (kube_pod_status_phase{pod=~"migrate-.+", phase=~"Pending|Running"}) == 1
+            )
+            or
+            max by (namespace) (
+              max by (namespace, uid) (kube_pod_status_phase{pod=~"migrate-.+", phase=~"Pending|Running"}) == 1
+              and max by (namespace, uid) (kube_pod_status_phase{pod=~"migrate-.+", phase=~"Pending|Running"} offset 6m) == 1
+            )
+            or
+            max by (namespace) (kube_pod_container_status_waiting_reason{container="migrate", reason=~"CrashLoopBackOff|ErrImage.*|ImagePullBackOff|InvalidImageName|CreateContainer.*Error|RunContainerError"}) == 1
+            or
+            max by (namespace) (ALERTS{alertname="MigrationFailed", alertstate="firing"}) == 1
+          )
+          unless on (namespace) max by (namespace) (kube_pod_status_phase{pod=~"migrate-.+", phase="Succeeded"}) == 1
+          unless on (namespace) label_replace(argocd_app_info{name="eshop-app", sync_status="Synced"}, "namespace", "$1", "dest_namespace", "(.+)")
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "The migration of the database failed"
+          description: "Both attempts failed, or the migration has not started or ended for 8 minutes. The update that needs it was not installed."
+          impact: "The shop keeps running in the old version. New versions are not installed until this is repaired."
+          action: "kubectl -n eshop logs job/migrate shows the reason. Merge a fix or a revert."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/MigrationFailed.md
       - alert: ScheduleOverdue
         expr: |-
           (max by (schedule) (eshop_schedule_overdue) == 1 and on () max(eshop_workers_alive) > 0)

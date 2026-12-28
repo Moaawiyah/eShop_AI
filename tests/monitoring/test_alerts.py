@@ -19,7 +19,7 @@ TESTS = manifests.FOLDER / "prometheus" / "tests"
 WANTED = {  # FR-DEV-016 and SHOP-089, written by hand
     "TargetDown", "DependencyDown", "WorkloadUnavailable", "DatabasePoolSaturated", "WorkerStale", "HighErrorRate", "HighLatency", "AiProviderErrors",
     "DatabaseConnectionsHigh", "PodRestarting", "ScheduleOverdue", "WatchdogFinding", "MetricsSourceFailing", "WatchdogStale",
-    "ImportFailed", "DeadLettersGrowing", "MonitoringPipelineFailing", "AlertingHeartbeat",
+    "ImportFailed", "DeadLettersGrowing", "MigrationFailed", "MonitoringPipelineFailing", "AlertingHeartbeat",
 }  # fmt: skip
 HEADINGS = ["## What it means", "## Trigger and end", "## Impact", "## What to do"]
 

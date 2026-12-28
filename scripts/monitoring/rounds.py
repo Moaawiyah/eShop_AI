@@ -25,7 +25,7 @@ LABELS = ("area", "dependency", "job", "component", "container", "source", "prov
 ROUNDS: tuple[tuple[str, ...], ...] = (  # their order: the shortest found with estimated times (docs/MONITORING.md section 6)
     ("mail catcher away",),  # alone: without mail nothing else can be checked
     ("hanging API",),
-    ("missing numbers", "restarted worker", "failing catalog"),
+    ("failed migration", "missing numbers", "restarted worker", "failing catalog"),  # the first ends last: its update waits for all pods
     ("broken assistant", "missed schedule", "failed import", "too many connections"),  # the first restarts the API: before the others
     ("no sign of life", "storefront away"),  # nobody visits the shop meanwhile
     ("worker away", "slow catalog"),

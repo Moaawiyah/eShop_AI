@@ -91,10 +91,14 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
   never run is `WorkerStale` (`never_started`, after 10 minutes).
 - **A part of the shop without enough ready pods** is `WorkloadUnavailable` after 3 minutes, also when it has no metrics of its own
   (storefront, Redis, Mailpit) or was set to 0 pods.
+- **A failed migration** is `MigrationFailed` after about 3 minutes: both attempts failed, or it hangs or cannot start. The numbers
+  of its pods are enough, so kube-state-metrics needs no right on Jobs. It ends with the next good migration, or after a revert when
+  Argo CD has nothing left to do. A limit: if somebody runs `argocd sync` by hand on a version that is already installed and its migration
+  fails, there is no alert, because the cluster matches Git; the command itself reports it.
 - **One outage, one mail.** An alert about a cause (`DependencyDown`, `TargetDown`, `DatabasePoolSaturated`, `WorkerStale`,
   `WatchdogStale`, `WorkloadUnavailable`) silences those about its own effects and no others. The whole table, with reasons, is
   `tests/monitoring/silence.py`; a test compares it with the real Alertmanager. Causes fire after 1 minute, effects after 2 or more. Lost work (`ImportFailed`,
-  `DeadLettersGrowing`) is reported after the outage.
+  `DeadLettersGrowing`, `MigrationFailed`) is reported after the outage.
 - **Mails:** 30 s after the first alert, the end within 5 minutes, a reminder after 4 hours.
 - **The alert that always fires**, `AlertingHeartbeat`, shows that alerting works. Nothing outside the cluster watches for it:
   when the whole computer is off, nobody is told.
@@ -136,15 +140,15 @@ invented clock; the live run measures them.
 |---|---|---|
 | 1 | mail catcher away | 0 to 11 |
 | 2 | hanging API | 11 to 16 |
-| 3 | missing numbers, restarted worker, failing catalog | 26 to 31 |
-| 4 | broken assistant, missed schedule, failed import, too many connections | 31 to 41 |
-| 5 | no sign of life of the worker, storefront away | 43 to 48 |
-| 6 | worker away, slow catalog | 52 to 63 |
-| 7 | Watchdog away, full pool, Redis away | 72 to 77 |
-| 8 | database away | 85 to 89 |
-| | The last alerts end, then the heartbeat proof | to about 98 |
+| 3 | failed migration, missing numbers, restarted worker, failing catalog | 26 to 34 |
+| 4 | broken assistant, missed schedule, failed import, too many connections | 34 to 44 |
+| 5 | no sign of life of the worker, storefront away | 46 to 51 |
+| 6 | worker away, slow catalog | 55 to 66 |
+| 7 | Watchdog away, full pool, Redis away | 75 to 79 |
+| 8 | database away | 88 to 91 |
+| | The last alerts end, then the heartbeat proof | to about 100 |
 
-Installation and removal come on top. One cause at a time, each after a quiet moment, would take about 230 minutes. A mail that
+Installation and removal come on top. One cause at a time, each after a quiet moment, would take about 240 minutes. A mail that
 cannot be sent counts as failed only after 5.5 minutes (measured with the real Alertmanager), so `MonitoringPipelineFailing`
 comes about 7 minutes after the first lost mail; that is the one about Mailpit itself.
 

@@ -11,7 +11,7 @@ ALERTS = [
     "DatabasePoolSaturated job=api", "DatabasePoolSaturated job=worker", "DatabaseConnectionsHigh",
     "WorkerStale state=hung", "ScheduleOverdue schedule=session_cleanup", "WatchdogStale",
     "HighErrorRate", "HighLatency area=catalog", "HighLatency area=assistant", "AiProviderErrors provider=mock",
-    "ImportFailed", "DeadLettersGrowing", "MonitoringPipelineFailing",
+    "ImportFailed", "DeadLettersGrowing", "MigrationFailed", "MonitoringPipelineFailing",
     *(f"WatchdogFinding component={name}" for name in ("api", "queue", "jobs", "gatekeeper")),
     *(f"MetricsSourceFailing source={name}" for name in SOURCES),
     *(f"PodRestarting container={name}" for name in PODS), *(f"WorkloadUnavailable container={name}" for name in PODS),
@@ -29,7 +29,7 @@ SILENCES: dict[str, set[str]] = {
     # The API and the worker are not ready without the database. The storefront is, and the Watchdog too.
     "DependencyDown dependency=database": {
         *SLOW, *pods("postgres", "backend", "worker"), "DatabasePoolSaturated job=api", "DatabasePoolSaturated job=worker", "DatabaseConnectionsHigh",
-        "WorkerStale state=hung", SCHEDULE, "ImportFailed", "DeadLettersGrowing", QUEUE, API, "WatchdogFinding component=jobs",
+        "WorkerStale state=hung", SCHEDULE, "ImportFailed", "DeadLettersGrowing", "MigrationFailed", QUEUE, API, "WatchdogFinding component=jobs",
         "MetricsSourceFailing source=database"},
     # Sign-in and limits fail without Redis, and the budgets cannot be read. Queue, database and model do not need it.
     "DependencyDown dependency=redis": {*SLOW, *pods("redis"), "WatchdogFinding component=gatekeeper", "MetricsSourceFailing source=budgets"},

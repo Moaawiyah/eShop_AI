@@ -34,7 +34,7 @@ OTHERS: dict[str, Labels] = {
         "namespace": None,
         "container": None,
     },
-    "argocd_app_info": {"name": None, "sync_status": None, "health_status": None},
+    "argocd_app_info": {"name": None, "dest_namespace": None, "sync_status": None, "health_status": None},
     "kube_deployment_spec_replicas": {"namespace": None, "deployment": None},
     "kube_deployment_status_replicas_available": {"namespace": None, "deployment": None},
     "kube_statefulset_replicas": {"namespace": None, "statefulset": None},

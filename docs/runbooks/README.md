@@ -18,6 +18,7 @@ Mailpit: `kubectl -n eshop port-forward --address=127.0.0.1 deployment/mailpit 8
 | [AiProviderErrors](AiProviderErrors.md) | warning | More than 10% of the calls to a model provider fail. |
 | [DatabaseConnectionsHigh](DatabaseConnectionsHigh.md) | warning | PostgreSQL has more than 80% of its connections in use. |
 | [PodRestarting](PodRestarting.md) | warning | A container was restarted, or it cannot start. |
+| [MigrationFailed](MigrationFailed.md) | warning | The migration of the database before an update failed, hangs or cannot start. |
 | [ScheduleOverdue](ScheduleOverdue.md) | warning | A planned run of a schedule is missing although a worker is alive. |
 | [WatchdogFinding](WatchdogFinding.md) | critical for the API, warning for the rest | The Watchdog reports the API as failed, or the queue, the jobs or the Gatekeeper as degraded or failed. |
 | [MetricsSourceFailing](MetricsSourceFailing.md) | warning | A program answers, but some of its numbers are missing. |

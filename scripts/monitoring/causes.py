@@ -10,9 +10,10 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 
-from cluster_proofs import outages
+from cluster_proofs import deploy, migrations, outages
 from cluster_proofs.browser import Browser
 from cluster_proofs.core import NAMESPACE, Target
+from cluster_proofs.safeguards import VERSIONS
 
 from .causes_api import broken_assistant, hanging_api
 
@@ -149,6 +150,26 @@ def failing_catalog(target: Target) -> Iterator[None]:
         yield
 
 
+def before_the_last_table() -> str:
+    """The revision before the newest migration that creates a table. A later one might succeed twice, a grant for example."""
+    numbers = sorted(path.name.split("_")[0] for path in VERSIONS.glob("[0-9]*.py") if "op.create_table(" in path.read_text(encoding="utf-8"))
+    return f"{int(numbers[-1]) - 1:04d}"
+
+
+@contextmanager
+def failed_migration(target: Target) -> Iterator[None]:
+    """The database claims to lack a table that it has, so an update fails and changes nothing. Then the same update again, for good."""
+    head = migrations.admin(target, migrations.VERSION)
+    migrations.set_version(target, before_the_last_table())
+    try:
+        if deploy.app(target, check=False).returncode == 0:
+            raise RuntimeError("the migration did not fail")
+        yield
+    finally:
+        migrations.set_version(target, head)
+        deploy.app(target)
+
+
 NO_MAIL = ("none",)
 
 
@@ -165,6 +186,7 @@ class Cause:
 
 CAUSES: dict[str, Cause] = {  # their order is in rounds.py
     "failed import": Cause(("ImportFailed", "DeadLettersGrowing"), failed_import, 180),
+    "failed migration": Cause(("MigrationFailed",), failed_migration, 240),
     "too many connections": Cause(("DatabaseConnectionsHigh",), lambda t: python(t, HOLD, "78"), 300),
     "slow catalog": Cause(("HighLatency area=catalog",), slow_catalog, 600),
     "failing catalog": Cause(("HighErrorRate",), failing_catalog, 360),

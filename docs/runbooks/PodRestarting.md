@@ -4,7 +4,7 @@ Severity: warning. Rule: `monitoring/prometheus/alerts.yml`. Commands: [overview
 
 ## What it means
 
-A container was restarted, or it cannot start.
+A container was restarted, or it cannot start. The migration is not meant: [MigrationFailed](MigrationFailed.md).
 
 ## Trigger and end
 
