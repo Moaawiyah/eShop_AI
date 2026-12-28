@@ -41,7 +41,7 @@ async def test_an_idle_worker_takes_a_new_job_after_lost_packets(
         proxy.hung = True
         await asyncio.sleep(17)  # both loops have sent something by now
         proxy.hung = False
-        enqueue(clean_tables, "demo.long", 1)
+        await asyncio.to_thread(enqueue, clean_tables, "demo.long", 1)
         done = "SELECT 1 FROM jobs WHERE job_type = 'demo.long' AND status = 'succeeded'"
         await asyncio.to_thread(wait_for, lambda: one(clean_tables, done), 45)
         assert await asyncio.to_thread(probe, tmp_path, "--live") == 0
@@ -60,7 +60,7 @@ async def test_a_running_job_keeps_its_shortest_lease_after_lost_packets(
     first.mkdir()
     second.mkdir()
     with worker(through(database_settings, proxy), first):
-        enqueue(clean_tables, "demo.long", 25)
+        await asyncio.to_thread(enqueue, clean_tables, "demo.long", 25)
         await asyncio.to_thread(wait_for, lambda: running(clean_tables, "demo.long"))
         with worker(database_settings, second):
             proxy.hung = True
