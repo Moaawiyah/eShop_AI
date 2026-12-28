@@ -336,16 +336,29 @@ Watchdog (SHOP-090, [ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-
 | `WATCHDOG_ROUNDS_TO_CHANGE` | `3` | Rounds that must agree before a state changes (at least 2) |
 | `WATCHDOG_SLOW_SECONDS` | `1` | A slower answer is `degraded` |
 | `WATCHDOG_WORKER_SILENT_SECONDS` | `90` | Age from which a beat is stale; a worker writes one every 15 s |
+| `WATCHDOG_WORKER_START_SECONDS` | `120` | After its own start the Watchdog calls a missing worker `unknown` for this long, then `failed` |
 | `WATCHDOG_QUEUE_WAIT_SECONDS`, `WATCHDOG_QUEUE_DEPTH` | `300`, `100` | Longest wait of a due job; most due jobs |
 | `WATCHDOG_RETRYING_JOBS`, `WATCHDOG_NEW_DEAD_LETTERS` | `5`, `1` | Limits for repeated failures and for new dead letters within an hour |
 | `WATCHDOG_BUDGET_PERCENT` | `80` | Share of a budget from which it is reported |
 
 The Watchdog needs no secret of the application, also with `APP_ENV=staging` or `production` (its own settings class
-leaves out those checks). Give the worker and the Watchdog the same `SCHEDULE_*`, `GATEKEEPER_*`, `AI_*`, `LLM_PROVIDER` and
+leaves out those checks). `ALLOWED_ORIGINS` with `https://` only and `SESSION_COOKIE_SECURE=true` are still checked
+there, so give it the same values as the API. Give the worker and the Watchdog the same `SCHEDULE_*`, `GATEKEEPER_*`, `AI_*`, `LLM_PROVIDER` and
 `INTEGRATION_ENABLED_PROVIDERS` values: it compares with them. The accounts are created with the first start of
 PostgreSQL and with each start of Redis when the passwords are in `.env`. On an existing PostgreSQL volume run
 `sql/watchdog_role.sql` once and `sql/watchdog_access.sql` for each database as the superuser, then
-`alembic downgrade 0027 && alembic upgrade head` (this only revokes and grants a few columns). Try it:
+`alembic downgrade 0027 && alembic upgrade head` (this only revokes and grants a few columns). An older volume
+also lacks two restrictions that the init scripts set for everyone; run as the superuser, the second line in each
+application database (also after restoring a backup from before them):
+
+```sql
+REVOKE ALL ON DATABASE postgres, template1 FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea) FROM PUBLIC;
+```
+
+Run one Watchdog at a time: each opens two connections and its role allows three, so during an update with two of them
+side by side the new one reports `failed` or `unknown` for lack of a connection. Its chart therefore stops the old one
+first (`Recreate`). Try it:
 `cd backend && uv run python -m app.watchdog`, then `curl http://127.0.0.1:9466/status`. Compose has no service for it.
 
 AI settings (SHOP-065, ADR-0020; all validated at start-up, defaults are safe): `LLM_PROVIDER`

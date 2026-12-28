@@ -185,7 +185,7 @@ jobs:
               --ignore=tests/integration/test_search_acceptance.py
           - name: integration w-z
             id: int-w-z
-            sources: pytest.log pytest-console.log worker.log
+            sources: pytest.log pytest-console.log worker.log watchdog.log
             args: tests/integration --ignore-glob='*/test_[a-v]*.py'
     defaults:
       run:

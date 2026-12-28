@@ -360,7 +360,18 @@ only on the Gatekeeper's daily and monthly counters: no sessions, carts, convers
 listing of keys. The process refuses to start without its own passwords or with a user of another process. The other
 containers get neither password. `backend/tests/integration/test_watchdog_rights.py` proves with both real accounts
 that every other table and column, every write to every table and every other Redis command is refused, also after the
-role has switched its read-only default off.
+role has switched its read-only default off. That includes large objects, which PostgreSQL lets every role create: the
+init scripts take this right, and `CONNECT` on `postgres` and `template1`, from `PUBLIC`. The role can still take
+advisory locks and send notifications. The role scripts keep a failed `CREATE ROLE`, and so its password, out of the
+server log.
+
+Limits of what the Watchdog says:
+
+- **The worker states are hints, no proof.** The application's role can write `worker_heartbeats`, `jobs` and
+  `job_schedule_slots`, so a taken-over API or worker can feign a healthy worker and hide failed jobs. Beats, job
+  times and slots from the future do not count.
+- **The check for accounts of its own compares names only.** It does not ask PostgreSQL or Redis what an account may do.
+  A role of another name with more rights would be accepted; the tests prove the rights of the role we create.
 
 ### 7.2 Administrator bootstrap
 

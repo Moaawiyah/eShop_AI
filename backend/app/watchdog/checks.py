@@ -23,14 +23,14 @@ class Round:
     api: Answer[bool]
 
 
-def judge(found: Round, limits: WatchdogSettings) -> dict[str, Verdict]:
-    """One verdict for each component of `catalog.WATCHDOG_STATE`."""
+def judge(found: Round, limits: WatchdogSettings, uptime: float) -> dict[str, Verdict]:
+    """One verdict for each component of `catalog.WATCHDOG_STATE`. `uptime`: the Watchdog's own."""
     return {
         "database": _reachable(found.database, limits),
         "redis": _reachable(found.redis, limits),
         "api": _reachable(found.api, limits),
         "gatekeeper": _budgets(found.budgets, limits),
-        **_job_system(found.jobs, limits),
+        **_job_system(found.jobs, limits, uptime),
     }
 
 
@@ -53,13 +53,15 @@ def _budgets(answer: Answer[list[BudgetReading]], limits: WatchdogSettings) -> V
     return OK
 
 
-def _job_system(answer: Answer[JobReading], limits: WatchdogSettings) -> dict[str, Verdict]:
+def _job_system(
+    answer: Answer[JobReading], limits: WatchdogSettings, uptime: float
+) -> dict[str, Verdict]:
     reading = answer.value
     if reading is None:
         return dict.fromkeys(FROM_JOBS, Verdict(State.UNKNOWN, answer.error or ""))
     signals = reading.signals
     return {
-        "worker": _worker(reading, limits),
+        "worker": _worker(reading, limits, uptime),
         "queue": _queue(reading, limits),
         "jobs": _degraded_if(signals.retrying >= limits.watchdog_retrying_jobs, "retrying"),
         "dead_letters": _degraded_if(
@@ -73,7 +75,7 @@ def _degraded_if(found: bool, reason: str) -> Verdict:
     return Verdict(State.DEGRADED, reason) if found else OK
 
 
-def _worker(reading: JobReading, limits: WatchdogSettings) -> Verdict:
+def _worker(reading: JobReading, limits: WatchdogSettings, uptime: float) -> Verdict:
     """The beat is a hint: the application's role can write it. It counts together with the queue.
 
     A beat without movement while a job waits is no proof of life, and movement without a beat is
@@ -88,6 +90,8 @@ def _worker(reading: JobReading, limits: WatchdogSettings) -> Verdict:
         return _degraded_if(signals.stale_workers > 0, "a_worker_is_silent")
     if moves:
         return Verdict(State.DEGRADED, "works_without_beat")
+    if uptime < limits.watchdog_worker_start_seconds:
+        return Verdict(State.UNKNOWN, "may_be_starting")
     return Verdict(State.FAILED, "no_beat" if signals.last_beat_at else "never_started")
 
 

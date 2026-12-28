@@ -152,11 +152,27 @@ async def test_every_write_is_refused_even_without_the_read_only_default(
         "SET ROLE eshop_app",
         "COPY jobs (id) TO PROGRAM 'true'",
         "SELECT pg_read_file('/etc/passwd')",
+        "SELECT lo_creat(-1)",
+        "SELECT lo_create(0)",
+        "SELECT lo_from_bytea(0, 'x')",
     ],
 )
 async def test_other_changes_are_refused(reader: AsyncSession, statement: str) -> None:
     await reader.execute(text("SET TRANSACTION READ WRITE"))
     assert isinstance(await refused(reader, statement), InsufficientPrivilege)
+
+
+@pytest.mark.parametrize("name", ["postgres", "template1"])
+async def test_the_databases_of_the_server_are_closed(
+    migrated: Engine, database_settings: Settings, name: str
+) -> None:
+    database = Database(database_settings, watchdog_url(database_settings, name))
+    try:
+        with pytest.raises(DBAPIError, match=f'permission denied for database "{name}"'):
+            async with database.session() as session:
+                await session.execute(text("SELECT 1"))
+    finally:
+        await database.dispose()
 
 
 async def test_a_session_is_read_only_by_default(reader: AsyncSession) -> None:
