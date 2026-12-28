@@ -338,6 +338,7 @@ and is cosmetic only; the server decides.
 | `eshop_migrator` | Alembic; owns schema and tables | DDL; never used by a running service |
 | `eshop_app` | Backend and worker | SELECT/INSERT/UPDATE/DELETE on application tables (default privileges) |
 | `eshop_mcp_reader` (`MCP_POSTGRES_USER`) | The local stdio MCP process only | `LOGIN`, no superuser, createdb, createrole, replication or inherit; connection limit 5; `default_transaction_read_only=on` and `statement_timeout=5s` as role settings; `CONNECT` on the database, `USAGE` on schema `public`; `SELECT` on `products`, `brands`, `categories`, `category_attributes`, `product_specs`, `product_images`, `product_reviews` and the view `product_availability` (migration 0023); nothing else, no sequences, no default privileges. The launcher also checks the connected role at run time and refuses to serve if it has superuser, createrole, createdb, replication or bypassrls. Hiding draft and archived products is enforced by the tools' status filters (application layer), not by the grants |
+| `eshop_watchdog` (`WATCHDOG_POSTGRES_USER`) | The Watchdog only (SHOP-090) | `LOGIN`, no superuser, createdb, createrole, replication, bypassrls or inherit; connection limit 3; `default_transaction_read_only=on` and `statement_timeout=2s`; `SELECT` on single columns (migration 0028): of `jobs` the ID, status, attempts and times, of `job_schedule_slots` name and slot, of `worker_heartbeats` start, last beat and state. No payload, error text, actor, correlation ID or worker name, and no other table |
 
 The five public tools read exactly those eight relations (found by revoking each one and
 re-running the tools: every table above is needed). Stock is reachable only through the view
@@ -353,6 +354,24 @@ backend, worker and migrate services blank it; `scripts/tests/test_compose_crede
 every other table, write refusal and the role-level read-only setting against real PostgreSQL.
 Local generation (the value is never printed): `openssl rand -hex 24`, written straight into your
 ignored `.env` as `MCP_POSTGRES_PASSWORD`.
+
+**The Watchdog's accounts (SHOP-090).** Its Redis user (`WATCHDOG_REDIS_USER`) may run `PING` and `MGET`, the latter
+only on the Gatekeeper's daily and monthly counters: no sessions, carts, conversations or rate limits, no write, no
+listing of keys. The process refuses to start without its own passwords or with a user of another process. The other
+containers get neither password. `backend/tests/integration/test_watchdog_rights.py` proves with both real accounts
+that every other table and column, every write to every table and every other Redis command is refused, also after the
+role has switched its read-only default off. That includes large objects, which PostgreSQL lets every role create: the
+init scripts take this right, and `CONNECT` on `postgres` and `template1`, from `PUBLIC`. The role can still take
+advisory locks and send notifications. The role scripts keep a failed `CREATE ROLE`, and so its password, out of the
+server log.
+
+Limits of what the Watchdog says:
+
+- **The worker states are hints, no proof.** The application's role can write `worker_heartbeats`, `jobs` and
+  `job_schedule_slots`, so a taken-over API or worker can feign a healthy worker and hide failed jobs. Beats, job
+  times and slots from the future do not count.
+- **The check for accounts of its own compares names only.** It does not ask PostgreSQL or Redis what an account may do.
+  A role of another name with more rights would be accepted; the tests prove the rights of the role we create.
 
 ### 7.2 Administrator bootstrap
 
@@ -1173,11 +1192,19 @@ secrets with a cryptographically secure generator, for example
   stays unset and FastAPI's own telemetry is switched off, so no library exports by itself. Tests send canary values
   through the API and search the metrics and spans for them.
   The metrics port has no authentication: it listens on loopback by default and must never be published or routed
-  through the storefront; in the cluster a network policy has to limit it to Prometheus (SHOP-089). It serves
-  `GET /metrics` only, to four clients at a time; each connection ends after 5 s in total, however slowly it sends.
-  Clients that reconnect all the time can still keep Prometheus out, which costs metrics only. Its numbers describe the business (orders, queue)
-  and are internal. `TRACING_OTLP_ENDPOINT` comes from the settings only and may not contain credentials.
-  With tracing on, start-up refuses every `OTEL_*` variable, because the library would read headers and certificates from them.
+  through the storefront; in the cluster a network policy has to limit it to Prometheus and the Watchdog (SHOP-089).
+  It serves `GET /metrics` and, in the API, `GET /ready` only, to four clients at a time; each connection ends after 5 s
+  in total, however slowly it sends. Clients that reconnect all the time can still keep Prometheus out, which costs
+  metrics only. Its numbers describe the business (orders, queue) and are internal. `/ready` asks the API's own
+  `/health/ready` over loopback and says one word, so that only the frontend needs the public port (risk K3 in the
+  roadmap).
+  The Watchdog's port adds `/status` (states and times only: no reasons, numbers, addresses or versions) and
+  `/health/live`; the same rules apply to it. The Watchdog has no access to the Kubernetes API, changes nothing and
+  calls nothing but PostgreSQL, Redis and that `/ready`, without a proxy or redirects. It starts without any secret of
+  the application. Its log names a component, two states and a fixed reason or the type of an error, never a message.
+  `TRACING_OTLP_ENDPOINT` comes from the settings only and may not contain credentials.
+  With tracing on, start-up refuses every `OTEL_*` variable, because the library would read headers and certificates
+  from them.
 - Log retention is limited locally and, in the cloud, set per log group
   for cost and privacy.
 

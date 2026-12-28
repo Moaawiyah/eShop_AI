@@ -1,7 +1,6 @@
 """The state of the job system for metrics: one statement on indexed columns (SHOP-088).
 
-The Watchdog (SHOP-090) needs the same numbers and can use the same function with its own,
-read-only connection.
+The Watchdog (SHOP-090) reads them with its own, read-only connection.
 """
 
 from __future__ import annotations
@@ -13,13 +12,12 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.platform.jobs.heartbeats import WorkerState
-from app.platform.jobs.models import JobRow, JobScheduleSlotRow, WorkerHeartbeatRow
+from app.platform.jobs.models import JobRow, JobScheduleSlotRow
 from app.platform.jobs.schedule import ScheduleSpec, slot_starts
 from app.platform.jobs.states import JobStatus
 
+CLOCK_TOLERANCE = timedelta(seconds=60)  # later times are wrong and prove nothing
 SCHEDULE_GRACE = timedelta(seconds=120)  # the scheduler ticks every 15 seconds
-ALIVE_WITHIN = timedelta(seconds=60)  # a worker stores its beat every 15 seconds
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,9 +26,7 @@ class JobStats:
     scheduled: int
     running: int
     dead_letters: int
-    last_beat_at: datetime | None  # of any worker, also one that stopped cleanly
     overdue: dict[str, bool]  # enabled schedules only
-    workers_alive: int  # not stopped, with a beat within `ALIVE_WITHIN`
 
 
 def due_slot(spec: ScheduleSpec, now: datetime) -> datetime:
@@ -42,8 +38,7 @@ async def job_stats(
     session: AsyncSession, schedules: Collection[ScheduleSpec], now: datetime
 ) -> JobStats:
     waiting = select(func.count()).where(JobRow.status == JobStatus.QUEUED)
-    beat = WorkerHeartbeatRow
-    due, scheduled, running, dead_letters, last_beat_at, workers_alive = (
+    due, scheduled, running, dead_letters = (
         await session.execute(
             select(
                 waiting.where(JobRow.run_at <= now).scalar_subquery(),
@@ -52,10 +47,6 @@ async def job_stats(
                 select(func.count())
                 .where(JobRow.dead_lettered_at.is_not(None), JobRow.discarded_at.is_(None))
                 .scalar_subquery(),
-                select(func.max(beat.last_beat_at)).scalar_subquery(),
-                select(func.count())
-                .where(beat.last_beat_at > now - ALIVE_WITHIN, beat.state != WorkerState.STOPPED)
-                .scalar_subquery(),
             )
         )
     ).one()
@@ -63,7 +54,7 @@ async def job_stats(
     slot = JobScheduleSlotRow
     rows = await session.execute(
         select(slot.schedule_name, func.max(slot.slot_start).label("newest"))
-        .where(slot.schedule_name.in_(sorted(enabled)))
+        .where(slot.schedule_name.in_(sorted(enabled)), slot.slot_start <= now + CLOCK_TOLERANCE)
         .group_by(slot.schedule_name)
     )
     newest = {row.schedule_name: row.newest for row in rows}
@@ -72,10 +63,8 @@ async def job_stats(
         scheduled,
         running,
         dead_letters,
-        last_beat_at,
         overdue={
             name: name not in newest or newest[name] < due_slot(spec, now)
             for name, spec in enabled.items()
         },
-        workers_alive=workers_alive,
     )

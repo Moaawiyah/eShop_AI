@@ -14,7 +14,7 @@ docker run -d --name postgres -p 127.0.0.1:5432:5432 \
 # Not the image default: Redis starts with the same ACL script as Compose.
 docker run -d --name redis --user redis --read-only --tmpfs /tmp:mode=1777 \
   --cap-drop ALL --security-opt no-new-privileges:true \
-  -e REDIS_USER -e REDIS_PASSWORD -p 127.0.0.1:6379:6379 \
+  -e REDIS_USER -e REDIS_PASSWORD -e WATCHDOG_REDIS_USER -e WATCHDOG_REDIS_PASSWORD -p 127.0.0.1:6379:6379 \
   -v "$PWD/deployment/docker/redis:/opt/eshop/redis:ro" \
   --entrypoint sh "$redis_image" /opt/eshop/redis/start-redis.sh
 

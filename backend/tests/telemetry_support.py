@@ -10,10 +10,10 @@ from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from app.core.telemetry import metrics, tracing
-from app.core.telemetry.catalog import API_METRICS, WORKER_METRICS, Metric
+from app.core.telemetry.catalog import API_METRICS, WATCHDOG_METRICS, WORKER_METRICS, Metric
 from app.platform.telemetry import OtelTracer, PrometheusMetrics
 
-ALL_METRICS = tuple(dict.fromkeys((*API_METRICS, *WORKER_METRICS)))
+ALL_METRICS = tuple(dict.fromkeys((*API_METRICS, *WORKER_METRICS, *WATCHDOG_METRICS)))
 SETS = {
     "route": {"/api/v1/products/{slug}", "unmatched"},
     "job_type": {"demo"},
