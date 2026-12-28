@@ -17,6 +17,7 @@ from app.watchdog.probes import Answer, JobReading
 from app.watchdog.states import State, Tracker, Verdict
 
 NOW = datetime(2027, 1, 1, 12, tzinfo=UTC)
+UPTIME = 3600.0
 STATES = {"o": State.OK, "d": State.DEGRADED, "f": State.FAILED, "u": State.UNKNOWN}
 
 
@@ -89,7 +90,7 @@ def jobs(
     started: float | None = 5000,
 ) -> Answer[JobReading]:
     """`beat=None`: no worker ever; `started`: when the newest one started."""
-    stats = JobStats(due, 0, leased, 7, ago(beat), {"cleanup": overdue})
+    stats = JobStats(due, 0, leased, 7, {"cleanup": overdue})
     if fresh is None:
         fresh = int(beat is not None and beat <= 90)
     signals = JobSignals(
@@ -124,7 +125,7 @@ def limits(make_settings: Callable[..., Settings]) -> Settings:
 
 
 def test_a_quiet_system_is_ok_everywhere(limits: Settings) -> None:
-    verdicts = judge(found(), limits)
+    verdicts = judge(found(), limits, UPTIME)
     assert set(verdicts) == WATCHDOG_STATE.labels["component"]
     assert {verdict.state for verdict in verdicts.values()} == {State.OK}
 
@@ -133,15 +134,15 @@ def test_a_quiet_system_is_ok_everywhere(limits: Settings) -> None:
 def test_a_dependency_without_an_answer_failed_and_a_slow_one_is_degraded(
     limits: Settings, name: str
 ) -> None:
-    down = judge(found(**{name: Answer(None, error="timeout")}), limits)[name]
+    down = judge(found(**{name: Answer(None, error="timeout")}), limits, UPTIME)[name]
     assert (down.state, down.reason) == (State.FAILED, "timeout")
-    assert judge(found(**{name: Answer(False, 0.01)}), limits)[name].state is State.FAILED
-    assert judge(found(**{name: Answer(True, 1.5)}), limits)[name].state is State.DEGRADED
+    assert judge(found(**{name: Answer(False, 0.01)}), limits, UPTIME)[name].state is State.FAILED
+    assert judge(found(**{name: Answer(True, 1.5)}), limits, UPTIME)[name].state is State.DEGRADED
 
 
 def test_numbers_that_cannot_be_read_are_unknown_not_failed(limits: Settings) -> None:
     lost: Answer[Any] = Answer(None, error="timeout")
-    verdicts = judge(found(jobs=lost, budgets=lost), limits)
+    verdicts = judge(found(jobs=lost, budgets=lost), limits, UPTIME)
     unknown = {name for name, verdict in verdicts.items() if verdict.state is State.UNKNOWN}
     assert unknown == {"worker", "queue", "jobs", "dead_letters", "schedules", "gatekeeper"}
 
@@ -165,18 +166,29 @@ def test_numbers_that_cannot_be_read_are_unknown_not_failed(limits: Settings) ->
 def test_the_worker_needs_a_beat_and_a_moving_queue(
     limits: Settings, reading: dict[str, Any], expected: State
 ) -> None:
-    assert judge(found(jobs=jobs(**reading)), limits)["worker"].state is expected
+    assert judge(found(jobs=jobs(**reading)), limits, UPTIME)["worker"].state is expected
 
 
 def test_the_reason_tells_never_started_from_stopped(limits: Settings) -> None:
-    never = judge(found(jobs=jobs(beat=None)), limits)["worker"]
-    stopped = judge(found(jobs=jobs(beat=500)), limits)["worker"]
+    never = judge(found(jobs=jobs(beat=None)), limits, UPTIME)["worker"]
+    stopped = judge(found(jobs=jobs(beat=500)), limits, UPTIME)["worker"]
     assert (never.state, never.reason) == (State.FAILED, "never_started")
     assert (stopped.state, stopped.reason) == (State.FAILED, "no_beat")
 
 
+@pytest.mark.parametrize("beat", [None, 500])
+def test_a_missing_worker_may_still_be_starting(limits: Settings, beat: float | None) -> None:
+    """Both processes start together; the state is not `ok` meanwhile, and nothing else waits."""
+    missing = found(jobs=jobs(beat=beat))
+    early = judge(missing, limits, 119)["worker"]
+    assert (early.state, early.reason) == (State.UNKNOWN, "may_be_starting")
+    assert judge(missing, limits, 120)["worker"].state is State.FAILED
+    stuck = judge(found(jobs=jobs(beat=5, waits=301)), limits, 0)["worker"]
+    assert stuck.state is State.FAILED
+
+
 def test_a_healthy_worker_does_not_hide_a_silent_one(limits: Settings) -> None:
-    verdict = judge(found(jobs=jobs(beat=5, fresh=1, stale=1)), limits)["worker"]
+    verdict = judge(found(jobs=jobs(beat=5, fresh=1, stale=1)), limits, UPTIME)["worker"]
     assert (verdict.state, verdict.reason) == (State.DEGRADED, "a_worker_is_silent")
 
 
@@ -192,7 +204,7 @@ def test_a_schedule_that_never_ran_is_late_only_after_a_worker_had_the_time(
     limits: Settings, reading: dict[str, Any], expected: State
 ) -> None:
     never = jobs(overdue=True, fired=False, **reading)
-    assert judge(found(jobs=never), limits)["schedules"].state is expected
+    assert judge(found(jobs=never), limits, UPTIME)["schedules"].state is expected
 
 
 @pytest.mark.parametrize(
@@ -208,8 +220,8 @@ def test_a_schedule_that_never_ran_is_late_only_after_a_worker_had_the_time(
 def test_the_thresholds_of_the_job_system(
     limits: Settings, component: str, below: dict[str, Any], reached: dict[str, Any]
 ) -> None:
-    assert judge(found(jobs=jobs(**below)), limits)[component].state is State.OK
-    assert judge(found(jobs=jobs(**reached)), limits)[component].state is State.DEGRADED
+    assert judge(found(jobs=jobs(**below)), limits, UPTIME)[component].state is State.OK
+    assert judge(found(jobs=jobs(**reached)), limits, UPTIME)[component].state is State.DEGRADED
 
 
 @pytest.mark.parametrize(
@@ -220,4 +232,6 @@ def test_a_budget_that_is_almost_used(
     limits: Settings, used: int, limit: int, expected: State
 ) -> None:
     readings = [BudgetReading("mock", "tokens_day", 0, 10), BudgetReading("x", "y", used, limit)]
-    assert judge(found(budgets=Answer(readings, 0.0)), limits)["gatekeeper"].state is expected
+    assert (
+        judge(found(budgets=Answer(readings, 0.0)), limits, UPTIME)["gatekeeper"].state is expected
+    )

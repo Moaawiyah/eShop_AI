@@ -15,9 +15,9 @@ from sqlalchemy.orm import aliased
 from app.platform.jobs.heartbeats import WorkerState
 from app.platform.jobs.models import JobRow, JobScheduleSlotRow, WorkerHeartbeatRow
 from app.platform.jobs.states import JobStatus
+from app.platform.jobs.stats import CLOCK_TOLERANCE
 
 NEW_LETTER_WINDOW = timedelta(hours=1)
-CLOCK_TOLERANCE = timedelta(seconds=60)
 LONGEST_LEASE = timedelta(hours=1)  # the maximum of JOB_LEASE_SECONDS
 RECENT_JOBS = 100  # the newest rows by ID: there is no index on the start or end time
 
@@ -31,7 +31,8 @@ class JobSignals:
     last_activity_at: datetime | None  # newest start or end among the newest jobs
     last_beat_at: datetime | None  # none: no worker ever started
     fresh_workers: int
-    stale_workers: int  # silent, not stopped cleanly and not replaced by a later one
+    # Silent or with a beat from the future; not stopped cleanly and not replaced by a later one.
+    stale_workers: int
     newest_start_at: datetime | None
     fired_schedules: frozenset[str]  # every schedule that ever ran
 
@@ -77,7 +78,11 @@ async def job_signals(session: AsyncSession, now: datetime, silent: timedelta) -
                 .where(beat.between(now - silent, latest), worker.state != WorkerState.STOPPED)
                 .scalar_subquery(),
                 select(func.count())
-                .where(beat < now - silent, worker.state != WorkerState.STOPPED, ~replaced)
+                .where(
+                    ~beat.between(now - silent, latest),
+                    worker.state != WorkerState.STOPPED,
+                    ~replaced,
+                )
                 .scalar_subquery(),
                 select(func.max(worker.started_at))
                 .where(worker.started_at <= latest)

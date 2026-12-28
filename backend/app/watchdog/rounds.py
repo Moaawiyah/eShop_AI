@@ -28,6 +28,7 @@ class Rounds:
         self._redis = Probe(questions.ask_redis, limit)
         self._budgets = Probe(questions.ask_budgets, limit)
         self._api = Probe(questions.ask_api, limit)
+        self._started = time.monotonic()
         now = time.time()
         self._trackers = {
             name: Tracker(settings.watchdog_rounds_to_change, now) for name in COMPONENTS
@@ -54,7 +55,8 @@ class Rounds:
             )
         )
         now = time.time()
-        for name, verdict in judge(found, self._settings).items():
+        uptime = time.monotonic() - self._started
+        for name, verdict in judge(found, self._settings, uptime).items():
             change = self._trackers[name].observe(verdict, now)
             if change is None:
                 continue

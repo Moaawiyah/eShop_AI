@@ -27,6 +27,7 @@ from app.database.redis import RedisStore
 from app.platform.gatekeeper.quota import request_day_key
 from app.platform.jobs import JobQueue
 from tests.integration.commerce_support import ADDRESS
+from tests.log_leak_capture import capture_process_output
 from tests.redis_fault_proxy import FaultProxy, fault_proxy
 from tests.telemetry_support import parse, series
 
@@ -135,6 +136,7 @@ async def watching(
             "WATCHDOG_LIMIT_SECONDS": str(LIMIT),
             "WATCHDOG_SLOW_SECONDS": "0.3",
             "WATCHDOG_ROUNDS_TO_CHANGE": "2",
+            "WATCHDOG_WORKER_START_SECONDS": "0",
             **values,
         }
         log = folder / "watchdog.log"
@@ -160,6 +162,7 @@ async def watching(
                 process.kill()
             await process.wait()
             server.close()
+            capture_process_output("watchdog", log, environment)  # AC-036
 
 
 def write(engine: Engine, statement: str, **values: Any) -> None:
@@ -394,7 +397,8 @@ async def test_a_hung_worker_next_to_a_healthy_one(
 async def test_a_new_installation_is_not_called_healthy_or_late(
     clean_tables: Engine, database_settings: Settings, free_port: int, tmp_path: Path
 ) -> None:
-    async with watching(database_settings, free_port, tmp_path) as watched:
+    grace = {"WATCHDOG_WORKER_START_SECONDS": "4"}
+    async with watching(database_settings, free_port, tmp_path, **grace) as watched:
         expected = ALL_OK | {"worker": "failed", "schedules": "unknown"}
         assert await watched.becomes(worker="failed", queue="ok") == expected
         assert json.loads((await watched.get("/status"))[1])["status"] == "failed"
@@ -402,8 +406,8 @@ async def test_a_new_installation_is_not_called_healthy_or_late(
         assert workers(parsed) == (0, 0)  # says it, while the age has to be absent
         assert series(parsed, "eshop_worker_last_beat_age_seconds") is None
         assert not any(name == "eshop_schedule_overdue" for name, _ in parsed)
-        reasons = {c["component"]: c["reason"] for c in watched.changes()}
-        assert reasons["worker"] == "never_started"
+        reasons = [c["reason"] for c in watched.changes() if c["component"] == "worker"]
+        assert reasons == ["may_be_starting", "never_started"]
         beat(clean_tables, started=datetime.now(UTC))
         await watched.becomes(worker="ok")
         assert (await watched.states())["schedules"] == "unknown"  # its first tick may be next

@@ -1079,8 +1079,11 @@ limit (`WATCHDOG_LIMIT_SECONDS`, 3 s). A silent dependency costs its own answer 
   (`schedules` of a new installation). It is never shown as `ok`.
 - **No flapping:** a state changes after `WATCHDOG_ROUNDS_TO_CHANGE` rounds (3) that agree, and only as far as the
   mildest of them. A failure is therefore reported after 30 to 50 s.
+- **Start-up:** for `WATCHDOG_WORKER_START_SECONDS` (120 s) after its own start the Watchdog calls a missing worker
+  `unknown` (`may_be_starting`), not `failed`: both often start together.
 - **The beat is a hint.** The application's role can write `worker_heartbeats`, so it counts only together with the
-  queue: renewed leases, and the start and end times of the newest 100 jobs. Times in the future are ignored.
+  queue: renewed leases, and the start and end times of the newest 100 jobs. Times more than 60 s in the future are no
+  sign of life: such a worker counts as silent until its row is corrected or removed, such a schedule slot is ignored.
 - **Output:** the metrics above; `GET /status` with states and times only; one log line for each change of state with a
   reason; `GET /health/live`, 503 when no round was completed for three intervals. A failed dependency never makes the
   Watchdog itself unhealthy.

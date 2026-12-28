@@ -27,6 +27,9 @@ class WatchdogSettings(BaseSettings):
 
     watchdog_slow_seconds: float = Field(default=1.0, gt=0, le=30)
     watchdog_worker_silent_seconds: float = Field(default=90.0, ge=1, le=3600)
+    # After its own start the Watchdog calls a missing worker `unknown` for this long: both may be
+    # starting together.
+    watchdog_worker_start_seconds: float = Field(default=120.0, ge=0, le=3600)
     watchdog_queue_wait_seconds: float = Field(default=300.0, ge=1, le=86_400)
     watchdog_queue_depth: int = Field(default=100, ge=1, le=1_000_000)
     watchdog_retrying_jobs: int = Field(default=5, ge=1, le=1_000_000)

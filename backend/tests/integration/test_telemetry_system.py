@@ -233,6 +233,6 @@ async def test_the_state_of_the_job_system(
     await database.dispose()
     assert (stats.due, stats.scheduled, stats.running, stats.dead_letters) == (1, 1, 0, 1)
     assert stats.overdue == {"fired": False, "missed": True}
-    assert stats.last_beat_at == now - timedelta(seconds=5)
+    assert signals.last_beat_at == now - timedelta(seconds=5)
     # The age of the newest beat hides the hung worker.
     assert (signals.fresh_workers, signals.stale_workers) == (1, 1)
