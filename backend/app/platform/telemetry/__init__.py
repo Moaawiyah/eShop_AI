@@ -4,7 +4,7 @@ The only package that imports Prometheus and OpenTelemetry (import-linter contra
 `app.bootstrap_telemetry` builds them; everything else uses `app.core.telemetry`.
 """
 
-from app.platform.telemetry.exposition import MetricsServer
+from app.platform.telemetry.exposition import MetricsServer, Page
 from app.platform.telemetry.otel import OtelTracer, build_tracer
 from app.platform.telemetry.prometheus import PrometheusMetrics
 from app.platform.telemetry.sampler import Reading, Source, SystemSampler
@@ -12,6 +12,7 @@ from app.platform.telemetry.sampler import Reading, Source, SystemSampler
 __all__ = [
     "MetricsServer",
     "OtelTracer",
+    "Page",
     "PrometheusMetrics",
     "Reading",
     "Source",

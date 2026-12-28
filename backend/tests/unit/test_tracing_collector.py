@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import socket
 import subprocess
@@ -79,16 +80,30 @@ def test_a_working_collector_gets_the_spans() -> None:
         assert [path for path, _ in one.received] == ["/v1/traces"]
 
 
+@contextmanager
+def without_old_objects() -> Iterator[None]:
+    """Keep what earlier tests left behind out of the garbage collection. A full collection of
+    the 800,000 objects of a whole unit run stops the loop for up to 0.6 s, which says nothing
+    about the tracer. Objects made inside are still collected."""
+    gc.collect()
+    gc.freeze()
+    try:
+        yield
+    finally:
+        gc.unfreeze()
+
+
 def assert_harmless(url: str) -> None:
     tracer = build_tracer("test", url, 1.0)
     tracing.use(tracer)
     try:
         slowest = 0.0
-        for _ in range(SPANS):
-            started = time.perf_counter()
-            with tracing.root("GET /x", method="GET"):
-                pass
-            slowest = max(slowest, time.perf_counter() - started)
+        with without_old_objects():
+            for _ in range(SPANS):
+                started = time.perf_counter()
+                with tracing.root("GET /x", method="GET"):
+                    pass
+                slowest = max(slowest, time.perf_counter() - started)
         processor = tracer._provider._active_span_processor._span_processors[0]
         assert len(processor._batch_processor._queue) <= QUEUE_SPANS  # type: ignore[attr-defined]
         assert slowest < 0.5

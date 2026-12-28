@@ -17,7 +17,7 @@ class TelemetrySettings(BaseSettings):
     metrics_host: str = Field(default="127.0.0.1", min_length=1)  # in a container: 0.0.0.0
     metrics_port: int = Field(default=9464, ge=1, le=65535)  # the API's
     worker_metrics_port: int = Field(default=9465, ge=1, le=65535)
-    # How often the API reads the numbers of the whole system (queue, connections, budgets).
+    # How often the API checks its dependencies for the metrics.
     metrics_sample_interval_seconds: float = Field(default=15.0, ge=1, le=300)
 
     tracing_enabled: bool = False

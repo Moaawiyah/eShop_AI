@@ -11,8 +11,10 @@ from app.platform.gatekeeper.policy import (
     TokenPrices,
 )
 from app.platform.gatekeeper.reservation import TokenReservation
+from app.platform.gatekeeper.usage import BudgetReading, budget_readings
 
 __all__ = [
+    "BudgetReading",
     "FallbackKind",
     "FallbackUnavailableError",
     "Gatekeeper",
@@ -24,4 +26,5 @@ __all__ = [
     "TokenReservation",
     "TokenScope",
     "apply_fallback",
+    "budget_readings",
 ]
