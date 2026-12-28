@@ -1,9 +1,9 @@
 # GitOps with Argo CD (local cluster)
 
-> **Status (2026-12-27): run in the local cluster (SHOP-087).** First deployment, promotion, repair of manual changes, rollback, a
-> failed migration, missing images, pods that don't start, removed objects, and uninstalling and installing again were tried
-> with `--local`. Following `main` itself begins with the merge. Not tried: a GitHub outage, a database outage during a sync,
-> waiting 10 minutes for "Degraded", and removing an object in the same commit as an update that fails.
+> **Status (2026-12-28): run in the local cluster (SHOP-087).** First deployment, promotion, repair of manual changes, rollback, a
+> failed migration, missing images, pods that don't start until "Degraded" (about 10 minutes; an object removed in the same
+> commit stays until the new pods work), a silent database and a missing Git server during a sync, and uninstalling and
+> installing again were tried with `--local`. Following `main` itself begins with the merge, so an outage of GitHub is not tried.
 
 Argo CD runs in the local kind cluster and makes it equal to the `main` branch on GitHub. To change what runs, you merge
 a pull request. Design and reasons: [ARCHITECTURE.md](ARCHITECTURE.md) section 10.5b and
@@ -67,6 +67,9 @@ alone therefore cannot add one. In one pull request, change:
 The rules of the API server are made from these lists, and CI fails while a list and the charts differ. A connection has one
 peer, in `eshop` or in one named namespace, and one TCP port. A policy of another shape needs its own rule in
 `deployment/kubernetes/admission.yaml`; until then the script refuses to make the rules.
+
+**Not approved yet:** the three Services for metrics that the project owner plans belong to Batch E (SHOP-089, SHOP-090). The
+API server refuses them until Batch E adds them to these lists, with their network rules and its own review.
 
 After the review and before the merge, run `scripts/cluster.sh argocd admission` on the branch. Then merge. In between, the old
 objects keep working, but changes to them are refused, and `verify` reports them. If you merged first, the sync fails; run the

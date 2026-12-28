@@ -4,17 +4,16 @@ stop working, nobody may be locked out, and no mail may be lost when the sealing
 from __future__ import annotations
 
 import json
-import secrets as random
 import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import deploy
-from .browser import Browser, totp
+from .browser import Browser, Customer, totp
 from .core import NAMESPACE, Report, Target, wait_until
+from .load import load
 from .platform import query
-from .resources import load
 
 PROOF = "rotation"
 BACKEND = "deployment/backend"
@@ -49,24 +48,6 @@ def rotate(target: Target, group: str, until: str = "") -> tuple[int, str]:
     return run.wait(), "; ".join(lines[-3:])
 
 
-class Customer:
-    def __init__(self, target: Target, report: Report) -> None:
-        self.browser, self.password = Browser(target), f"proof {random.token_hex(16)} pass"
-        report.private.add(self.password)
-        self.email = f"proof-{random.token_hex(6)}@example.test"
-        self.browser.refresh()
-        self.browser.call("POST", "/api/v1/auth/register",
-                          {"email": self.email, "display_name": "Proof", "password": self.password})  # fmt: skip
-
-    def sign_in(self) -> int:
-        self.browser.refresh()
-        return self.browser.call("POST", "/api/v1/auth/sign-in", {"email": self.email, "password": self.password})[0]
-
-    def ask_for_reset(self) -> int:
-        self.browser.refresh()
-        return self.browser.call("POST", "/api/v1/auth/password-reset/request", {"email": self.email})[0]
-
-
 def mails(target: Target) -> dict[str, int]:
     """State of every mail in the database, and how many arrived in Mailpit."""
     text = query(target, "select coalesce(json_object_agg(status, n), '{}')::text from "
@@ -84,7 +65,7 @@ def settled(target: Target, sent: int) -> bool:
 
 def works(target: Target, customer: Customer) -> tuple[bool, str]:
     """Pages and sign-in, within 20 s: after a new Redis password the old backend pod still gets some requests
-    for about 5 s while it stops, and answers 503 to everything that needs a session."""
+    for about 6 s while it stops, and answers 503 to everything that needs a session."""
     started = time.monotonic()
     outcome = (False, "")
     while not outcome[0] and time.monotonic() - started < 20:

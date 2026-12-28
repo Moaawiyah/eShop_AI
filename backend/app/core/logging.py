@@ -2,10 +2,11 @@
 
 JSON output has one object per line with the fields `timestamp`, `level`,
 `service`, `logger`, `event` and `correlation_id` (always present, null
-outside a request), plus any `extra=` keys that do not collide with those
-core fields. Redaction (`app.core.redaction`) is applied here, not at call
-sites. Exception messages are never written: only the exception type and the
-stack frames (file, line, function).
+outside a request), `trace_id` inside a recorded trace (SHOP-088), plus any
+`extra=` keys that do not collide with those core fields. Redaction
+(`app.core.redaction`) is applied here, not at call sites. Exception messages
+are never written: only the exception type and the stack frames (file, line,
+function).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from typing import Any, TextIO
 
 from app.core.context import get_request_id
 from app.core.redaction import REDACTED, is_sensitive, redact
+from app.core.telemetry import tracing
 
 HANDLER_MARKER = "_eshop_log_handler"
 _STANDARD_ATTRIBUTES = frozenset(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {
@@ -39,6 +41,7 @@ RESERVED_FIELDS = frozenset(
         "logger",
         "event",
         "correlation_id",
+        "trace_id",
         "exc_type",
         "exc_frames",
     }
@@ -54,6 +57,12 @@ def extra_fields(record: logging.LogRecord) -> dict[str, Any]:
         and key not in RESERVED_FIELDS
         and not key.startswith("_")
     }
+
+
+def trace_field() -> dict[str, str]:
+    """The ID of the trace that this line belongs to; nothing when none is recorded."""
+    trace_id = tracing.trace_id()
+    return {"trace_id": trace_id} if trace_id else {}
 
 
 def safe_exception(record: logging.LogRecord) -> dict[str, Any]:
@@ -89,6 +98,7 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "event": record.getMessage(),
             "correlation_id": get_request_id(),
+            **trace_field(),
             **extra_fields(record),
             **safe_exception(record),
         }
@@ -108,7 +118,11 @@ class ConsoleFormatter(logging.Formatter):
         ]
         parts.extend(
             f"{key}={value}"
-            for key, value in {**extra_fields(record), **safe_exception(record)}.items()
+            for key, value in {
+                **trace_field(),
+                **extra_fields(record),
+                **safe_exception(record),
+            }.items()
         )
         return " ".join(parts)
 

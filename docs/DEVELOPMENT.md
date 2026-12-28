@@ -182,6 +182,7 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
 | Reload on change | `uv run uvicorn app.main:create_app --factory --reload` | Built in (`next dev`) |
 | Backend URL | n/a | `BACKEND_INTERNAL_URL`, read at runtime by the Next.js server; default `http://127.0.0.1:8000` |
 | Trusted proxies | n/a | `TRUSTED_PROXY_ADDRESSES`, read at runtime by `frontend/server/trusted-proxy.cjs` (default empty: trust nobody); `npm start` and the container preload it, `next dev` does not (a developer reaching it directly can spoof `X-Forwarded-For`, locally harmless) |
+| Before a stop | `DRAIN_FILE` (default `/tmp/draining`): while this file exists, every answer ends its connection | The same variable and default, read by the preload `frontend/server/drain.cjs` (`npm start` and the container, not `next dev`) |
 | Logs | `LOG_FORMAT=console` for readable lines (default `json`), `LOG_LEVEL=DEBUG` | Terminal output |
 
 - `ALLOWED_ORIGINS` (comma-separated, bare origins, no path or `*`) controls
@@ -207,7 +208,8 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
   root); the frontend never does (set `BACKEND_INTERNAL_URL` in
   the shell if needed). `.env` and `.env.*` are git-ignored, except examples.
 - Supported variables today: `APP_ENV`, `APP_DEBUG`, `BACKEND_HOST`,
-  `BACKEND_PORT`, `ALLOWED_ORIGINS`, `SHUTDOWN_TIMEOUT_SECONDS`, `LOG_LEVEL`,
+  `BACKEND_PORT`, `ALLOWED_ORIGINS`, `SHUTDOWN_TIMEOUT_SECONDS`, `DRAIN_FILE`
+  (default `/tmp/draining`, an absolute path; while it exists, every answer of the API ends its connection), `LOG_LEVEL`,
   `LOG_FORMAT`, `FEATURE_*`, `POSTGRES_*`, `DATABASE_*`, `REDIS_*`,
   `SESSION_*`, `ADMIN_SESSION_IDLE_TIMEOUT_MINUTES` (default 15, 1 to 240) and
   `ADMIN_SESSION_ABSOLUTE_TIMEOUT_HOURS` (default 8, 1 to 72; both never above the
@@ -305,6 +307,61 @@ superuser, then `alembic downgrade 0022 && alembic upgrade head` to apply the gr
 [mcp/README.md](mcp/README.md)). CI creates the role with the same SQL files. The client side
 `ESHOP_MCP_CLIENT_TOKEN` is read from the process environment only. Start the server with
 `cd backend && uv run python -m app.mcp_server`.
+
+Metrics and traces (SHOP-088, [ARCHITECTURE section 5.2](ARCHITECTURE.md#52-metrics-and-traces-shop-088-adr-0028-implemented);
+both off by default):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `METRICS_ENABLED` | `false` | Start the internal metrics server in the API and the worker |
+| `METRICS_HOST` | `127.0.0.1` | Listening address; `0.0.0.0` only in a container without a published port |
+| `METRICS_PORT`, `WORKER_METRICS_PORT` | `9464`, `9465` | Ports of the API and the worker; must differ from each other and from `BACKEND_PORT` |
+| `METRICS_SAMPLE_INTERVAL_SECONDS` | `15` | How often the API checks its dependencies for the metrics (1 to 300) |
+| `TRACING_ENABLED` | `false` | Send traces to a Collector |
+| `TRACING_OTLP_ENDPOINT` | `http://127.0.0.1:4318` | Base URL of the Collector (OTLP over HTTP); `/v1/traces` is added |
+| `TRACING_SAMPLE_RATIO` | `0.1` | Share of the requests that are traced (0 to 1) |
+
+With tracing on, start-up refuses `OTEL_*` variables: only the settings above apply.
+
+Try it: `METRICS_ENABLED=true uv run python -m app`, then `curl http://127.0.0.1:9464/metrics`.
+
+Watchdog (SHOP-090, [ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-090-adr-0028-implemented)), used only by
+`python -m app.watchdog`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `WATCHDOG_POSTGRES_USER`, `WATCHDOG_REDIS_USER` | `eshop_watchdog` | Its own accounts; it refuses to start (exit code 2) with those of another process |
+| `WATCHDOG_POSTGRES_PASSWORD`, `WATCHDOG_REDIS_PASSWORD` | none | Required; a missing one stops the start |
+| `WATCHDOG_API_URL` | `http://127.0.0.1:9464` | Base URL of the API's metrics port; `/ready` is added. The API needs `METRICS_ENABLED=true`, otherwise it is reported as failed |
+| `WATCHDOG_PORT` | `9466` | Port for `/metrics`, `/status` and `/health/live`, on `METRICS_HOST`; independent of `METRICS_ENABLED` |
+| `WATCHDOG_INTERVAL_SECONDS`, `WATCHDOG_LIMIT_SECONDS` | `15`, `3` | Pause between two rounds; limit of each question |
+| `WATCHDOG_ROUNDS_TO_CHANGE` | `3` | Rounds that must agree before a state changes (at least 2) |
+| `WATCHDOG_SLOW_SECONDS` | `1` | A slower answer is `degraded` |
+| `WATCHDOG_WORKER_SILENT_SECONDS` | `90` | Age from which a beat is stale; a worker writes one every 15 s |
+| `WATCHDOG_WORKER_START_SECONDS` | `120` | After its own start the Watchdog calls a missing worker `unknown` for this long, then `failed` |
+| `WATCHDOG_QUEUE_WAIT_SECONDS`, `WATCHDOG_QUEUE_DEPTH` | `300`, `100` | Longest wait of a due job; most due jobs |
+| `WATCHDOG_RETRYING_JOBS`, `WATCHDOG_NEW_DEAD_LETTERS` | `5`, `1` | Limits for repeated failures and for new dead letters within an hour |
+| `WATCHDOG_BUDGET_PERCENT` | `80` | Share of a budget from which it is reported |
+
+The Watchdog needs no secret of the application, also with `APP_ENV=staging` or `production` (its own settings class
+leaves out those checks). `ALLOWED_ORIGINS` with `https://` only and `SESSION_COOKIE_SECURE=true` are still checked
+there, so give it the same values as the API. Give the worker and the Watchdog the same `SCHEDULE_*`, `GATEKEEPER_*`, `AI_*`, `LLM_PROVIDER` and
+`INTEGRATION_ENABLED_PROVIDERS` values: it compares with them. The accounts are created with the first start of
+PostgreSQL and with each start of Redis when the passwords are in `.env`. On an existing PostgreSQL volume run
+`sql/watchdog_role.sql` once and `sql/watchdog_access.sql` for each database as the superuser, then
+`alembic downgrade 0027 && alembic upgrade head` (this only revokes and grants a few columns). An older volume
+also lacks two restrictions that the init scripts set for everyone; run as the superuser, the second line in each
+application database (also after restoring a backup from before them):
+
+```sql
+REVOKE ALL ON DATABASE postgres, template1 FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea) FROM PUBLIC;
+```
+
+Run one Watchdog at a time: each opens two connections and its role allows three, so during an update with two of them
+side by side the new one reports `failed` or `unknown` for lack of a connection. Its chart therefore stops the old one
+first (`Recreate`). Try it:
+`cd backend && uv run python -m app.watchdog`, then `curl http://127.0.0.1:9466/status`. Compose has no service for it.
 
 AI settings (SHOP-065, ADR-0020; all validated at start-up, defaults are safe): `LLM_PROVIDER`
 (`mock` default | `anthropic`), `LLM_MODEL` (exact ID, default `claude-opus-5-5`, no date suffix),
@@ -548,7 +605,7 @@ changes the command. The frontend is a Next.js `standalone` build.
 | User | `10001:10001` | `node` (1000) |
 | Writable paths | `/tmp` (tmpfs) and the media volume (worker only; backend mounts it read-only) | `/tmp` and `/app/.next/cache` (tmpfs) |
 | Health check | `python -c urllib...` against `/health/ready`; the worker runs `python -m app.worker_health` (standard library only, about 0.1 s; the same rule as `python -m app.worker --healthcheck`, which imports the whole application and took 5 to 8 s on a loaded machine): the job-loop and the scheduler heartbeat must both be fresh. A job beats for up to one hour, then the worker counts as hung | `node -e fetch(...)` against `/healthz` |
-| Shutdown | `STOPSIGNAL SIGTERM`; uvicorn drains for `SHUTDOWN_TIMEOUT_SECONDS` (20), the worker finishes or releases the current job; Compose `init: true` and `stop_grace_period: 30s` | SIGTERM; `stop_grace_period: 15s` |
+| Shutdown | `STOPSIGNAL SIGTERM`; uvicorn drains for `SHUTDOWN_TIMEOUT_SECONDS` (20), the worker finishes or releases the current job; Compose `init: true` and `stop_grace_period: 30s` | SIGTERM; `stop_grace_period: 15s`. Compose creates no drain file, so a stop can lose requests on kept connections of both servers |
 
 - Compose adds `read_only: true`, `cap_drop: [ALL]` and `no-new-privileges` to every
   application container (PostgreSQL keeps the five capabilities its entrypoint needs).
@@ -635,7 +692,7 @@ stacks and never touches them. The Helm charts (below) run in it. Results: [the 
 | `scripts/cluster.sh deploy` | Everything from zero: `up`, `images`, `secrets`, Argo CD and the application as `main` describes it ([GITOPS.md](GITOPS.md)) |
 | `scripts/cluster.sh argocd COMMAND` | Argo CD: `install`, `promote`, `check`, `verify`, `sync`, `unblock`, `status`, `proofs`, `ui`, `uninstall` ([GITOPS.md](GITOPS.md)) |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
-| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 8 minutes, half of it for 21 backend replacements under load). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 5 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. Refuses while the application is installed (see Before the proofs) |
+| `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 11 minutes, an estimate until the next run; most of it for 21 backend and 10 frontend replacements under load; the check of the page content can fail there, see the results). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 8 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. Refuses while the application is installed (see Before the proofs) |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
 
 First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down` when you are done.
@@ -677,7 +734,7 @@ trusted-proxy rule, log pseudonyms, and one Secret per component.
 
 #### Helm charts (SHOP-086)
 
-> Installed and proven in the local cluster on 2026-12-27 ([results](evaluations/cluster-batch-b-2026-12.md)).
+> Run in the local cluster on 2026-12-28: 245 of 246 checks passed ([results and the failed check](evaluations/cluster-batch-b-2026-12.md)).
 
 Two charts in `deployment/helm/`, both in the namespace `eshop`. `eshop-data` holds PostgreSQL, Redis, Mailpit and
 the network rules that lead to them; `eshop-app` holds the migration, backend, worker, frontend and the volume for
@@ -715,9 +772,12 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
 - **Helm was killed during an update** (for example the terminal was closed): the next command stops with "another
   operation (install/upgrade/rollback) is in progress". `helm -n eshop rollback eshop-app --wait` goes back to the last good
   revision and clears that; then repeat the update. Ctrl+C needs no repair, because Helm marks the update as failed itself.
-- **Requests during an update:** the frontend repeats a GET or HEAD once when the old backend closes the connection under it.
+- **Requests during an update:** the old backend and the old frontend serve for 6 s more, and each of their answers then ends
+  its connection, so that none breaks off when they stop (`preStop`; the effect in the cluster is not measured yet). An
+  answer that began before that keeps its connection, so a small gap remains.
+  Of the 30 s that the frontend gets, 24 s then remain: a longer assistant answer is cut off. As a second line, the frontend repeats a GET or HEAD once when a connection breaks.
   A POST is not repeated, because it could take effect twice. In that short moment it can answer 502: look whether the change
-  arrived before you send it again.
+  arrived before you send it again. Rarely a page still arrives without a part of its content: reload it.
 - **Migration:** a Job runs before every install and upgrade, at most 10 minutes (two attempts, which may each wait
   3 minutes). Give Helm more time than that. If it fails, the old version keeps running, and
   `kubectl -n eshop logs job/migrate` shows why.
@@ -768,8 +828,10 @@ The frontend and Mailpit have none. Rotation, which restarts the workloads that 
 | `secrets --rotate keys` | New keys. The worker restarts first and must be ready before the backend gets them, so it can open every mail that the backend seals. Old MFA and notification keys stay behind the new one, so existing data remains readable. Log references and assistant conversations start again |
 | `secrets --rotate all` | All of the above, for when all Secrets are lost |
 
-**Short interruption:** with 8 visitors, 13 to 48 of 480 to 570 requests failed with 503 while the database passwords changed. With
-`redis` and `all`, everything that needs a session (sign-in, cart) answers 503 for about 10 seconds, the last 5 of them after
+**Short interruption, expected:** PostgreSQL knows only one password per role. From the moment it changes until the new backend
+pod runs, the old one cannot open new database connections. With 8 visitors, 12 of 351 and 38 of 275 requests failed in that time
+(503, or a page without a part of its content). The proof measures this and doesn't judge it. Rotate when few people use the shop. With
+`redis` and `all`, everything that needs a session (sign-in, cart) answers 503 for about 10 seconds, the last 6 of them after
 the script has finished. `keys` interrupted nothing.
 
 **Lost MFA key:** `backend-secrets` is the only place that holds it. After `--rotate keys` the stored MFA secrets cannot be
@@ -800,6 +862,8 @@ drops the old MFA and notification keys.
 | Prometheus | 9090 | M8 |
 | OpenTelemetry Collector (OTLP gRPC / HTTP) | 4317 / 4318 | M8 |
 | Argo CD web page (`scripts/cluster.sh argocd ui`, only while it runs) | 8080, bound to 127.0.0.1 | M8 (SHOP-087) |
+| Metrics of the API / the worker | 9464 / 9465, bound to 127.0.0.1, off by default | M8 (SHOP-088) |
+| Watchdog: metrics, status, liveness | 9466, bound to 127.0.0.1 | M8 (SHOP-090) |
 | Storefront in the local Kubernetes cluster | 30080, bound to 127.0.0.1 | M8 (SHOP-085) |
 
 If a port is in use, override it in `.env`; never change the defaults in
@@ -1268,7 +1332,7 @@ Actions (`.github/dependabot.yml`); review them like any other change.
 
 | Workflow | Job | Blocks merge | Runs |
 |---|---|---|---|
-| `ci.yml` | `Backend lint and types`, `Backend tests (...)` (four shards), `Backend coverage` (with the 80% gate), `AI evaluation suites`, `Frontend`, `API types drift`, `End-to-end (...)` (five jobs), `Repository` | Through the aggregate `CI result` (required) | Pull requests and pushes to `main`, manual |
+| `ci.yml` | `Backend lint and types`, `Backend tests (...)` (seven shards), `Backend coverage` (with the 80% gate), `AI evaluation suites`, `Frontend`, `API types drift`, `End-to-end (...)` (five jobs), `Repository` | Through the aggregate `CI result` (required) | Pull requests and pushes to `main`, manual |
 | `security.yml` | `Gitleaks` | Yes (required) | Pull requests, pushes to `main`, weekly (Monday 06:00 UTC) and manual |
 | `security.yml` | `pip-audit`, `npm audit`, `Trivy config scan`, `Security exceptions`, image scans, `Gitleaks (all refs)` | Through the aggregate `Security result` (required) | Same as Gitleaks |
 | `images.yml` | `Build and scan`, `Publish`, `SBOMs for the release` | No (publishing); the scans block through `security.yml` | Version tags `v*`, manual runs, and pull requests that change the publish pipeline (dry run, no push) |
@@ -1279,11 +1343,12 @@ Actions (`.github/dependabot.yml`); review them like any other change.
   tab. Rerun a failed job with *Re-run failed jobs*, or push a new commit.
 - The backend is checked by three job kinds that run in parallel where possible (SHOP-063 closeout):
   `Backend lint and types` (Ruff, format check, mypy with a cached `.mypy_cache`, import contracts; no
-  database), five `Backend tests (...)` shards and `Backend coverage`. Each shard starts its own
+  database), seven `Backend tests (...)` shards and `Backend coverage`. Each shard starts its own
   PostgreSQL 18 and ACL-protected Redis (`scripts/ci_start_services.sh`, images and digests read from
   `compose.yaml`), creates the roles and `eshop_test` with the same
   SQL files as Compose and runs its slice with `REQUIRE_DATABASE_TESTS=1` and branch coverage
-  (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration assistant`; `integration i-z`). The slices
+  (`imports-perf and seeding`; `unit, API and search`; `integration a-h`; `integration assistant`; `integration i-o`; `integration p-v`;
+  `integration w-z`). The slices
   are listed in the `matrix` of `ci.yml` and are separate databases, so the TRUNCATE-based isolation of the
   integration tests is unaffected. `Backend coverage` downloads the per-shard coverage data and JUnit files,
   fails unless the number of tests that ran equals `pytest --collect-only` with none skipped or failed,
@@ -1593,6 +1658,8 @@ generated one); search the logs for it. Example JSON line:
 ```json
 {"timestamp": "2026-11-28T12:55:21.787Z", "level": "INFO", "service": "eshop-backend", "logger": "app.api.access", "event": "request completed", "correlation_id": "my-test-request-01", "method": "GET", "route": "/api/v1/example/{id}", "status_code": 200, "response_aborted": false, "duration_ms": 0.166}
 ```
+
+With tracing on, the lines of a recorded request or job also carry `trace_id`, the ID to look up in Jaeger.
 
 ### 12.2 Frontend Server Logs
 

@@ -17,6 +17,7 @@ from typing import Any, cast
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from app.core.telemetry import tracing
 from app.modules.ai import nodes_compare, nodes_ground, nodes_intent, nodes_search, nodes_text
 from app.modules.ai.intent import IntentKind
 from app.modules.ai.progress import NODE_STAGES
@@ -54,7 +55,8 @@ def bind(node: Node, deps: TurnDeps, name: str = "") -> Callable[[TurnState], Aw
     async def run(state: TurnState) -> TurnState:
         if deps.progress is not None and stage is not None:
             deps.progress.enter(stage)
-        return await node(state, deps)
+        with tracing.span("assistant step", step=name):
+            return await node(state, deps)
 
     return run
 

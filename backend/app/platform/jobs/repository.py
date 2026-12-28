@@ -16,6 +16,8 @@ from typing import Any
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.telemetry import metrics
+from app.core.telemetry.catalog import JOBS_FINISHED
 from app.platform.jobs.models import JobAttemptRow, JobRow
 from app.platform.jobs.retry import Clock, RetryPolicy, Uniform, redact_error
 from app.platform.jobs.states import AttemptOutcome, JobStatus, ensure_transition
@@ -33,6 +35,7 @@ class ClaimedJob:
     correlation_id: str
     actor_id: int | None
     created_at: datetime
+    trace_context: str | None = None
 
 
 class JobRepository:
@@ -50,9 +53,19 @@ class JobRepository:
 
     async def claim(self, worker_id: str, lease: timedelta) -> ClaimedJob | None:
         """Reclaim expired leases, then claim the oldest due queued job (None when idle)."""
+        lost: list[tuple[str, JobStatus]] = []
+        claimed = await self._claim(worker_id, lease, lost)
+        for job_type, status in lost:  # committed: their worker could not report them
+            outcome = "failed" if status is JobStatus.FAILED else "retried"
+            metrics.count(JOBS_FINISHED, job_type=job_type, outcome=outcome)
+        return claimed
+
+    async def _claim(
+        self, worker_id: str, lease: timedelta, lost: list[tuple[str, JobStatus]]
+    ) -> ClaimedJob | None:
         now = self._clock()
         async with self._sessions() as session, session.begin():
-            await self._reclaim_expired(session, now)
+            lost += await self._reclaim_expired(session, now)
             row = await session.scalar(
                 select(JobRow)
                 .where(JobRow.status == JobStatus.QUEUED, JobRow.run_at <= now)
@@ -86,6 +99,7 @@ class JobRepository:
                 row.correlation_id or "",
                 row.actor_id,
                 row.created_at,
+                row.trace_context,
             )
 
     async def extend_lease(
@@ -182,17 +196,24 @@ class JobRepository:
         row.run_at = now + self._policy.delay(row.attempts, self._uniform)
         return JobStatus.QUEUED
 
-    async def _reclaim_expired(self, session: AsyncSession, now: datetime) -> None:
+    async def _reclaim_expired(
+        self, session: AsyncSession, now: datetime
+    ) -> list[tuple[str, JobStatus]]:
         """A lost execution counts as an attempt: requeue it or dead-letter it."""
         rows = await session.scalars(
             select(JobRow)
             .where(JobRow.status == JobStatus.RUNNING, JobRow.locked_until < now)
             .with_for_update(skip_locked=True)
         )
-        for row in rows:
-            await self._apply_failure(
-                session, row, AttemptOutcome.LEASE_EXPIRED, LEASE_EXPIRED_ERROR
+        return [
+            (
+                row.job_type,
+                await self._apply_failure(
+                    session, row, AttemptOutcome.LEASE_EXPIRED, LEASE_EXPIRED_ERROR
+                ),
             )
+            for row in rows
+        ]
 
     @staticmethod
     async def _owned(

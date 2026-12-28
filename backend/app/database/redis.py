@@ -22,6 +22,8 @@ from redis.asyncio.retry import Retry
 from redis.backoff import ConstantBackoff
 
 from app.core.settings import Settings
+from app.core.telemetry import tracing
+from app.database.redis_spans import TracedRedis
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +41,8 @@ def redis_key(*parts: str) -> str:
 class RedisStore:
     def __init__(self, settings: Settings) -> None:
         password = settings.redis_password.get_secret_value()
-        self.client: Redis = Redis(
+        client_type = TracedRedis if tracing.enabled() else Redis
+        self.client: Redis = client_type(
             host=settings.redis_host,
             port=settings.redis_port,
             db=settings.redis_db,

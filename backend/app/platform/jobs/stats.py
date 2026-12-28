@@ -1,0 +1,70 @@
+"""The state of the job system for metrics: one statement on indexed columns (SHOP-088).
+
+The Watchdog (SHOP-090) reads them with its own, read-only connection.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.platform.jobs.models import JobRow, JobScheduleSlotRow
+from app.platform.jobs.schedule import ScheduleSpec, slot_starts
+from app.platform.jobs.states import JobStatus
+
+CLOCK_TOLERANCE = timedelta(seconds=60)  # later times are wrong and prove nothing
+SCHEDULE_GRACE = timedelta(seconds=120)  # the scheduler ticks every 15 seconds
+
+
+@dataclass(frozen=True, slots=True)
+class JobStats:
+    due: int
+    scheduled: int
+    running: int
+    dead_letters: int
+    overdue: dict[str, bool]  # enabled schedules only
+
+
+def due_slot(spec: ScheduleSpec, now: datetime) -> datetime:
+    """The newest slot that must have fired by now."""
+    return slot_starts(spec, now - SCHEDULE_GRACE, timedelta(0))[-1]
+
+
+async def job_stats(
+    session: AsyncSession, schedules: Collection[ScheduleSpec], now: datetime
+) -> JobStats:
+    waiting = select(func.count()).where(JobRow.status == JobStatus.QUEUED)
+    due, scheduled, running, dead_letters = (
+        await session.execute(
+            select(
+                waiting.where(JobRow.run_at <= now).scalar_subquery(),
+                waiting.where(JobRow.run_at > now).scalar_subquery(),
+                select(func.count()).where(JobRow.status == JobStatus.RUNNING).scalar_subquery(),
+                select(func.count())
+                .where(JobRow.dead_lettered_at.is_not(None), JobRow.discarded_at.is_(None))
+                .scalar_subquery(),
+            )
+        )
+    ).one()
+    enabled = {spec.name: spec for spec in schedules if spec.enabled}
+    slot = JobScheduleSlotRow
+    rows = await session.execute(
+        select(slot.schedule_name, func.max(slot.slot_start).label("newest"))
+        .where(slot.schedule_name.in_(sorted(enabled)), slot.slot_start <= now + CLOCK_TOLERANCE)
+        .group_by(slot.schedule_name)
+    )
+    newest = {row.schedule_name: row.newest for row in rows}
+    return JobStats(
+        due,
+        scheduled,
+        running,
+        dead_letters,
+        overdue={
+            name: name not in newest or newest[name] < due_slot(spec, now)
+            for name, spec in enabled.items()
+        },
+    )

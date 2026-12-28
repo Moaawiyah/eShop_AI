@@ -15,6 +15,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.errors import internal_error_response
+from app.api.request_telemetry import observed_request
 from app.core.context import reset_request_id, set_request_id
 
 REQUEST_ID_HEADER = "X-Request-ID"
@@ -76,27 +77,30 @@ class RequestContextMiddleware:
 
         start = time.perf_counter()
         try:
-            try:
-                await self.app(scope, receive, send_with_id)
-            except Exception:
-                logger.error("Unhandled exception", exc_info=True)
-                if started:
-                    # Headers are already sent: the server aborts the connection,
-                    # so the client sees a truncated response, not the logged status.
-                    aborted = True
-                else:
-                    response = internal_error_response()
-                    await response(scope, receive, send_with_id)
-            route = route_label(scope)
-            access_logger.info(
-                "request completed",
-                extra={
-                    "method": scope["method"],
-                    "route": route,
-                    "status_code": status_code,
-                    "response_aborted": aborted,
-                    "duration_ms": round((time.perf_counter() - start) * 1000, 3),
-                },
-            )
+            with observed_request(scope, request_id) as result:
+                try:
+                    await self.app(scope, receive, send_with_id)
+                except Exception:
+                    logger.error("Unhandled exception", exc_info=True)
+                    if started:
+                        # Headers are already sent: the server aborts the connection,
+                        # so the client sees a truncated response, not the logged status.
+                        aborted = True
+                    else:
+                        response = internal_error_response()
+                        await response(scope, receive, send_with_id)
+                finally:
+                    result.status_code, result.aborted = status_code, aborted
+                route = route_label(scope)
+                access_logger.info(
+                    "request completed",
+                    extra={
+                        "method": scope["method"],
+                        "route": route,
+                        "status_code": status_code,
+                        "response_aborted": aborted,
+                        "duration_ms": round((time.perf_counter() - start) * 1000, 3),
+                    },
+                )
         finally:
             reset_request_id(token)

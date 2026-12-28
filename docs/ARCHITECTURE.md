@@ -562,10 +562,12 @@ backend/
     main.py            application factory and lifespan
     bootstrap.py       composition root: builds and wires shared components
     worker.py          worker entry point (implemented, SHOP-052): `python -m app.worker`
+    watchdog/          the Watchdog, a process of its own (SHOP-090): `python -m app.watchdog`
     handlers.py        composition root for job handlers and schedules (SHOP-052)
     api/               router assembly (/api/v1), shared dependencies,
                        middleware, exception handlers, OpenAPI settings
-    core/              settings, logging, error types, security primitives
+    core/              settings, logging, error types, security primitives,
+                       telemetry facade (section 5.2)
     database/          PostgreSQL engine and sessions, Redis client,
                        declarative base, Alembic environment
     modules/
@@ -669,6 +671,21 @@ one fails the build until the test is changed too.
   Redis client, shared HTTP client, provider adapters selected by
   configuration and feature flags, and platform components. They are
   stored on the application state and closed on shutdown.
+- **Shutdown of the API (SHOP-086):** Uvicorn closes every idle connection at once when it gets SIGTERM, and a request
+  that arrives on one just then is lost. So the API drains first: while the file `DRAIN_FILE` (`/tmp/draining`) exists,
+  every answer carries `Connection: close` (`app/api/draining.py`, the outermost middleware: also errors, 304, HEAD and
+  streams, which are never cut). Uvicorn ends the connection after the answer and the client drops it from its pool. The
+  file is looked for at most four times a second. New connections and the health endpoints are served as before, and
+  the metrics port is not affected. The chart creates the file 6 s before SIGTERM: longer than Node keeps an idle
+  connection (4 s) and Uvicorn too (5 s). The API removes an old file when it starts, because `/tmp` outlives a
+  restart of the container. After SIGTERM, open requests have `SHUTDOWN_TIMEOUT_SECONDS` (20 s); with the 6 s and
+  about 5 s for the audit queue and traces this fits the 40 s after which Kubernetes kills the pod.
+- **Shutdown of the frontend (SHOP-086):** the same towards its visitors: same file, same 6 s, in the preload
+  `frontend/server/drain.cjs`. Node ends an idle connection of a visitor after 5 s by itself. Of the 30 s that Kubernetes
+  allows, 24 s remain for open requests. **An assistant answer that takes longer is cut off** (it may take up to 170 s).
+- **Remaining gaps of both:** an answer that began before the file existed keeps its connection. If it ends shortly before
+  the stop signal, that connection can still break off. Only Kubernetes creates the file: `docker stop`, `docker compose
+  stop` and a new container with Compose send the signal at once, so requests on kept connections can be lost there.
 - **Request scope:** FastAPI `Depends` functions provide the database
   session, current user and permissions, CSRF validation and services.
 - **Worker:** `app/worker.py` (`python -m app.worker`) builds the same database
@@ -824,7 +841,12 @@ preload `frontend/server/json-logs.cjs` (container and `npm start`, not
 with the backend's rule; the `/api/v1` proxy and server-side reads send it to
 the backend, so both sides log the same `correlation_id` (a cached public
 read carries the ID of the request that filled the cache). A failed proxy
-call logs `method`, `exc_type` and `code`, never the path or query. Whatever
+call logs `method`, `exc_type` and `code`, never the path or query. A failed
+read of a page logs `backend read failed` (`frontend/src/lib/api/read-failures.ts`),
+because the page may still answer 200 without that content: `endpoint` (the route
+template, never identifiers or the query), `status`, `exc_type`, `code`, `timed_out`
+and `repeated`. Expected answers (401, 403, 404, 422) are not logged. After 20 lines
+in 10 s only the number of further failures follows (`backend read failures not logged`). Whatever
 Next.js or React print is reduced: errors to `exc_type`, `exc_frames`, `code`
 and `digest`; the startup lines (version, listen address, ready time) are kept;
 all other text becomes `console output withheld`. The level is not
@@ -932,14 +954,13 @@ SHOP-017).
 
 ## 5. Platform Components
 
-All platform components run **in-process** inside the API or worker. None
-is a standalone service. Each one prefers an existing framework or
+All platform components except the Watchdog run **in-process** inside the API or worker. Each one prefers an existing framework or
 infrastructure capability (FR-PLAT-016).
 
 | Component | Responsibility | Interface (illustrative) | Built on | Status, milestone |
 |---|---|---|---|---|
 | Gatekeeper | Inbound rate limits, outbound provider quotas, AI token budgets, fallback decisions | `check(policy, key, cost)` returns allow or deny with retry time; `record(policy, key, usage)` | Redis counters; rate-limiting library for HTTP middleware | Implemented: inbound limits M3; outbound quotas, spending budgets, concurrency, AI token budgets and fallbacks M5 (SHOP-054, see below); SHOP-065: LLM providers (`kind: llm` policies) are gated by `FEATURE_EXTERNAL_LLM` instead of the product-source flag, non-mock token scopes are capped by `AI_REAL_PROVIDER_TOKENS_PER_DAY` and an estimated spending cap `AI_REAL_PROVIDER_CENTS_PER_DAY` (both default 0), reserved atomically together and settled to actual usage (`reserve_tokens`), and the `assistant` inbound rule exists (ADR-0020) |
-| Watchdog | Aggregates dependency health, queue and DLQ depth, schedule lag; exposes status and metrics | `register_check(name, check, critical)`; `status()` | Readiness endpoint, Prometheus metrics, Kubernetes probes, Alertmanager | Proposed, basic health M1, full M8 |
+| Watchdog | Reports the health of dependencies, worker, queue, dead letters, schedules and budgets; never repairs | `python -m app.watchdog`; `GET /metrics`, `/status` and `/health/live` on its internal port (section 5.3) | Own process from the backend image with read-only accounts; Prometheus and Alertmanager raise the alerts | Implemented, SHOP-090 (`app/watchdog/`) |
 | Background workers | Execute asynchronous jobs with persisted state | `JobQueue.enqueue(session, job_type, payload, idempotency_key, run_at, actor_id, retry_of)`, `get`, `list_jobs`, `list_dead_lettered`, `retry`, `discard`, `cancel`; `JobRegistry`; `Worker` | PostgreSQL-backed runner ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)); tables `jobs`, `job_attempts` (migration 0016); `SELECT ... FOR UPDATE SKIP LOCKED` claims with a lease and reclaim of expired leases; `hold_lease` fencing of handler transactions (section 3.6) | Implemented, SHOP-052 (`app/platform/jobs/`, `python -m app.worker`, Compose `worker`) |
 | Scheduler | Declarative schedules with single execution | `ScheduleSpec` list built in `app/handlers.py`; `SCHEDULE_*_ENABLED` flag per schedule | Unique schedule-slot rows (`job_schedule_slots`, unique `(schedule_name, slot_start)`) inserted together with the enqueued job in one transaction ([ADR-0016](adr/0016-postgresql-job-runner-and-scheduler.md)) | Implemented, SHOP-052; first schedules: `session-cleanup` and `guest-cart-cleanup` |
 | Notification manager | Channel-independent notifications with templates and delivery status | `NotificationManager.notify(session, user_id, template, data, channels, recipient_email, secrets, idempotency_key)`; `EmailSender` and `Sealer` ports; inbox `list_inbox`, `mark_read`; job `send_notification` | `app/platform/notifications/` (table `notifications`, migration 0017; plain-text templates; secrets sealed with Fernet; one idempotent job per email with the ADR-0016 retries); SMTP adapter to the local Mailpit catcher in `app/integrations/mail/` ([ADR-0019](adr/0019-local-mail-catcher.md)); API `GET /me/notifications`, `POST /me/notifications/{id}/read`; password reset in `app/modules/auth/password_reset*.py` (table `password_reset_tokens`, hashed tokens) | Implemented, SHOP-057 (ADV, behind `FEATURE_NOTIFICATIONS`) |
@@ -966,8 +987,8 @@ settles them (used by the LLM wrapper and the assistant since M6). `apply_fallba
 caller's handler for the hint (`cached`, `mock`, `skip`, `degraded_message`).
 `InboundLimits` is a facade over the existing ADR-0014 rate limiter (same
 counters and fail modes) listing every inbound limit. Policies come only from
-typed settings, so request input cannot raise a budget. Not yet built:
-consumption view for operators (FR-PLAT-005, ADV).
+typed settings, so request input cannot raise a budget. Use and budgets are
+metrics (section 5.2); the dashboard for operators is SHOP-089 (FR-PLAT-005, ADV).
 
 **Three distinct control planes:**
 
@@ -976,6 +997,123 @@ consumption view for operators (FR-PLAT-005, ADV).
 | Application-level protection | Protect the application from abuse and invalid use | Input validation, authorization, CSRF, Gatekeeper inbound rate limits, idempotency | API and modules |
 | Infrastructure monitoring | Detect failures and degradation | Health and readiness checks, Watchdog, metrics, traces, logs, alerts | Platform and DevOps |
 | AI usage controls | Bound AI cost and behaviour | Gatekeeper token budgets, per-request limits (NFR-AI-010 to 017), tool allow-lists, feature flags, mock-by-default | AI module and Gatekeeper |
+
+### 5.2 Metrics and Traces (SHOP-088, ADR-0028, implemented)
+
+Both are off by default. Code reports through `app/core/telemetry/` (`metrics.count`, `tracing.span`, ...), which
+does nothing until the composition root (`bootstrap_telemetry*.py`) installs the implementation in
+`app/platform/telemetry/`. Two import contracts keep the Prometheus and OpenTelemetry libraries inside that package.
+Monitoring itself (Prometheus, Collector, dashboards, alerts) is SHOP-089.
+
+**Who serves what.** Each process has its own port for `GET /metrics`, never on the public API or the storefront:
+
+- **API** (`METRICS_PORT`, 9464): its own requests, assistant, Gatekeeper decisions and business events, and its own
+  view of PostgreSQL and Redis.
+- **Worker** (`WORKER_METRICS_PORT`, 9465): the jobs and imports it ran.
+- **Watchdog** (`WATCHDOG_PORT`, 9466, section 5.3): the only source of the numbers of the whole system: queue, dead
+  letters, workers, schedules, PostgreSQL connections, budgets. Alerts on them work while the API or worker is down.
+
+**Sampled numbers** are read by a timer, not during a scrape, with a time limit for each source: `dependencies` by the
+API (`METRICS_SAMPLE_INTERVAL_SECONDS`, 15 s), `database` and `budgets` by the Watchdog. When a source fails, its
+metrics are absent and `eshop_sample_ok` is 0; an old value would look healthy.
+
+**The contract.** Names, labels and values are defined in `app/core/telemetry/catalog.py`; dashboards and alerts
+depend on them. A value outside its closed set is reported as `other`. No label holds a user, address, product,
+search text, message or record ID.
+
+| Metric | Type | Labels | Meaning | Process |
+|---|---|---|---|---|
+| `eshop_db_pool_connections` | gauge | `state` (idle, in_use) | Connections of this process's database pool | both, own numbers |
+| `eshop_db_pool_limit` | gauge | none | Most connections this process's pool may open | both, own numbers |
+| `eshop_gatekeeper_checks_total` | counter | `provider`, `check` (request, tokens), `result` | Gatekeeper decisions; result is allowed or the reason of the denial (budgets: *budget*) | both, own numbers |
+| `eshop_http_requests_total` | counter | `method`, `route`, `status_class` (1xx, 2xx, 3xx, 4xx, 5xx) | Finished HTTP requests; errors are status_class 5xx (also responses cut off by an error) | API |
+| `eshop_http_request_duration_seconds` | histogram | `method`, `route` | Time from the first byte of the request to the end of the response | API |
+| `eshop_http_requests_in_progress` | gauge | none | HTTP requests being answered now | API |
+| `eshop_db_server_connections` | gauge | none | Client connections of the whole PostgreSQL server | Watchdog |
+| `eshop_db_server_connections_limit` | gauge | none | max_connections of the PostgreSQL server | Watchdog |
+| `eshop_dependency_up` | gauge | `dependency` (database, redis) | 1 when the API's last readiness check of the dependency succeeded, else 0 | API |
+| `eshop_sample_ok` | gauge | `source` (budgets, database, dependencies) | 1 when the last reading of the source worked; when 0, its metrics are absent | API (dependencies), Watchdog (the others) |
+| `eshop_jobs_queue_depth` | gauge | `state` (due, running, scheduled) | Jobs that are due, wait for a later time (retries included) or are running | Watchdog |
+| `eshop_jobs_dead_letters` | gauge | none | Jobs that failed for good and were not discarded | Watchdog |
+| `eshop_jobs_dead_lettered_last_hour` | gauge | none | Jobs that failed for good in the last hour; a retry or discard does not lower it (FR-PLAT-014) | Watchdog |
+| `eshop_jobs_retrying` | gauge | none | Queued jobs whose last execution failed (part of the queue depth) | Watchdog |
+| `eshop_jobs_oldest_due_age_seconds` | gauge | none | How long the oldest due job has waited; 0 without one | Watchdog |
+| `eshop_workers_alive` | gauge | none | Workers with a fresh sign of life (`WATCHDOG_WORKER_SILENT_SECONDS`); also 0 when none ever started | Watchdog |
+| `eshop_workers_silent` | gauge | none | Workers without a fresh sign of life that neither stopped cleanly nor were replaced by a later one | Watchdog |
+| `eshop_watchdog_state` | gauge | `component` (section 5.3), `state` (degraded, failed, ok, unknown) | 1 for the current state of the component, 0 for its other states | Watchdog |
+| `eshop_watchdog_answer_seconds` | gauge | `dependency` (api, database, redis) | Time of the last answer to the Watchdog; absent when there was none | Watchdog |
+| `eshop_watchdog_last_round_timestamp_seconds` | gauge | none | Unix time of the last completed round, whatever it found: the Watchdog's heartbeat | Watchdog |
+| `eshop_worker_last_beat_age_seconds` | gauge | none | Seconds since the newest sign of life of any worker; absent when there never was one | Watchdog |
+| `eshop_schedule_overdue` | gauge | `schedule` | 1 when the schedule's current slot has not fired in time, else 0; enabled schedules only, absent before a first run is due | Watchdog |
+| `eshop_assistant_turns_total` | counter | `outcome` (cancelled, error, fallback, no_match, ok, refused) | Assistant turns by outcome | API |
+| `eshop_assistant_turn_duration_seconds` | histogram | none | Time of one assistant turn (NFR-PERF-007 asks for 1 s with the mock provider) | API |
+| `eshop_assistant_fallbacks_total` | counter | `reason` (ai_disabled, budget_exhausted, invalid_output, provider_unavailable, rate_limited, timeout) | Turns answered by keyword search instead of the model | API |
+| `eshop_llm_requests_total` | counter | `provider`, `outcome` | Calls that reached the model provider; provider errors are all but ok and cancelled | API |
+| `eshop_llm_request_duration_seconds` | histogram | `provider` | Time of one provider call | API |
+| `eshop_llm_tokens_total` | counter | `provider`, `kind` (cache_read, cache_write, input, output) | Tokens the provider reported | API |
+| `eshop_assistant_tool_calls_total` | counter | `tool`, `outcome` | Tool calls by outcome; denials are the outcomes that start with denied_ | API |
+| `eshop_gatekeeper_budget_used` | gauge | `provider`, `budget` (requests_day, spend_day_cents, spend_month_cents, tokens_day) | Use of the budgets of the model provider and of approved providers this UTC day or month, reservations included | Watchdog |
+| `eshop_gatekeeper_budget_limit` | gauge | `provider`, `budget` (requests_day, spend_day_cents, spend_month_cents, tokens_day) | The budgets; 0 means that nothing may be spent, no series means no limit | Watchdog |
+| `eshop_rate_limited_total` | counter | `rule` | Requests refused with 429, once per rule that refused | API |
+| `eshop_checkouts_total` | counter | `outcome` | Submitted checkouts: success is paid; replayed is a repeated submission | API |
+| `eshop_payments_total` | counter | `outcome` (approved, declined, processing_error) | Simulated payment attempts of new orders | API |
+| `eshop_inventory_adjustments_total` | counter | `reason` (correction, damaged, lost, received, returned) | Saved back-office stock adjustments | API |
+| `eshop_jobs_finished_total` | counter | `job_type`, `outcome` | Ends of job executions; failed means dead-lettered, retried means it runs again | worker |
+| `eshop_job_duration_seconds` | histogram | `job_type` | Run time of one job execution | worker |
+| `eshop_imports_total` | counter | `outcome` (failed, partially_succeeded, succeeded) | Finished product imports | worker |
+| `eshop_import_rows_total` | counter | `result` (created, failed, skipped, updated) | Rows of finished product imports | worker |
+| `eshop_import_rows_per_second` | histogram | none | Rows per second of one import of at least 100 rows (NFR-PERF-009 asks for 16.7) | worker |
+
+Value sets that are fixed at start-up: `route` (route templates, `unmatched`), `job_type`, `schedule`, `tool`,
+`provider`, `rule` (names of the rate limits). Errors are `status_class="5xx"` (the 5xx series of every known
+operation exist from the start with 0), denied tool calls the outcomes that start with `denied_`, budget denials the
+results that contain `budget`. `eshop_schedule_overdue` allows 120 s. The
+libraries add `process_*` (CPU, memory, open files; Linux only).
+
+**Traces.** OpenTelemetry spans go to a Collector (OTLP over HTTP, `TRACING_OTLP_ENDPOINT`), for a share of the
+requests (`TRACING_SAMPLE_RATIO`). Spans: the request, each SQL statement and Redis command inside it, assistant steps,
+tools and model calls, and the job, which continues the trace of the request that enqueued it
+(`jobs.trace_context`, migration `0027`). Health probes, the worker's polling and `traceparent` headers of clients
+are left out. Log lines of a recorded trace carry `trace_id`; spans carry the correlation ID.
+
+The only attributes: `eshop.correlation_id`, `http.request.method`, `http.route`, `http.response.status_code`, `db.system.name`, `db.operation.name`, `eshop.job.type`, `eshop.job.attempt`, `eshop.assistant.step`, `gen_ai.tool.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `eshop.outcome`, `error.type`.
+
+**A missing, slow or broken Collector** costs spans only. A queue of 2,048 spans is sent by one background thread;
+when it is full, spans are dropped. An export has 3 s, the shutdown 2 s. The log gets one line a minute at most.
+
+### 5.3 Watchdog (SHOP-090, ADR-0028, implemented)
+
+`python -m app.watchdog` asks every `WATCHDOG_INTERVAL_SECONDS` (15 s), all questions side by side, each with its own
+limit (`WATCHDOG_LIMIT_SECONDS`, 3 s). A silent dependency costs its own answer only. It imports no business module.
+
+| Component | Failed | Degraded |
+|---|---|---|
+| `database`, `redis` | No answer within the limit | Slower than `WATCHDOG_SLOW_SECONDS` (1 s) |
+| `api` | `/ready` on the API's metrics port does not answer 200 | Slower than that |
+| `worker` | No fresh beat (90 s) and no movement (`no_beat`, or `never_started`); or a fresh beat while a due job has waited 300 s and nothing moves | It works without a beat; or one worker is silent beside a healthy one |
+| `queue` | never | A due job has waited 300 s, or more than 100 are due |
+| `jobs` | never | 5 queued jobs or more failed the last time |
+| `dead_letters` | never | A new one within an hour, also when it was retried or discarded since |
+| `schedules` | never | An enabled schedule is more than 120 s late |
+| `gatekeeper` | never | 80% of a budget is used: the model provider's, or the requests and spending of an approved provider |
+
+- **`unknown`** means that the numbers could not be read (then PostgreSQL or Redis has failed) or do not exist yet
+  (`schedules` of a new installation). It is never shown as `ok`.
+- **No flapping:** a state changes after `WATCHDOG_ROUNDS_TO_CHANGE` rounds (3) that agree, and only as far as the
+  mildest of them. A failure is therefore reported after 30 to 50 s.
+- **Start-up:** for `WATCHDOG_WORKER_START_SECONDS` (120 s) after its own start the Watchdog calls a missing worker
+  `unknown` (`may_be_starting`), not `failed`: both often start together.
+- **The beat is a hint.** The application's role can write `worker_heartbeats`, so it counts only together with the
+  queue: renewed leases, and the start and end times of the newest 100 jobs. Times more than 60 s in the future are no
+  sign of life: such a worker counts as silent until its row is corrected or removed, such a schedule slot is ignored.
+- **Output:** the metrics above; `GET /status` with states and times only; one log line for each change of state with a
+  reason; `GET /health/live`, 503 when no round was completed for three intervals. A failed dependency never makes the
+  Watchdog itself unhealthy.
+- **The API is asked on its metrics port** (needs `METRICS_ENABLED=true` there). `/ready` passes the question on to
+  `/health/ready` on the public port over loopback, so a hung public port is noticed and the frontend stays the only
+  caller of that port (ADR-0028). It does not see the Service or network policy before the public port.
+- **Not covered:** errors of a provider are counted where its calls are made (`eshop_llm_requests_total`, API). The
+  Watchdog calls no provider.
 
 ## 6. Frontend Architecture
 
@@ -2160,7 +2298,7 @@ one `AiTurnEvent` per turn (including the keyword fallbacks for a disabled flag
 or a Redis outage) and passes it to the port. `StructuredLogTelemetry` emits the
 event `ai_turn` through the JSON logger (logger `app.ai.telemetry`); the
 `correlation_id` comes from the request context. `InMemoryTelemetry` serves
-tests. Prometheus counters (SHOP-088, M8) will be another implementation.
+tests. `MetricsTelemetry` counts the same events for Prometheus (SHOP-088, section 5.2).
 
 Fields (an explicit allow-list, unknown keys are dropped): `provider`, `model`,
 `mode`, `outcome` (`ok`, `refused`, `no_match`, `fallback`, and for streamed turns `cancelled`, `error`), `intent`,
@@ -2267,9 +2405,9 @@ Design: streaming reports a turn; it does not change it.
 | Kubernetes | kind, M8 ([ADR-0027](adr/0027-local-kubernetes-topology.md)) | Cloud only if UD-01 selects Kubernetes | Approved (local) |
 | Helm | Charts, M8 (SHOP-086: checked in CI and proven in the local cluster, section 10.5a) | Per-environment values, M10 | Approved |
 | Argo CD | kind, M8 (SHOP-087: checked in CI and proven in the local cluster, section 10.5b) | Cloud only if Kubernetes-based | Approved (local) |
-| Monitoring and alerts | Health checks, M1 | Prometheus, Grafana, Alertmanager, M8 ([ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
+| Monitoring and alerts | Health checks, M1; application metrics, M8 (SHOP-088, implemented) | Prometheus, Grafana, Alertmanager, M8 ([ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
 | Logging | Structured JSON with correlation IDs, M1 | `kubectl logs` in M8, no aggregation (ADR-0028); CloudWatch Logs, M10 | Approved |
-| Tracing | — | OpenTelemetry and Jaeger, M8, off by default (ADR-0028) | Approved (local) |
+| Tracing | Application spans over OTLP, M8, off by default (SHOP-088, implemented) | Collector and Jaeger, M8 (ADR-0028) | Approved (local) |
 | Rollback | Revert-based, M7 | Rehearsed Argo CD or Helm rollback, M8; cloud runbooks, M10 | Proposed |
 
 ### 10.2 Environments
@@ -2299,7 +2437,7 @@ Design: streaming reports a turn; it does not change it.
 | Image | Build | Runtime base | Commands |
 |---|---|---|---|
 | `eshop-ai-backend` | `uv sync --locked --no-dev`, bytecode compiled in the builder stage | `python:3.13.18-slim-trixie` pinned by digest, no pip | API `python -m app`, migration `alembic upgrade head`, worker `python -m app.worker` (one image, three commands) |
-| `eshop-ai-frontend` | `npm ci`, `next build` (`output: "standalone"`) | `node:26.13.1-alpine` pinned by digest, no npm | `node --require ./server/trusted-proxy.cjs server.js` |
+| `eshop-ai-frontend` | `npm ci`, `next build` (`output: "standalone"`) | `node:26.13.1-alpine` pinned by digest, no npm | `node server.js` with three preloads from `./server/`: `json-logs.cjs`, `trusted-proxy.cjs`, `drain.cjs` |
 
 All three application containers run non-root with a read-only root file system, `/tmp`
 (and for the frontend `/app/.next/cache`) as tmpfs, all capabilities dropped and
@@ -2327,7 +2465,7 @@ promote by digest (section 10.3).
 
 ### 10.5a Helm Charts (SHOP-086)
 
-**Status:** checked in CI (`scripts/check_charts.sh`) and proven in the local cluster on 2026-12-27 with `scripts/cluster.sh proofs`
+**Status:** checked in CI (`scripts/check_charts.sh`) and run in the local cluster on 2026-12-28 with `scripts/cluster.sh proofs`
 ([results](evaluations/cluster-batch-b-2026-12.md)). Use: `docs/DEVELOPMENT.md` section 7.4.
 
 | Chart | Content |
@@ -2516,7 +2654,9 @@ The complete threat model is maintained in [SECURITY.md](SECURITY.md)
 | LLM provider unavailable or budget exhausted | Assistant returns a fallback message; keyword search remains available |
 | Redis partially failing (assistant) | Assistant message limits and stream slots fail open to the keyword fallback (no LLM call, at most one catalog search), bounded per process (`AI_DEGRADED_*`: excess gets a fast 503 `assistant_busy`); the Gatekeeper fails closed, so no provider spend is possible |
 | External data source failing | Bounded retries, then dead-letter; circuit breaker (ADV); catalog unaffected |
-| Worker down | Jobs remain queued; Watchdog reports queue growth |
+| Worker down | Jobs remain queued; the Watchdog reports the missing beat after 90 s and three rounds, then the waiting queue |
+| API, worker, PostgreSQL or Redis down, silent or slow | The Watchdog goes on and reports it (section 5.3). What it cannot read is `unknown` and absent, never healthy |
+| Watchdog down or stuck | The shop is not affected. `eshop_watchdog_last_round_timestamp_seconds` stops or is absent; liveness fails after 48 s and the orchestrator restarts it |
 | Unexpected exception | Generic 500 problem with correlation ID; details only in logs |
 
 ## 13. Architecture Evolution

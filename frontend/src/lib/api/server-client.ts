@@ -10,6 +10,7 @@ import {
 } from "../../../server/request-id.cjs";
 
 import { createApiClient, type ApiClientOptions } from "./client";
+import { loggingFailure } from "./read-failures";
 import { fetchRepeatingReads } from "./repeat-read";
 import { visitorAddress } from "./visitor-address";
 
@@ -50,6 +51,7 @@ export function createServerApi(source?: CookieSource) {
   return createApiClient({
     baseUrl: () => getServerConfig().backendInternalUrl,
     fetch: fetchFromBackend,
+    aroundRead: loggingFailure,
     headers: cookie ? { cookie } : undefined,
   });
 }
@@ -72,6 +74,7 @@ export async function serverApiForVisitor() {
   return createApiClient({
     baseUrl: () => getServerConfig().backendInternalUrl,
     fetch: fetchFromBackend,
+    aroundRead: loggingFailure,
     headers: address ? { "x-forwarded-for": address } : undefined,
   });
 }

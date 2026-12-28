@@ -89,6 +89,7 @@ class ScanEvidenceTests(unittest.TestCase):
     def test_shards_that_spawn_the_worker_or_mcp_server_expect_their_output(self) -> None:
         owners = {
             "worker.log": ["tests/integration/test_worker_process.py"],
+            "watchdog.log": ["tests/integration/test_watchdog_system.py"],
             "mcp-server.log": [
                 "tests/integration/test_external_mcp_stdio.py",
                 "tests/unit/test_mcp_launch.py",

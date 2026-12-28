@@ -8,6 +8,8 @@ from collections import deque
 from dataclasses import dataclass
 from enum import StrEnum
 
+from app.core.telemetry import metrics
+from app.core.telemetry.catalog import TOOL_CALLS
 from app.integrations.mcp.caller import CallerKind
 
 logger = logging.getLogger(__name__)
@@ -45,6 +47,7 @@ class ToolAuditLog:
 
     def record(self, entry: AuditRecord) -> None:
         self._records.append(entry)
+        metrics.count(TOOL_CALLS, tool=entry.tool, outcome=entry.outcome.value)
         # Metadata only: never arguments or results (NFR-AI-004).
         logger.info(
             "mcp_tool_call",

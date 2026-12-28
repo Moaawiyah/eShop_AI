@@ -94,6 +94,12 @@ def seconds_until(verdict: Verdict, now: float) -> float:
     return CONCURRENCY_RETRY_SECONDS
 
 
+def request_day_key(provider: str, now: float) -> str:
+    """The provider's daily request counter."""
+    day = datetime.fromtimestamp(now, UTC).strftime("%Y%m%d")
+    return redis_key("gk", "out", provider, "req", "d", day)
+
+
 def spend_day_key(provider: str, now: float) -> str:
     """The provider's daily spending counter (cents), shared with the AI token budget."""
     day = datetime.fromtimestamp(now, UTC).strftime("%Y%m%d")
@@ -117,15 +123,13 @@ class OutboundLimiter:
         stamp = {
             "m": moment.strftime("%Y%m%d%H%M"),
             "h": moment.strftime("%Y%m%d%H"),
-            "d": moment.strftime("%Y%m%d"),
-            "M": moment.strftime("%Y%m"),
         }
         return [
             redis_key("gk", "out", provider, "req", "m", stamp["m"]),
             redis_key("gk", "out", provider, "req", "h", stamp["h"]),
-            redis_key("gk", "out", provider, "req", "d", stamp["d"]),
-            redis_key("gk", "out", provider, "spend", "d", stamp["d"]),
-            redis_key("gk", "out", provider, "spend", "M", stamp["M"]),
+            request_day_key(provider, now),
+            spend_day_key(provider, now),
+            spend_month_key(provider, now),
             redis_key("gk", "out", provider, "slots"),
         ]
 

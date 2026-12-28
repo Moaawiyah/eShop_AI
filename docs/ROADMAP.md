@@ -802,7 +802,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
   conversation concurrency and free-text privacy landed in the same PR).
 - **Real-provider evaluation and NFR-PERF-008 (first streamed token latency):** requires SHOP-074
   or another paid API approval; not measurable on the mock provider.
-- **Prometheus AI metrics:** SHOP-088 (M8); `ai_turn` log events exist now (SHOP-070).
+- **Prometheus AI metrics:** implemented with SHOP-088 (M8); dashboards and alerts are SHOP-089.
 - **External MCP over HTTP or SSE:** out of scope per ADR-0021 (stdio only, development only).
 - **ADR-0022 section 5 wording:** it says a client disconnect "releases" the provider reservation;
   the implementation is fail-closed (a call already sent is charged its reserved estimate, only a
@@ -978,14 +978,14 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | Batch | Tasks | Content | Status |
 |---|---|---|---|
 | A | SHOP-084, SHOP-085 | ADR-0027, ADR-0028, pinned tools, cluster scripts and proofs | SHOP-084 done; SHOP-085 implemented and proven again on 2026-12-26 with the current `main`: 92 of 92 checks passed ([report](evaluations/cluster-batch-a-2026-12.md)); merged with pull request #167 |
-| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | In review: installed and proven in the cluster on 2026-12-27, 232 of 232 checks ([report](evaluations/cluster-batch-b-2026-12.md)) |
+| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | In review: in the cluster on 2026-12-28, 245 of 246 checks passed; open: rare pages without content during an update ([report](evaluations/cluster-batch-b-2026-12.md)) |
 | C | SHOP-087 | Argo CD | In progress: run and proven in the local cluster; independent security and QA review are open |
-| D | SHOP-088 | Metrics and traces | Authorized |
-| E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | Authorized |
+| D | SHOP-088 | Metrics and traces | Implemented, in review ([ARCHITECTURE section 5.2](ARCHITECTURE.md#52-metrics-and-traces-shop-088-adr-0028-implemented)) |
+| E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | SHOP-090: application part implemented, in review ([ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-090-adr-0028-implemented)); its chart and SHOP-089 follow |
 | F | SHOP-091 | Rollback rehearsal and runbook | Authorized |
 
 - **Kubernetes risk register** (found by the M8 readiness audit). The names in brackets are the proof groups
-  that `scripts/cluster.sh proofs` prints; last run 2026-12-27 with the charts
+  that `scripts/cluster.sh proofs` prints; last run 2026-12-28 with the charts
   ([Batch A](evaluations/cluster-batch-a-2026-12.md), [Batch B](evaluations/cluster-batch-b-2026-12.md)):
 
 | Risk | Handling (ADR-0027) | Proof | Status |
@@ -997,7 +997,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | K5: product images are shared between worker and backend | One volume: the worker writes, the backend only reads | Batch B (`product images`, 4 checks; `recovery`) | Proven on one node |
 | K6: migrations may run late or twice | Separate data chart; one Job before each sync; a lock if needed | Batch B (`migration`, `recovery`) | Proven: order, repetition, failure, two at once, an older image. With Argo CD (Batch C): order, failure and an update whose pods don't start |
 | K7: limits kept in process memory multiply with replicas | One replica each | Batch B, before any second replica (chart test) | One replica fixed in the charts and checked in CI. A second one needs shared limits first |
-| K8: database connections grow with processes and updates | 11 per API process (10 and one for readiness), 10 per worker, 1 per migration run; at most 80 of 100 | Batch B under load; alert in Batch E | At most 33 by the settings, checked in CI; highest measured 11 to 15, depending on the run (`database connections`). Alert open |
+| K8: database connections grow with processes and updates | 11 per API process (10 and one for readiness), 10 per worker, 1 per migration run, 2 for the Watchdog (its role allows 3, so never two at once: `Recreate`); at most 80 of 100 | Batch B under load; alert in Batch E | At most 33 by the settings (without the Watchdog, whose chart follows), checked in CI; highest measured 11 to 15, depending on the run (`database connections`). Alert open |
 
 - **Future observability improvement:** central ingestion of security log events (includes the
   MCP server's AI tool denials, SECURITY 7.3).

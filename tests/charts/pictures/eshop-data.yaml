@@ -218,6 +218,7 @@ data:
     #   never touch development data. Credentials come from .env via Compose.
     # When MCP_POSTGRES_PASSWORD is set, also creates the read-only role of the external MCP
     # server (SHOP-082); without it the role is not created and the MCP server cannot start.
+    # WATCHDOG_POSTGRES_PASSWORD does the same for the read-only role of the Watchdog (SHOP-090).
     set -euo pipefail
     
     for required in POSTGRES_APP_DB POSTGRES_MIGRATION_USER POSTGRES_MIGRATION_PASSWORD \
@@ -240,12 +241,20 @@ data:
     if [ -n "$(printenv MCP_POSTGRES_PASSWORD)" ]; then
       run_psql -v mcp_user="$MCP_USER" -c '\getenv mcp_password MCP_POSTGRES_PASSWORD' -f "$SQL_DIR/mcp_role.sql"
     fi
+    WATCHDOG_USER="${WATCHDOG_POSTGRES_USER:-eshop_watchdog}"
+    if [ -n "$(printenv WATCHDOG_POSTGRES_PASSWORD)" ]; then
+      run_psql -v watchdog_user="$WATCHDOG_USER" \
+        -c '\getenv watchdog_password WATCHDOG_POSTGRES_PASSWORD' -f "$SQL_DIR/watchdog_role.sql"
+    fi
     
     for db in "$POSTGRES_APP_DB" "${POSTGRES_APP_DB}_test" "${POSTGRES_APP_DB}_perf"; do
       run_psql -v db="$db" -v migrator_user="$POSTGRES_MIGRATION_USER" \
         -v app_user="$POSTGRES_APP_USER" -f "$SQL_DIR/database.sql"
       if [ -n "$(printenv MCP_POSTGRES_PASSWORD)" ]; then
         run_psql -v db="$db" -v mcp_user="$MCP_USER" -f "$SQL_DIR/mcp_access.sql"
+      fi
+      if [ -n "$(printenv WATCHDOG_POSTGRES_PASSWORD)" ]; then
+        run_psql -v db="$db" -v watchdog_user="$WATCHDOG_USER" -f "$SQL_DIR/watchdog_access.sql"
       fi
     done
     
@@ -262,6 +271,8 @@ data:
     ALTER SCHEMA public OWNER TO :"migrator_user";
     REVOKE ALL ON SCHEMA public FROM PUBLIC;
     GRANT USAGE ON SCHEMA public TO :"app_user";
+    -- The application stores no large objects; without this every role could, also the read-only ones.
+    REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea) FROM PUBLIC;
     ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_user" IN SCHEMA public
       GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"app_user";
     ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_user" IN SCHEMA public
@@ -280,6 +291,8 @@ data:
     -- Cluster-level; the role itself holds no privilege (create it once per cluster).
     -- Table privileges are granted by migration 0023 (SELECT on the catalog tables and the
     -- availability view); CONNECT and schema USAGE per database come from mcp_access.sql.
+    -- A failed statement is logged with its text, here a password (for example when a role exists already).
+    SET log_min_error_statement = panic;
     CREATE ROLE :"mcp_user" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION CONNECTION LIMIT 5 PASSWORD
       :'mcp_password';
     ALTER ROLE :"mcp_user" SET default_transaction_read_only = on;
@@ -290,10 +303,37 @@ data:
     --   psql -v ON_ERROR_STOP=1 -v <name>=<value> ... -f roles.sql
     -- Variables: migrator_user, migrator_password, app_user, app_password.
     -- Neither role is a superuser or may create databases or roles.
+    -- A failed statement is logged with its text, here a password (for example when a role exists already).
+    SET log_min_error_statement = panic;
     CREATE ROLE :"migrator_user" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD
       :'migrator_password';
     CREATE ROLE :"app_user" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD
       :'app_password';
+    -- Everyone may connect to these two by default; only the superuser needs them.
+    REVOKE ALL ON DATABASE postgres, template1 FROM PUBLIC;
+    
+  watchdog_access.sql: |-
+    -- Lets the Watchdog role connect to one database and see its public schema (SHOP-090). Run by a
+    -- superuser after database.sql:
+    --   psql -v ON_ERROR_STOP=1 -v db=... -v watchdog_user=... -f watchdog_access.sql
+    \connect :"db"
+    GRANT CONNECT ON DATABASE :"db" TO :"watchdog_user";
+    GRANT USAGE ON SCHEMA public TO :"watchdog_user";
+    
+  watchdog_role.sql: |-
+    -- Read-only role of the Watchdog (SHOP-090, ADR-0028). Run by a superuser with psql:
+    --   psql -v ON_ERROR_STOP=1 -v <name>=<value> ... -f watchdog_role.sql
+    -- Variables: watchdog_user, watchdog_password (read it with \getenv: arguments are visible to others).
+    -- Cluster-level; the role itself holds no privilege (create it once per cluster).
+    -- Migration 0028 grants SELECT on the few columns it needs; CONNECT and schema USAGE per database
+    -- come from watchdog_access.sql. The Watchdog opens two connections; the third covers a restart.
+    -- A failed statement is logged with its text, here a password (for example when a role exists already).
+    SET log_min_error_statement = panic;
+    CREATE ROLE :"watchdog_user" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS
+      CONNECTION LIMIT 3 PASSWORD
+      :'watchdog_password';
+    ALTER ROLE :"watchdog_user" SET default_transaction_read_only = on;
+    ALTER ROLE :"watchdog_user" SET statement_timeout = '2s';
     
 
 ---
@@ -335,6 +375,8 @@ data:
     # - The default user is disabled: every client must authenticate.
     # - The application user may only touch keys under `eshop:` and may not run
     #   administrative or dangerous commands (CONFIG, FLUSHALL, KEYS, DEBUG, ...).
+    # - Optional: with WATCHDOG_REDIS_PASSWORD, a user for the Watchdog (SHOP-090) that may only PING
+    #   and read the Gatekeeper's daily counters. Never sessions, carts or conversations.
     # - No persistence: sessions and rate-limit counters are ephemeral by design.
     set -eu
     
@@ -344,10 +386,22 @@ data:
       *[[:space:]]*) echo "REDIS_USER and REDIS_PASSWORD must not contain whitespace" >&2; exit 1 ;;
     esac
     
+    watchdog_user="${WATCHDOG_REDIS_USER:-eshop_watchdog}"
+    case "$watchdog_user${WATCHDOG_REDIS_PASSWORD-}" in
+      *[[:space:]]*) echo "WATCHDOG_REDIS_* must not contain whitespace" >&2; exit 1 ;;
+    esac
+    if [ "$watchdog_user" = "$REDIS_USER" ]; then
+      echo "WATCHDOG_REDIS_USER must differ from REDIS_USER" >&2; exit 1
+    fi
+    
     umask 077
     acl_file=/tmp/users.acl
     printf 'user default off\nuser %s on >%s resetchannels ~eshop:* +@all -@admin -@dangerous\n' \
       "$REDIS_USER" "$REDIS_PASSWORD" > "$acl_file"
+    if [ -n "${WATCHDOG_REDIS_PASSWORD-}" ]; then
+      printf 'user %s on >%s resetchannels %%R~eshop:gk:ai:*:day:* %%R~eshop:gk:out:*:req:d:* %%R~eshop:gk:out:*:spend:* -@all +ping +mget\n' \
+        "$watchdog_user" "$WATCHDOG_REDIS_PASSWORD" >> "$acl_file"
+    fi
     
     exec redis-server \
       --aclfile "$acl_file" \
@@ -502,7 +556,7 @@ spec:
         app.kubernetes.io/instance: eshop-data
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/part-of: eshop
-      annotations: {checksum/start: 2e476ff691d2c21d472ff38928bc8a22a37c60bb8260e7d8090ee0eda836b76a}
+      annotations: {checksum/start: b103e2bf395e6eff8814c7935c1153cfa7e4df9f69200e0e34088754c257f8a5}
     spec:
       enableServiceLinks: false
       automountServiceAccountToken: false

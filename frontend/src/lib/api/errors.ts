@@ -8,6 +8,8 @@ type ApiErrorInit = {
   correlationId?: string | null;
   fieldErrors?: readonly FieldError[];
   retryAfterSeconds?: number | null;
+  /** What `fetch` or the body reader threw: for the server log, never shown. */
+  cause?: unknown;
 };
 
 /** The single error type thrown by the API client (problem+json normalized). */
@@ -23,7 +25,7 @@ export class ApiError extends Error {
 
   constructor(init: ApiErrorInit) {
     // Only normalized, safe strings: never a raw response body.
-    super(`${init.title} (${init.code})`);
+    super(`${init.title} (${init.code})`, { cause: init.cause });
     this.name = "ApiError";
     this.status = init.status;
     this.code = init.code;
@@ -106,8 +108,9 @@ export async function errorFromResponse(response: Response): Promise<ApiError> {
   });
 }
 
-export function networkError(): ApiError {
+export function networkError(cause?: unknown): ApiError {
   return new ApiError({
+    cause,
     status: 0,
     code: "network_error",
     title: "Network error",
@@ -115,8 +118,9 @@ export function networkError(): ApiError {
   });
 }
 
-export function timeoutError(): ApiError {
+export function timeoutError(cause?: unknown): ApiError {
   return new ApiError({
+    cause,
     status: 0,
     code: "timeout",
     title: "Request timed out",
@@ -124,8 +128,12 @@ export function timeoutError(): ApiError {
   });
 }
 
-export function invalidResponseError(status: number): ApiError {
+export function invalidResponseError(
+  status: number,
+  cause?: unknown,
+): ApiError {
   return new ApiError({
+    cause,
     status,
     code: "invalid_response",
     title: "Invalid response",

@@ -12,7 +12,8 @@
 M8 must show metrics, dashboards, traces and alerts for the application (FR-DEV-015, FR-DEV-016, NFR-OBS-003,
 AC-056), the use of the Gatekeeper (FR-PLAT-005) and a Watchdog that reports but never repairs (FR-PLAT-006). All
 of it has to fit beside the application in Docker's 8 GB (ADR-0027), cost nothing and keep personal data out of
-telemetry. Nothing in this record is built yet; SHOP-088 to SHOP-090 implement it.
+telemetry. SHOP-088 implements the application's part (metrics and spans); SHOP-089 and
+SHOP-090 the rest.
 
 ## Decision
 
@@ -72,6 +73,40 @@ Watchdog process** from the backend image.
 - No searchable log history in M8.
 - The manifests are maintained by the project instead of an upstream chart.
 - New Python packages for OpenTelemetry and Prometheus, justified in the pull request of SHOP-088.
+
+## Amendment 2026-12-27 (SHOP-090): one source for the numbers of the whole system
+
+SHOP-088 let the API report the queue, dead letters, worker beat, schedules, server connections and budgets. **The
+Watchdog is now their only source**; the names stay the same. The API keeps what only it knows: its requests, business
+events, Gatekeeper decisions, its pool and its own view of PostgreSQL and Redis.
+
+- Alerts on these numbers must work while the API is down, and an API whose connection pool is full could not read
+  them. The Watchdog has connections of its own.
+- Two sources for one number mean twice the queries and alerts that have to choose. Several API processes would each
+  report the same number.
+- The API reads fewer tables only for monitoring, and the Watchdog's role can read nothing but these numbers.
+
+Cost: without a running Watchdog these numbers are missing. That is visible: its target is down, and
+`eshop_watchdog_last_round_timestamp_seconds` is absent or stops.
+
+**How the Watchdog asks the API.** It asks `/ready` on the API's metrics port (9464). That page sends one request to
+`/health/ready` on the public port over loopback, waits 2 s and answers 200 (`ready`), 503 (`not_ready`) or 504
+(`no_answer`), because the metrics port has its own threads and would answer even if the event loop hangs.
+
+| | Direct call to port 8000 | `/ready` on the metrics port |
+|---|---|---|
+| Callers of the public port | Frontend and Watchdog; the backend believes `X-Forwarded-For` from the pod range (risk K3 in the roadmap) | Frontend only |
+| Hung event loop, closed or full public port, dependency down | Noticed | Noticed, with a reason that tells them apart |
+| Way through the Service and network policy to port 8000 | Noticed in part (not the frontend's own way) | **Missed**; the frontend's checks and errors show it |
+| Needs | Nothing | `METRICS_ENABLED=true` for the API; about 25 lines |
+
+The second way is built. In a cluster the Watchdog needs outgoing connections to PostgreSQL (5432), Redis (6379), the
+API's metrics port (9464) and DNS only, and incoming ones to 9466 from Prometheus; the API's port 9464 accepts
+Prometheus and the Watchdog, port 8000 the frontend only.
+
+Also decided: the Watchdog reads the Gatekeeper's counters with a Redis user that may do nothing else; growth of dead letters is counted over the last hour, so that a retry or discard cannot hide it
+(FR-PLAT-014). The alert that always fires stays in Prometheus and Alertmanager: it proves the way of an alert, while
+the Watchdog's heartbeat proves the Watchdog.
 
 ## Related Requirements and Tasks
 

@@ -18,6 +18,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.core.context import get_request_id, reset_request_id, set_request_id
 from app.core.security_events import security_event
+from app.core.telemetry import tracing
 from app.integrations.mcp.audit import AuditRecord, Outcome, ToolAuditLog
 from app.integrations.mcp.caller import Caller
 from app.integrations.mcp.errors import (
@@ -126,7 +127,8 @@ class ToolRegistry:
         try:
             if turn is not None:
                 turn.consume()
-            result = await self._run(self._authorize(assistant, caller, spec), arguments)
+            with tracing.span("assistant tool", tool=label):
+                result = await self._run(self._authorize(assistant, caller, spec), arguments)
         except ToolError as error:
             if isinstance(error, ToolDeniedError):
                 security_event(

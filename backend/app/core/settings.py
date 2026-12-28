@@ -25,6 +25,8 @@ from app.core.settings_logging import LogSettings
 from app.core.settings_mcp import McpSettings
 from app.core.settings_notifications import NotificationSettings
 from app.core.settings_price_sync import PriceSyncSettings
+from app.core.settings_telemetry import TelemetrySettings
+from app.core.settings_watchdog import WatchdogSettings
 from app.core.tracing_guard import assert_tracing_disabled
 
 REPOSITORY_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
@@ -62,6 +64,8 @@ class Settings(
     LlmSettings,
     McpSettings,
     LogSettings,
+    TelemetrySettings,
+    WatchdogSettings,
 ):
     """Backend configuration; invalid values stop start-up with a validation error."""
 
@@ -78,6 +82,8 @@ class Settings(
     backend_host: str = "127.0.0.1"
     backend_port: int = Field(default=8000, ge=1, le=65535)
     shutdown_timeout_seconds: int = Field(default=20, ge=1, le=120)
+    # While this file exists, every answer ends its connection (`app.api.draining`).
+    drain_file: str = Field(default="/tmp/draining", pattern=r"^/")  # noqa: S108 - no content
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["json", "console"] = "json"
     # Browser origins allowed by CORS and the Origin check (NFR-SEC-009, SHOP-019).
@@ -197,6 +203,16 @@ class Settings(
     def _tracing_stays_disabled(self) -> Settings:
         """ADR-0020: API, worker and MCP server all load Settings, so none starts with tracing."""
         assert_tracing_disabled()
+        return self
+
+    @model_validator(mode="after")
+    def _metrics_have_their_own_port(self) -> Settings:
+        """The API's port is reachable through the storefront; the metrics must not be."""
+        if self.metrics_enabled and self.backend_port in (
+            self.metrics_port,
+            self.worker_metrics_port,
+        ):
+            raise ValueError("METRICS_PORT and WORKER_METRICS_PORT must differ from BACKEND_PORT")
         return self
 
     @model_validator(mode="after")

@@ -70,6 +70,8 @@ class JobRow(Base):
         BigInteger, ForeignKey("users.id", ondelete="SET NULL")
     )
     correlation_id: Mapped[str | None] = mapped_column(Text)
+    # W3C `traceparent` of the request that enqueued the job, when it was traced (SHOP-088).
+    trace_context: Mapped[str | None] = mapped_column(Text)
     idempotency_key: Mapped[str | None] = mapped_column(Text)
     retry_of: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("jobs.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

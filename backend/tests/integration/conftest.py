@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import socket
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from pathlib import Path
 from typing import Any, NoReturn
@@ -155,3 +156,24 @@ def redis_down() -> RedisDown:
         raise RedisConnectionError("down")
 
     return down
+
+
+@pytest.fixture
+def free_port() -> int:
+    """A loopback port nobody uses now (for a server started by the code under test)."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+@pytest.fixture
+def watchdog_accounts(database_settings: Settings) -> None:
+    """Skip (or fail in CI) when the Watchdog's own accounts do not exist (SHOP-090)."""
+    passwords = (
+        database_settings.watchdog_postgres_password,
+        database_settings.watchdog_redis_password,
+    )
+    if not all(password.get_secret_value() for password in passwords):
+        if REQUIRED:
+            pytest.fail("WATCHDOG_*_PASSWORD is not set but database tests are required")
+        pytest.skip("WATCHDOG_*_PASSWORD not set (docs/DEVELOPMENT.md section 8)")

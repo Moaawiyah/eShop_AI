@@ -338,6 +338,7 @@ and is cosmetic only; the server decides.
 | `eshop_migrator` | Alembic; owns schema and tables | DDL; never used by a running service |
 | `eshop_app` | Backend and worker | SELECT/INSERT/UPDATE/DELETE on application tables (default privileges) |
 | `eshop_mcp_reader` (`MCP_POSTGRES_USER`) | The local stdio MCP process only | `LOGIN`, no superuser, createdb, createrole, replication or inherit; connection limit 5; `default_transaction_read_only=on` and `statement_timeout=5s` as role settings; `CONNECT` on the database, `USAGE` on schema `public`; `SELECT` on `products`, `brands`, `categories`, `category_attributes`, `product_specs`, `product_images`, `product_reviews` and the view `product_availability` (migration 0023); nothing else, no sequences, no default privileges. The launcher also checks the connected role at run time and refuses to serve if it has superuser, createrole, createdb, replication or bypassrls. Hiding draft and archived products is enforced by the tools' status filters (application layer), not by the grants |
+| `eshop_watchdog` (`WATCHDOG_POSTGRES_USER`) | The Watchdog only (SHOP-090) | `LOGIN`, no superuser, createdb, createrole, replication, bypassrls or inherit; connection limit 3; `default_transaction_read_only=on` and `statement_timeout=2s`; `SELECT` on single columns (migration 0028): of `jobs` the ID, status, attempts and times, of `job_schedule_slots` name and slot, of `worker_heartbeats` start, last beat and state. No payload, error text, actor, correlation ID or worker name, and no other table |
 
 The five public tools read exactly those eight relations (found by revoking each one and
 re-running the tools: every table above is needed). Stock is reachable only through the view
@@ -353,6 +354,24 @@ backend, worker and migrate services blank it; `scripts/tests/test_compose_crede
 every other table, write refusal and the role-level read-only setting against real PostgreSQL.
 Local generation (the value is never printed): `openssl rand -hex 24`, written straight into your
 ignored `.env` as `MCP_POSTGRES_PASSWORD`.
+
+**The Watchdog's accounts (SHOP-090).** Its Redis user (`WATCHDOG_REDIS_USER`) may run `PING` and `MGET`, the latter
+only on the Gatekeeper's daily and monthly counters: no sessions, carts, conversations or rate limits, no write, no
+listing of keys. The process refuses to start without its own passwords or with a user of another process. The other
+containers get neither password. `backend/tests/integration/test_watchdog_rights.py` proves with both real accounts
+that every other table and column, every write to every table and every other Redis command is refused, also after the
+role has switched its read-only default off. That includes large objects, which PostgreSQL lets every role create: the
+init scripts take this right, and `CONNECT` on `postgres` and `template1`, from `PUBLIC`. The role can still take
+advisory locks and send notifications. The role scripts keep a failed `CREATE ROLE`, and so its password, out of the
+server log.
+
+Limits of what the Watchdog says:
+
+- **The worker states are hints, no proof.** The application's role can write `worker_heartbeats`, `jobs` and
+  `job_schedule_slots`, so a taken-over API or worker can feign a healthy worker and hide failed jobs. Beats, job
+  times and slots from the future do not count.
+- **The check for accounts of its own compares names only.** It does not ask PostgreSQL or Redis what an account may do.
+  A role of another name with more rights would be accepted; the tests prove the rights of the role we create.
 
 ### 7.2 Administrator bootstrap
 
@@ -1012,7 +1031,8 @@ Other limits:
   boundary (section 12). HTTP and SSE exposure are out of scope (ADR-0021).
 - Conversations of sessions revoked elsewhere expire by their TTL; `DELETE` of a conversation
   answers 503 when the store is down.
-- Prometheus AI metrics do not exist yet (SHOP-088, M8); `ai_turn` log events are the only signal.
+- AI metrics and spans hold counts, times and closed sets of names, no content (SHOP-088, section 14).
+  Nothing collects them or alerts on them before SHOP-089.
 
 ## 12. MCP Tool Authorization
 
@@ -1096,7 +1116,8 @@ secrets with a cryptographically secure generator, for example
   queries and error messages, so nothing they print is passed through: errors
   become type, stack frames, code and digest, and unknown text is withheld.
   `X-Request-ID` from the browser is untrusted and is replaced unless it has
-  the backend's form (8 to 64 of `A-Za-z0-9._-`). `next build` and `next dev`
+  the backend's form (8 to 64 of `A-Za-z0-9._-`). A failed read of a page logs the route
+  template, never identifiers, the query or the answer, and at most 20 lines in 10 s. `next build` and `next dev`
   output is not covered.
 - Security events identify accounts by `account_ref`: the first 12 hex characters of
   HMAC-SHA256 over the normalized email under the server-side `LOG_PSEUDONYM_KEY` (SHOP-082 L-3),
@@ -1167,6 +1188,25 @@ secrets with a cryptographically secure generator, for example
   cannot be found by its value. Finding in SHOP-082: the HTTP client libraries (`httpx2`, `httpcore2`) log
   every request URL, query string included, at INFO; they are now pinned to WARNING in `configure_logging`
   (regression test in `tests/unit/test_log_config.py`).
+- **Metrics and traces (SHOP-088, ARCHITECTURE section 5.2).** Both are off by default. Every label has a closed set
+  of values and every span attribute is on a list; anything else becomes `other` or is dropped. SQL text, parameters,
+  Redis keys, URLs, search text, prompts and exception messages are never recorded. The global OpenTelemetry provider
+  stays unset and FastAPI's own telemetry is switched off, so no library exports by itself. Tests send canary values
+  through the API and search the metrics and spans for them.
+  The metrics port has no authentication: it listens on loopback by default and must never be published or routed
+  through the storefront; in the cluster a network policy has to limit it to Prometheus and the Watchdog (SHOP-089).
+  It serves `GET /metrics` and, in the API, `GET /ready` only, to four clients at a time; each connection ends after 5 s
+  in total, however slowly it sends. Clients that reconnect all the time can still keep Prometheus out, which costs
+  metrics only. Its numbers describe the business (orders, queue) and are internal. `/ready` asks the API's own
+  `/health/ready` over loopback and says one word, so that only the frontend needs the public port (risk K3 in the
+  roadmap).
+  The Watchdog's port adds `/status` (states and times only: no reasons, numbers, addresses or versions) and
+  `/health/live`; the same rules apply to it. The Watchdog has no access to the Kubernetes API, changes nothing and
+  calls nothing but PostgreSQL, Redis and that `/ready`, without a proxy or redirects. It starts without any secret of
+  the application. Its log names a component, two states and a fixed reason or the type of an error, never a message.
+  `TRACING_OTLP_ENDPOINT` comes from the settings only and may not contain credentials.
+  With tracing on, start-up refuses every `OTEL_*` variable, because the library would read headers and certificates
+  from them.
 - Log retention is limited locally and, in the cloud, set per log group
   for cost and privacy.
 
@@ -1188,6 +1228,7 @@ secrets with a cryptographically secure generator, for example
 | Third-party images of the local and CI stack (PostgreSQL, Redis, Mailpit) pinned by tag and index digest in `compose.yaml`, updated by Dependabot (`docker-compose`); CI reads the same references | Images | Implemented (`scripts/tests/test_supply_chain_pins.py`). These images are not built here and are not scanned by Trivy |
 | The Claude review plugin comes from one reviewed commit, not from a branch | CI | Implemented (section 15.4) |
 | Published images are the scanned images, tagged immutably, from GHCR with `GITHUB_TOKEN` | Release | Implemented (SHOP-080, ADR-0025, section 15.5) |
+| Telemetry packages: `prometheus-client` (Apache-2.0 and BSD-2-Clause), `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http` (Apache-2.0; bring `protobuf`, BSD-3-Clause) | Backend | SHOP-088: official, maintained projects, no vendor SDK. Not used: the gRPC exporter (adds `grpcio`) and the automatic instrumentations (beta; record URLs and SQL text) |
 | 80% line coverage per critical module (auth, pricing, cart, checkout, inventory, imports, Gatekeeper) | CI | Implemented (SHOP-080, AC-033): blocking in `Backend coverage` |
 
 ### 15.1 Severity thresholds
@@ -1318,14 +1359,14 @@ for that job. Controlled failing pull requests for every blocking category are l
 **Status:** Docker and Compose implemented. The Kubernetes controls are part of the Helm charts
 (SHOP-086, [ADR-0027](adr/0027-local-kubernetes-topology.md)), checked in CI and proven in a local cluster by
 `scripts/cluster.sh proofs` ([results](evaluations/cluster-batch-b-2026-12.md)). Argo CD
-(SHOP-087) is checked in CI and has not run in the cluster yet. Nothing runs in a cloud.
+(SHOP-087) is checked in CI and proven there too (section 16.1, [GITOPS.md](GITOPS.md)). Nothing runs in a cloud.
 
 | Area | Control | Milestone |
 |---|---|---|
 | Images | Multi-stage builds, bases pinned by tag and digest, non-root user, no secrets in layers, `.dockerignore`, health checks, no package managers, compilers, tests or dev dependencies in runtime images, bytecode compiled at build time (`uv sync --locked --no-dev`, `npm ci`). Implemented in SHOP-075 (verification: `docs/evaluations/images-2026-12.md`); image scanning in CI is SHOP-079 | Basic M1 (SHOP-122), hardened M7 (SHOP-075, implemented) |
 | Compose | Local launch (`scripts/up.sh`, SHOP-076): the env file is generated only when absent, from local randomness (`/dev/urandom`), mode 600, git-ignored, never printed or overwritten, and the script refuses to combine a new env file with an old database volume; the `test` overlay keeps PostgreSQL data in tmpfs; the `perf` stack is a separate project with its own volume and a database name the perf tooling accepts only if it ends in `_perf`. Ports bound to `127.0.0.1`; configuration from `.env`; named volumes; each container receives only the database credentials it needs (frontend none; backend the application role; `migrate` the migration role; PostgreSQL the bootstrap values), checked by `scripts/tests/test_compose_credentials.py`. Implemented for PostgreSQL in SHOP-022 | M1–M5 |
 | Database roles | Separate migration role (schema owner, no superuser), application role (data privileges only) and a SELECT-only MCP reader role on the catalog relations (SHOP-082, section 7.7); test and performance databases separate from development data; statement timeout on application connections ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)). Implemented in SHOP-022 and SHOP-023 | M2 |
-| Runtime | `read_only: true` with tmpfs for `/tmp` and the Next.js cache, `cap_drop: [ALL]`, `no-new-privileges`, no privileged containers, `init: true` and graceful SIGTERM shutdown for the backend, worker and frontend; PostgreSQL keeps only the capabilities its entrypoint needs (NFR-SEC-018). Implemented in SHOP-075 | M7 |
+| Runtime | `read_only: true` with tmpfs for `/tmp` and the Next.js cache, `cap_drop: [ALL]`, `no-new-privileges`, no privileged containers, `init: true` and graceful SIGTERM shutdown for the backend, worker and frontend (in Kubernetes after a drain file in `/tmp`, which only makes a server end its connections and holds nothing; the one command allowed before a stop, checked in CI); PostgreSQL keeps only the capabilities its entrypoint needs (NFR-SEC-018). Implemented in SHOP-075 | M7 |
 | Kubernetes workloads | Numeric non-root users (PostgreSQL included), no capabilities, read-only root, seccomp `RuntimeDefault`, requests and limits, no Kubernetes token, `enableServiceLinks: false`; the namespaces enforce the `restricted` Pod Security level (FR-DEV-019) | M8 (SHOP-085 proofs; SHOP-086 charts) |
 | Kubernetes network | Default deny in both directions, one rule per allowed connection. **The backend trusts `X-Forwarded-For` from the whole pod range, so the rule that only the frontend reaches the backend is a security control:** without it any pod could choose its own client address and avoid the sign-in limits. Policies don't bind the node itself, so whoever controls the node (or Docker) can still do that. CI compares every policy of the charts literally with a list written by hand from ADR-0027 (`scripts/chart_checks/network.py`), so any other peer, port or address range fails. That shows what the charts ask for. That the cluster enforces it is proven live for 57 connections, among them mail servers (port 25), the cloud metadata address, the Kubernetes API, and a pod that may open any connection itself | M8 (SHOP-085 proofs; SHOP-086 charts) |
 | Local cluster | API and storefront port on `127.0.0.1` only; own kubeconfig (mode 600, git-ignored); tools checked by checksum, images pinned by digest; the project's own images are scanned before loading and never published; findings in the official PostgreSQL and Redis images are reported, not gated. PostgreSQL's root helper `gosu`, which holds one critical and 29 high findings, is covered by an empty file in the pod and cannot run. In Compose it does run, once at each start. The other critical finding, `libxml2` CVE-2026-6653, has no fix in Debian yet and is in both. A scan that doesn't finish stops the load | M8 (SHOP-085) |

@@ -137,6 +137,10 @@ def test_lint_imports_reports_planted_violations(tmp_path: Path) -> None:
 
 
 PINNED: dict[str, str] = {
+    "The Watchdog imports no business module, provider or entry point": "6265fef1ef98",
+    "Nothing depends on the Watchdog": "42a4b09d6edd",
+    "Prometheus and OpenTelemetry are imported only by the telemetry package": "8a8822967e4a",
+    "Only the composition root uses the telemetry implementation": "c3943c2a603b",
     "Layered architecture (ARCHITECTURE 3.2)": "7980b7881020",
     "API layer must not import integrations directly": "5d4ad261ea9b",
     "Catalog uses only the public inventory interface": "f12a065ec977",
@@ -160,7 +164,7 @@ PINNED: dict[str, str] = {
     "Notification table is private to the notifications component": "cec5c2548756",
     "No module depends on notifications": "48484b97d471",
     "Notifications use only the public auth interface": "3bf9391f060a",
-    "Core does not depend on entry points": "ed5d69d01ab3",
+    "Core does not depend on entry points": "7fb597ebbd39",
     "The worker health check stays free of the application": "b5fc07fa8030",
     "anthropic is imported only by the Anthropic adapter": "0b498085bdfb",
     "mcp is imported only by the MCP integration package": "d5f4067d8bd8",

@@ -14,7 +14,7 @@ from typing import Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cluster_proofs import deploy, outages, rotation, visitors
+from cluster_proofs import browser, deploy, outages, visitors
 from cluster_proofs.core import Report
 
 PROOF_POD = "a" * 64
@@ -154,8 +154,8 @@ class VisitorTests(unittest.TestCase):
 class LeakSearchTests(unittest.TestCase):
     def test_the_password_of_every_customer_is_searched_for(self) -> None:
         report = Report()
-        with mock.patch.object(rotation, "Browser"):
-            people = [rotation.Customer(FakeTarget(), report) for _ in range(2)]  # type: ignore[arg-type]
+        with mock.patch.object(browser, "Browser"):
+            people = [browser.Customer(FakeTarget(), report) for _ in range(2)]  # type: ignore[arg-type]
         self.assertEqual(report.private, {person.password for person in people})
         self.assertTrue(all(re.fullmatch(r"proof [0-9a-f]{32} pass", password) for password in report.private))
 
