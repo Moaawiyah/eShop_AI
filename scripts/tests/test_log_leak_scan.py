@@ -87,6 +87,7 @@ class LogLeakScanTest(unittest.TestCase):
         for line in (
             "Settings(db_password=SecretStr('hunter2hunter2'))",
             "Settings(db_password=SecretStr('**********hunter2'))",
+            f"db_password={mask}hunter2hunter2",
             "Settings(db_password='hunter2hunter2')",
             f"Settings(db_password={mask}, api_token='hunter2hunter2')",
             f"Settings(db_password={mask}, api_token=SecretStr('hunter2hunter2'))",

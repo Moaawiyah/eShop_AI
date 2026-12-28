@@ -38,7 +38,8 @@ from log_leak_test_names import RUNNER_LOGS, generic_views
 PLACEHOLDERS = frozenset(
     {"[redacted]", "redacted", "null", "none", "true", "false", "***", "[email]"}
 )
-MASKED = "SecretStr('**********')"  # how Pydantic prints any non-empty secret
+# How Pydantic prints any non-empty secret; text that is glued to it is not part of the mask.
+MASKED = re.compile(r"""SecretStr\('\*{10}'\)(?=[\s,)\]}"']|$)""")
 _KEY = (
     r"[\w.-]*(?:password|passwd|secret|token|session|csrf|api[_-]?key|authorization|cookie|credential)"
     r"[\w.-]*"
@@ -114,7 +115,7 @@ def scan_line(
 
 def _scan_patterns(line: str) -> Iterator[tuple[str, str, int]]:
     for match in KEY_VALUE.finditer(line):
-        masked = line.startswith(MASKED, match.start("value"))
+        masked = MASKED.match(line, match.start("value"))
         if not masked and not _is_placeholder(match["value"]):
             yield "sensitive-key-value", match["key"].lower(), len(match["value"])
     for match in BEARER.finditer(line):
