@@ -98,13 +98,6 @@ def scaled_down(target: Target, workload: str) -> Iterator[None]:
 
 
 @contextmanager
-def mail_away(target: Target) -> Iterator[None]:
-    """A mail can fail only when there is one to send, so the Watchdog stops too: its alert comes and goes fastest."""
-    with scaled_down(target, "deployment/mailpit"), scaled_down(target, "deployment/watchdog"):
-        yield
-
-
-@contextmanager
 def failed_import(target: Target) -> Iterator[None]:
     """A job for an import that does not exist, with one attempt. The alert about dead letters looks back an hour; at the
     end this one becomes older, so that the next proof does not have to wait for it."""
@@ -178,10 +171,13 @@ CAUSES: dict[str, Cause] = {  # their order is in rounds.py
     "broken assistant": Cause(("AiProviderErrors", "HighLatency area=assistant"), broken_assistant, 660),
     "missing numbers": Cause(("MetricsSourceFailing source=database",), lambda t: without(t, SLOTS, "job_schedule_slots", "eshop_watchdog"), 300),
     "Watchdog away": Cause(("WatchdogStale",), lambda t: scaled_down(t, "deployment/watchdog"), 240),
-    "restarted worker": Cause(("PodRestarting container=worker",), killed_worker, 300),
+    "restarted worker": Cause(("PodRestarting container=worker",), killed_worker, 420),
     "missed schedule": Cause(("ScheduleOverdue",), missed_schedule, 600),
     "no sign of life": Cause(("WorkerStale state=hung",), lambda t: without(t, "INSERT, UPDATE", "worker_heartbeats"), 300),
-    "mail catcher away": Cause(("WatchdogStale", "MonitoringPipelineFailing"), mail_away, 720, NO_MAIL),
+    "storefront away": Cause(("WorkloadUnavailable container=frontend",), lambda t: scaled_down(t, "deployment/frontend"), 360),
+    "mail catcher away": Cause(  # the first is the mail that cannot be sent
+        ("WorkloadUnavailable container=mailpit", "MonitoringPipelineFailing"), lambda t: scaled_down(t, "deployment/mailpit"), 780, NO_MAIL
+    ),
     "full pool": Cause(("DatabasePoolSaturated job=api",), full_pool, 300),
     "worker away": Cause(("TargetDown job=worker", "WatchdogFinding component=queue"), stopped_worker, 660, ("TargetDown job=worker",)),  # one outage, one mail
     "hanging API": Cause(("TargetDown job=api", "WatchdogFinding component=api"), hanging_api, 420, ("TargetDown job=api",)),

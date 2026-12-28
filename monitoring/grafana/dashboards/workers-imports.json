@@ -330,7 +330,7 @@
   {
    "type": "stat",
    "title": "Failed imports",
-   "description": "In the chosen time range.",
+   "description": "At least so many in the chosen time range: the larger of two counters, because an import that breaks off early is counted only as a failed job.",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -388,7 +388,7 @@
       "uid": "prometheus"
      },
      "editorMode": "code",
-     "expr": "sum(increase(eshop_imports_total{outcome=\"failed\"}[$__range]))",
+     "expr": "max(sum(increase(eshop_imports_total{outcome=\"failed\"}[$__range])) or label_replace(sum(increase(eshop_jobs_finished_total{job_type=\"import_products\", outcome=\"failed\"}[$__range])), \"counter\", \"jobs\", \"\", \"\"))",
      "legendFormat": "failed",
      "instant": false,
      "range": true

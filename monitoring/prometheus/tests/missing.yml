@@ -1,0 +1,251 @@
+# promtool test rules (scripts/check_monitoring.sh). A process that answers without its numbers. Each expression lists everything that fires, so nothing else may.
+rule_files: [../alerts.yml]
+evaluation_interval: 15s
+tests:
+  - name: the Watchdog answers without eshop_sample_ok
+    interval: 15s
+    input_series:
+      - {series: 'eshop_sample_ok{job="watchdog", source="database"}', values: '1x20 stale _x179'}
+    promql_expr_test:
+      - expr: &firing 'ALERTS{alertstate="firing", alertname!="AlertingHeartbeat"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="database"}', value: 1}
+  - name: the Watchdog (budgets) answers without eshop_sample_ok
+    interval: 15s
+    input_series:
+      - {series: 'eshop_sample_ok{job="watchdog", source="budgets"}', values: '1x20 stale _x179'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="budgets"}', value: 1}
+  - name: the API (dependencies) answers without eshop_sample_ok
+    interval: 15s
+    input_series:
+      - {series: 'eshop_sample_ok{job="api", source="dependencies"}', values: '1x20 stale _x179'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="dependencies"}', value: 1}
+  - name: the API answers without eshop_http_requests_total
+    interval: 15s
+    input_series:
+      - {series: 'eshop_http_requests_total{job="api", method="GET", route="/health/live", status_class="2xx"}', values: '0x20 stale _x179'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="requests"}', value: 1}
+  - name: the API (pool) answers without eshop_db_pool_limit
+    interval: 15s
+    input_series:
+      - {series: 'eshop_db_pool_limit{job="api"}', values: '0x20 stale _x179'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="pool"}', value: 1}
+  - name: the API (model) answers without eshop_llm_requests_total
+    interval: 15s
+    input_series:
+      - {series: 'eshop_llm_requests_total{job="api", provider="mock", outcome="ok"}', values: '0x20 stale _x179'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="assistant"}', value: 1}
+  - name: the worker answers without eshop_jobs_finished_total
+    interval: 15s
+    input_series:
+      - {series: 'eshop_jobs_finished_total{job="worker", job_type="import_products", outcome="failed"}', values: '0x20 stale _x179'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="jobs"}', value: 1}
+  - name: the worker (pool) answers without eshop_db_pool_limit
+    interval: 15s
+    input_series:
+      - {series: 'eshop_db_pool_limit{job="worker"}', values: '0x20 stale _x179'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="worker_pool"}', value: 1}
+  - name: the worker (imports) answers without eshop_imports_total
+    interval: 15s
+    input_series:
+      - {series: 'eshop_imports_total{job="worker", outcome="failed"}', values: '0x20 stale _x179'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="imports"}', value: 1}
+  - name: kube-state-metrics has no rights at all
+    interval: 15s
+    input_series:
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="backend"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="backend"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="frontend"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="frontend"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="worker"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="worker"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="watchdog"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="watchdog"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="redis"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="redis"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="mailpit"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="mailpit"}', values: '1x20 stale _x179'}
+      - {series: 'kube_statefulset_replicas{job="kube-state-metrics", namespace="eshop", statefulset="postgres"}', values: '1x20 stale _x179'}
+      - {series: 'kube_statefulset_status_replicas_ready{job="kube-state-metrics", namespace="eshop", statefulset="postgres"}', values: '1x20 stale _x179'}
+      - {series: 'kube_pod_container_status_restarts_total{job="kube-state-metrics", namespace="eshop", pod="backend-1", container="backend"}', values: '0x20 stale _x179'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="kubernetes_pods"}', value: 1}
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="kubernetes_deployments"}', value: 1}
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="kubernetes_statefulsets"}', value: 1}
+  - name: kube-state-metrics sees only its own namespace
+    interval: 15s
+    input_series:
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="backend"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="backend"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="frontend"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="frontend"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="worker"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="worker"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="watchdog"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="watchdog"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="redis"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="redis"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="mailpit"}', values: '1x20 stale _x179'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="mailpit"}', values: '1x20 stale _x179'}
+      - {series: 'kube_statefulset_replicas{job="kube-state-metrics", namespace="eshop", statefulset="postgres"}', values: '1x20 stale _x179'}
+      - {series: 'kube_statefulset_status_replicas_ready{job="kube-state-metrics", namespace="eshop", statefulset="postgres"}', values: '1x20 stale _x179'}
+      - {series: 'kube_pod_container_status_restarts_total{job="kube-state-metrics", namespace="eshop", pod="backend-1", container="backend"}', values: '0x20 stale _x179'}
+      - {series: 'kube_pod_container_status_restarts_total{job="kube-state-metrics", namespace="monitoring", pod="g", container="grafana"}', values: '0x200'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="monitoring", deployment="grafana"}', values: '1x200'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="monitoring", deployment="grafana"}', values: '1x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="kubernetes_pods"}', value: 1}
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="kubernetes_deployments"}', value: 1}
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="kubernetes_statefulsets"}', value: 1}
+  - name: kube-state-metrics may not see StatefulSets
+    interval: 15s
+    input_series:
+      - {series: 'kube_statefulset_replicas{job="kube-state-metrics", namespace="eshop", statefulset="postgres"}', values: '1x20 stale _x179'}
+      - {series: 'kube_statefulset_status_replicas_ready{job="kube-state-metrics", namespace="eshop", statefulset="postgres"}', values: '1x20 stale _x179'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="kubernetes_statefulsets"}', value: 1}
+  # It ends only when somebody has reached the database.
+  - name: the database is away and then nobody can tell any more
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api", instance="api"}', values: '1x40 0x60 1x100'}
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x40 0x60 1x100'}
+      - {series: 'eshop_dependency_up{job="api", dependency="database"}', values: '1x20 0x20 stale _x59 1x100'}
+      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x40 stale _x59 1515+15x100'}
+      - {series: 'eshop_sample_ok{job="watchdog", source="database"}', values: '1x40 stale _x59 1x100'}
+      - {series: 'eshop_sample_ok{job="watchdog", source="budgets"}', values: '1x40 stale _x59 1x100'}
+      - {series: 'eshop_sample_ok{job="api", source="dependencies"}', values: '1x40 stale _x59 1x100'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="DependencyDown", alertstate="firing", severity="critical", dependency="database"}', value: 1}
+      - expr: *firing
+        eval_time: 24m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="DependencyDown", alertstate="firing", severity="critical", dependency="database"}', value: 1}
+          - {labels: 'ALERTS{alertname="TargetDown", alertstate="firing", severity="critical", job="api", instance="api"}', value: 1}
+          - {labels: 'ALERTS{alertname="WatchdogStale", alertstate="firing", severity="warning"}', value: 1}
+      - expr: *firing
+        eval_time: 33m
+        exp_samples: []
+  # Unknown is not healthy.
+  - name: a budget is nearly used up, and then Redis cannot be asked
+    interval: 15s
+    input_series:
+      - {series: 'eshop_watchdog_state{job="watchdog", component="gatekeeper", state="degraded"}', values: '0x20 1x20 0x160'}
+      - {series: 'eshop_watchdog_state{job="watchdog", component="gatekeeper", state="ok"}', values: '1x20 0x60 1x120'}
+      - {series: 'eshop_watchdog_state{job="watchdog", component="gatekeeper", state="unknown"}', values: '0x40 1x40 0x120'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WatchdogFinding", alertstate="firing", severity="warning", component="gatekeeper"}', value: 1}
+      - expr: *firing
+        eval_time: 18m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WatchdogFinding", alertstate="firing", severity="warning", component="gatekeeper"}', value: 1}
+      - expr: *firing
+        eval_time: 21m
+        exp_samples: []
+  - name: failed jobs are repeated all the time
+    interval: 15s
+    input_series:
+      - {series: 'eshop_watchdog_state{job="watchdog", component="jobs", state="degraded"}', values: '0x20 1x20 0x160'}
+      - {series: 'eshop_watchdog_state{job="watchdog", component="jobs", state="ok"}', values: '1x20 0x20 1x160'}
+      - {series: 'eshop_watchdog_state{job="watchdog", component="jobs", state="unknown"}', values: '0x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WatchdogFinding", alertstate="firing", severity="warning", component="jobs"}', value: 1}
+      - expr: *firing
+        eval_time: 11m
+        exp_samples: []
+  - name: the API does not answer visitors, and then slowly
+    interval: 15s
+    input_series:
+      - {series: 'eshop_watchdog_state{job="watchdog", component="api", state="failed"}', values: '0x20 1x20 0x160'}
+      - {series: 'eshop_watchdog_state{job="watchdog", component="api", state="ok"}', values: '1x20 0x180'}
+      - {series: 'eshop_watchdog_state{job="watchdog", component="api", state="unknown"}', values: '0x200'}
+      - {series: 'eshop_watchdog_state{job="watchdog", component="api", state="degraded"}', values: '0x40 1x160'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WatchdogFinding", alertstate="firing", severity="critical", component="api"}', value: 1}
+      - expr: *firing
+        eval_time: 11m
+        exp_samples: []

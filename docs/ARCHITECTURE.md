@@ -2386,7 +2386,7 @@ Design: streaming reports a turn; it does not change it.
 | Kubernetes | kind, M8 ([ADR-0027](adr/0027-local-kubernetes-topology.md)) | Cloud only if UD-01 selects Kubernetes | Approved (local) |
 | Helm | Charts, M8 (SHOP-086: checked in CI and proven in the local cluster, section 10.5a) | Per-environment values, M10 | Approved |
 | Argo CD | kind, M8 (SHOP-087: checked in CI and proven in the local cluster, section 10.5b) | Cloud only if Kubernetes-based | Approved (local) |
-| Monitoring and alerts | Health checks, M1; application metrics, M8 (SHOP-088, implemented) | Prometheus, Grafana, Alertmanager, M8 (SHOP-089: written and checked in CI, not yet run in the cluster, [ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
+| Monitoring and alerts | Health checks, M1; application metrics, M8 (SHOP-088, implemented) | Prometheus, Grafana, Alertmanager, M8 (SHOP-089: written, no CI run and no complete run in the cluster yet, [ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
 | Logging | Structured JSON with correlation IDs, M1 | `kubectl logs` in M8, no aggregation (ADR-0028); CloudWatch Logs, M10 | Approved |
 | Tracing | Application spans over OTLP, M8, off by default (SHOP-088, implemented) | Collector and Jaeger, M8 (ADR-0028) | Approved (local) |
 | Rollback | Revert-based, M7 | Rehearsed Argo CD or Helm rollback, M8; cloud runbooks, M10 | Proposed |
@@ -2500,15 +2500,15 @@ the job `Helm charts`). Use: [GITOPS.md](GITOPS.md).
 
 ### 10.5c Monitoring (SHOP-089)
 
-**Status:** written and checked without a cluster (`scripts/check_monitoring.sh`, part of the CI job `Helm charts`). It has not run
-in kind yet. Use, memory, connections and proofs: [MONITORING.md](MONITORING.md).
+**Status:** written and checked without a cluster (`scripts/check_monitoring.sh`; the CI job `Helm charts` will run it, but has not
+yet). The live proofs in kind are not complete. Use, memory, connections and proofs: [MONITORING.md](MONITORING.md).
 
 | Part | Decision and reason |
 |---|---|
 | Installation | Plain manifests and settings in `monitoring/`, applied by `scripts/cluster.sh monitoring up`. Not by Argo CD: it would need rights in more namespaces |
 | Targets | Fixed Services for metrics only (`backend-metrics`, `worker-metrics`, `watchdog-metrics`), so Prometheus needs no right in Kubernetes and the public Service of the backend does not offer the metrics port |
 | kube-state-metrics | Two Roles instead of a ClusterRole: list and watch pods, Deployments and StatefulSets in `eshop` and `monitoring`. Ten metrics are exported |
-| Alerts | 17 names, tested with promtool. Causes silence their effects in Alertmanager; one alert always fires |
+| Alerts | 18 names, tested with promtool. A cause silences only its own effects in Alertmanager (table: `tests/monitoring/silence.py`). Missing numbers are an alert of their own; one alert always fires |
 | Contract | A test reads `catalog.py` and refuses alerts and dashboards with an unknown metric, label or value |
 | Traces | Collector and Jaeger in a separate folder, off by default. The Collector keeps only the attributes of section 5.2 |
 | Watchdog | Its pod, Secret and network rules are in the chart `eshop-app`; the process is in section 5.3. It asks the API on `backend-metrics:9464`; port 8000 accepts the frontend only |

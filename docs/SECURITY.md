@@ -1462,7 +1462,7 @@ needs an independent security and QA review before Batch C is merged, and both e
 
 ### 16.2 Monitoring (SHOP-089)
 
-Written and checked in CI, not yet run in the cluster ([MONITORING.md](MONITORING.md)). `scripts/monitoring/rules.py` and
+Written and checked on a developer's computer; no CI run and no complete run in the cluster yet ([MONITORING.md](MONITORING.md)). `scripts/monitoring/rules.py` and
 `network.py` hold every right and connection by hand, and CI compares them exactly.
 
 - **Rights in Kubernetes:** one account, kube-state-metrics, may list and watch pods, Deployments and StatefulSets in the namespaces

@@ -41,7 +41,7 @@ spec:
           args:
             - --namespaces=eshop,monitoring
             - --resources=deployments,pods,statefulsets
-            - "--metric-allowlist=kube_deployment_spec_replicas,kube_deployment_status_replicas_available,kube_statefulset_replicas,kube_statefulset_status_replicas_ready,kube_pod_container_status_ready,kube_pod_container_status_restarts_total,kube_pod_container_status_waiting_reason,kube_pod_container_status_last_terminated_reason,kube_pod_container_resource_limits"
+            - "--metric-allowlist=kube_deployment_spec_replicas,kube_deployment_status_replicas_available,kube_statefulset_replicas,kube_statefulset_status_replicas_ready,kube_pod_status_phase,kube_pod_container_status_ready,kube_pod_container_status_restarts_total,kube_pod_container_status_waiting_reason,kube_pod_container_status_last_terminated_reason,kube_pod_container_resource_limits"
           env:
             - {name: GOMEMLIMIT, value: 80MiB}
           ports: [{name: http, containerPort: 8080}]

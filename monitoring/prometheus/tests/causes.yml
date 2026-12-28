@@ -7,11 +7,6 @@ tests:
     interval: 15s
     input_series:
       - {series: 'up{job="api", instance="api"}', values: '1x20 0x20 1x160'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: &firing 'ALERTS{alertstate="firing", alertname!="AlertingHeartbeat"}'
         eval_time: 6m
@@ -31,12 +26,7 @@ tests:
   - name: a target that is not even configured any more
     interval: 15s
     input_series:
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'up{job="api", instance="api"}', values: '1x20'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 5m
@@ -48,12 +38,7 @@ tests:
   - name: a target that only the monitoring needs
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
       - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x20 0x20 1x160'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 6m30s
@@ -68,13 +53,7 @@ tests:
   - name: no target of Argo CD, and one that fails
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'up{job="argocd", instance="a"}', values: '_x40 0x40 1x100'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 9m
@@ -89,14 +68,8 @@ tests:
   - name: the database is away, reported by the API
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'eshop_dependency_up{job="api", dependency="database"}', values: '1x20 0x20 1x160'}
       - {series: 'eshop_dependency_up{job="api", dependency="redis"}', values: '1x200'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 6m
@@ -115,15 +88,9 @@ tests:
   - name: Redis is away, reported by the Watchdog while the API is silent
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'eshop_watchdog_state{component="redis", state="failed"}', values: '0x20 1x20 0x160'}
       - {series: 'eshop_watchdog_state{component="redis", state="ok"}', values: '1x20 0x20 1x160'}
       - {series: 'eshop_watchdog_state{component="database", state="failed"}', values: '0x200'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 6m
@@ -138,15 +105,9 @@ tests:
   - name: a worker hangs beside a healthy one, and is replaced
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'eshop_workers_silent{job="watchdog"}', values: '0x20 1x20 0x160'}
       - {series: 'eshop_workers_alive{job="watchdog"}', values: '2x20 1x180'}
       - {series: 'eshop_sample_ok{job="watchdog", source="database"}', values: '1x200'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 5m30s
@@ -161,16 +122,10 @@ tests:
   - name: a worker shows life but the jobs do not move
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'eshop_workers_silent{job="watchdog"}', values: '0x200'}
       - {series: 'eshop_workers_alive{job="watchdog"}', values: '1x200'}
       - {series: 'eshop_watchdog_state{job="watchdog", component="worker", state="failed"}', values: '0x20 1x20 0x160'}
       - {series: 'eshop_sample_ok{job="watchdog", source="database"}', values: '1x200'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 5m30s
@@ -185,17 +140,12 @@ tests:
   - name: a worker that was stopped is one alert, and not a hanging one
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x20 0x40 1x140'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
+      - {series: 'up{job="worker", instance="worker"}', values: '1x20 0x80 1x100'}
       - {series: 'eshop_workers_silent{job="watchdog"}', values: '0x200'}
-      - {series: 'eshop_workers_alive{job="watchdog"}', values: '1x26 0x34 1x140'}
-      - {series: 'eshop_worker_last_beat_age_seconds{job="watchdog"}', values: '5x20 20+15x40 5x140'}
-      - {series: 'eshop_watchdog_state{job="watchdog", component="worker", state="failed"}', values: '0x29 1x34 0x137'}
+      - {series: 'eshop_workers_alive{job="watchdog"}', values: '1x26 0x74 1x100'}
+      - {series: 'eshop_worker_last_beat_age_seconds{job="watchdog"}', values: '5x20 20+15x80 5x100'}
+      - {series: 'eshop_watchdog_state{job="watchdog", component="worker", state="failed"}', values: '0x29 1x74 0x97'}
       - {series: 'eshop_sample_ok{job="watchdog", source="database"}', values: '1x200'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 5m
@@ -205,23 +155,21 @@ tests:
         exp_samples:
           - {labels: 'ALERTS{alertname="TargetDown", alertstate="firing", severity="critical", job="worker", instance="worker"}', value: 1}
       - expr: *firing
-        eval_time: 22m
+        eval_time: 23m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="TargetDown", alertstate="firing", severity="critical", job="worker", instance="worker"}', value: 1}
+      - expr: *firing
+        eval_time: 33m
         exp_samples: []
   # A new installation gets 10 minutes.
   - name: no worker has ever started, until one does
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'eshop_workers_silent{job="watchdog"}', values: '0x200'}
       - {series: 'eshop_workers_alive{job="watchdog"}', values: '0x80 1x120'}
       - {series: 'eshop_worker_last_beat_age_seconds{job="watchdog"}', values: '_x80 1x120'}
       - {series: 'eshop_watchdog_state{job="watchdog", component="worker", state="failed"}', values: '0x2 1x80 0x118'}
       - {series: 'eshop_sample_ok{job="watchdog", source="database"}', values: '1x200'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 9m
@@ -237,14 +185,8 @@ tests:
   - name: a worker hangs and then the numbers disappear
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'eshop_workers_silent{job="watchdog"}', values: '0x20 1x20 stale _x19 0x140'}
       - {series: 'eshop_sample_ok{job="watchdog", source="database"}', values: '1x40 0x20 1x140'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 5m
@@ -265,11 +207,7 @@ tests:
   - name: a worker hangs and then the Watchdog is gone
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
       - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x40 0x20 1x140'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'eshop_workers_silent{job="watchdog"}', values: '0x20 1x20 stale _x19 0x140'}
       - {series: 'eshop_sample_ok{job="watchdog", source="database"}', values: '1x40 stale _x19 1x140'}
       - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x40 stale _x19 915+15x140'}
@@ -287,23 +225,21 @@ tests:
           - {labels: 'ALERTS{alertname="WorkerStale", alertstate="firing", severity="critical", state="hung"}', value: 1}
           - {labels: 'ALERTS{alertname="WatchdogStale", alertstate="firing", severity="warning"}', value: 1}
       - expr: *firing
-        eval_time: 16m
+        eval_time: 17m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WatchdogStale", alertstate="firing", severity="warning"}', value: 1}
+      - expr: *firing
+        eval_time: 23m
         exp_samples: []
   # One idle process does not hide a full one.
   - name: the database pool is used up
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'eshop_db_pool_connections{job="api", instance="a", state="in_use"}', values: '2x20 10x20 2x160'}
       - {series: 'eshop_db_pool_connections{job="api", instance="a", state="idle"}', values: '3x20 0x20 3x160'}
       - {series: 'eshop_db_pool_connections{job="api", instance="b", state="in_use"}', values: '1x200'}
       - {series: 'eshop_db_pool_limit{job="api", instance="a"}', values: '10x200'}
       - {series: 'eshop_db_pool_limit{job="api", instance="b"}', values: '10x200'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 5m

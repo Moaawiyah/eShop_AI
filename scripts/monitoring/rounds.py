@@ -23,13 +23,13 @@ MAIL_SECONDS = 60  # Alertmanager waits 30 s for more alerts of the same name
 END_SECONDS = 1500  # 15 minutes looking back, 5 until the next mail of the same name, and a margin (dead letters: causes.py)
 LABELS = ("area", "dependency", "job", "component", "container", "source", "provider", "state")
 ROUNDS: tuple[tuple[str, ...], ...] = (  # their order: the shortest found with estimated times (docs/MONITORING.md section 6)
-    ("missing numbers", "restarted worker", "failing catalog"),
-    ("broken assistant", "missed schedule", "failed import", "too many connections"),  # the first restarts the API: before the others
     ("mail catcher away",),  # alone: without mail nothing else can be checked
     ("hanging API",),
-    ("no sign of life",),
-    ("Watchdog away", "full pool", "Redis away"),
+    ("missing numbers", "restarted worker", "failing catalog"),
+    ("broken assistant", "missed schedule", "failed import", "too many connections"),  # the first restarts the API: before the others
+    ("no sign of life", "storefront away"),  # nobody visits the shop meanwhile
     ("worker away", "slow catalog"),
+    ("Watchdog away", "full pool", "Redis away"),
     ("database away",),  # alone: it silences nearly everything
 )
 

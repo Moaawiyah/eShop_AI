@@ -8,7 +8,7 @@ The Watchdog does not run, or it has not completed a round for 2 minutes. It is 
 
 ## Trigger and end
 
-2 minutes after it disappeared, or 4 minutes after its last round. Ends with the next round. Alerts that need its numbers keep their state meanwhile.
+2 minutes after it disappeared, or 4 minutes after its last round. Ends 6 minutes after the next round. Alerts that need its numbers keep their state meanwhile.
 
 ## Impact
 

@@ -1,8 +1,9 @@
 # Alerts (SHOP-089, FR-DEV-016, ADR-0028). Each has a page in docs/runbooks/ and tests in tests/ that make it fire and end.
-# Missing data never fires by accident: a comparison without data is empty. That data is missing is an alert of its own
-# (TargetDown, WatchdogStale, MetricsSourceFailing). The numbers of the whole system (queue, dead letters, workers, schedules,
-# server connections, budgets) come only from the Watchdog. While they are missing, for whatever reason, an alert that needs
-# them keeps firing: a mail "resolved" would be wrong (`unless ... eshop_sample_ok{source="database"} == 1`).
+# Missing data never fires by accident, because a comparison without data is empty, and it never looks healthy:
+# - a program that does not answer is TargetDown or WatchdogStale, one that answers without its numbers MetricsSourceFailing;
+# - an alert whose numbers disappear keeps firing until they are back and good (`ALERTS{...} == 1 unless ...`). Otherwise a mail
+#   "resolved" would be wrong.
+# The numbers of the whole system (queue, dead letters, workers, schedules, server connections, budgets) come from the Watchdog.
 # Severity: critical = customers notice it or alerting is broken; warning = look today; none = the alert that always fires.
 groups:
   - name: eshop
@@ -20,6 +21,10 @@ groups:
             )
             or increase(eshop_http_requests_total{route!~"/health/.*"}[5m])
           )
+      # 1 while the Watchdog answers and checks. When it does not, that is WatchdogStale, and its missing numbers are no news.
+      - record: eshop:watchdog:working
+        expr: |-
+          (max(up{job="watchdog"}) == 1) and on () (time() - max(eshop_watchdog_last_round_timestamp_seconds) < 60)
       # Causes. They fire after 1 minute and stay for 6 more, so that they silence their effects (alertmanager.yml).
       - alert: TargetDown
         expr: |-
@@ -53,6 +58,14 @@ groups:
           (min by (dependency) (eshop_dependency_up) == 0)
           or
           (max by (dependency) (label_replace(eshop_watchdog_state{component=~"database|redis", state="failed"}, "dependency", "$1", "component", "(.+)")) == 1)
+          or
+          (
+            max by (dependency) (ALERTS{alertname="DependencyDown", alertstate="firing"}) == 1
+            unless on (dependency) (
+              max by (dependency) (eshop_dependency_up) == 1
+              or max by (dependency) (label_replace(eshop_watchdog_state{component=~"database|redis", state=~"ok|degraded"}, "dependency", "$1", "component", "(.+)")) == 1
+            )
+          )
         for: 1m
         keep_firing_for: 6m
         labels: {severity: critical}
@@ -74,6 +87,66 @@ groups:
           impact: "Requests and jobs wait for a connection. The numbers of the Watchdog stay correct: it has its own connections."
           action: "Look for slow or blocked statements in PostgreSQL before you make the pool larger."
           runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/DatabasePoolSaturated.md
+      # Every workload of the shop, also those without metrics of their own. An update takes less than 3 minutes. Stays for 5 more,
+      # as long as PodRestarting looks back. Other alerts about the same workload silence it and stay longer (alertmanager.yml).
+      - alert: WorkloadUnavailable
+        expr: |-
+          max by (namespace, container) (
+            label_replace(kube_deployment_status_replicas_available{deployment=~"backend|frontend|worker|redis"} < clamp_min(kube_deployment_spec_replicas, 1), "container", "$1", "deployment", "(.+)")
+            or
+            label_replace(kube_statefulset_status_replicas_ready{statefulset="postgres"} < clamp_min(kube_statefulset_replicas, 1), "container", "$1", "statefulset", "(.+)")
+          )
+          or
+          label_replace(
+            max(absent(kube_deployment_spec_replicas{deployment="frontend"})) == 1
+            and on () count(kube_deployment_spec_replicas{deployment=~"backend|worker|redis"}) > 0,
+            "container", "frontend", "", ""
+          )
+          or
+          (
+            max by (namespace, container) (ALERTS{alertname="WorkloadUnavailable", severity="critical", alertstate="firing"}) == 1
+            unless on (container) (
+              label_replace(kube_deployment_status_replicas_available, "container", "$1", "deployment", "(.+)")
+              or label_replace(kube_statefulset_status_replicas_ready, "container", "$1", "statefulset", "(.+)")
+            )
+          )
+        for: 3m
+        keep_firing_for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.container }} has too few pods"
+          description: "Fewer pods of {{ $labels.container }} than wanted, or none, have been ready for 3 minutes."
+          impact: "frontend, backend, postgres: the shop is down. redis: nobody can sign in. worker: mail and imports wait."
+          action: "kubectl describe pod shows why it does not start: image, Secret, memory or probe."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/WorkloadUnavailable.md
+      - alert: WorkloadUnavailable
+        expr: |-
+          max by (namespace, container) (
+            label_replace(kube_deployment_status_replicas_available{deployment=~"watchdog|mailpit"} < clamp_min(kube_deployment_spec_replicas, 1), "container", "$1", "deployment", "(.+)")
+          )
+          or
+          label_replace(
+            max(absent(kube_deployment_spec_replicas{deployment="mailpit"})) == 1
+            and on () count(kube_deployment_spec_replicas{deployment=~"backend|worker|redis"}) > 0,
+            "container", "mailpit", "", ""
+          )
+          or
+          (
+            max by (namespace, container) (ALERTS{alertname="WorkloadUnavailable", severity="warning", alertstate="firing"}) == 1
+            unless on (container) (
+              label_replace(kube_deployment_status_replicas_available, "container", "$1", "deployment", "(.+)")
+              or label_replace(kube_statefulset_status_replicas_ready, "container", "$1", "statefulset", "(.+)")
+            )
+          )
+        for: 3m
+        keep_firing_for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.container }} has too few pods"
+          description: "Fewer pods of {{ $labels.container }} than wanted, or none, have been ready for 3 minutes."
+          impact: "mailpit: no mail arrives, also not this one. watchdog: hanging workers and dead letters are not noticed."
+          action: "kubectl describe pod shows why it does not start: image, Secret, memory or probe."
+          runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/WorkloadUnavailable.md
       # A worker that was stopped (scaled down, failed update) says goodbye, so it is TargetDown and not one of these two.
       - alert: WorkerStale
         expr: |-
@@ -210,8 +283,13 @@ groups:
         expr: |-
           sum by (namespace, container) (increase(kube_pod_container_status_restarts_total[5m])) > 0
           or
-          max by (namespace, container) (kube_pod_container_status_waiting_reason{reason=~"CrashLoopBackOff|ErrImageNeverPull|CreateContainerConfigError"}) == 1
-        for: 2m
+          max by (namespace, container) (kube_pod_container_status_waiting_reason{reason=~"CrashLoopBackOff|ErrImage.*|ImagePullBackOff|InvalidImageName|CreateContainer.*Error|RunContainerError"}) == 1
+          or
+          (
+            max by (namespace, container) (ALERTS{alertname="PodRestarting", alertstate="firing"}) == 1
+            unless on (namespace) kube_pod_container_status_restarts_total
+          )
+        for: 3m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.container }} restarts or cannot start"
@@ -235,6 +313,11 @@ groups:
       - alert: WatchdogFinding
         expr: |-
           max by (component) (eshop_watchdog_state{component=~"queue|jobs|gatekeeper", state=~"degraded|failed"}) == 1
+          or
+          (
+            max by (component) (ALERTS{alertname="WatchdogFinding", component=~"queue|jobs|gatekeeper", alertstate="firing"}) == 1
+            unless on (component) max by (component) (eshop_watchdog_state{state="ok"}) == 1
+          )
         for: 2m
         labels: {severity: warning}
         annotations:
@@ -246,6 +329,11 @@ groups:
       - alert: WatchdogFinding
         expr: |-
           max by (component) (eshop_watchdog_state{component="api", state="failed"}) == 1
+          or
+          (
+            max by (component) (ALERTS{alertname="WatchdogFinding", component="api", alertstate="firing"}) == 1
+            unless on (component) max by (component) (eshop_watchdog_state{state=~"ok|degraded"}) == 1
+          )
         for: 2m
         labels: {severity: critical}
         annotations:
@@ -257,19 +345,32 @@ groups:
       - alert: MetricsSourceFailing
         expr: |-
           min by (source) (eshop_sample_ok) == 0
+          or label_replace(eshop:watchdog:working unless on () eshop_sample_ok{source="database"}, "source", "database", "", "")
+          or label_replace(eshop:watchdog:working unless on () eshop_sample_ok{source="budgets"}, "source", "budgets", "", "")
+          or label_replace(max(up{job="api"}) == 1 unless on () eshop_sample_ok{source="dependencies"}, "source", "dependencies", "", "")
+          or label_replace(max(up{job="api"}) == 1 unless on () eshop_http_requests_total, "source", "requests", "", "")
+          or label_replace(max(up{job="api"}) == 1 unless on () eshop_db_pool_limit{job="api"}, "source", "pool", "", "")
+          or label_replace(max(up{job="worker"}) == 1 unless on () eshop_db_pool_limit{job="worker"}, "source", "worker_pool", "", "")
+          or label_replace(max(up{job="api"}) == 1 unless on () eshop_llm_requests_total, "source", "assistant", "", "")
+          or label_replace(max(up{job="worker"}) == 1 unless on () eshop_jobs_finished_total, "source", "jobs", "", "")
+          or label_replace(max(up{job="worker"}) == 1 unless on () eshop_imports_total, "source", "imports", "", "")
+          or label_replace(max(up{job="kube-state-metrics"}) == 1 unless on () kube_pod_container_status_restarts_total{container=~"backend|frontend|worker|postgres|redis"}, "source", "kubernetes_pods", "", "")
+          or label_replace(max(up{job="kube-state-metrics"}) == 1 unless on () kube_deployment_status_replicas_available{deployment=~"backend|frontend|worker|redis"}, "source", "kubernetes_deployments", "", "")
+          or label_replace(max(up{job="kube-state-metrics"}) == 1 unless on () kube_statefulset_status_replicas_ready{statefulset="postgres"}, "source", "kubernetes_statefulsets", "", "")
         for: 2m
         labels: {severity: warning}
         annotations:
           summary: "The numbers of {{ $labels.source }} are missing"
           description: "The source {{ $labels.source }} has not been readable for 2 minutes, so its metrics are absent."
           impact: "Alerts that need these numbers cannot fire."
-          action: "dependencies: search the API log for \"Metrics source\". database, budgets: search the Watchdog log for \"Watchdog state changed\"."
+          action: "dependencies: search the API log for \"Metrics source\". database, budgets: search the Watchdog log for \"Watchdog state changed\". kubernetes_*: the rights of kube-state-metrics."
           runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/MetricsSourceFailing.md
       - alert: WatchdogStale
         expr: |-
           time() - max(eshop_watchdog_last_round_timestamp_seconds) > 120
           or absent(eshop_watchdog_last_round_timestamp_seconds) == 1
         for: 2m
+        keep_firing_for: 6m
         labels: {severity: warning}
         annotations:
           summary: "The Watchdog has stopped checking"

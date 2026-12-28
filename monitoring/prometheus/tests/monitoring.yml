@@ -5,13 +5,7 @@ tests:
   - name: a source of numbers fails
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'eshop_sample_ok{job="watchdog", source="budgets"}', values: '1x20 0x20 1x160'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: &firing 'ALERTS{alertstate="firing", alertname!="AlertingHeartbeat"}'
         eval_time: 6m
@@ -26,11 +20,6 @@ tests:
   - name: the Watchdog stops checking
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x20 300x30 750+15x150'}
     promql_expr_test:
       - expr: *firing
@@ -41,17 +30,13 @@ tests:
         exp_samples:
           - {labels: 'ALERTS{alertname="WatchdogStale", alertstate="firing", severity="warning"}', value: 1}
       - expr: *firing
-        eval_time: 14m
+        eval_time: 20m
         exp_samples: []
   # One alert: it is not also a TargetDown.
   - name: the Watchdog is gone, and back
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
       - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x20 0x20 1x160'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x20 stale _x19 615+15x160'}
     promql_expr_test:
       - expr: *firing
@@ -62,18 +47,16 @@ tests:
         exp_samples:
           - {labels: 'ALERTS{alertname="WatchdogStale", alertstate="firing", severity="warning"}', value: 1}
       - expr: *firing
-        eval_time: 11m
+        eval_time: 15m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WatchdogStale", alertstate="firing", severity="warning"}', value: 1}
+      - expr: *firing
+        eval_time: 17m
         exp_samples: []
   - name: a mail cannot be sent
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'alertmanager_notifications_failed_total{job="alertmanager", integration="email", reason="other"}', values: '0x20 1x180'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 5m
@@ -88,13 +71,7 @@ tests:
   - name: Prometheus cannot hand over alerts
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'prometheus_notifications_errors_total{job="prometheus", alertmanager="a"}', values: '0x20 0+1x20 20x160'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 5m
@@ -109,13 +86,7 @@ tests:
   - name: a rule cannot be evaluated
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'prometheus_rule_evaluation_failures_total{job="prometheus", rule_group="g"}', values: '0x20 0+1x20 20x160'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 5m
@@ -130,13 +101,7 @@ tests:
   - name: Prometheus knows no Alertmanager
     interval: 15s
     input_series:
-      - {series: 'up{job="api", instance="api"}', values: '1x200'}
-      - {series: 'up{job="worker", instance="worker"}', values: '1x200'}
-      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x200'}
-      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x200'}
-      - {series: 'up{job="alertmanager", instance="alertmanager"}', values: '1x200'}
       - {series: 'prometheus_notifications_alertmanagers_discovered{job="prometheus"}', values: '1x20 0x20 1x160'}
-      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x200'}
     promql_expr_test:
       - expr: *firing
         eval_time: 5m

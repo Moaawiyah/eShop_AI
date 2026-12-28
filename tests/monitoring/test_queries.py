@@ -17,7 +17,7 @@ TITLES = ["1 Application overview", "2 Kubernetes workloads", "3 API latency and
           "5 Workers and imports", "6 Assistant and Gatekeeper", "7 Watchdog and incidents"]  # fmt: skip
 STATUS = frozenset({"1xx", "2xx", "3xx", "4xx", "5xx"})
 METRICS: dict[str, contract.Labels] = {**contract.OTHERS, **contract.application(),
-                                       "eshop:http_requests:increase5m": {"status_class": STATUS}}  # fmt: skip
+                                       "eshop:http_requests:increase5m": {"status_class": STATUS}, "eshop:watchdog:working": {}}  # fmt: skip
 
 
 def dashboards() -> list[dict[str, Any]]:
@@ -37,7 +37,14 @@ class QueryTests(unittest.TestCase):
     def test_alerts_use_the_contract(self) -> None:
         for rule in rules():
             self.assertEqual(contract.problems(rule["expr"], METRICS), [], rule.get("alert"))
-        self.assertEqual({rule["record"] for rule in rules() if "record" in rule}, {"eshop:http_requests:increase5m"})
+        self.assertEqual({rule["record"] for rule in rules() if "record" in rule}, {"eshop:http_requests:increase5m", "eshop:watchdog:working"})
+
+    def test_two_panels_that_were_wrong(self) -> None:
+        """A finished migration is not a container that is not ready, and an import can fail without the counter of the imports."""
+        shown = {panel["title"]: panel["targets"][0]["expr"] for _, panel in panels()}
+        self.assertIn('unless on (namespace, pod) kube_pod_status_phase{phase=~"Succeeded|Failed"} == 1', shown["Containers not ready"])
+        for counter in ("eshop_imports_total", "eshop_jobs_finished_total"):
+            self.assertIn(counter, shown["Failed imports"])
 
     def test_dashboards_use_the_contract(self) -> None:
         for title, panel in panels():

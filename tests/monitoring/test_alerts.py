@@ -3,23 +3,40 @@
 from __future__ import annotations
 
 import re
-import shutil
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import normal
 import support
+from broken_rules import CASES
 from monitoring import manifests
 
 RUNBOOKS = support.REPO / "docs" / "runbooks"
 TESTS = manifests.FOLDER / "prometheus" / "tests"
 WANTED = {  # FR-DEV-016 and SHOP-089, written by hand
-    "TargetDown", "DependencyDown", "DatabasePoolSaturated", "WorkerStale", "HighErrorRate", "HighLatency", "AiProviderErrors",
+    "TargetDown", "DependencyDown", "WorkloadUnavailable", "DatabasePoolSaturated", "WorkerStale", "HighErrorRate", "HighLatency", "AiProviderErrors",
     "DatabaseConnectionsHigh", "PodRestarting", "ScheduleOverdue", "WatchdogFinding", "MetricsSourceFailing", "WatchdogStale",
     "ImportFailed", "DeadLettersGrowing", "MonitoringPipelineFailing", "AlertingHeartbeat",
 }  # fmt: skip
 HEADINGS = ["## What it means", "## Trigger and end", "## Impact", "## What to do"]
+
+
+def tested(rules: str, alert: str = "") -> tuple[int, str]:
+    """promtool with these rules and every case, or only those that expect this alert, each completed by normal.py."""
+    with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as name:
+        folder = Path(name)
+        folder.chmod(0o755)
+        (folder / "tests").mkdir()
+        (folder / "alerts.yml").write_text(rules, encoding="utf-8")
+        cases = {path.name: path.read_text(encoding="utf-8") for path in sorted(TESTS.glob("*.yml"))}
+        found = {"some.yml": normal.about([*cases.values()], alert)} if alert else {name: normal.complete(text) for name, text in cases.items()}
+        for file, text in found.items():
+            (folder / "tests" / file).write_text(text, encoding="utf-8")
+        run = support.tool("PROMETHEUS_IMAGE", "promtool", "test", "rules", *(f"tests/{file}" for file in found), folder=folder)
+    return run.returncode, run.stdout + run.stderr
 
 
 def alerts() -> list[dict[str, Any]]:
@@ -72,32 +89,18 @@ class PrometheusTests(unittest.TestCase):
     def test_settings_and_alert_tests(self) -> None:
         run = support.tool("PROMETHEUS_IMAGE", "promtool", "check", "config", "prometheus/prometheus.yml")
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        files = [f"prometheus/tests/{path.name}" for path in sorted(TESTS.glob("*.yml"))]
-        run = support.tool("PROMETHEUS_IMAGE", "promtool", "test", "rules", *files)
-        self.assertEqual((run.returncode, (run.stdout + run.stderr).count("SUCCESS")), (0, len(files)), run.stdout + run.stderr)
+        code, report = tested((manifests.FOLDER / "prometheus" / "alerts.yml").read_text(encoding="utf-8"))
+        self.assertEqual((code, report.count("SUCCESS")), (0, len(list(TESTS.glob("*.yml")))), report)
 
     def test_a_changed_rule_fails_the_tests(self) -> None:
         text = (manifests.FOLDER / "prometheus" / "alerts.yml").read_text(encoding="utf-8")
-        for name, before, after in (
-            ("probes count as requests", '{route!~"/health/.*"}[5m]', "[5m]"),
-            ("a first burst is not seen", "and on (job) (up{job=\"api\"} offset 5m)", "and on (job) (up{job=\"nobody\"} offset 5m)"),
-            ("a target that is gone", 'or absent(up{job="api"}) == 1', ""),
-            ("missing numbers look healthy", 'unless on () max(eshop_sample_ok{source="database"}) == 1', "and on () vector(0) == 1"),
-            ("a missing Watchdog looks healthy", "or absent(eshop_watchdog_last_round_timestamp_seconds) == 1", ""),
-            ("a stopped worker looks like one that never started", "unless on () eshop_worker_last_beat_age_seconds", ""),
-            ("a retry hides a new dead letter", "eshop_jobs_dead_lettered_last_hour", "eshop_jobs_dead_letters"),
-            ("only the counter of the import", 'eshop_jobs_finished_total{job_type="import_products"', 'eshop_jobs_finished_total{job_type="other"'),
-            ("one idle process hides a full one", "max by (job) (eshop_db_pool", "min by (job) (eshop_db_pool"),
-        ):  # fmt: skip
-            with self.subTest(name), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
-                Path(folder).chmod(0o755)
+        with ThreadPoolExecutor(2) as several:
+            reports = several.map(lambda case: tested(text.replace(case[2], case[3]), case[0])[1], CASES)
+        for (_, name, before, _), report in zip(CASES, reports, strict=True):
+            with self.subTest(name):
                 self.assertIn(before, text)
-                (Path(folder) / "alerts.yml").write_text(text.replace(before, after), encoding="utf-8")
-                shutil.copytree(TESTS, Path(folder) / "tests")
-                files = [f"tests/{path.name}" for path in sorted(TESTS.glob("*.yml"))]
-                run = support.tool("PROMETHEUS_IMAGE", "promtool", "test", "rules", *files, folder=Path(folder))
-                self.assertIn("FAILED", run.stdout + run.stderr)
-                self.assertIn("got:", run.stdout + run.stderr)  # another result, not another error
+                self.assertIn("FAILED", report)
+                self.assertIn("got:", report)  # another result, not another error
 
 
 if __name__ == "__main__":
