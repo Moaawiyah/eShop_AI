@@ -27,7 +27,7 @@ class PartTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
-        for name in ("scripts/check_charts.sh", "deployment/kubernetes/versions.env"):
+        for name in ("scripts/check_charts.sh", "scripts/kubeconform.sh", "deployment/kubernetes/versions.env"):
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REPO / name, self.root / name)
         for name, text in {
@@ -77,7 +77,8 @@ class PartTests(unittest.TestCase):
         self.program("bin/docker", 'case "$*" in */broken:*) echo automountServiceAccountTokens; exit 1 ;; esac')
         names = ["test_a.py", "test_b.py", "test_c.py"]
         for name in names:
-            self.program(f"tests/monitoring/{name}", f"import os, unittest\nclass T(unittest.TestCase):\n    def test(self): open(os.environ['RAN'], 'a').write('{name}\\n')")
+            self.program(f"tests/monitoring/{name}",
+                         f"import os, unittest\nclass T(unittest.TestCase):\n    def test(self): open(os.environ['RAN'], 'a').write('{name}\\n')")
         code, ran = self.run_script("--only", "monitoring")
         self.assertEqual((code, sorted(ran)), (0, names))
         for text in ("import unittest\nclass T(unittest.TestCase):\n    def test(self): self.fail()", "import missing_module", "# no test"):

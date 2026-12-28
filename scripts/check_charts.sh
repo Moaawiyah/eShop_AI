@@ -16,6 +16,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 CHARTS="$ROOT/deployment/helm"
 # shellcheck source=../deployment/kubernetes/versions.env
 source "$ROOT/deployment/kubernetes/versions.env"
+# shellcheck source=kubeconform.sh
+source "$ROOT/scripts/kubeconform.sh"
 export PATH="$HOME/.local/bin:$PATH"  # where `cluster.sh tools --install` puts Helm
 
 die() { echo "check_charts.sh: $*" >&2; exit 1; }
@@ -35,25 +37,20 @@ out="$(cd "$out" && pwd -P)"
 # Any commit will do here: the images are not needed.
 LOCAL=(--values "$CHARTS/eshop-app/values-local.yaml" --set-string image.tag=0123456789ab)
 render() { helm template "$1" "$CHARTS/$1" --namespace eshop --kube-version "$KUBERNETES_VERSION" "${@:2}"; }
-conform() { # folder with manifests
-  docker run --rm -v "$1:/manifests:ro" "${KUBECONFORM_IMAGE:?}" -strict -summary -kubernetes-version "${KUBERNETES_VERSION#v}" \
-    -schema-location "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/${KUBERNETES_SCHEMAS_COMMIT:?}/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" \
-    /manifests
-}
 
 check_helm() {
   say "Lint and render (Helm $HELM_VERSION, Kubernetes $KUBERNETES_VERSION)"
-  rm -rf "$out/rendered" "$out/broken"; mkdir -p "$out/rendered" "$out/broken"
+  rm -rf "$out/schema-cache" "$out/rendered" "$out/broken"; mkdir -p "$out/rendered" "$out/broken"
   helm lint --strict --quiet "$CHARTS/eshop-data"
   helm lint --strict --quiet "${LOCAL[@]}" "$CHARTS/eshop-app"
   render eshop-data >"$out/rendered/eshop-data.yaml"
   render eshop-app "${LOCAL[@]}" >"$out/rendered/eshop-app.yaml"
 
   say "Validate against Kubernetes $KUBERNETES_VERSION"
-  conform "$out/rendered"
+  conform "$out/rendered" "$out/schema-cache"
   # A misspelled setting, which Kubernetes would drop with a warning: service links would be on again.
   sed 's/enableServiceLinks:/enableServiceLink:/' "$out/rendered/eshop-app.yaml" >"$out/broken/eshop-app.yaml"
-  if report="$(conform "$out/broken" 2>&1)"; then die "kubeconform accepted a misspelled setting"; fi
+  if report="$(conform "$out/broken" "$out/schema-cache" 2>&1)"; then die "kubeconform accepted a misspelled setting"; fi
   [[ "$report" == *enableServiceLink* ]] || die "kubeconform failed for another reason: $report"
 
   say "Project rules and their negative tests"

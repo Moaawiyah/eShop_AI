@@ -800,6 +800,8 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
   renders, validates against the pinned Kubernetes version (kubeconform), applies the project's rules
   (`scripts/chart_checks/`, tests in `tests/charts/`) and scans the result with Trivy. Every rule has a test that breaks
   the chart and expects a refusal.
+  The schemas come from GitHub: only when nothing but their download fails, the validation is repeated, at most twice
+  (`scripts/kubeconform.sh`).
 - **Picture of the cluster:** `tests/charts/pictures/` holds everything both charts render, with `@COMMIT@` as the image tag,
   and `eshop-app-tracing.yaml` the application with traces on. Any
   difference fails with a diff, so a pull request shows each change of the cluster's content. After an intended change run

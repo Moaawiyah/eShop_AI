@@ -135,7 +135,7 @@ class ChartJobTests(unittest.TestCase):
         self.assertLess(job.index("sha256sum"), job.index("tar -xzf"))
         self.assertIn("scripts/check_charts.sh", job)
         script = (WORKFLOWS.parents[1] / "scripts" / "check_charts.sh").read_text(encoding="utf-8")
-        for step in ("helm lint --strict", "-strict", "scripts/check_argocd.sh", "scripts/check_monitoring.sh", "tests/charts", "trivy_scan.sh\" config"):
+        for step in ("helm lint --strict", "conform \"$out/rendered\"", "scripts/check_argocd.sh", "scripts/check_monitoring.sh", "tests/charts", "trivy_scan.sh\" config"):
             self.assertIn(step, script)
         self.assertNotIn("|| true", script)
 
