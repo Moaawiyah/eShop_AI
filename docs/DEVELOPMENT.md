@@ -182,7 +182,7 @@ uv run --no-project --python 3.13 scripts/validate_docs.py
 | Reload on change | `uv run uvicorn app.main:create_app --factory --reload` | Built in (`next dev`) |
 | Backend URL | n/a | `BACKEND_INTERNAL_URL`, read at runtime by the Next.js server; default `http://127.0.0.1:8000` |
 | Trusted proxies | n/a | `TRUSTED_PROXY_ADDRESSES`, read at runtime by `frontend/server/trusted-proxy.cjs` (default empty: trust nobody); `npm start` and the container preload it, `next dev` does not (a developer reaching it directly can spoof `X-Forwarded-For`, locally harmless) |
-| Before a stop | `DRAIN_FILE` (default `/tmp/draining`): while this file exists, every answer ends its connection | The same variable and default, read by the preload `frontend/server/drain.cjs` (`npm start` and the container, not `next dev`) |
+| Before a stop | `DRAIN_FILE` (default `/tmp/draining`): while this file exists, every answer ends its connection | The same variable and default, read by the preload `frontend/server/drain.cjs`. Only the container loads it, not `npm start` or `next dev` |
 | Logs | `LOG_FORMAT=console` for readable lines (default `json`), `LOG_LEVEL=DEBUG` | Terminal output |
 
 - `ALLOWED_ORIGINS` (comma-separated, bare origins, no path or `*`) controls
@@ -737,7 +737,7 @@ trusted-proxy rule, log pseudonyms, and one Secret per component.
 
 #### Helm charts (SHOP-086)
 
-> Run in the local cluster on 2026-12-28: 265 of 265 checks passed in the last run of each part ([results, earlier failures and open points](evaluations/cluster-batch-b-2026-12.md)).
+> Run in the local cluster on 2026-12-28: 265 of 265 checks passed in the last run of each part (charts, operations, clusters and outages), not all from the same commit ([results, earlier failures and open points](evaluations/cluster-batch-b-2026-12.md)).
 
 Two charts in `deployment/helm/`, both in the namespace `eshop`. `eshop-data` holds PostgreSQL, Redis, Mailpit and
 the network rules that lead to them; `eshop-app` holds the migration, backend, worker, frontend and the volume for

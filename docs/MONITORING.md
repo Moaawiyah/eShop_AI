@@ -27,7 +27,8 @@ Mails arrive in Mailpit, like those of the shop ([runbooks](runbooks/README.md))
   `kubectl -n monitoring rollout restart deployment/grafana`.
 - **Tracing and Argo CD:** `tracing on` sets a Helm parameter on the live Application, with the rights of the person who runs it.
   Its two connections to the Collector are approved in the API server all the time ([GITOPS.md](GITOPS.md) section 2.1).
-  Until `off`, `argocd verify` reports this difference to Git. `argocd install` switches the application off again.
+  Until `off`, `argocd verify` reports this as differences to Git: the Application, its workloads and the two connections. Its advice,
+  `argocd sync`, is wrong here: it would take the setting out of the pods and Argo CD would put it back. `tracing off` ends it. `argocd install` switches the application off again.
 
 ## 2. What runs
 

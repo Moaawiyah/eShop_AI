@@ -32,11 +32,11 @@ scripts/cluster.sh argocd verify
 | Command (`scripts/cluster.sh argocd ...`) | What it does |
 |---|---|
 | `status` | Source, sync and health of both Applications, and the pods of Argo CD |
-| `verify [--wait SECONDS]` | Compares the cluster with Git: commit, health, the definition of the Applications, the image of every pod of backend, worker and frontend, the rules of the API server, and Argo CD itself ([SECURITY.md](SECURITY.md) section 16.1). Exit code 1 on any difference, also while `argocd ui` runs |
+| `verify [--wait SECONDS]` | Compares the cluster with Git: commit, health, the definition of the Applications, the image of every pod of backend, worker and frontend, every field of the shop's workloads, Services, network policies and ConfigMaps, the rules of the API server, and Argo CD itself ([SECURITY.md](SECURITY.md) section 16.1). Exit code 1 on any difference, also while `argocd ui` runs |
 | `ui` | Opens the web page on `http://127.0.0.1:8080` until Ctrl+C. User `admin`; the password is copied to the clipboard and never shown |
 | `admission` | Applies the rules of the API server for Services and network policies (section 2.1). `secrets` and `install` do it too |
 | `unblock` | Ends a sync that waits for a missing image, so that a merged revert is deployed at once. Refuses if a migration may have started. `cluster.sh images` waits meanwhile; do not load images past the script (`kind load`) at the same time |
-| `sync APPLICATION` | Starts a sync by hand, needed after a failed one |
+| `sync APPLICATION [--revision BRANCH \| --local REF]` | Starts a sync by hand, needed after a failed one or to remove an addition by hand (see Drift in section 3) |
 | `proofs --local REF` | Tries forbidden changes and connections, on a test source only (section 6) |
 | `uninstall` | Removes Argo CD. The application and its data stay |
 
@@ -95,8 +95,21 @@ signs everybody out.
 **What starts a sync:** a difference in a Deployment, Service or another object. A commit that changes only the migration Job is
 shown as "Synced" and does not run it. A new image tag always changes the Deployments too, so its migration runs.
 
-**Drift:** if you change something by hand, Argo CD sets it back within seconds. That repair does not run the migration.
-Something you add by hand, with a name that is not in Git, is not touched and not shown.
+**Drift:** if you change or delete something that is in Git, Argo CD sets it back. That repair does not run the migration. The
+first repair starts at once, repeated ones after 2, 6 and 18 s, and then always after 20 s (`controller.self.heal.backoff.cap.seconds`);
+new pods need their own time to start on top. With Argo CD's default of 300 s, a policy that was deleted four times came back after 0.6, 53,
+162 and 300 s (measured on 2026-12-28). The count starts again with the next commit.
+A cluster that existed before this setting needs, after `argocd install`, a new controller pod to read it:
+`kubectl -n argocd delete pod -l app.kubernetes.io/name=argocd-application-controller`.
+
+**Additions are different.** Argo CD compares only the fields that Git names. It neither repairs nor shows something that is added to
+an existing object, for example another container, a variable or `sessionAffinity`: the Application stays "Synced", and a normal
+sync keeps it. `argocd verify` finds it, because it compares every field, and `scripts/cluster.sh argocd sync APPLICATION` removes it after
+the sync; the pods concerned restart. A test source needs the same `--local` or `--revision` as its installation. If the cluster does
+not run the newest commit of its source, `sync` says so and removes nothing. An object with a name that is not in Git is not touched
+either; `verify` reports it, and you delete it by hand. Argo CD could notice more with Server-Side Diff (`controller.diff.server.side: "true"`, or for one Application the
+annotation `argocd.argoproj.io/compare-options: ServerSideDiff=true`). It is not switched on: it is not tried here, and it finds only
+what a server-side apply would change, so an added field that belongs to somebody else can stay unseen.
 
 **Secrets** are not in Git. `scripts/cluster.sh secrets` creates and rotates them. Argo CD can neither read nor delete
 them. After a rotation the script restarts the workloads by itself; Argo CD does not see that as a difference.

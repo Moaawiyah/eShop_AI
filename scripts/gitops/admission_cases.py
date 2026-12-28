@@ -159,6 +159,8 @@ def policy_cases() -> Iterator[Case]:
         (visitors, "another port", "reach the storefront only", rule("ingress", "ports", [{"port": 8000, "protocol": "TCP"}])),
         (dns, "every port", "cluster DNS only", lambda s: s["egress"][0].pop("ports")),
         (dns, "another port", "cluster DNS only", rule("egress", "ports", [{"port": 443, "protocol": "TCP"}])),
+        (dns, "a second port", "cluster DNS only",
+         rule("egress", "ports", [{"port": 53, "protocol": "UDP"}, {"port": 443, "protocol": "TCP"}])),
         (dns, "all of kube-system", "cluster DNS only", lambda s: s["egress"][0]["to"][0].pop("podSelector")),
         (dns, "a DNS server outside", "cluster DNS only", rule("egress", "to", [EVERYBODY])),
         (dns, "one more rule", "cluster DNS only", lambda s: s["egress"].append({"to": [EVERYBODY]})),

@@ -19,4 +19,4 @@ The shop keeps running in the old version, and a failed migration leaves no chan
 1. `kubectl -n eshop logs job/migrate`: the reason. No log: `kubectl -n eshop get pods -l app.kubernetes.io/component=migrate`, then `kubectl -n eshop describe pod <pod>`.
 2. The mistake is in the commit: merge a fix or a revert, [GITOPS](../GITOPS.md) section 4.
 3. The image is missing (`ErrImageNeverPull`): `scripts/cluster.sh images TAG`; the migration then starts by itself. Or merge a revert and run `scripts/cluster.sh argocd unblock`.
-4. The cause was somewhere else, for example the database was away: repair it, then `scripts/cluster.sh argocd sync eshop-app`. Argo CD gives a commit three tries, about 4.5 minutes.
+4. The cause was somewhere else, for example the database was away: repair it, then `scripts/cluster.sh argocd sync eshop-app` (a test source also needs its `--local REF` or `--revision BRANCH`). Argo CD gives a commit three tries, about 4.5 minutes.

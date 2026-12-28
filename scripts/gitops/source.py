@@ -15,6 +15,7 @@ LOCAL_REPOSITORY = "git://git-source.argocd.svc.cluster.local/eshop.git"  # depl
 LOCAL_BRANCH = "local"
 TAG_FILE = "deployment/helm/eshop-app/values-image.yaml"
 TAG_LINE = re.compile(r'^  tag: "([0-9a-f]{12})"$', re.M)
+COMMIT = re.compile(r"[0-9a-f]{40}")
 REVISION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}")
 
 
@@ -31,11 +32,24 @@ def git(*args: str) -> str:
     return run.stdout.strip()
 
 
+def checked(commit: object) -> str:
+    """The one place that lets a commit through to git. Anything else could be an option, such as `--output=FILE`, and part of it
+    comes from the cluster, where Argo CD may write it."""
+    if not isinstance(commit, str) or not COMMIT.fullmatch(commit):
+        raise Refused(f"{str(commit)[:60]!r} is not a whole commit hash")
+    return commit
+
+
 @dataclass(frozen=True)
 class Source:
     url: str
     revision: str  # the branch that Argo CD follows
     commit: str  # where that branch is now
+
+    def __post_init__(self) -> None:
+        checked(self.commit)
+        if self.url not in (REPOSITORY, LOCAL_REPOSITORY) or not REVISION.fullmatch(self.revision):
+            raise Refused(f"unknown source {self.url[:80]!r}, {self.revision[:80]!r}")
 
     @property
     def is_main(self) -> bool:
@@ -48,8 +62,8 @@ def resolve(revision: str | None = None, local: str | None = None) -> Source:
     if not REVISION.fullmatch(name):
         raise Refused(f"'{name}' is not a branch or commit")
     if local:
-        return Source(LOCAL_REPOSITORY, LOCAL_BRANCH, git("rev-parse", "--verify", f"{local}^{{commit}}"))
-    git("fetch", "--quiet", "--no-tags", REPOSITORY, name)
+        return Source(LOCAL_REPOSITORY, LOCAL_BRANCH, git("rev-parse", "--verify", "--end-of-options", f"{local}^{{commit}}"))
+    git("fetch", "--quiet", "--no-tags", "--end-of-options", REPOSITORY, name)
     return Source(REPOSITORY, name, git("rev-parse", "FETCH_HEAD^{commit}"))
 
 
@@ -61,4 +75,4 @@ def read_tag(text: str) -> str:
 
 
 def tag_at(commit: str) -> str:
-    return read_tag(git("show", f"{commit}:{TAG_FILE}"))
+    return read_tag(git("show", "--end-of-options", f"{checked(commit)}:{TAG_FILE}"))
