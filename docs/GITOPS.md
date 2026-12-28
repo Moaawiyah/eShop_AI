@@ -97,8 +97,9 @@ shown as "Synced" and does not run it. A new image tag always changes the Deploy
 
 **Drift:** if you change or delete something that is in Git, Argo CD sets it back. That repair does not run the migration. The
 first repair starts at once, repeated ones after 2, 6 and 18 s, and then always after 20 s (`controller.self.heal.backoff.cap.seconds`);
-new pods need their own time to start on top. With Argo CD's default of 300 s, a policy that was deleted four times came back after 0.6, 53,
-162 and 300 s (measured on 2026-12-28). The count starts again with the next commit.
+new pods need their own time to start on top. Measured on 2026-12-28, each object deleted five times, 3 s after its last return: a
+network policy was back after 0.3, 0.3, 3, 15 and 17 s, the worker's Deployment after 0.3, 0.3, 2, 15 and 17 s. With Argo CD's default of
+300 s, a policy that was deleted four times came back after 0.6, 53, 162 and 300 s. The count starts again with the next commit.
 A cluster that existed before this setting needs, after `argocd install`, a new controller pod to read it:
 `kubectl -n argocd delete pod -l app.kubernetes.io/name=argocd-application-controller`.
 
@@ -106,6 +107,8 @@ A cluster that existed before this setting needs, after `argocd install`, a new 
 an existing object, for example another container, a variable or `sessionAffinity`: the Application stays "Synced", and a normal
 sync keeps it. `argocd verify` finds it, and `scripts/cluster.sh argocd sync APPLICATION` removes it: after the sync has written its
 objects and before it waits for healthy pods, because the addition may be what keeps them from starting. The pods concerned restart.
+Measured on 2026-12-28 until everything was healthy again: 62 s for three additions at once, 23 s for a container without an image in
+the worker, 11 s for one in PostgreSQL. While the pod of PostgreSQL is broken or restarts, the shop answers 503.
 `sync` changes nothing if the Application follows another source or commit than the command names, so a test source needs its `--local`
 or `--revision` here too. It removes nothing while another update runs, and ends with an error if something could not be compared.
 
