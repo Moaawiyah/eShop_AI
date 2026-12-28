@@ -1,30 +1,27 @@
 """Live proof for the three metrics Services in the real cluster (conditions 2 to 5 and 9 of the owner, docs/SECURITY.md 16.1): what
-Argo CD may do with them, asked with its own account, and who can connect. Requests for changes are dry runs; the three pods
-of this proof and one network rule in `monitoring` are removed at the end."""
+Argo CD may do with them, asked with its own account, and who can connect. Requests for changes are dry runs; the pods of
+this proof are in metrics_strangers.py."""
 
 from __future__ import annotations
 
 import json
 import socket
-import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 
 from chart_checks import services
 from chart_checks.rules import COMPONENT
 from cluster_proofs.core import Report, Target
 from cluster_proofs.lifecycle import docker
 from cluster_proofs.network import BACKEND, FRONTEND, WATCHDOG, WORKER, Path, probe
-from cluster_proofs.pods import LISTENER, pod
+from cluster_proofs.pods import LISTEN_PORT
 from gitops import admission, admission_cases
 from gitops.proofs.limits import send
 from gitops.proofs.rights import account
 from gitops.rules_access import CONTROLLER
 
 from .manifests import NAMESPACE as MONITORING
+from .metrics_strangers import SHOP, strangers
 
 RIGHTS, CONNECTIONS = "metrics Services: rights", "metrics Services: connections"
-SHOP, OUTSIDE = "eshop", "eshop-metrics-proofs"
 VERBS = {"get": True, "list": True, "watch": True, "create": True, "patch": True,  # patch is how Argo CD changes a Service
          "update": False, "delete": False, "deletecollection": False}  # fmt: skip
 ARGOCD = account(CONTROLLER)
@@ -68,36 +65,6 @@ def prove_rights(target: Target, report: Report) -> None:
             report.add(RIGHTS, f"{word} {case.text}: refused", refused, "ACCEPTED" if good else text[-120:])
 
 
-@contextmanager
-def strangers(target: Target) -> Iterator[dict[str, str]]:
-    """Pod -> namespace. The last two may open any connection, so only the receiving side can stop them. `proof-outsider` lives in
-    a namespace without any rule and even carries the label of Prometheus: the namespace counts too."""
-    places = {"proof-stranger": SHOP, "proof-talker": MONITORING, "proof-outsider": OUTSIDE}
-    opened = {"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": {"name": "proof-talker", "namespace": MONITORING},
-              "spec": {"podSelector": {"matchLabels": {COMPONENT: "proof-talker"}}, "policyTypes": ["Egress"], "egress": [{}]}}  # fmt: skip
-
-    def remove() -> None:
-        for name, space in places.items():
-            target.kubectl("-n", space, "delete", "pod", name, "--ignore-not-found", "--grace-period=1")
-        target.kubectl("-n", MONITORING, "delete", "networkpolicy", "proof-talker", "--ignore-not-found")
-        target.kubectl("delete", "namespace", OUTSIDE, "--ignore-not-found")
-
-    remove()  # what an interrupted run left behind
-    try:
-        target.create({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": OUTSIDE}})
-        target.create(opened)
-        for name, space in places.items():
-            label = "prometheus" if space == OUTSIDE else name
-            image = f"eshop-local/backend:{target.image_tag}"
-            target.create(pod(name, component=label, namespace=space, image=image, command=["python", "-c", LISTENER]))
-        for name, space in places.items():
-            target.kubectl("-n", space, "wait", "--for=condition=Ready", f"pod/{name}", "--timeout=60s")
-        time.sleep(10)  # the agent of the node needs a moment for new pods
-        yield places
-    finally:
-        remove()
-
-
 def paths(target: Target, places: dict[str, str]) -> list[Path]:
     """Everybody to all three, by name and, for the pods of this proof, also straight to the pod behind the Service."""
     result = []
@@ -137,7 +104,9 @@ def from_outside(target: Target, report: Report) -> None:
 def prove_connections(target: Target, report: Report) -> None:
     with strangers(target) as places:
         api = [Path(name, "Kubernetes API", "kubernetes.default.svc.cluster.local", 443, True, places[name]) for name in ("proof-talker", "proof-outsider")]
-        for path, found in probe(target, [*paths(target, places), *api]).items():  # `api` shows that these two can connect at all
+        stranger = target.get("pod", "proof-stranger", namespace=SHOP)["status"]["podIP"]
+        controls = [*api, Path("proof-caller", "proof-stranger", stranger, LISTEN_PORT, True, SHOP)]  # these three can connect at all
+        for path, found in probe(target, [*paths(target, places), *controls]).items():
             who = f"{path.source.removeprefix('deployment/')} in {path.namespace} -> {path.target}:{path.port}"
             report.add(CONNECTIONS, f"{who} is {'allowed' if path.allowed else 'refused'}", found == ("open" if path.allowed else "closed"), found)
         for name, item in services.metrics().items():  # at the same time, so a refusal above is not a dead process

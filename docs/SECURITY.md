@@ -1446,12 +1446,19 @@ Another policy or binding can only refuse more, never allow more. How an approve
 | 2. ClusterIP only, nothing public | The API server refuses every other type, `externalIPs` and load balancer addresses | `tests/charts/test_metrics_services.py`, `tests/admission`; live: refused, and no connection from this computer or one beside the cluster |
 | 3. Selectors and ports of their own pods | The API server knows one port and one selector for each name | `tests/admission`: another port, port of the pod, second port, other or wider selector, other name, new and as a change; live: the same |
 | 4. Least rights, no delete, no wildcard | get, list, watch, create, patch | `tests/argocd/test_access.py` (exact list), `tests/admission` with the real Role; live: every verb |
-| 5. Only authorized monitoring workloads connect | NetworkPolicies: 9464 accepts Prometheus and the Watchdog, 9465 and 9466 Prometheus only | `tests/charts/test_metrics_services.py`; live: 26 forbidden connections from `eshop`, `monitoring` and a third namespace, by name and by address |
+| 5. Only authorized monitoring workloads connect | NetworkPolicies: 9464 accepts Prometheus and the Watchdog, 9465 and 9466 Prometheus only | `tests/charts/test_metrics_services.py`; live: 32 forbidden connections, by name and by address. The rules of the receivers are tried from pods that may leave: one in `eshop`, one in `monitoring`, one in a third namespace. The real pods and a new pod in `eshop` are already stopped by their own rules |
 | 6. No passwords, tokens, customer data, conversations or sensitive URLs | Labels have fixed values, everything else becomes `other` | `backend/tests/integration/test_metrics_privacy.py`: the real answers of all three after traffic full of markers; live: also none of the cluster's Secrets |
 | 7. Bounded labels | Closed sets (`catalog.py`); a wrong method counts as `unmatched`; `sample_limit` for each target | `test_telemetry_metrics.py` (every metric), `test_request_telemetry.py` (unknown paths, methods, codes); live: no new series |
-| 8. Expiry stays 2027-03-12 | `security/exceptions.toml` | `scripts/security_gate.py check` in CI, `tests/argocd` |
+| 8. Expiry stays 2027-03-12 | `security/exceptions.toml` | `tests/argocd/test_access.py` compares the day of both entries; `scripts/security_gate.py check` only refuses one that has passed or is too far away |
 | 9. Restrictions verified in the running cluster | | Live only: **open** |
 | 10. Prometheus reads all three, metrics are filled | | Live only: **open**. `up`, named metrics above 0, five numbers and the finished jobs compared with PostgreSQL |
+
+**What the live proof changes while it tries the connections, a few minutes (estimate).** So that a pod in `eshop` can try the rules of the receivers, the rules of the
+API server accept five more policies by name. They let the pod `proof-caller` out to the three ports and to `proof-stranger`, and
+let that one accept it. No pod of the shop has these labels, and no rule of a receiver in the shop changes. In `monitoring`, the pod
+`proof-talker` may open any connection. All of it is removed at the end, also after Ctrl+C, SIGTERM and a closed terminal, the open
+rule first. After a kill (SIGKILL) or a crash of the computer it stays: `scripts/cluster.sh monitoring status` then fails and names it, and
+`scripts/cluster.sh monitoring down` or the next run removes it.
 
 **What cannot be enforced, and the remaining risk:**
 

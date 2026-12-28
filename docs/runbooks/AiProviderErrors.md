@@ -19,4 +19,4 @@ The assistant answers with keyword search. The shop itself does not need the pro
 1. Dashboard "Assistant and Gatekeeper": which kind of error?
 2. `authentication`: the key is wrong or missing. `rate_limited`: too many calls. `unavailable`, `timeout`: the provider has a problem; wait.
 3. Did the alert end? Dashboard "Assistant and Gatekeeper": are there successful calls again, or none at all?
-4. The assistant can be switched off only with a setting, not in the back office: `features.assistant: false` in `deployment/helm/eshop-app/values-local.yaml` (it becomes `FEATURE_AI_ASSISTANT`), then `scripts/cluster.sh deploy` or, with Argo CD, a commit.
+4. The assistant can be switched off only with a setting, not in the back office: `features.assistant: false` in `deployment/helm/eshop-app/values-local.yaml` (it becomes `FEATURE_AI_ASSISTANT`), in a commit. Argo CD installs only commits, so changing the file alone does nothing: merge the commit to `main`, or for a test commit it locally and run `scripts/cluster.sh deploy --local HEAD`.

@@ -190,11 +190,108 @@ tests:
       - expr: *firing
         eval_time: 9m
         exp_samples:
-          - {labels: 'ALERTS{alertname="WorkloadUnavailable", alertstate="firing", severity="critical", container="frontend"}', value: 1}
+          - {labels: 'ALERTS{alertname="WorkloadUnavailable", alertstate="firing", severity="critical", namespace="eshop", container="frontend"}', value: 1}
       - expr: *firing
         eval_time: 30m
         exp_samples:
-          - {labels: 'ALERTS{alertname="WorkloadUnavailable", alertstate="firing", severity="critical", container="frontend"}', value: 1}
+          - {labels: 'ALERTS{alertname="WorkloadUnavailable", alertstate="firing", severity="critical", namespace="eshop", container="frontend"}', value: 1}
+  - name: Mailpit was deleted
+    interval: 15s
+    input_series:
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="mailpit"}', values: '1x20 stale _x180'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="mailpit"}', values: '1x20 stale _x180'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 7m45s
+        exp_samples: []
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WorkloadUnavailable", alertstate="firing", severity="warning", namespace="eshop", container="mailpit"}', value: 1}
+      - expr: *firing
+        eval_time: 30m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WorkloadUnavailable", alertstate="firing", severity="warning", namespace="eshop", container="mailpit"}', value: 1}
+  # One alert, so one mail.
+  - name: the storefront is broken and then deleted
+    interval: 15s
+    input_series:
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="frontend"}', values: '1x40 stale _x160'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="frontend"}', values: '1x20 0x20 stale _x160'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WorkloadUnavailable", alertstate="firing", severity="critical", namespace="eshop", container="frontend"}', value: 1}
+      - expr: *firing
+        eval_time: 11m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WorkloadUnavailable", alertstate="firing", severity="critical", namespace="eshop", container="frontend"}', value: 1}
+      - expr: *firing
+        eval_time: 30m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WorkloadUnavailable", alertstate="firing", severity="critical", namespace="eshop", container="frontend"}', value: 1}
+  - name: somebody set postgres to no pods
+    interval: 15s
+    input_series:
+      - {series: 'kube_statefulset_replicas{job="kube-state-metrics", namespace="eshop", statefulset="postgres"}', values: '1x20 0x180'}
+      - {series: 'kube_statefulset_status_replicas_ready{job="kube-state-metrics", namespace="eshop", statefulset="postgres"}', values: '1x20 0x180'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WorkloadUnavailable", alertstate="firing", severity="critical", namespace="eshop", container="postgres"}', value: 1}
+  - name: Mailpit is missing and then the numbers of the Deployments disappear
+    interval: 15s
+    input_series:
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="mailpit"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="mailpit"}', values: '1x20 0x40 stale _x39 1x100'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="backend"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="backend"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="frontend"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="frontend"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="worker"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="worker"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="watchdog"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="watchdog"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="redis"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="redis"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_statefulset_replicas{job="kube-state-metrics", namespace="eshop", statefulset="postgres"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_statefulset_status_replicas_ready{job="kube-state-metrics", namespace="eshop", statefulset="postgres"}', values: '1x60 stale _x39 1x100'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 10m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WorkloadUnavailable", alertstate="firing", severity="warning", namespace="eshop", container="mailpit"}', value: 1}
+      - expr: *firing
+        eval_time: 22m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WorkloadUnavailable", alertstate="firing", severity="warning", namespace="eshop", container="mailpit"}', value: 1}
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="kubernetes_deployments"}', value: 1}
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="kubernetes_statefulsets"}', value: 1}
+      - expr: *firing
+        eval_time: 32m
+        exp_samples: []
+  # Pods of another namespace say nothing about it.
+  - name: a pod cannot start and then the numbers of its namespace disappear
+    interval: 15s
+    input_series:
+      - {series: 'kube_pod_container_status_waiting_reason{job="kube-state-metrics", namespace="eshop", pod="frontend-1", container="frontend", reason="ImagePullBackOff"}', values: '_x20 1x40 stale _x139'}
+      - {series: 'kube_pod_container_status_restarts_total{job="kube-state-metrics", namespace="eshop", pod="backend-1", container="backend"}', values: '0x60 stale _x39 0x100'}
+      - {series: 'kube_pod_container_status_restarts_total{job="kube-state-metrics", namespace="monitoring", pod="g", container="grafana"}', values: '0x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 10m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="PodRestarting", alertstate="firing", severity="warning", namespace="eshop", container="frontend"}', value: 1}
+      - expr: *firing
+        eval_time: 22m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="PodRestarting", alertstate="firing", severity="warning", namespace="eshop", container="frontend"}', value: 1}
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="kubernetes_pods"}', value: 1}
+      - expr: *firing
+        eval_time: 27m
+        exp_samples: []
   - name: a container waits with CrashLoopBackOff
     interval: 15s
     input_series:

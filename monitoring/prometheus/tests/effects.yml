@@ -250,6 +250,28 @@ tests:
       - expr: *firing
         eval_time: 16m
         exp_samples: []
+  # One that fails is reported, one that works is enough to end an alert.
+  - name: two Watchdogs, and only one of them can read the numbers
+    interval: 15s
+    input_series:
+      - {series: 'eshop_db_server_connections{job="watchdog"}', values: '90x20 _x180'}
+      - {series: 'eshop_db_server_connections_limit{job="watchdog"}', values: '100x20 _x180'}
+      - {series: 'eshop_sample_ok{job="watchdog", source="database", instance="a"}', values: '1x20 0x180'}
+      - {series: 'eshop_sample_ok{job="watchdog", source="database", instance="b"}', values: '1x20 0x20 1x160'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 4m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="DatabaseConnectionsHigh", alertstate="firing", severity="warning"}', value: 1}
+      - expr: *firing
+        eval_time: 9m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="DatabaseConnectionsHigh", alertstate="firing", severity="warning"}', value: 1}
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="database"}', value: 1}
+      - expr: *firing
+        eval_time: 12m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="database"}', value: 1}
   - name: a schedule did not run
     interval: 15s
     input_series:

@@ -70,6 +70,12 @@ class Agreed(unittest.TestCase):
             for limit in ("local kind cluster only", "not valid for AWS, EKS, staging or production", "Remove when", "Do not renew"):
                 self.assertIn(limit, waiver.justification)
 
+    def test_the_expiry_stays_on_the_day_that_the_owner_approved(self) -> None:
+        """Condition 8 of 2026-12-28. The gate itself only refuses a day that has passed or is too far away."""
+        waivers = [w for w in security_gate.load(security_gate.DEFAULT_FILE, security_gate.date.today())[0] if w.id == "KSV-0056"]
+        self.assertEqual({w.paths: w.expires for w in waivers},
+                         {(f"{INSTALL}/{name}.yaml",): security_gate.date(2027, 3, 12) for name in ("access", "access-services")})  # fmt: skip
+
     def test_nobody_may_delete_a_service_or_touch_the_rules_of_the_api_server(self) -> None:
         everything = {right[:3] for rights in ROLES.values() for right in rights}
         self.assertEqual({verb for group, kind, verb in everything if (group, kind) == ("", "services")},

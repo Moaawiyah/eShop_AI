@@ -43,6 +43,13 @@ class RunbookTests(unittest.TestCase):
             if command == "monitoring":
                 self.assertRegex(inner, rf"\b{part}\b", page)
 
+    def test_a_changed_setting_reaches_the_cluster(self) -> None:
+        """Argo CD installs a commit. `deploy` after a change in a file would do nothing."""
+        for page, text in PAGES.items():
+            self.assertNotRegex(text, r"cluster\.sh deploy(?! --local HEAD)", page)
+            if re.search(r"values[\w-]*\.yaml", text):
+                self.assertRegex(text, r"commit to `main`.*`scripts/cluster\.sh deploy --local HEAD`", page)
+
     def test_dashboards_and_panels_exist(self) -> None:
         boards = [json.loads(path.read_text(encoding="utf-8")) for path in (manifests.FOLDER / "grafana" / "dashboards").glob("*.json")]
         titles = {board["title"][2:] for board in boards}

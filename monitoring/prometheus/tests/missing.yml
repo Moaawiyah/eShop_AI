@@ -234,6 +234,24 @@ tests:
       - expr: *firing
         eval_time: 11m
         exp_samples: []
+  - name: the API does not answer visitors, and then nobody can tell
+    interval: 15s
+    input_series:
+      - {series: 'eshop_watchdog_state{job="watchdog", component="api", state="failed"}', values: '0x20 1x20 0x160'}
+      - {series: 'eshop_watchdog_state{job="watchdog", component="api", state="ok"}', values: '1x20 0x60 1x120'}
+      - {series: 'eshop_watchdog_state{job="watchdog", component="api", state="unknown"}', values: '0x40 1x40 0x120'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WatchdogFinding", alertstate="firing", severity="critical", component="api"}', value: 1}
+      - expr: *firing
+        eval_time: 18m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WatchdogFinding", alertstate="firing", severity="critical", component="api"}', value: 1}
+      - expr: *firing
+        eval_time: 21m
+        exp_samples: []
   - name: the API does not answer visitors, and then slowly
     interval: 15s
     input_series:

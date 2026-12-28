@@ -98,8 +98,8 @@ groups:
           )
           or
           label_replace(
-            max(absent(kube_deployment_spec_replicas{deployment="frontend"})) == 1
-            and on () count(kube_deployment_spec_replicas{deployment=~"backend|worker|redis"}) > 0,
+            count by (namespace) (kube_deployment_spec_replicas{deployment=~"backend|worker|redis"})
+            unless on (namespace) kube_deployment_spec_replicas{deployment="frontend"},
             "container", "frontend", "", ""
           )
           or
@@ -126,8 +126,8 @@ groups:
           )
           or
           label_replace(
-            max(absent(kube_deployment_spec_replicas{deployment="mailpit"})) == 1
-            and on () count(kube_deployment_spec_replicas{deployment=~"backend|worker|redis"}) > 0,
+            count by (namespace) (kube_deployment_spec_replicas{deployment=~"backend|worker|redis"})
+            unless on (namespace) kube_deployment_spec_replicas{deployment="mailpit"},
             "container", "mailpit", "", ""
           )
           or

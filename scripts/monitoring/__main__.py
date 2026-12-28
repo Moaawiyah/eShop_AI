@@ -10,7 +10,7 @@ from pathlib import Path
 from cluster_proofs.core import Target
 from gitops.source import Refused
 
-from . import proofs, stack, tracing, web
+from . import metrics_strangers, proofs, stack, tracing, web
 from .manifests import NAMESPACE
 
 
@@ -38,7 +38,8 @@ def run(target: Target, args: argparse.Namespace) -> int:
         print("==> Monitoring is ready. Pages: scripts/cluster.sh monitoring ui")
     elif args.command == "status":
         print(target.kubectl("-n", NAMESPACE, "get", "pods", "-o", "wide", check=False).stdout, end="")
-        found = stack.problems(target)
+        left = [f"an interrupted proof left {text}: monitoring down removes it" for text in metrics_strangers.leftovers(target)]
+        found = stack.problems(target) + left
         print("\n".join(f"FAIL {text}" for text in found) or "==> Alerting works")
         print("\n".join(stack.describe(target)) or "==> No alert fires")
         return 1 if found else 0
@@ -57,7 +58,10 @@ def run(target: Target, args: argparse.Namespace) -> int:
     elif args.command == "down":
         if not args.yes and input("Remove the monitoring and its data? Type monitoring to confirm: ") != "monitoring":
             raise Refused("not confirmed; nothing removed")
-        stack.down(target)
+        try:
+            metrics_strangers.remove(target)
+        finally:
+            stack.down(target)
         print("==> Monitoring removed. The shop is unchanged.")
     return 0
 

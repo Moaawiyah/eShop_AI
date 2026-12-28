@@ -181,6 +181,43 @@ tests:
       - expr: *firing
         eval_time: 21m
         exp_samples: []
+  - name: no worker has ever started and then the numbers disappear
+    interval: 15s
+    input_series:
+      - {series: 'eshop_workers_alive{job="watchdog"}', values: '0x60 stale _x39 1x100'}
+      - {series: 'eshop_worker_last_beat_age_seconds{job="watchdog"}', values: '_x100 1x100'}
+      - {series: 'eshop_sample_ok{job="watchdog", source="database"}', values: '1x60 0x40 1x100'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 9m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 12m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WorkerStale", alertstate="firing", severity="critical", state="never_started"}', value: 1}
+      - expr: *firing
+        eval_time: 22m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WorkerStale", alertstate="firing", severity="critical", state="never_started"}', value: 1}
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="database"}', value: 1}
+      - expr: *firing
+        eval_time: 27m
+        exp_samples: []
+  # Slow is reachable.
+  - name: the database is away and comes back slowly
+    interval: 15s
+    input_series:
+      - {series: 'eshop_watchdog_state{component="database", state="failed"}', values: '0x20 1x20 0x160'}
+      - {series: 'eshop_watchdog_state{component="database", state="degraded"}', values: '0x40 1x160'}
+      - {series: 'eshop_watchdog_state{component="database", state="ok"}', values: '1x20 0x180'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 6m30s
+        exp_samples:
+          - {labels: 'ALERTS{alertname="DependencyDown", alertstate="firing", severity="critical", dependency="database"}', value: 1}
+      - expr: *firing
+        eval_time: 17m
+        exp_samples: []
   # A missing value does not look healthy.
   - name: a worker hangs and then the numbers disappear
     interval: 15s

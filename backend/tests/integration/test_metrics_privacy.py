@@ -14,6 +14,7 @@ from sqlalchemy import Engine, text
 
 from app.core.settings import Settings
 from app.core.telemetry import metrics
+from app.core.telemetry.catalog import API_METRICS, WATCHDOG_METRICS, WORKER_METRICS, Metric
 from app.database.engine import Database
 from app.worker import run_worker
 from tests.integration.assistant_support import ask
@@ -64,6 +65,12 @@ def check(exposition: str, words: set[str]) -> None:
     assert labels
     assert [value for value in labels if not WORD.fullmatch(value)] == []
     assert [value for value in labels if re.search(r"\d{5}|[0-9a-f]{16}", value)] == []  # IDs
+
+
+def complete(exposition: str, served: tuple[Metric, ...]) -> None:
+    """Every metric of the process has a value, so the check above has looked at all of them."""
+    names = {name for name, _ in parse(exposition)}
+    assert [m.name for m in served if not {m.name, f"{m.name}_count"} & names] == []
 
 
 async def traffic(settings: Settings, port: int, cheap: int) -> tuple[str, set[str]]:
@@ -121,6 +128,7 @@ async def test_no_process_tells_prometheus_anything_private(
     exposition, seen = await traffic(settings, free_port, seed.cheap)
     words = private(settings, *seen)
     check(exposition, words)
+    complete(exposition, API_METRICS)
     parsed = parse(exposition)
     assert series(parsed, "eshop_checkouts_total", outcome="paid") == 1
     assert series(parsed, "eshop_assistant_turns_total", outcome="ok") == 1
@@ -140,7 +148,9 @@ async def test_no_process_tells_prometheus_anything_private(
                 assert not task.done(), "the worker stopped"
                 parsed = parse(await scrape(free_port))
         await asyncio.sleep(1)  # the mails with the address and the token
-        check(await scrape(free_port), words)
+        exposition = await scrape(free_port)
+        check(exposition, words)
+        complete(exposition, WORKER_METRICS)
     finally:
         stop.set()
         await asyncio.wait_for(task, 15)
@@ -149,6 +159,7 @@ async def test_no_process_tells_prometheus_anything_private(
         await watched.becomes(dead_letters="degraded")
         exposition = (await watched.get("/metrics"))[1]
     check(exposition, words)
+    complete(exposition, WATCHDOG_METRICS)
     assert (series(parse(exposition), "eshop_jobs_dead_letters") or 0) >= 2
 
 
@@ -159,4 +170,6 @@ async def test_the_check_finds_each_kind_of_private_value(database_settings: Set
         line = f'eshop_x_total{{route="{value}"}} 1\n'
         with pytest.raises(AssertionError):
             check(f"# TYPE eshop_x_total counter\n{line}", words)
+    with pytest.raises(AssertionError):
+        complete("eshop_db_pool_limit 1\n", WORKER_METRICS)
     check('# TYPE eshop_x_total counter\neshop_x_total{route="/api/v1/x/{slug}"} 1\n', words)

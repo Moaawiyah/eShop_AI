@@ -134,6 +134,15 @@ async def test_no_client_can_create_series_without_end(
     assert len(after) < int(limit[1]) / 2, len(after)
 
 
+async def test_a_wrong_method_on_a_known_path_is_unmatched(http: httpx.AsyncClient) -> None:
+    """Not `other`: that is a route the map of templates does not know."""
+    assert (await http.put("/api/v1/products")).status_code == 405
+    await http.request("BREW", "/api/v1/products")
+    assert count("unmatched", "4xx", "PUT") == 1
+    assert count("unmatched", "4xx", "other") == 1
+    assert 'route="other"' not in recorded().exposition().decode()
+
+
 async def test_a_response_cut_off_after_its_first_line_is_an_error(
     observed_app: FastAPI, http: httpx.AsyncClient, kept: KeptSpans
 ) -> None:

@@ -19,5 +19,5 @@ For 3 minutes, longer than a normal update takes. Ends 5 minutes after enough po
 1. `kubectl -n eshop get deployments,statefulsets,pods`: which pods are missing?
 2. `kubectl -n eshop describe pod <pod>`: the reason is at the end, under Events. For reasons such as `ImagePullBackOff` see [PodRestarting](PodRestarting.md); this alert silences that one.
 3. The pod runs but is not ready: `kubectl -n eshop logs <pod> --tail=50`.
-4. No pod at all: `kubectl -n eshop get events`. Somebody set it to 0: `kubectl -n eshop scale deployment/frontend --replicas=1`. A deleted one comes back with `scripts/cluster.sh deploy`, or with Argo CD by itself.
+4. No pod at all: `kubectl -n eshop get events`. Somebody set it to 0: `kubectl -n eshop scale deployment/frontend --replicas=1`. Argo CD brings a deleted one back by itself; if it does not, `scripts/cluster.sh argocd status` shows why.
 5. After a bad update: roll back, [GITOPS](../GITOPS.md).

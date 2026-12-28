@@ -13,7 +13,8 @@ from cluster_proofs.browser import Browser
 from cluster_proofs.core import Report, Target, wait_until
 
 from . import contract, manifests, stack
-from .metrics_access import SHOP, answer
+from .metrics_access import answer
+from .metrics_strangers import SHOP
 
 PROOF = "metrics Services: numbers"
 GROUPS = {"api": ("backend-metrics", "API_METRICS"), "worker": ("worker-metrics", "WORKER_METRICS"), "watchdog": ("watchdog-metrics", "WATCHDOG_METRICS")}

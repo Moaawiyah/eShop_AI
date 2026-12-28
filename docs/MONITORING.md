@@ -118,8 +118,10 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
 | Real causes in the cluster: alert, mail, recovery (`monitoring proofs`) | **Not complete.** An earlier version ran in part on 2026-12-28; the present causes, rules and order have not run |
 | The three metrics Services in the real shop: rights of Argo CD, connections, numbers compared with PostgreSQL (`monitoring proofs --services`) | **Not run yet.** The part about rights ran against a real API server in a container. Conditions: [SECURITY](SECURITY.md) section 16.1 |
 
-`monitoring proofs --services` is the only proof that uses the real shop. It needs `monitoring up`, starts three pods and removes
-them again. It leaves two finished clean-up jobs behind and creates no account and no order.
+`monitoring proofs --services` is the only proof that uses the real shop. It needs `monitoring up`, starts four pods with
+some network rules and removes them again, also when it is interrupted ([SECURITY](SECURITY.md) section 16.1). It leaves two finished
+clean-up jobs behind and creates no account and no order. **Nobody may use the shop while it runs:** it counts its own visits exactly, and
+one more fails the check.
 
 `monitoring proofs` installs a throwaway copy of the shop and needs the cluster without the real one, like
 `scripts/cluster.sh proofs`. `--only NAME` runs one cause. Without a live cause, tested with promtool only: a worker that never
