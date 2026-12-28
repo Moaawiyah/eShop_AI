@@ -72,7 +72,9 @@ describe("API proxy correlation ID and logs", () => {
       exc_type: "TypeError",
       code: "ECONNREFUSED",
     });
-    expect(written[0]).not.toMatch(/secret|example\.com|10\.0\.0\.1|abcdef|products/);
+    expect(written[0]).not.toMatch(
+      /secret|example\.com|10\.0\.0\.1|abcdef|products/,
+    );
   });
 
   it("answers 502 even when the log cannot be written", async () => {

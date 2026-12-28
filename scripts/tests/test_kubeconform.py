@@ -10,7 +10,11 @@ import unittest
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
-DOCKER = """n=$(($(cat "$DIR/runs" 2>/dev/null || echo 0) + 1)); echo "$n" >"$DIR/runs"; echo "$*" >>"$DIR/arguments"
+# The image is missing at first, as in CI: a run without a pull before it reports that, between the messages of kubeconform.
+DOCKER = """if [ "$1" = image ]; then [ -e "$DIR/image" ]; exit; fi
+if [ "$1" = pull ]; then touch "$DIR/image"; echo "docker: pulled"; exit; fi
+[ -e "$DIR/image" ] || { touch "$DIR/image"; echo "Unable to find image 'kubeconform' locally"; }
+n=$(($(cat "$DIR/runs" 2>/dev/null || echo 0) + 1)); echo "$n" >"$DIR/runs"; echo "$*" >>"$DIR/arguments"
 cat "$DIR/answer$n"; grep -q 'Invalid: 0, Errors: 0' "$DIR/answer$n" """
 URL = "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/abc/v1-standalone-strict"
 DOWNLOAD = f'/manifests/a.yaml - Service x failed validation: failed downloading schema at {URL}/service-v1.json: Get "{URL}/service-v1.json": giving up'

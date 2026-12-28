@@ -27,9 +27,11 @@ conform() {
     options+=(-skip CustomResourceDefinition -schema-location '/schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json')
   fi
   mkdir -p "$2" || return 1
+  # Before the runs: the messages of a download by `docker run` would count as another error.
+  docker image inspect "${KUBECONFORM_IMAGE:?}" >/dev/null 2>&1 || docker pull --quiet "$KUBECONFORM_IMAGE" >&2 || return 1
   for try in 1 2 3; do
     code=0
-    report="$(docker run --rm --user "$(id -u):$(id -g)" "${mounts[@]}" "${KUBECONFORM_IMAGE:?}" "${options[@]}" /manifests 2>&1)" || code=$?
+    report="$(docker run --rm --user "$(id -u):$(id -g)" "${mounts[@]}" "$KUBECONFORM_IMAGE" "${options[@]}" /manifests 2>&1)" || code=$?
     printf '%s\n' "$report"
     if [[ "$code" = 0 ]]; then return 0; fi
     if [[ "$try" = 3 ]] || ! only_failed_downloads "$report"; then return "$code"; fi
