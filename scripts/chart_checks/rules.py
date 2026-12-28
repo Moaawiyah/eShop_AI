@@ -27,7 +27,7 @@ REGISTRY = "eshop-local/"  # where scripts/cluster.sh loads our builds and the i
 # What runs in the pod. Its image could do something else with the same rights (`sh -c`).
 COMMANDS = {
     "worker": ["python", "-m", "app.worker"], "migrate": ["alembic", "upgrade", "head"],
-    "redis": ["sh", "/opt/eshop/redis/start-redis.sh"],
+    "redis": ["sh", "/opt/eshop/redis/start-redis.sh"], "watchdog": ["python", "-m", "app.watchdog"],
 }  # fmt: skip
 CONFIG_MAPS = {"postgres": {"postgres-init", "postgres-no-gosu"}, "redis": {"redis-start"}}
 SHARED_FILES = {"postgres", "backend", "worker"}  # write to a volume, so it belongs to their group
@@ -60,7 +60,7 @@ def pod_security(name: str) -> dict[str, Any]:
     return {"runAsNonRoot": True, "runAsUser": user, "runAsGroup": user, "seccompProfile": {"type": "RuntimeDefault"}, **group}
 
 
-def pod_problems(name: str, workload: Document) -> list[str]:
+def pod_problems(name: str, workload: Document, *, tracing: bool = False) -> list[str]:
     pod = (inventory.pod_template(workload) or {})["spec"]
     security = pod.get("securityContext", {})
     checks = {
@@ -79,11 +79,11 @@ def pod_problems(name: str, workload: Document) -> list[str]:
     }  # fmt: skip
     problems = [f"{name}: {text}" for text, passed in checks.items() if not passed]
     for container in pod["containers"] + pod.get("initContainers", []) + pod.get("ephemeralContainers", []):
-        problems += container_problems(name, container) + probe_problems(name, container)
+        problems += container_problems(name, container, tracing=tracing) + probe_problems(name, container)
     return problems
 
 
-def container_problems(name: str, container: dict[str, Any]) -> list[str]:
+def container_problems(name: str, container: dict[str, Any], *, tracing: bool = False) -> list[str]:
     resources = container.get("resources", {})
     image = container["image"]
     sources = container.get("envFrom", [])
@@ -106,7 +106,8 @@ def container_problems(name: str, container: dict[str, Any]) -> list[str]:
         "takes single keys from a Secret or another object": all(entry.keys() <= {"name", "value"} for entry in env),
         "secret written into the manifest": not any(looks_secret(e["name"], e.get("value", "")) for e in env),
     }  # fmt: skip
-    return [f"{name}: {text}" for text, passed in checks.items() if not passed] + setting_problems(name, settings(container))
+    found = [f"{name}: {text}" for text, passed in checks.items() if not passed]
+    return found + setting_problems(name, settings(container), tracing=tracing)
 
 
 def settings(container: dict[str, Any]) -> dict[str, str]:
@@ -144,8 +145,8 @@ def release_problems(documents: list[Document]) -> list[str]:
         return missing  # the rules below compare workloads with each other
     problems = [f"{name}: more or fewer than one replica" for name, d in found.items()
                 if d["kind"] != "Job" and d["spec"].get("replicas") != 1]  # fmt: skip
-    if found["worker"]["spec"].get("strategy") != {"type": "Recreate"}:
-        problems.append("worker: could run twice during an update")
+    problems += [f"{name}: could run twice during an update" for name in ("worker", "watchdog")
+                 if found[name]["spec"].get("strategy") != {"type": "Recreate"}]  # fmt: skip
     for name, workload in found.items():
         pod = workload["spec"]["template"]["spec"]
         claims = {v["name"]: v["persistentVolumeClaim"] for v in pod.get("volumes", []) if "persistentVolumeClaim" in v}
@@ -156,7 +157,7 @@ def release_problems(documents: list[Document]) -> list[str]:
         if mounts != {"worker": {("/var/media", False)}, "backend": {("/var/media", True)}}.get(name, set()):
             problems.append(f"{name}: wrong access to the media volume")
     builds = {found[name]["spec"]["template"]["spec"]["containers"][0]["image"].rpartition(":")[2]
-              for name in ("backend", "worker", "migrate", "frontend")}  # fmt: skip
+              for name in ("backend", "worker", "migrate", "frontend", "watchdog")}  # fmt: skip
     if len(builds) != 1:
         problems.append("images are from different commits")
     hooks = found["migrate"]["metadata"].get("annotations", {})
@@ -182,11 +183,11 @@ def connections(documents: list[Document]) -> int:
     return total
 
 
-def problems(data: list[Document], app: list[Document], annotations: inventory.Annotations | None = None) -> list[str]:
-    """Everything that differs, for the charts as the local cluster gets them."""
+def problems(data: list[Document], app: list[Document], annotations: inventory.Annotations | None = None, *, tracing: bool = False) -> list[str]:
+    """Everything that differs, for the charts as the local cluster gets them, without or with traces."""
     documents = data + app
     found = inventory.differences("eshop-data", data, annotations) + inventory.differences("eshop-app", app, annotations)
-    found += [text for name, workload in inventory.pods(documents) for text in pod_problems(name, workload)]
+    found += [text for name, workload in inventory.pods(documents) for text in pod_problems(name, workload, tracing=tracing)]
     found += object_problems(documents)
     # The last rules compare single workloads, which needs exactly one of each.
     return found + (inventory.duplicates(documents) or release_problems(documents))

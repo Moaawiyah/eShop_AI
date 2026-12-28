@@ -16,7 +16,7 @@ from typing import Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from monitoring import causes, manifests, proofs, stack, tracing, web
+from monitoring import causes, manifests, proofs, rounds, stack, tracing, web
 
 BEAT = {"labels": {"alertname": stack.HEARTBEAT, "severity": "none"}, "status": {"inhibitedBy": []}}
 OUTAGE = {"labels": {"alertname": "DependencyDown", "severity": "critical", "dependency": "redis"}, "status": {"inhibitedBy": []}}
@@ -179,11 +179,11 @@ class WebTests(Base):
 class ProofTests(Base):
     def test_mails_are_read_by_name(self) -> None:
         mails = ["[RESOLVED] HighLatency (catalog warning)", "[FIRING:2] TargetDown (critical)", "[FIRING:1] AlertingHeartbeat (none)"]
-        self.assertEqual((proofs.about(mails, "FIRING"), proofs.about(mails, "RESOLVED")), ({"TargetDown"}, {"HighLatency"}))
+        self.assertEqual((rounds.about(mails, "FIRING"), rounds.about(mails, "RESOLVED")), ({"TargetDown": 1}, {"HighLatency": 1}))
 
     def test_every_alert_has_a_cause_or_a_reason_why_not(self) -> None:
         known = {rule["alert"] for rule in self.alerts()}
-        caused = {name for cause in causes.CAUSES.values() for name in cause.alerts}
+        caused = {rounds.base(name) for cause in causes.CAUSES.values() for name in cause.alerts}
         self.assertLessEqual(caused, known)
         for name in known - caused - {stack.HEARTBEAT}:
             self.assertIn(name, causes.__doc__ or "")

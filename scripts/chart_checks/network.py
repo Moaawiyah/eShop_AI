@@ -63,6 +63,12 @@ def expected(*, tracing: bool = False) -> dict[str, dict[str, Any]]:
     return policies
 
 
+def approved() -> dict[str, dict[str, Any]]:
+    """Every policy that may exist in the cluster, now or later. The two for traces are there only while traces are on; the API
+    server knows them all the time (scripts/gitops/admission.py), so switching traces on needs no change of its rules."""
+    return expected(tracing=True)
+
+
 def differences(documents: list[Document], *, tracing: bool = False) -> list[str]:
     policies = [d for d in documents if d["kind"] == "NetworkPolicy"]
     names = [d["metadata"]["name"] for d in policies]

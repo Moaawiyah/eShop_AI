@@ -1,6 +1,6 @@
 """How each problem is caused in the throwaway copy of the shop, and how it ends (SHOP-089). Real causes: nothing here writes
-a metric. Not covered: AiProviderErrors and HighLatency of the assistant, because the mock provider has no way to fail or
-to be slow; a worker that never started and an API that hangs. Their rules are tested with promtool only."""
+a metric. Those inside the API are in causes_api.py. Not covered: a worker that never started, because the copy has one from
+its first minute. That rule (WorkerStale, never_started) is tested with promtool only."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from cluster_proofs import outages
 from cluster_proofs.browser import Browser
 from cluster_proofs.core import NAMESPACE, Target
+
+from .causes_api import broken_assistant, hanging_api
 
 PRODUCTS = "/api/v1/products?page_size=1"
 SLOTS = "SELECT (schedule_name, slot_start)"  # all that the Watchdog may read of that table (migration 0028)
@@ -96,6 +98,13 @@ def scaled_down(target: Target, workload: str) -> Iterator[None]:
 
 
 @contextmanager
+def mail_away(target: Target) -> Iterator[None]:
+    """A mail can fail only when there is one to send, so the Watchdog stops too: its alert comes and goes fastest."""
+    with scaled_down(target, "deployment/mailpit"), scaled_down(target, "deployment/watchdog"):
+        yield
+
+
+@contextmanager
 def failed_import(target: Target) -> Iterator[None]:
     """A job for an import that does not exist, with one attempt. The alert about dead letters looks back an hour; at the
     end this one becomes older, so that the next proof does not have to wait for it."""
@@ -147,27 +156,35 @@ def failing_catalog(target: Target) -> Iterator[None]:
         yield
 
 
+NO_MAIL = ("none",)
+
+
 @dataclass(frozen=True)
 class Cause:
-    alerts: tuple[str, ...]  # all of these have to fire
+    alerts: tuple[str, ...]  # all of these have to fire; a second word is a label that it needs
     run: Callable[[Target], object]
     seconds: int  # until the last one has to fire
     mails: tuple[str, ...] = field(default=())  # the only alerts that may write a mail; default: the same
 
+    def writes(self) -> tuple[str, ...]:
+        return () if self.mails == NO_MAIL else self.mails or self.alerts
 
-CAUSES: dict[str, Cause] = {  # effects first: a cause stays for 6 minutes and would silence them
+
+CAUSES: dict[str, Cause] = {  # their order is in rounds.py
     "failed import": Cause(("ImportFailed", "DeadLettersGrowing"), failed_import, 180),
     "too many connections": Cause(("DatabaseConnectionsHigh",), lambda t: python(t, HOLD, "78"), 300),
-    "slow catalog": Cause(("HighLatency",), slow_catalog, 600),
+    "slow catalog": Cause(("HighLatency area=catalog",), slow_catalog, 600),
     "failing catalog": Cause(("HighErrorRate",), failing_catalog, 360),
-    "missing numbers": Cause(("MetricsSourceFailing",), lambda t: without(t, SLOTS, "job_schedule_slots", "eshop_watchdog"), 300),
+    "broken assistant": Cause(("AiProviderErrors", "HighLatency area=assistant"), broken_assistant, 660),
+    "missing numbers": Cause(("MetricsSourceFailing source=database",), lambda t: without(t, SLOTS, "job_schedule_slots", "eshop_watchdog"), 300),
     "Watchdog away": Cause(("WatchdogStale",), lambda t: scaled_down(t, "deployment/watchdog"), 240),
-    "restarted worker": Cause(("PodRestarting",), killed_worker, 300),
+    "restarted worker": Cause(("PodRestarting container=worker",), killed_worker, 300),
     "missed schedule": Cause(("ScheduleOverdue",), missed_schedule, 600),
-    "no sign of life": Cause(("WorkerStale",), lambda t: without(t, "INSERT, UPDATE", "worker_heartbeats"), 300),
-    "mail catcher away": Cause(("MonitoringPipelineFailing",), lambda t: scaled_down(t, "deployment/mailpit"), 420, ("none",)),
-    "full pool": Cause(("DatabasePoolSaturated",), full_pool, 300),
-    "worker away": Cause(("TargetDown", "WatchdogFinding"), stopped_worker, 660, ("TargetDown",)),  # one outage, one mail
-    "Redis away": Cause(("DependencyDown",), lambda t: scaled_down(t, "deployment/redis"), 240),
-    "database away": Cause(("DependencyDown",), lambda t: scaled_down(t, "statefulset/postgres"), 240),
+    "no sign of life": Cause(("WorkerStale state=hung",), lambda t: without(t, "INSERT, UPDATE", "worker_heartbeats"), 300),
+    "mail catcher away": Cause(("WatchdogStale", "MonitoringPipelineFailing"), mail_away, 720, NO_MAIL),
+    "full pool": Cause(("DatabasePoolSaturated job=api",), full_pool, 300),
+    "worker away": Cause(("TargetDown job=worker", "WatchdogFinding component=queue"), stopped_worker, 660, ("TargetDown job=worker",)),  # one outage, one mail
+    "hanging API": Cause(("TargetDown job=api", "WatchdogFinding component=api"), hanging_api, 420, ("TargetDown job=api",)),
+    "Redis away": Cause(("DependencyDown dependency=redis",), lambda t: scaled_down(t, "deployment/redis"), 240),
+    "database away": Cause(("DependencyDown dependency=database",), lambda t: scaled_down(t, "statefulset/postgres"), 240),
 }

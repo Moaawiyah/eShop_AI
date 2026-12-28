@@ -33,4 +33,4 @@ spec:
 {{- end }}
 ---
 # Alerts as mail (SHOP-089).
-{{ include "eshop.monitoring" (dict "side" "Ingress" "component" "mailpit" "peer" "alertmanager" "port" 1025) }}
+{{ include "eshop.fromMonitoring" (dict "component" "mailpit" "peer" "alertmanager" "port" 1025) }}

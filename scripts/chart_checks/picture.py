@@ -17,6 +17,11 @@ PICTURES = render.REPO / "tests" / "charts" / "pictures"
 USED: dict[str, tuple[str, ...]] = {"eshop-data": (), "eshop-app": ("values-local.yaml", "values-image.yaml")}
 # Chart -> its value files, as in deployment/argocd/apps; tests/argocd compares them.
 BUILD = re.compile(r'^( +image: "[^"\s]+/(?:backend|frontend)):(?:[0-9a-f]{12}|[0-9a-f]{40})"$', re.M)
+# Picture -> the values that differ from the usual ones. Traces are off, until `cluster.sh monitoring tracing on`.
+LOOKS: dict[str, dict[str, tuple[str, ...]]] = {
+    "eshop-data": {"eshop-data": ()},
+    "eshop-app": {"eshop-app": (), "eshop-app-tracing": ("--set", "tracing.enabled=true")},
+}
 OTHER_TAG = "fedcba987654"
 # What a cluster with Argo CD and monitoring tells Helm. Without a cluster Helm knows only the kinds of Kubernetes.
 CLUSTER = ("argoproj.io/v1alpha1", "argoproj.io/v1alpha1/Application", "monitoring.coreos.com/v1", "example.test/v1")
@@ -46,8 +51,8 @@ def without_commit(text: str) -> str:
     return BUILD.sub(r'\1:@COMMIT@"', text)
 
 
-def variants(chart: Path, values: Sequence[str]) -> Iterator[tuple[str, str]]:
-    args = arguments(chart, values)
+def variants(chart: Path, values: Sequence[str], look: Sequence[str] = ()) -> Iterator[tuple[str, str]]:
+    args = [*arguments(chart, values), *look]
     for name, more in VARIANTS.items():
         yield name, without_commit(rendered(chart, *args, *more))
     if chart.name != "eshop-data":  # nothing but the images may depend on the commit
@@ -55,13 +60,14 @@ def variants(chart: Path, values: Sequence[str]) -> Iterator[tuple[str, str]]:
 
 
 def differences(chart: Path, values: Sequence[str], pictures: Path = PICTURES) -> list[str]:
-    path = pictures / f"{chart.name}.yaml"
-    wanted = path.read_text(encoding="utf-8") if path.is_file() else ""
-    for name, text in variants(chart, values):
-        if text != wanted:
-            lines = difflib.unified_diff(wanted.splitlines(), text.splitlines(), f"committed/{path.name}", f"rendered now ({name})", lineterm="")
-            return [f"{chart.name}: differs from its picture. If that is intended: scripts/check_charts.sh --update-pictures\n"
-                    + "\n".join(lines)]  # fmt: skip
+    for picture, look in LOOKS[chart.name].items():
+        path = pictures / f"{picture}.yaml"
+        wanted = path.read_text(encoding="utf-8") if path.is_file() else ""
+        for name, text in variants(chart, values, look):
+            if text != wanted:
+                lines = difflib.unified_diff(wanted.splitlines(), text.splitlines(), f"committed/{path.name}", f"rendered now ({name})", lineterm="")
+                return [f"{chart.name}: differs from its picture. If that is intended: scripts/check_charts.sh --update-pictures\n"
+                        + "\n".join(lines)]  # fmt: skip
     return []
 
 
@@ -69,7 +75,8 @@ def update(charts: Mapping[str, Sequence[str]] = USED, folder: Path = render.HEL
     pictures.mkdir(exist_ok=True)
     for name, values in charts.items():
         chart = folder / name
-        (pictures / f"{name}.yaml").write_text(without_commit(rendered(chart, *arguments(chart, values))), encoding="utf-8")
+        for picture, look in LOOKS[name].items():
+            (pictures / f"{picture}.yaml").write_text(without_commit(rendered(chart, *arguments(chart, values), *look)), encoding="utf-8")
 
 
 if __name__ == "__main__":

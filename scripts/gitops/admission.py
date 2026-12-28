@@ -53,7 +53,7 @@ def connection(spec: Object) -> dict[str, str]:
 
 def text(more: dict[str, Object] | None = None) -> str:
     """The rules with the approved objects and their own checksum. `more`: additional policies, for the proofs only."""
-    policies = {name: spec for name, spec in network.expected().items() if name not in WRITTEN_OUT} | (more or {})
+    policies = {name: spec for name, spec in network.approved().items() if name not in WRITTEN_OUT} | (more or {})
     content = FILE.read_text(encoding="utf-8").partition("apiVersion:")
     filled = "apiVersion:" + content[2].replace("@SERVICES@", cel(approved_services()))
     filled = filled.replace("@CONNECTIONS@", cel({name: connection(spec) for name, spec in policies.items()}))
@@ -70,7 +70,7 @@ def documents(content: str) -> list[Object]:
 
 
 def approved_names() -> set[str]:
-    return {*services.expected(), *network.expected()}
+    return {*services.expected(), *network.approved()}
 
 
 def service(name: str, spec: Object | None = None) -> Object:
@@ -80,7 +80,7 @@ def service(name: str, spec: Object | None = None) -> Object:
 
 def policy(name: str, spec: Object | None = None) -> Object:
     return {"apiVersion": f"{network.GROUP}/v1", "kind": "NetworkPolicy", "metadata": {"name": name, "namespace": "eshop"},
-            "spec": network.expected()[name] if spec is None else spec}  # fmt: skip
+            "spec": network.approved()[name] if spec is None else spec}  # fmt: skip
 
 
 def probes() -> list[Object]:

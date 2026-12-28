@@ -1395,9 +1395,9 @@ changed objects:
 
 | Object | Allowed |
 |---|---|
-| Services | Only `backend`, `frontend`, `postgres`, `redis` and `mailpit`, each with exactly its port and selector. All are ClusterIP; only `frontend` is a NodePort, on 30080. No LoadBalancer, ExternalName, external address, headless Service or named port, also not through the status |
+| Services | Only `backend`, `frontend`, `postgres`, `redis`, `mailpit` and, for the metrics, `backend-metrics`, `worker-metrics` and `watchdog-metrics`, each with exactly its port and selector. All are ClusterIP; only `frontend` is a NodePort, on 30080. No LoadBalancer, ExternalName, external address, headless Service or named port, also not through the status |
 | Endpoints and EndpointSlices | Written only by the controllers of Kubernetes, so nobody can lead `postgres` to another address by hand |
-| NetworkPolicies | Only the 18 of ADR-0027, each with exactly its pods, peers and ports |
+| NetworkPolicies | Only the 30 of ADR-0027 and ADR-0028, each with exactly its pods, peers and ports. Two of them, from the API and the worker to the Collector, are approved all the time and exist only while traces are on |
 | Default deny | Argo CD may not delete it |
 
 Argo CD has no right on these rules, so a merged commit cannot change them. The setup script applies them before it creates the
@@ -1415,7 +1415,7 @@ Another policy or binding can only refuse more, never allow more. How an approve
   the committed pictures (`tests/charts/pictures`). The Applications can use nothing but Helm and the two reviewed value files.
   Every object, label and setting in the pictures is approved by hand in `scripts/chart_checks`.
 - Nothing may hide a change there: no Git attribute that suppresses a diff, no unusual characters, no very long lines, and no
-  links except the four to shared files.
+  links except the six to shared files.
 - `tests/admission` starts a real API server of the pinned version in CI, without a node, and sends it about 200 forbidden
   objects, as new ones and as changes.
 - The project allows one repository, one namespace and the seven kinds of the charts. Argo CD does not see Secrets, roles and

@@ -104,7 +104,7 @@ class Admission(unittest.TestCase):
                 self.refused(case.manifest, case.reason)
 
     def test_2_the_approved_objects_are_accepted_and_nothing_can_change_them(self) -> None:
-        approved = [admission.service(name) for name in services.expected()] + [admission.policy(name) for name in network.expected()]
+        approved = [admission.service(name) for name in services.expected()] + [admission.policy(name) for name in network.approved()]
         for manifest in approved:
             with self.subTest(manifest["metadata"]["name"]):
                 self.assertEqual(send(manifest, ARGOCD), (True, ""))
@@ -228,14 +228,20 @@ class Addresses(unittest.TestCase):
 
 
 class Text(unittest.TestCase):
+    def test_traces_need_no_other_rules(self) -> None:
+        """The two connections to the Collector are approved all the time, and the charts have them only while traces are on."""
+        traces = {f"{name}-to-otel-collector-out" for name in network.TO_COLLECTOR}
+        self.assertEqual(network.approved().keys() - network.expected().keys(), traces)
+        self.assertEqual({name: admission.connection(network.approved()[name])["port"] for name in traces}, dict.fromkeys(traces, "4318"))
+
     def test_everything_approved_is_filled_in(self) -> None:
         text = admission.text()
         self.assertNotRegex(text, "@[A-Z]+@")
-        for name in [*services.APPROVED, *network.expected()]:
+        for name in [*services.APPROVED, *network.approved()]:
             self.assertIn(f"'{name}'", text)
 
     def test_a_policy_that_the_rules_cannot_express_is_refused(self) -> None:
-        good = network.expected()["worker-to-redis-in"]
+        good = network.approved()["worker-to-redis-in"]
         self.assertEqual(admission.connection(good)["port"], "6379")
         [rule] = good["ingress"]
         everybody = {"ipBlock": {"cidr": "0.0.0.0/0"}}

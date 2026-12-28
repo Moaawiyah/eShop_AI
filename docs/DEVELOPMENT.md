@@ -779,7 +779,8 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
   renders, validates against the pinned Kubernetes version (kubeconform), applies the project's rules
   (`scripts/chart_checks/`, tests in `tests/charts/`) and scans the result with Trivy. Every rule has a test that breaks
   the chart and expects a refusal.
-- **Picture of the cluster:** `tests/charts/pictures/` holds everything both charts render, with `@COMMIT@` as the image tag. Any
+- **Picture of the cluster:** `tests/charts/pictures/` holds everything both charts render, with `@COMMIT@` as the image tag,
+  and `eshop-app-tracing.yaml` the application with traces on. Any
   difference fails with a diff, so a pull request shows each change of the cluster's content. After an intended change run
   `scripts/check_charts.sh --update-pictures` and commit the result. Updating it doesn't satisfy the rules, which say what is wrong.
 - **Adding a workload or another object:** one template file, one entry per connection in the list of the chart it leads to, its

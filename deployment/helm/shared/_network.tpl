@@ -42,20 +42,36 @@ spec:
       ports: [{port: {{ .port }}, protocol: TCP}]
 {{- end }}
 
-{{- /* One direction of a connection with the namespace `monitoring` (SHOP-089); the other half is in monitoring/.
-       `side`: Ingress (from there to `component`) or Egress (from `component` to there); `peer`, `port`. */ -}}
-{{- define "eshop.monitoring" -}}
-{{- $in := eq .side "Ingress" -}}
+{{- /* A connection with the namespace `monitoring` (SHOP-089); the other half is in monitoring/. Two templates, because nothing
+       in the charts may decide about a direction. The first: from there (`peer`) to `component`, `port`. */ -}}
+{{- define "eshop.fromMonitoring" -}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ if $in }}{{ .peer }}-to-{{ .component }}-in{{ else }}{{ .component }}-to-{{ .peer }}-out{{ end }}
+  name: {{ .peer }}-to-{{ .component }}-in
   labels: {app.kubernetes.io/part-of: eshop}
 spec:
   podSelector: {matchLabels: {app.kubernetes.io/component: {{ .component }}}}
-  policyTypes: [{{ .side }}]
-  {{ lower .side }}:
-    - {{ if $in }}from{{ else }}to{{ end }}:
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+          podSelector: {matchLabels: {app.kubernetes.io/component: {{ .peer }}}}
+      ports: [{port: {{ .port }}, protocol: TCP}]
+{{- end }}
+
+{{- /* From `component` to there. */ -}}
+{{- define "eshop.toMonitoring" -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .component }}-to-{{ .peer }}-out
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: {{ .component }}}}
+  policyTypes: [Egress]
+  egress:
+    - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
           podSelector: {matchLabels: {app.kubernetes.io/component: {{ .peer }}}}
       ports: [{port: {{ .port }}, protocol: TCP}]

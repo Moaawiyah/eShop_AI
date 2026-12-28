@@ -67,6 +67,9 @@ The rules of the API server are made from these lists, and CI fails while a list
 peer, in `eshop` or in one named namespace, and one TCP port. A policy of another shape needs its own rule in
 `deployment/kubernetes/admission.yaml`; until then the script refuses to make the rules.
 
+A connection that exists only sometimes belongs in `approved()` of `network.py`: the API server then knows it all the time, and
+the charts are checked in both states. So far these are the two for traces.
+
 After the review and before the merge, run `scripts/cluster.sh argocd admission` on the branch. Then merge. In between, the old
 objects keep working, but changes to them are refused, and `verify` reports them. If you merged first, the sync fails; run the
 command and then `scripts/cluster.sh argocd sync APPLICATION`. A rollback goes the same way: first the rules of the older

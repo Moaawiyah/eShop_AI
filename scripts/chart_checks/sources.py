@@ -16,7 +16,7 @@ OBJECTS = {"Chart.Name", "Release.Name", "Release.Service", "Files.Get", "Files.
 # Everything that decides, repeats, calculates or takes the whole context apart, word for word.
 LISTED = {
     # Conditions on values: tests/charts renders both sides of each.
-    "if .Values.features.notifications", 'if eq .Values.frontend.service.type "NodePort"', "with .Values.frontend.service.nodePort",
+    "if .Values.features.notifications", "if .Values.tracing.enabled", 'if eq .Values.frontend.service.type "NodePort"', "with .Values.frontend.service.nodePort",
     "with .Values.media.storageClassName", "with .Values.postgres.storage.storageClassName",
     'hasPrefix "https://" .Values.publicOrigin | quote',
     # Names of images.

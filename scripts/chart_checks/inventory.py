@@ -25,6 +25,8 @@ OBJECTS: dict[str, set[tuple[str, str, str, str]]] = {
         ("apps/v1", "Deployment", "backend", "backend"), ("v1", "Service", "backend", "backend"),
         ("apps/v1", "Deployment", "frontend", "frontend"), ("v1", "Service", "frontend", "frontend"),
         ("v1", "PersistentVolumeClaim", "media", "media"),
+        ("apps/v1", "Deployment", "watchdog", "watchdog"),  # SHOP-090, and three Services for its numbers and Prometheus (SHOP-089)
+        *(("v1", "Service", f"{name}-metrics", name) for name in ("backend", "worker", "watchdog")),
     },
 }  # fmt: skip
 # The only annotations. Any other one could be a hook, which runs at another time than it seems to.
@@ -38,6 +40,7 @@ ARGO_CD: dict[tuple[str, str], dict[str, str]] = {
     ("StatefulSet", "postgres"): KEEP, ("PersistentVolumeClaim", "media"): KEEP,
     ("NetworkPolicy", "eshop-data-default-deny"): KEEP, ("NetworkPolicy", "eshop-app-default-deny"): KEEP,
     ("Service", "backend"): STAY, ("Service", "frontend"): STAY,
+    ("Service", "backend-metrics"): STAY, ("Service", "worker-metrics"): STAY, ("Service", "watchdog-metrics"): STAY,
 }  # fmt: skip
 POD_ANNOTATIONS = {"redis": {"checksum/start"}}
 PARTS = {"apiVersion", "kind", "metadata", "spec", "data"}

@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from chart_checks import check, inventory, picture, render, rules, sources
+from chart_checks import check, inventory, network, picture, render, rules, sources
 
 APP = render.local("eshop-app")
 LOCAL = picture.USED["eshop-app"]
@@ -77,9 +77,29 @@ class Picture(Copies):
         self.assertEqual(check.problems(folder=self.charts, pictures=pictures), ["frontend: TRUSTED_PROXY_ADDRESSES is not empty"])
 
     def test_only_the_commit_of_our_images_is_left_out(self) -> None:
-        self.assertEqual((picture.PICTURES / "eshop-app.yaml").read_text(encoding="utf-8").count("@COMMIT@"), 4)
+        self.assertEqual((picture.PICTURES / "eshop-app.yaml").read_text(encoding="utf-8").count("@COMMIT@"), 5)
         for text in (f'  value: "{render.TAG}"\n', f'  image: "example.test/x:{render.TAG}"\n', '  image: "eshop-local/backend:latest"\n'):
             self.assertEqual(picture.without_commit(text), text)
+
+    def test_traces_have_a_picture_and_exact_settings_of_their_own(self) -> None:
+        """Off in the usual picture. On: two more connections and two more settings for each of two pods, and nothing else."""
+        off, on = ((picture.PICTURES / f"{name}.yaml").read_text(encoding="utf-8") for name in ("eshop-app", "eshop-app-tracing"))
+        self.assertNotIn("otel-collector", off)
+        self.assertEqual((on.count("-to-otel-collector-out"), on.count("TRACING_OTLP_ENDPOINT")), (2, 2))
+        documents = {tracing: render.parse(picture.rendered(self.app, *picture.arguments(self.app, LOCAL), *look))
+                     for tracing, look in zip((False, True), picture.LOOKS["eshop-app"].values(), strict=True)}  # fmt: skip
+        data = render.local("eshop-data")
+        for state, app in documents.items():
+            self.assertEqual(rules.problems(data, app, tracing=state) + network.differences(data + app, tracing=state), [])
+            wrong = rules.problems(data, app, tracing=not state) + network.differences(data + app, tracing=not state)
+            self.assertIn(f"backend: TRACING_ENABLED is not {str(not state).lower()}", wrong)
+            self.assertEqual(len([text for text in wrong if "-to-otel-collector-out: " in text]), 2, wrong)
+
+    def test_traces_go_to_the_collector_only(self) -> None:
+        """Changed only for the time when they are on, so the usual picture stays the same."""
+        self.edit("eshop-app/templates/_config.tpl", "http://otel-collector.monitoring", "http://collector.example")
+        self.assertEqual(self.changed().count("committed/eshop-app-tracing.yaml"), 1)
+        self.assertIn("backend: TRACING_OTLP_ENDPOINT is not http://otel-collector.monitoring.svc.cluster.local:4318", check.problems(folder=self.charts))
 
     def test_a_missing_picture_is_a_difference(self) -> None:
         self.assertNotEqual(picture.differences(self.app, LOCAL, pictures=self.charts), [])
@@ -175,7 +195,7 @@ class SameInTheCluster(Copies):
         app = render.LOCAL["eshop-app"]
         for args in ((*app, "--set", "features.notifications=false,features.assistant=false"),
                      (*app, "--set", "frontend.service.type=ClusterIP,frontend.service.nodePort=null"),
-                     (*app, "--set", "media.storageClassName=other"), render.CLOUD):  # fmt: skip
+                     (*app, "--set", "media.storageClassName=other"), (*app, "--set", "tracing.enabled=true"), render.CLOUD):  # fmt: skip
             documents = render.parse(picture.rendered(render.HELM / "eshop-app", *args))
             self.assertEqual(inventory.differences("eshop-app", documents), [], args)
         other = render.parse(picture.rendered(render.HELM / "eshop-data", "--set", "postgres.storage.storageClassName=other"))

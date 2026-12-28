@@ -25,6 +25,7 @@ Mails arrive in Mailpit, like those of the shop ([runbooks](runbooks/README.md))
 - **A new Grafana password:** `kubectl -n monitoring delete secret grafana-secrets`, `monitoring up`, then
   `kubectl -n monitoring rollout restart deployment/grafana`.
 - **Tracing and Argo CD:** `tracing on` sets a Helm parameter on the live Application, with the rights of the person who runs it.
+  Its two connections to the Collector are approved in the API server all the time ([GITOPS.md](GITOPS.md) section 2.1).
   Until `off`, `argocd verify` reports this difference to Git. `argocd install` switches the application off again.
 
 ## 2. What runs
@@ -110,9 +111,29 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
 | Real causes in the cluster: alert, mail, recovery (`monitoring proofs`) | **Written, not run** |
 
 `monitoring proofs` installs a throwaway copy of the shop and needs the cluster without the real one, like
-`scripts/cluster.sh proofs`. It takes more than an hour, because every alert has to end before the next cause. Without a live
-cause, tested with promtool only: `AiProviderErrors` and a slow assistant (the mock provider cannot fail or be slow), a worker that
-never started, and an API that hangs.
+`scripts/cluster.sh proofs`. `--only NAME` runs one cause. Without a live cause, tested with promtool only: a worker that never
+started. Three causes need a trick, only in the copy: for `AiProviderErrors` and the slow assistant, the API starts with a command
+that makes the mock provider wait and then fail; for the API that hangs, its process is stopped, again after each restart.
+
+Causes that do not disturb each other run in one round (`scripts/monitoring/rounds.py`). A round waits only for old alerts with
+the same name or with a silencing rule between them. The times are **estimates**, from the rules and a simulation with an
+invented clock; the live run measures them.
+
+| Round | Causes | Minutes |
+|---|---|---|
+| 1 | missing numbers, restarted worker, failing catalog | 0 to 5 |
+| 2 | broken assistant, missed schedule, failed import, too many connections | 5 to 15 |
+| 3 | mail catcher away, with the Watchdog, so that there is a mail to send | 23 to 34 |
+| 4 | hanging API | 34 to 39 |
+| 5 | no sign of life of the worker | 39 to 44 |
+| 6 | Watchdog away, full pool, Redis away | 49 to 53 |
+| 7 | worker away, slow catalog | 62 to 72 |
+| 8 | database away | 82 to 85 |
+| | The last alerts end, then the heartbeat proof | to about 97 |
+
+Installation and removal come on top. One cause at a time, each after a quiet moment, would take about 210 minutes. A mail that
+cannot be sent counts as failed only after 5.5 minutes (measured with the real Alertmanager), so `MonitoringPipelineFailing`
+comes about 7 minutes after the first lost mail.
 
 ## 7. Removing
 

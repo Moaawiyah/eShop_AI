@@ -24,6 +24,9 @@ class Approved:
 
 APPROVED = {
     "backend": Approved("eshop-app", "backend", 8000, "http"),
+    "backend-metrics": Approved("eshop-app", "backend", 9464, "metrics"),  # these three: who may call them is in network.py
+    "worker-metrics": Approved("eshop-app", "worker", 9465, "metrics", not_ready=True),
+    "watchdog-metrics": Approved("eshop-app", "watchdog", 9466, "metrics"),
     "frontend": Approved("eshop-app", "frontend", 3000, "http"),
     "mailpit": Approved("eshop-data", "mailpit", 1025, "smtp"),
     "postgres": Approved("eshop-data", "postgres", 5432),

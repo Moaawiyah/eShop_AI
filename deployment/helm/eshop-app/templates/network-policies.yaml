@@ -8,16 +8,16 @@
 # The metrics port (SHOP-089): Prometheus, and the Watchdog, which asks `/ready` there (ADR-0028).
 {{ include "eshop.connection" (dict "from" "watchdog" "to" "backend" "port" 9464) }}
 ---
-{{ include "eshop.monitoring" (dict "side" "Ingress" "component" "backend" "peer" "prometheus" "port" 9464) }}
+{{ include "eshop.fromMonitoring" (dict "component" "backend" "peer" "prometheus" "port" 9464) }}
 ---
-{{ include "eshop.monitoring" (dict "side" "Ingress" "component" "worker" "peer" "prometheus" "port" 9465) }}
+{{ include "eshop.fromMonitoring" (dict "component" "worker" "peer" "prometheus" "port" 9465) }}
 ---
-{{ include "eshop.monitoring" (dict "side" "Ingress" "component" "watchdog" "peer" "prometheus" "port" 9466) }}
+{{ include "eshop.fromMonitoring" (dict "component" "watchdog" "peer" "prometheus" "port" 9466) }}
 {{- if .Values.tracing.enabled }}
 ---
-{{ include "eshop.monitoring" (dict "side" "Egress" "component" "backend" "peer" "otel-collector" "port" 4318) }}
+{{ include "eshop.toMonitoring" (dict "component" "backend" "peer" "otel-collector" "port" 4318) }}
 ---
-{{ include "eshop.monitoring" (dict "side" "Egress" "component" "worker" "peer" "otel-collector" "port" 4318) }}
+{{ include "eshop.toMonitoring" (dict "component" "worker" "peer" "otel-collector" "port" 4318) }}
 {{- end }}
 ---
 # Visitors come from outside the cluster; pods are refused.

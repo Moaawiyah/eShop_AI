@@ -94,7 +94,7 @@ def small_changes(way: str, side: str) -> Iterator[tuple[str, Callable[[Any], An
 
 
 def policy_cases() -> Iterator[Case]:
-    everything = {name: spec for name, spec in network.expected().items()}
+    everything = {name: spec for name, spec in network.approved().items()}
     for name in everything:  # the two mistakes that open the most, in every policy
         yield Case(f"{name}: lets everybody in", "eshop admission", policy(name, everything[name] | {"policyTypes": ["Ingress"], "ingress": [{}]}))
         yield Case(f"{name}: leads everywhere", "eshop admission", policy(name, everything[name] | {"policyTypes": ["Egress"], "egress": [{}]}))
