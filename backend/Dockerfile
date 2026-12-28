@@ -6,7 +6,7 @@
 # bases below are multi-arch indexes, so the digests pin every platform at once.
 # Bases are pinned by tag AND digest (Dependabot updates both together).
 
-FROM python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS deps
+FROM python:3.13.18-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS deps
 # Bytecode is compiled at build time so the read-only runtime never writes .pyc files.
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_NO_PROGRESS=1
 # uv from its official image; dependencies come only from uv.lock (`--locked`).
@@ -29,7 +29,7 @@ COPY migrations ./migrations
 # file system, same output for the same source).
 RUN /app/.venv/bin/python -m compileall -q -j 0 --invalidation-mode unchecked-hash app migrations
 
-FROM python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
+FROM python:3.13.18-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS base
 # No package manager in the runtime image: pip is removed (psycopg[binary] and every other
 # dependency ship as wheels, so nothing is compiled or installed at run time). The app user
 # and the media root are created here too. Security updates of the Debian packages published
