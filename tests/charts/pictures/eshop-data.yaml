@@ -172,6 +172,62 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: watchdog-to-postgres-out
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: watchdog}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: postgres}}}]
+      ports: [{port: 5432, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: watchdog-to-postgres-in
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: postgres}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: watchdog}}}]
+      ports: [{port: 5432, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: watchdog-to-redis-out
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: watchdog}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: redis}}}]
+      ports: [{port: 6379, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: watchdog-to-redis-in
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: redis}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: watchdog}}}]
+      ports: [{port: 6379, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: worker-to-mailpit-out
   labels: {app.kubernetes.io/part-of: eshop}
 spec:
@@ -193,6 +249,23 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: worker}}}]
+      ports: [{port: 1025, protocol: TCP}]
+
+---
+# Source: eshop-data/templates/network-policies.yaml
+# Alerts as mail (SHOP-089).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: alertmanager-to-mailpit-in
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: mailpit}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+          podSelector: {matchLabels: {app.kubernetes.io/component: alertmanager}}
       ports: [{port: 1025, protocol: TCP}]
 
 ---

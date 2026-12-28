@@ -1,0 +1,46 @@
+{{- /* Watches database, Redis, API, worker, jobs, schedules and budgets, and only reports (SHOP-090, ADR-0028): read-only
+       accounts, no volume, no Kubernetes token. Not a part of the backend, because it has to report its failure. */ -}}
+{{- $ctx := dict "root" . "component" "watchdog" -}}
+# For Prometheus only (network-policies.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: watchdog-metrics
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false"}  # Argo CD has no right to delete a Service
+spec:
+  selector: {{- include "eshop.selector" $ctx | nindent 4 }}
+  ports: [{name: metrics, port: 9466, targetPort: 9466}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: watchdog
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}  # its database role has 3 connections, and one process uses 2
+  selector:
+    matchLabels: {{- include "eshop.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "eshop.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "eshop.podSecurity" (dict "uid" 10001) | nindent 6 }}
+      terminationGracePeriodSeconds: 15
+      containers:
+        - name: watchdog
+          image: {{ printf "%s/backend:%s" .Values.image.registry .Values.image.tag | quote }}
+          imagePullPolicy: Never
+          command: [python, -m, app.watchdog]
+          {{- include "eshop.containerSecurity" . | nindent 10 }}
+          env: {{- include "eshop.env" (list (include "eshop.sharedConfig" .) (include "eshop.watchdogConfig" .)) | nindent 12 }}
+          envFrom: [{secretRef: {name: watchdog-secrets}}]
+          ports: [{name: metrics, containerPort: 9466}]
+          # Alive means that it completes its rounds, whatever they find: an outage of what it watches restarts nothing.
+          startupProbe: {httpGet: {path: /health/live, port: 9466}, periodSeconds: 2, timeoutSeconds: 3, failureThreshold: 30}
+          readinessProbe: {httpGet: {path: /health/live, port: 9466}, periodSeconds: 10, timeoutSeconds: 3}
+          livenessProbe: {httpGet: {path: /health/live, port: 9466}, periodSeconds: 15, timeoutSeconds: 3}
+          resources: {{- include "eshop.resources" (dict "component" "watchdog" "resources" .Values.resources.watchdog) | nindent 12 }}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {sizeLimit: 16Mi}}]

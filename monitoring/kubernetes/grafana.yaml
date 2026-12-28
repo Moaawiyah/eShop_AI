@@ -1,0 +1,55 @@
+# Shows the dashboards of ../grafana. No outside access: scripts/cluster.sh monitoring ui opens a port-forward. Everything comes from
+# files, so its database is a throwaway one and a new pod always takes the password from the Secret.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: monitoring
+  labels: {app.kubernetes.io/component: grafana, app.kubernetes.io/part-of: eshop-monitoring}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app.kubernetes.io/component: grafana}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/component: grafana, app.kubernetes.io/part-of: eshop-monitoring}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 472
+        runAsGroup: 472
+        fsGroup: 472
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: grafana
+          image: eshop-local/grafana/grafana:13.4.1
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: GOMEMLIMIT, value: 272MiB}
+          envFrom: [{secretRef: {name: grafana-secrets}}]
+          ports: [{name: http, containerPort: 3000}]
+          startupProbe: {httpGet: {path: /api/health, port: 3000}, periodSeconds: 2, timeoutSeconds: 3, failureThreshold: 90}
+          readinessProbe: {httpGet: {path: /api/health, port: 3000}, periodSeconds: 10, timeoutSeconds: 3}
+          livenessProbe: {httpGet: {path: /api/health, port: 3000}, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 6}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 1, memory: 320Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/grafana/grafana.ini, subPath: grafana.ini, readOnly: true}
+            - {name: config, mountPath: /etc/grafana/provisioning/datasources/datasource.yaml, subPath: datasource.yaml, readOnly: true}
+            - {name: config, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml, readOnly: true}
+            - {name: dashboards, mountPath: /etc/grafana/dashboards, readOnly: true}
+            - {name: data, mountPath: /var/lib/grafana}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: config, configMap: {name: grafana-config}}
+        - {name: dashboards, configMap: {name: grafana-dashboards}}
+        - {name: data, emptyDir: {sizeLimit: 128Mi}}
+        - {name: tmp, emptyDir: {sizeLimit: 32Mi}}

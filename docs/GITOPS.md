@@ -68,8 +68,8 @@ The rules of the API server are made from these lists, and CI fails while a list
 peer, in `eshop` or in one named namespace, and one TCP port. A policy of another shape needs its own rule in
 `deployment/kubernetes/admission.yaml`; until then the script refuses to make the rules.
 
-**Not approved yet:** the three Services for metrics that the project owner plans belong to Batch E (SHOP-089, SHOP-090). The
-API server refuses them until Batch E adds them to these lists, with their network rules and its own review.
+A connection that exists only sometimes belongs in `approved()` of `network.py`: the API server then knows it all the time, and
+the charts are checked in both states. So far these are the two for traces.
 
 After the review and before the merge, run `scripts/cluster.sh argocd admission` on the branch. Then merge. In between, the old
 objects keep working, but changes to them are refused, and `verify` reports them. If you merged first, the sync fails; run the
@@ -109,7 +109,7 @@ later outage it stays ready and answers 503. The worker does become unready, so 
 
 | Situation | What happens | What to do |
 |---|---|---|
-| The migration fails | Nothing else is changed, the old version keeps running. After the repeats, about 4.5 minutes, Argo CD stops trying this commit | `kubectl -n eshop logs job/migrate`. Merge a fix, or revert. If the cause was outside Git: `argocd sync eshop-app` |
+| The migration fails | Nothing else is changed, the old version keeps running. After the repeats, about 4.5 minutes, Argo CD stops trying this commit. With the monitoring, `MigrationFailed` fires | `kubectl -n eshop logs job/migrate`. Merge a fix, or revert. If the cause was outside Git: `argocd sync eshop-app` |
 | `ErrImageNeverPull` | The tag was merged without its images. The migration cannot start, so nothing else is changed and all old pods keep running, the worker too | `scripts/cluster.sh images TAG`; the migration then starts by itself. Or merge a revert and run `scripts/cluster.sh argocd unblock`; without it Argo CD reads the revert only after the migration's limit of 10 minutes |
 | The migration succeeds, but the new pods don't start | Backend and frontend: the old pods keep serving. **The worker is down**, because its old pod stops before the new one starts. See below | Roll back at once (section 5), look for the mistake afterwards |
 | GitHub cannot be reached | Everything keeps running; nothing new is deployed | Wait |
@@ -194,7 +194,7 @@ scripts/cluster.sh rehearse bad-releases --old OLD           # missing image, fa
 ```
 
 `rollback` runs between the commits `15daf9c` and `9906e16`, and without the monitoring: no other pair has different images and
-a migration between them (`0026` to `0028`), and their charts don't have the Services for metrics yet, so the alerts about the
+a migration between them (`0026` to `0028`), and their charts don't have the Services for metrics, so the alerts about the
 application would be false. `bad-releases` and `failures` run with the monitoring.
 
 Customers order the whole time through the published port. Afterwards each order, payment, stock movement and mail is

@@ -47,9 +47,13 @@ class _LiveGauges(Collector):
         reading = self._read()
         for metric in self._wanted:
             family = GaugeMetricFamily(metric.name, metric.help, labels=tuple(metric.labels))
-            for (found, labels), value in reading.items():
-                if found is metric:
-                    family.add_metric(self._metrics.labels(metric, dict(labels)), value)
+            values = {  # one per combination, also when several unknown values become `other`
+                self._metrics.labels(metric, dict(labels)): value
+                for (found, labels), value in reading.items()
+                if found is metric
+            }
+            for combination, value in values.items():
+                family.add_metric(combination, value)
             if family.samples:  # an unknown value is absent, never an invented 0
                 yield family
 

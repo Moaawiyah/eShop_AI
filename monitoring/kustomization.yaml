@@ -1,0 +1,35 @@
+# The monitoring stack of the local cluster (SHOP-089, ADR-0028): plain manifests and the settings in this folder.
+# Applied by `scripts/cluster.sh monitoring up`, not by Argo CD: it would need rights in more namespaces. A changed setting
+# gets a ConfigMap with a new name, so the pod that uses it is replaced. Guide: docs/MONITORING.md. Traces: tracing/.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - kubernetes/namespace.yaml
+  - kubernetes/access.yaml
+  - kubernetes/network-policies.yaml
+  - kubernetes/prometheus.yaml
+  - kubernetes/alertmanager.yaml
+  - kubernetes/kube-state-metrics.yaml
+  - kubernetes/grafana.yaml
+configMapGenerator:
+  - name: prometheus-config
+    namespace: monitoring
+    files: [prometheus/prometheus.yml, prometheus/alerts.yml]
+  - name: alertmanager-config
+    namespace: monitoring
+    files: [alertmanager/alertmanager.yml]
+  - name: grafana-config
+    namespace: monitoring
+    files: [grafana/grafana.ini, grafana/datasource.yaml, grafana/dashboards.yaml]
+  - name: grafana-dashboards
+    namespace: monitoring
+    files:
+      - grafana/dashboards/application-overview.json
+      - grafana/dashboards/kubernetes-workloads.json
+      - grafana/dashboards/api-latency-errors.json
+      - grafana/dashboards/database-redis.json
+      - grafana/dashboards/workers-imports.json
+      - grafana/dashboards/assistant-gatekeeper.json
+      - grafana/dashboards/watchdog-incidents.json
+generatorOptions:
+  labels: {app.kubernetes.io/part-of: eshop-monitoring}

@@ -23,6 +23,11 @@ def problems(
         chart, values = folder / name, charts[name]
         found += sources.problems(chart, values)
         found += picture.differences(chart, values, pictures)
-        documents[name] = render.parse(picture.rendered(chart, *picture.arguments(chart, values)))
-    data, app = documents["eshop-data"], documents["eshop-app"]
-    return found + rules.problems(data, app, annotations) + network.differences(data + app) + services.differences(data + app)
+        for look, more in picture.LOOKS[name].items():
+            documents[look] = render.parse(picture.rendered(chart, *picture.arguments(chart, values), *more))
+    data = documents["eshop-data"]
+    for look, tracing in (("eshop-app", False), ("eshop-app-tracing", True)):
+        app = documents[look]
+        found += rules.problems(data, app, annotations, tracing=tracing) + network.differences(data + app, tracing=tracing)
+        found += services.differences(data + app)
+    return list(dict.fromkeys(found))  # most problems are the same without and with traces

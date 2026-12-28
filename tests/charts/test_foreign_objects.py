@@ -211,7 +211,10 @@ class ForeignObjects(unittest.TestCase):
         cases = [("frontend", "TRUSTED_PROXY_ADDRESSES", "0.0.0.0/0"), ("frontend", "BACKEND_INTERNAL_URL", "http://example.test"),
                  ("backend", "ALLOWED_ORIGINS", "*"), ("backend", "APP_PUBLIC_URL", "http://example.test"),
                  ("backend", "LLM_PROVIDER", "openai"), ("backend", "FORWARDED_ALLOW_IPS", "*"), ("backend", "ADMIN_MFA_REQUIRED", "false"),
-                 ("backend", "POSTGRES_USER", "postgres"), ("worker", "MAIL_CATCHER_HOST", "mail.example.test"),
+                 ("backend", "POSTGRES_USER", "postgres"),
+                 ("backend", "TRACING_ENABLED", "true"), ("backend", "METRICS_PORT", "8000"), ("watchdog", "WATCHDOG_API_URL", "http://backend:8000"),
+                 ("watchdog", "WATCHDOG_POSTGRES_USER", "eshop_app"), ("watchdog", "WATCHDOG_REDIS_USER", "eshop_app"),
+                 ("worker", "MAIL_CATCHER_HOST", "mail.example.test"),
                  ("migrate", "MIGRATION_ALLOW_NEWER_DATABASE", "false"),
                  *((name, "POSTGRES_HOST", "db.example.test") for name in ("backend", "worker", "migrate")),
                  *((name, key, value) for name in ("backend", "worker") for key, value in (

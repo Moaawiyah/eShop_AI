@@ -1,0 +1,33 @@
+# The only rights of the monitoring stack in the Kubernetes API (SHOP-089, docs/SECURITY.md 16.2): kube-state-metrics may list
+# and watch pods, Deployments and StatefulSets in two namespaces. No ClusterRole, no Secrets or ConfigMaps, nothing that
+# changes anything. scripts/monitoring/rules.py holds the same list by hand; a difference fails in CI.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: kube-state-metrics, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+automountServiceAccountToken: false  # the pod asks for it itself
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: kube-state-metrics, namespace: eshop, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+rules:
+  - {apiGroups: [""], resources: [pods], verbs: [list, watch]}
+  - {apiGroups: [apps], resources: [deployments, statefulsets], verbs: [list, watch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: kube-state-metrics, namespace: eshop, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: kube-state-metrics}
+subjects: [{kind: ServiceAccount, name: kube-state-metrics, namespace: monitoring}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: kube-state-metrics, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+rules:
+  - {apiGroups: [""], resources: [pods], verbs: [list, watch]}
+  - {apiGroups: [apps], resources: [deployments, statefulsets], verbs: [list, watch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: kube-state-metrics, namespace: monitoring, labels: {app.kubernetes.io/part-of: eshop-monitoring}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: kube-state-metrics}
+subjects: [{kind: ServiceAccount, name: kube-state-metrics, namespace: monitoring}]

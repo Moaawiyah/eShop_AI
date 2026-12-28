@@ -1,9 +1,24 @@
 {{- /* The connections of the storefront (ADR-0027). Those to the data services and the DNS are in `eshop-data`. */ -}}
 {{ include "eshop.defaultDeny" . }}
 ---
-# Risk K3: the backend trusts the forwarded address of its callers, so nobody but the frontend may call it.
-# Another `to: backend` connection is a security change.
+# Risk K3: the backend trusts the forwarded address of its callers on port 8000, so nobody but the frontend may call it.
+# Another connection to that port is a security change.
 {{ include "eshop.connection" (dict "from" "frontend" "to" "backend" "port" 8000) }}
+---
+# The metrics port (SHOP-089): Prometheus, and the Watchdog, which asks `/ready` there (ADR-0028).
+{{ include "eshop.connection" (dict "from" "watchdog" "to" "backend" "port" 9464) }}
+---
+{{ include "eshop.fromMonitoring" (dict "component" "backend" "peer" "prometheus" "port" 9464) }}
+---
+{{ include "eshop.fromMonitoring" (dict "component" "worker" "peer" "prometheus" "port" 9465) }}
+---
+{{ include "eshop.fromMonitoring" (dict "component" "watchdog" "peer" "prometheus" "port" 9466) }}
+{{- if .Values.tracing.enabled }}
+---
+{{ include "eshop.toMonitoring" (dict "component" "backend" "peer" "otel-collector" "port" 4318) }}
+---
+{{ include "eshop.toMonitoring" (dict "component" "worker" "peer" "otel-collector" "port" 4318) }}
+{{- end }}
 ---
 # Visitors come from outside the cluster; pods are refused.
 apiVersion: networking.k8s.io/v1

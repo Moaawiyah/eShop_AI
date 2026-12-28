@@ -10,7 +10,7 @@ from . import admission, applications, images, own
 from .source import Source, tag_at
 
 APPLICATION_NAMESPACE = "eshop"
-WORKLOADS = {"backend": "backend", "worker": "backend", "frontend": "frontend"}  # component -> image
+WORKLOADS = {"backend": "backend", "worker": "backend", "frontend": "frontend", "watchdog": "backend"}  # component -> image
 
 
 def definition_problems(name: str, application: dict[str, Any], source: Source) -> list[str]:
@@ -59,5 +59,5 @@ def problems(target: Target, source: Source) -> list[str]:
     for component in WORKLOADS:
         found += pod_problems(target, component, tag)
     if not found:
-        print(f"    commit {source.commit[:12]}, image tag {tag}: backend, worker and frontend run exactly that")
+        print(f"    commit {source.commit[:12]}, image tag {tag}: backend, worker, frontend and Watchdog run exactly that")
     return found

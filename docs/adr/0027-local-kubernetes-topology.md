@@ -52,10 +52,11 @@ reached through **one port on `127.0.0.1`**. No ingress controller, no registry,
 
 - Every namespace of the application starts with "deny everything" in both directions. One rule per connection:
   host to frontend; frontend to backend; backend, worker, migration and Watchdog to PostgreSQL; backend, worker and
-  Watchdog to Redis; worker and Alertmanager to Mailpit; Prometheus to metrics ports; backend and worker to the
+  Watchdog to Redis; worker and Alertmanager to Mailpit; Prometheus to metrics ports; Watchdog to the metrics port of the
+  backend (ADR-0028, never to its public port); backend and worker to the
   OpenTelemetry Collector; all to the cluster DNS.
 - The backend trusts the **pod range** for `X-Forwarded-For`. This is safe only because the policy lets nobody but
-  the frontend reach it. A change to that policy is a security change.
+  the frontend reach its public port. A change to that policy is a security change.
 
 ### Workloads and secrets
 
@@ -147,3 +148,13 @@ production.
   `scripts/chart_checks/`, from which the rules are made), and the administrator applies the rules before the merge (`docs/GITOPS.md` section 2.1).
 - **Not enforceable:** the administrator can remove the rules, and the binding of the storefront port to 127.0.0.1 is a setting of
   kind that Kubernetes cannot check.
+
+## Amendment 2026-12-28: three metrics Services (SHOP-089)
+
+- **Decision** of the project owner on 2026-12-28, for the local kind cluster and the namespace `eshop` only: the second decision above
+  also covers exactly `backend-metrics`, `worker-metrics` and `watchdog-metrics`. The expiry stays 2027-03-12.
+- **Reason:** Prometheus needs a fixed name for each process without rights in Kubernetes, and the public Service of the backend must not
+  offer the metrics port (ADR-0028).
+- **Conditions:** ClusterIP only; own selector and port; no delete and no wildcard right; only authorized monitoring workloads connect;
+  no private content and no unbounded labels in the metrics; verified in the running cluster, where Prometheus has to read all
+  three. The list with enforcement and proof of each is in `docs/SECURITY.md` section 16.1.

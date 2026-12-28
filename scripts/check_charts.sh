@@ -61,3 +61,4 @@ if "$ROOT/scripts/trivy_scan.sh" config "$out/trivy-broken" "$out/broken" >/dev/
 [[ "$(jq '[.Results[]?.Misconfigurations[]?] | length' "$out/trivy-broken/trivy.json")" -gt 0 ]] || die "Trivy failed for another reason"
 say "All chart checks passed (reports: $out)"
 "$ROOT/scripts/check_argocd.sh" "$out/argocd"  # SHOP-087
+"$ROOT/scripts/check_monitoring.sh" "$out/monitoring"  # SHOP-089

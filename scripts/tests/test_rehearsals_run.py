@@ -83,7 +83,7 @@ class FailureTests(Quiet):
             self.assertIn("customers order again within 60 s", self.failed())
 
     def test_without_the_monitoring_it_refuses(self) -> None:
-        with mock.patch.dict(sys.modules, {"monitoring": None}), self.assertRaisesRegex(source.Refused, "monitoring"):
+        with mock.patch.dict(sys.modules, {"monitoring": None, "monitoring.causes": None}), self.assertRaisesRegex(source.Refused, "monitoring"):
             failures.cause("Redis away", Work(mock.Mock()))
 
     def test_the_causes_come_from_the_monitoring(self) -> None:
@@ -137,8 +137,37 @@ class BadReleaseTests(Quiet):
         for name, release in bad_releases.releases(tag).items():
             commits = mock.Mock(folder=REPO, base="b")
             bad_releases.edited(commits, name, release)
-            (text,) = commits.commit.call_args.kwargs.values()
-            self.assertEqual(text.count(release.new), 1, name)
+            texts = commits.commit.call_args.kwargs
+            for file, _, new in release.edits:
+                self.assertEqual(texts[file.replace("/", "__")].count(new), 1, name)
+            # Argo CD shows a commit that changes only the migration as Synced and runs nothing.
+            self.assertTrue(any(not file.endswith("migrate.yaml") for file, _, _ in release.edits), name)
+
+    def test_every_alert_exists(self) -> None:
+        rules = (REPO / "monitoring" / "prometheus" / "alerts.yml").read_text(encoding="utf-8")
+        for name, release in bad_releases.releases("a" * 12).items():
+            self.assertIn(f"- alert: {release.alert.split()[0]}\n", rules, name)
+
+    def alarm(self, firing: list[set[str]], mails: list[list[str]]) -> list[str]:
+        """The states of the alerts and of the mailbox, one after another; the last one stays."""
+        def steps(values: list[Any]) -> Any:
+            return lambda *_: values.pop(0) if len(values) > 1 else values[0]
+
+        ledger = mock.Mock(subjects=steps(mails))
+        rounds = mock.Mock(firing=steps(firing), about=lambda subjects, word: Counter(s.split()[1] for s in subjects if s.startswith(word)))
+        with mock.patch.object(bad_releases, "monitoring", return_value=rounds), mock.patch.object(
+            bad_releases, "wait_until", side_effect=lambda condition, *_: any(condition() for _ in range(4))):  # fmt: skip
+            before = bad_releases.quiet(mock.Mock(), self.report, ledger, "x", "MigrationFailed")
+            bad_releases.alarmed(mock.Mock(), self.report, ledger, "x", "MigrationFailed", 0, before)
+        return self.failed()
+
+    def test_an_alert_and_a_mail_of_the_release_before_do_not_count(self) -> None:
+        old = ["FIRING MigrationFailed", "RESOLVED MigrationFailed"]
+        self.assertEqual(self.alarm([set(), {"MigrationFailed"}], [old, old, old, [*old, "FIRING MigrationFailed"]]), [])
+        self.report = Report()
+        self.assertEqual(self.alarm([set(), {"MigrationFailed"}], [old]), ["its mail arrives"])
+        self.report = Report()
+        self.assertIn("MigrationFailed does not fire before", self.alarm([{"MigrationFailed"}], [old[:1]]))
 
     def test_without_the_monitoring_it_refuses_unless_told(self) -> None:
         stack = mock.Mock(exists=mock.Mock(return_value=False))

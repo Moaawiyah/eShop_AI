@@ -1032,7 +1032,7 @@ Other limits:
 - Conversations of sessions revoked elsewhere expire by their TTL; `DELETE` of a conversation
   answers 503 when the store is down.
 - AI metrics and spans hold counts, times and closed sets of names, no content (SHOP-088, section 14).
-  Nothing collects them or alerts on them before SHOP-089.
+  In the local cluster Prometheus collects the metrics for 24 hours (SHOP-089, section 16.2).
 
 ## 12. MCP Tool Authorization
 
@@ -1194,7 +1194,8 @@ secrets with a cryptographically secure generator, for example
   stays unset and FastAPI's own telemetry is switched off, so no library exports by itself. Tests send canary values
   through the API and search the metrics and spans for them.
   The metrics port has no authentication: it listens on loopback by default and must never be published or routed
-  through the storefront; in the cluster a network policy has to limit it to Prometheus and the Watchdog (SHOP-089).
+  through the storefront; in the cluster it listens on all addresses of the pod, and a network
+  policy admits only Prometheus and the Watchdog (SHOP-089, section 16.2).
   It serves `GET /metrics` and, in the API, `GET /ready` only, to four clients at a time; each connection ends after 5 s
   in total, however slowly it sends. Clients that reconnect all the time can still keep Prometheus out, which costs
   metrics only. Its numbers describe the business (orders, queue) and are internal. `/ready` asks the API's own
@@ -1368,7 +1369,7 @@ for that job. Controlled failing pull requests for every blocking category are l
 | Database roles | Separate migration role (schema owner, no superuser), application role (data privileges only) and a SELECT-only MCP reader role on the catalog relations (SHOP-082, section 7.7); test and performance databases separate from development data; statement timeout on application connections ([ADR-0011](adr/0011-postgresql-search-and-data-access.md)). Implemented in SHOP-022 and SHOP-023 | M2 |
 | Runtime | `read_only: true` with tmpfs for `/tmp` and the Next.js cache, `cap_drop: [ALL]`, `no-new-privileges`, no privileged containers, `init: true` and graceful SIGTERM shutdown for the backend, worker and frontend (in Kubernetes after a drain file in `/tmp`, which only makes a server end its connections and holds nothing; the one command allowed before a stop, checked in CI); PostgreSQL keeps only the capabilities its entrypoint needs (NFR-SEC-018). Implemented in SHOP-075 | M7 |
 | Kubernetes workloads | Numeric non-root users (PostgreSQL included), no capabilities, read-only root, seccomp `RuntimeDefault`, requests and limits, no Kubernetes token, `enableServiceLinks: false`; the namespaces enforce the `restricted` Pod Security level (FR-DEV-019) | M8 (SHOP-085 proofs; SHOP-086 charts) |
-| Kubernetes network | Default deny in both directions, one rule per allowed connection. **The backend trusts `X-Forwarded-For` from the whole pod range, so the rule that only the frontend reaches the backend is a security control:** without it any pod could choose its own client address and avoid the sign-in limits. Policies don't bind the node itself, so whoever controls the node (or Docker) can still do that. CI compares every policy of the charts literally with a list written by hand from ADR-0027 (`scripts/chart_checks/network.py`), so any other peer, port or address range fails. That shows what the charts ask for. That the cluster enforces it is proven live for 57 connections, among them mail servers (port 25), the cloud metadata address, the Kubernetes API, and a pod that may open any connection itself | M8 (SHOP-085 proofs; SHOP-086 charts) |
+| Kubernetes network | Default deny in both directions, one rule per allowed connection. **The backend trusts `X-Forwarded-For` from the whole pod range, so the rule that only the frontend reaches port 8000 of the backend is a security control:** without it any pod could choose its own client address and avoid the sign-in limits. Policies don't bind the node itself, so whoever controls the node (or Docker) can still do that. CI compares every policy of the charts literally with a list written by hand from ADR-0027 (`scripts/chart_checks/network.py`), so any other peer, port or address range fails. That shows what the charts ask for. That the cluster enforces it is proven live for 57 connections, among them mail servers (port 25), the cloud metadata address, the Kubernetes API, and a pod that may open any connection itself | M8 (SHOP-085 proofs; SHOP-086 charts) |
 | Local cluster | API and storefront port on `127.0.0.1` only; own kubeconfig (mode 600, git-ignored); tools checked by checksum, images pinned by digest; the project's own images are scanned before loading and never published; findings in the official PostgreSQL and Redis images are reported, not gated. PostgreSQL's root helper `gosu`, which holds one critical and 29 high findings, is covered by an empty file in the pod and cannot run. In Compose it does run, once at each start. The other critical finding, `libxml2` CVE-2026-6653, has no fix in Debian yet and is in both. A scan that doesn't finish stops the load | M8 (SHOP-085) |
 | Secrets in Kubernetes | Local: one Secret per workload with only what it needs, from random values, never in Git, in Helm values or in the output; the values reach `kubectl` through standard input, not as arguments (SHOP-092). The frontend and Mailpit have none, and only the migration has the migration role. Stored unencrypted in the node, so for throwaway values only (ADR-0027). Cloud: a managed secrets service (SHOP-093, SHOP-100) | M8 (SHOP-092) |
 | GitOps | Argo CD deploys only from Git, and manual changes are undone (FR-DEV-013). Checked in CI and proven in the local cluster on 2026-12-27. **Kubernetes rights are the limit, not Argo CD's own settings:** in the namespace `eshop` it can write the seven kinds of the charts, cannot read or change Secrets, cannot delete volumes, Services, ConfigMaps or the database's StatefulSet, and has no rights in the rest of the cluster. Every right and the accepted finding: section 16.1. Its project allows one repository, one namespace and the same kinds; the project `default` is closed. Repository access is read-only without credentials | M8 (SHOP-087) |
@@ -1377,20 +1378,21 @@ for that job. Controlled failing pull requests for every blocking category are l
 
 ### 16.1 Argo CD: exact rights and the two accepted findings KSV-0056
 
-**Decisions:** approved by the project owner on 2026-12-27, for M8 Batch C (SHOP-087) and the local kind cluster only. Neither
-is valid for AWS, EKS, staging or production.
+**Decisions:** approved by the project owner on 2026-12-27, for M8 Batch C (SHOP-087) and the local kind cluster only. On 2026-12-28
+the owner extended the second one to exactly three more Services, `backend-metrics`, `worker-metrics` and `watchdog-metrics`,
+under the ten conditions below. Neither is valid for AWS, EKS, staging or production.
 
 | Accepted finding (Trivy KSV-0056, HIGH) | File, one exception each | Why it is accepted |
 |---|---|---|
 | Argo CD may change NetworkPolicies | `deployment/argocd/install/access.yaml` | It deploys the policies of the application. Without this right it could neither bring a new connection nor restore the default deny after a manual change |
-| Argo CD may change Services | `deployment/argocd/install/access-services.yaml` | It deploys the five Services. Without this right it could neither create them nor repair a manual change |
+| Argo CD may change Services | `deployment/argocd/install/access-services.yaml` | It deploys the Services `backend`, `frontend`, `postgres`, `redis`, `mailpit` and, since 2026-12-28, `backend-metrics`, `worker-metrics` and `watchdog-metrics`. Without this right it could neither create them nor repair a manual change |
 
 The rule reports both because whoever can change these objects can open the network or lead traffic elsewhere.
 
 | Account and namespace | Rights |
 |---|---|
 | Controller in `eshop`, role `argocd-network-policies` (first finding) | NetworkPolicies: get, list, watch, create, patch, delete. `delete`, because a rule that disappears from Git must stop allowing its connection |
-| Controller in `eshop`, role `argocd-services` (second finding) | Services: get, list, watch, create, patch. No update and no delete: neither is needed |
+| Controller in `eshop`, role `argocd-services` (second finding) | Services: get, list, watch, create, patch. No delete. No update either, although condition 4 would allow it: Argo CD changes Services with `patch` |
 | Controller in `eshop`, role `argocd-deploy` | ConfigMaps, volume claims, StatefulSets: get, list, watch, create, patch. Deployments: also delete. Jobs: also update and delete, because the migration is replaced before every sync. Pods, ReplicaSets: get, list, watch |
 | Controller in `argocd` | Its ConfigMaps, Secrets and projects: get, list, watch. Applications: also update and patch. Events: create |
 | Web server in `eshop`, role `argocd-view` | Get on the same kinds, list on events |
@@ -1406,9 +1408,9 @@ changed objects:
 
 | Object | Allowed |
 |---|---|
-| Services | Only `backend`, `frontend`, `postgres`, `redis` and `mailpit`, each with exactly its port and selector. All are ClusterIP; only `frontend` is a NodePort, on 30080. No LoadBalancer, ExternalName, external address, headless Service or named port, also not through the status |
+| Services | Only `backend`, `frontend`, `postgres`, `redis`, `mailpit` and, for the metrics, `backend-metrics`, `worker-metrics` and `watchdog-metrics`, each with exactly its port and selector. All are ClusterIP; only `frontend` is a NodePort, on 30080. No LoadBalancer, ExternalName, external address, headless Service or named port, also not through the status |
 | Endpoints and EndpointSlices | Written only by the controllers of Kubernetes, so nobody can lead `postgres` to another address by hand |
-| NetworkPolicies | Only the 18 of ADR-0027, each with exactly its pods, peers and ports |
+| NetworkPolicies | Only the 30 of ADR-0027 and ADR-0028, each with exactly its pods, peers and ports. Two of them, from the API and the worker to the Collector, are approved all the time and exist only while traces are on |
 | Default deny | Argo CD may not delete it |
 
 Argo CD has no right on these rules, so a merged commit cannot change them. The setup script applies them before it creates the
@@ -1426,19 +1428,45 @@ Another policy or binding can only refuse more, never allow more. How an approve
   the committed pictures (`tests/charts/pictures`). The Applications can use nothing but Helm and the two reviewed value files.
   Every object, label and setting in the pictures is approved by hand in `scripts/chart_checks`.
 - Nothing may hide a change there: no Git attribute that suppresses a diff, no unusual characters, no very long lines, and no
-  links except the four to shared files.
-- `tests/admission` starts a real API server of the pinned version in CI, without a node, and sends it about 200 forbidden
-  objects, as new ones and as changes.
+  links except the six to shared files.
+- `tests/admission` starts a real API server of the pinned version in CI, without a node, and sends it about 340 forbidden
+  objects, as new ones and as changes. It also asks with exactly the real rights of Argo CD on Services.
 - The project allows one repository, one namespace and the seven kinds of the charts. Argo CD does not see Secrets, roles and
   cluster-wide objects in Git: they are not applied, the sync goes on without them, and the Application shows a warning.
 - `scripts/cluster.sh argocd verify` reports missing or changed rules of the API server, existing Services, policies and addresses that
   break them, and manual changes to Argo CD itself: every field of its settings, rights, Services, network rules and workloads
   with their pods, its projects, and the entry for this cluster. It also reports what somebody added: another binding for an
-  account of Argo CD anywhere in the cluster, and another Secret, Application or pod in its namespace. It does not compare the
+  account of Argo CD anywhere in the cluster, and another Secret, Application or pod in its namespace. In `eshop` it also knows the Role and
+  RoleBinding of the monitoring: they may be missing, but not differ from Git. It does not compare the
   content of Argo CD's own Secrets, which it never reads, its definitions (CRDs), or a single running pod with its workload.
 - `scripts/cluster.sh argocd install` sets all of that back, except what somebody added: those objects stay, and `verify` names them.
+  It also cannot change two fields that Kubernetes fixes for the life of an object: the role that a RoleBinding names (`roleRef`) and the
+  selector of a workload. If somebody deleted such an object and created it differently, `install` stops with an error and `verify`
+  still reports it: delete that object by hand, then run `install` again (from the code, not tried in a cluster).
 - `scripts/cluster.sh argocd proofs` tries forbidden changes and connections in the cluster. On 2026-12-27
   all 317 checks passed, with no forbidden connection open before, during or after a sync, a repair or a rollback.
+
+**The three metrics Services: the ten conditions of 2026-12-28.** "Live" is `scripts/cluster.sh monitoring proofs --services`
+(`scripts/monitoring/metrics_access.py` and `metrics_values.py`). **It is written but has not run in the cluster yet.**
+
+| Condition | How it is enforced | What proves it |
+|---|---|---|
+| 1. Local kind cluster and shop namespace only | The Role is in `eshop` only; the exception is not valid elsewhere | `tests/argocd/test_access.py`; live: creating them in four other namespaces is refused |
+| 2. ClusterIP only, nothing public | The API server refuses every other type, `externalIPs` and load balancer addresses | `tests/charts/test_metrics_services.py`, `tests/admission`; live: refused, and no connection from this computer or one beside the cluster |
+| 3. Selectors and ports of their own pods | The API server knows one port and one selector for each name | `tests/admission`: another port, port of the pod, second port, other or wider selector, other name, new and as a change; live: the same |
+| 4. Least rights, no delete, no wildcard | get, list, watch, create, patch | `tests/argocd/test_access.py` (exact list), `tests/admission` with the real Role; live: every verb |
+| 5. Only authorized monitoring workloads connect | NetworkPolicies: 9464 accepts Prometheus and the Watchdog, 9465 and 9466 Prometheus only | `tests/charts/test_metrics_services.py`; live: 26 forbidden connections, by name and by address. From `monitoring` and a third namespace only the rules of the receivers can refuse; the pods in `eshop` are already stopped by their own rules. That the receivers also refuse a pod of their own namespace is tried by `scripts/cluster.sh proofs` in the throwaway copy, with the same policies and a pod that may leave (not run with these three Services yet) |
+| 6. No passwords, tokens, customer data, conversations or sensitive URLs | Labels have fixed values, everything else becomes `other` | `backend/tests/integration/test_metrics_privacy.py`: the real answers of all three after traffic full of markers; live: also none of the cluster's Secrets |
+| 7. Bounded labels | Closed sets (`catalog.py`); a wrong method counts as `unmatched`; `sample_limit` for each target | `test_telemetry_metrics.py` (every metric), `test_request_telemetry.py` (unknown paths, methods, codes); live: no new series |
+| 8. Expiry stays 2027-03-12 | `security/exceptions.toml` | `tests/argocd/test_access.py` compares the day of both entries; `scripts/security_gate.py check` only refuses one that has passed or is too far away |
+| 9. Restrictions verified in the running cluster | | Live only: **open** |
+| 10. Prometheus reads all three, metrics are filled | | Live only: **open**. `up`, named metrics above 0, five numbers and the finished jobs compared with PostgreSQL |
+
+**What the live proof changes, a few minutes (estimate).** Nothing in the rules: no network policy in `eshop` and no rule of the API
+server is added or changed. It starts one pod each in `eshop`, `monitoring` and a namespace of its own; the one in `monitoring`,
+`proof-talker`, may open any connection. All of it is removed at the end, also after Ctrl+C, SIGTERM and a closed terminal, the open rule
+first. After a kill (SIGKILL) or a crash of the computer it stays: `scripts/cluster.sh monitoring status` then fails and names it, and
+`scripts/cluster.sh monitoring down` or the next run removes it.
 
 **What cannot be enforced, and the remaining risk:**
 
@@ -1447,7 +1475,8 @@ Another policy or binding can only refuse more, never allow more. How an approve
 - **The binding of the storefront port to 127.0.0.1 is a setting of kind and Docker.** Kubernetes neither sees nor enforces it.
   CI checks the definition, `cluster.sh up` refuses a cluster made from another one, and the live proofs check the real binding.
 - **The API server checks neither labels, images nor Secrets of a pod.** A pod that calls itself `backend` gets the connections of
-  the backend; one that calls itself `postgres` or `redis` also receives part of their traffic, passwords included. Any pod in
+  the backend; one that calls itself `postgres` or `redis` also receives part of their traffic, passwords included. For the metrics this means: a pod in `monitoring` labelled `prometheus`, or one in `eshop` labelled `watchdog`, may read them.
+  Creating such a pod needs rights in that namespace. Any pod in
   `eshop` can mount any Secret of that namespace. Whoever takes over the controller could do this. Against a merged commit
   stand the chart checks and the review.
 - **The owner's GitHub account alone decides what runs.** Argo CD does not check signatures of commits, and the ruleset of `main`
@@ -1463,6 +1492,37 @@ Another policy or binding can only refuse more, never allow more. How an approve
 **End:** both exceptions expire on 2027-03-12. Remove one when Argo CD no longer manages that kind, and both before this
 installation is used for anything but the local cluster. A renewal needs a new review and the owner's approval. The final state
 needs an independent security and QA review before Batch C is merged, and both exceptions belong in the M8 acceptance report.
+
+### 16.2 Monitoring (SHOP-089)
+
+Written and checked on a developer's computer; no CI run and no complete run in the cluster yet ([MONITORING.md](MONITORING.md)). `scripts/monitoring/rules.py` and
+`network.py` hold every right and connection by hand, and CI compares them exactly.
+
+- **Rights in Kubernetes:** one account, kube-state-metrics, may list and watch pods, Deployments and StatefulSets in the namespaces
+  `eshop` and `monitoring`. No ClusterRole, no Secrets, no ConfigMaps, nothing that changes anything. A pod's description contains its
+  settings but no secret value, because the charts take Secrets by name. No other pod gets a token. Trivy has no finding
+  and no exception here.
+- **Pods:** namespace on the `restricted` level, own numeric users, read-only root, no capabilities, limits. Images pinned by digest
+  and never pulled by the cluster.
+- **Network:** default deny in both directions. Nothing reaches the internet. kube-state-metrics reaches one address outside the pods,
+  the Kubernetes API on 6443; `monitoring up` fills it in and stops when it is not clear. New ways into `eshop`: Prometheus to three metrics
+  ports, Alertmanager to Mailpit, and into `argocd`: Prometheus to the metrics port of the controller. Inside `eshop`: the Watchdog
+  to PostgreSQL, Redis and the backend's metrics port. **Port 8000 of the backend, which believes the forwarded client address,
+  still accepts the frontend only** (ADR-0028).
+- **Pages:** Services inside the cluster only, opened by a port-forward on `127.0.0.1`. Prometheus and Alertmanager have no sign-in,
+  so whoever controls the cluster can read them and silence alerts, and while `monitoring ui` runs, every program on this
+  computer. Prometheus allows no other web page to read its answers. Grafana needs a password: random, in a Secret, copied to the
+  clipboard, never printed. Anonymous access, sign-up, sharing, plugins, usage reports and update checks are off.
+- **Content:** no label names a person (section 14); numbers about orders and queues are internal. Mails contain metric labels only
+  and stay in Mailpit.
+- **Traces:** the Collector drops every attribute that is not on the list, all events and links, status texts and the trace state
+  (`tests/monitoring/test_traces.py` sends markers through the real one). Names of spans, scopes and services pass: a trace is useless
+  without them, and the application builds them from fixed words and route templates. Jaeger keeps traces in memory only.
+- **Watchdog:** its own database role and Redis account, with passwords of their own that no other pod but the servers has.
+- **Findings in the images** (Trivy, 2026-12-27, ARM64; critical / high with a fix; reported, not gated, no exception): Prometheus
+  0 / 6, Alertmanager 0 / 7, Grafana 0 / 21, kube-state-metrics 0 / 0, Collector 0 / 0, Jaeger 0 / 25 (off by default). All are the
+  newest releases. They are in Go's standard library, `golang.org/x/net` and Alpine packages. Grafana is 13.4.1 instead of the 13.4.0
+  of ADR-0028, because it closes seven vulnerabilities.
 
 ## 17. AWS IAM and Least Privilege
 

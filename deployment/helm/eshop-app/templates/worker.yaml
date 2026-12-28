@@ -1,4 +1,16 @@
 {{- $ctx := dict "root" . "component" "worker" -}}
+# For Prometheus only (network-policies.yaml), and apart from the port that visitors reach through the frontend.
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker-metrics
+  labels: {{- include "eshop.labels" $ctx | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false"}  # Argo CD has no right to delete a Service
+spec:
+  publishNotReadyAddresses: true  # a worker that waits for the database still reports
+  selector: {{- include "eshop.selector" $ctx | nindent 4 }}
+  ports: [{name: metrics, port: 9465, targetPort: 9465}]
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,6 +36,7 @@ spec:
           {{- include "eshop.containerSecurity" . | nindent 10 }}
           env: {{- include "eshop.env" (list (include "eshop.appConfig" .)) | nindent 12 }}
           envFrom: [{secretRef: {name: worker-secrets}}]
+          ports: [{name: metrics, containerPort: 9465}]
           # `--live`: both loops of the worker go round, whatever the database does. A restart cannot repair a database outage;
           # it only makes the worker unready.
           startupProbe:

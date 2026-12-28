@@ -12,8 +12,8 @@ spec:
 
 ---
 # Source: eshop-app/templates/network-policies.yaml
-# Risk K3: the backend trusts the forwarded address of its callers, so nobody but the frontend may call it.
-# Another `to: backend` connection is a security change.
+# Risk K3: the backend trusts the forwarded address of its callers on port 8000, so nobody but the frontend may call it.
+# Another connection to that port is a security change.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -39,6 +39,83 @@ spec:
   ingress:
     - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: frontend}}}]
       ports: [{port: 8000, protocol: TCP}]
+
+---
+# Source: eshop-app/templates/network-policies.yaml
+# The metrics port (SHOP-089): Prometheus, and the Watchdog, which asks `/ready` there (ADR-0028).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: watchdog-to-backend-out
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: watchdog}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/component: backend}}}]
+      ports: [{port: 9464, protocol: TCP}]
+
+---
+# Source: eshop-app/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: watchdog-to-backend-in
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: backend}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/component: watchdog}}}]
+      ports: [{port: 9464, protocol: TCP}]
+
+---
+# Source: eshop-app/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-to-backend-in
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: backend}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+          podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}
+      ports: [{port: 9464, protocol: TCP}]
+
+---
+# Source: eshop-app/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-to-worker-in
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: worker}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+          podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}
+      ports: [{port: 9465, protocol: TCP}]
+
+---
+# Source: eshop-app/templates/network-policies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-to-watchdog-in
+  labels: {app.kubernetes.io/part-of: eshop}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: watchdog}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+          podSelector: {matchLabels: {app.kubernetes.io/component: prometheus}}
+      ports: [{port: 9466, protocol: TCP}]
 
 ---
 # Source: eshop-app/templates/network-policies.yaml
@@ -96,6 +173,26 @@ spec:
   ports: [{name: http, port: 8000, targetPort: 8000}]
 
 ---
+# Source: eshop-app/templates/backend.yaml
+# For Prometheus and the Watchdog only (network-policies.yaml), and apart from the port that visitors reach through the frontend.
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend-metrics
+  labels:
+    app.kubernetes.io/name: eshop-app
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/instance: eshop-app
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: eshop
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false"}  # Argo CD has no right to delete a Service
+spec:
+  selector:
+    app.kubernetes.io/name: eshop-app
+    app.kubernetes.io/component: backend
+  ports: [{name: metrics, port: 9464, targetPort: 9464}]
+
+---
 # Source: eshop-app/templates/frontend.yaml
 apiVersion: v1
 kind: Service
@@ -119,6 +216,47 @@ spec:
       port: 3000
       targetPort: 3000
       nodePort: 30080
+
+---
+# Source: eshop-app/templates/watchdog.yaml
+# For Prometheus only (network-policies.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: watchdog-metrics
+  labels:
+    app.kubernetes.io/name: eshop-app
+    app.kubernetes.io/component: watchdog
+    app.kubernetes.io/instance: eshop-app
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: eshop
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false"}  # Argo CD has no right to delete a Service
+spec:
+  selector:
+    app.kubernetes.io/name: eshop-app
+    app.kubernetes.io/component: watchdog
+  ports: [{name: metrics, port: 9466, targetPort: 9466}]
+
+---
+# Source: eshop-app/templates/worker.yaml
+# For Prometheus only (network-policies.yaml), and apart from the port that visitors reach through the frontend.
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker-metrics
+  labels:
+    app.kubernetes.io/name: eshop-app
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/instance: eshop-app
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: eshop
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false"}  # Argo CD has no right to delete a Service
+spec:
+  publishNotReadyAddresses: true  # a worker that waits for the database still reports
+  selector:
+    app.kubernetes.io/name: eshop-app
+    app.kubernetes.io/component: worker
+  ports: [{name: metrics, port: 9465, targetPort: 9465}]
 
 ---
 # Source: eshop-app/templates/backend.yaml
@@ -179,6 +317,9 @@ spec:
             - {name: LOG_FORMAT, value: "json"}
             - {name: MAIL_CATCHER_HOST, value: "mailpit"}
             - {name: MAIL_CATCHER_PORT, value: "1025"}
+            - {name: METRICS_ENABLED, value: "true"}
+            - {name: METRICS_HOST, value: "0.0.0.0"}
+            - {name: METRICS_PORT, value: "9464"}
             - {name: POSTGRES_DB, value: "eshop"}
             - {name: POSTGRES_HOST, value: "postgres"}
             - {name: POSTGRES_PORT, value: "5432"}
@@ -186,9 +327,19 @@ spec:
             - {name: REDIS_HOST, value: "redis"}
             - {name: REDIS_PORT, value: "6379"}
             - {name: REDIS_USER, value: "eshop_app"}
+            - {name: SCHEDULE_GUEST_CART_CLEANUP_ENABLED, value: "true"}
+            - {name: SCHEDULE_GUEST_CART_CLEANUP_INTERVAL_SECONDS, value: "86400"}
+            - {name: SCHEDULE_IMPORT_FILE_CLEANUP_ENABLED, value: "true"}
+            - {name: SCHEDULE_IMPORT_FILE_CLEANUP_INTERVAL_SECONDS, value: "3600"}
+            - {name: SCHEDULE_PRICE_SYNC_ENABLED, value: "false"}
+            - {name: SCHEDULE_PRICE_SYNC_INTERVAL_SECONDS, value: "3600"}
+            - {name: SCHEDULE_SESSION_CLEANUP_ENABLED, value: "true"}
+            - {name: SCHEDULE_SESSION_CLEANUP_INTERVAL_SECONDS, value: "3600"}
             - {name: SHUTDOWN_TIMEOUT_SECONDS, value: "20"}
             - {name: STORAGE_ADAPTER, value: "local"}
             - {name: STORAGE_LOCAL_ROOT, value: "/var/media"}
+            - {name: TRACING_ENABLED, value: "false"}
+            - {name: WORKER_METRICS_PORT, value: "9465"}
             - {name: ADMIN_MFA_REQUIRED, value: "true"}
             - {name: ALLOWED_ORIGINS, value: "http://127.0.0.1:30080"}
             - {name: APP_PUBLIC_URL, value: "http://127.0.0.1:30080"}
@@ -199,7 +350,7 @@ spec:
             - {name: LLM_PROVIDER, value: "mock"}
             - {name: SESSION_COOKIE_SECURE, value: "false"}
           envFrom: [{secretRef: {name: backend-secrets}}]
-          ports: [{name: http, containerPort: 8000}]
+          ports: [{name: http, containerPort: 8000}, {name: metrics, containerPort: 9464}]
           # Keeps serving while the Service moves on to the new pod. While the file exists, every answer tells the frontend to
           # close its connection, so that hardly any breaks off when the backend stops. 6 s, because the frontend itself drops
           # a connection it hasn't used for 4 s. /tmp outlives a restarted container: the backend removes the file at its start.
@@ -300,6 +451,95 @@ spec:
         - {name: cache, emptyDir: {sizeLimit: 128Mi}}
 
 ---
+# Source: eshop-app/templates/watchdog.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: watchdog
+  labels:
+    app.kubernetes.io/name: eshop-app
+    app.kubernetes.io/component: watchdog
+    app.kubernetes.io/instance: eshop-app
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: eshop
+spec:
+  replicas: 1
+  strategy: {type: Recreate}  # its database role has 3 connections, and one process uses 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: eshop-app
+      app.kubernetes.io/component: watchdog
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: eshop-app
+        app.kubernetes.io/component: watchdog
+        app.kubernetes.io/instance: eshop-app
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: eshop
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 15
+      containers:
+        - name: watchdog
+          image: "eshop-local/backend:@COMMIT@"
+          imagePullPolicy: Never
+          command: [python, -m, app.watchdog]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            
+            - {name: APP_DEBUG, value: "false"}
+            - {name: APP_ENV, value: "development"}
+            - {name: LANGCHAIN_TRACING_V2, value: "false"}
+            - {name: LANGSMITH_TRACING, value: "false"}
+            - {name: LOG_FORMAT, value: "json"}
+            - {name: METRICS_HOST, value: "0.0.0.0"}
+            - {name: POSTGRES_DB, value: "eshop"}
+            - {name: POSTGRES_HOST, value: "postgres"}
+            - {name: POSTGRES_PORT, value: "5432"}
+            - {name: POSTGRES_USER, value: "eshop_app"}
+            - {name: REDIS_HOST, value: "redis"}
+            - {name: REDIS_PORT, value: "6379"}
+            - {name: REDIS_USER, value: "eshop_app"}
+            - {name: SCHEDULE_GUEST_CART_CLEANUP_ENABLED, value: "true"}
+            - {name: SCHEDULE_GUEST_CART_CLEANUP_INTERVAL_SECONDS, value: "86400"}
+            - {name: SCHEDULE_IMPORT_FILE_CLEANUP_ENABLED, value: "true"}
+            - {name: SCHEDULE_IMPORT_FILE_CLEANUP_INTERVAL_SECONDS, value: "3600"}
+            - {name: SCHEDULE_PRICE_SYNC_ENABLED, value: "false"}
+            - {name: SCHEDULE_PRICE_SYNC_INTERVAL_SECONDS, value: "3600"}
+            - {name: SCHEDULE_SESSION_CLEANUP_ENABLED, value: "true"}
+            - {name: SCHEDULE_SESSION_CLEANUP_INTERVAL_SECONDS, value: "3600"}
+            - {name: LLM_PROVIDER, value: "mock"}
+            - {name: WATCHDOG_API_URL, value: "http://backend-metrics:9464"}
+            - {name: WATCHDOG_PORT, value: "9466"}
+            - {name: WATCHDOG_POSTGRES_USER, value: "eshop_watchdog"}
+            - {name: WATCHDOG_REDIS_USER, value: "eshop_watchdog"}
+          envFrom: [{secretRef: {name: watchdog-secrets}}]
+          ports: [{name: metrics, containerPort: 9466}]
+          # Alive means that it completes its rounds, whatever they find: an outage of what it watches restarts nothing.
+          startupProbe: {httpGet: {path: /health/live, port: 9466}, periodSeconds: 2, timeoutSeconds: 3, failureThreshold: 30}
+          readinessProbe: {httpGet: {path: /health/live, port: 9466}, periodSeconds: 10, timeoutSeconds: 3}
+          livenessProbe: {httpGet: {path: /health/live, port: 9466}, periodSeconds: 15, timeoutSeconds: 3}
+          resources:
+            limits:
+              cpu: 250m
+              memory: 256Mi
+            requests:
+              cpu: 20m
+              memory: 96Mi
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {sizeLimit: 16Mi}}]
+
+---
 # Source: eshop-app/templates/worker.yaml
 apiVersion: apps/v1
 kind: Deployment
@@ -359,6 +599,9 @@ spec:
             - {name: LOG_FORMAT, value: "json"}
             - {name: MAIL_CATCHER_HOST, value: "mailpit"}
             - {name: MAIL_CATCHER_PORT, value: "1025"}
+            - {name: METRICS_ENABLED, value: "true"}
+            - {name: METRICS_HOST, value: "0.0.0.0"}
+            - {name: METRICS_PORT, value: "9464"}
             - {name: POSTGRES_DB, value: "eshop"}
             - {name: POSTGRES_HOST, value: "postgres"}
             - {name: POSTGRES_PORT, value: "5432"}
@@ -366,10 +609,21 @@ spec:
             - {name: REDIS_HOST, value: "redis"}
             - {name: REDIS_PORT, value: "6379"}
             - {name: REDIS_USER, value: "eshop_app"}
+            - {name: SCHEDULE_GUEST_CART_CLEANUP_ENABLED, value: "true"}
+            - {name: SCHEDULE_GUEST_CART_CLEANUP_INTERVAL_SECONDS, value: "86400"}
+            - {name: SCHEDULE_IMPORT_FILE_CLEANUP_ENABLED, value: "true"}
+            - {name: SCHEDULE_IMPORT_FILE_CLEANUP_INTERVAL_SECONDS, value: "3600"}
+            - {name: SCHEDULE_PRICE_SYNC_ENABLED, value: "false"}
+            - {name: SCHEDULE_PRICE_SYNC_INTERVAL_SECONDS, value: "3600"}
+            - {name: SCHEDULE_SESSION_CLEANUP_ENABLED, value: "true"}
+            - {name: SCHEDULE_SESSION_CLEANUP_INTERVAL_SECONDS, value: "3600"}
             - {name: SHUTDOWN_TIMEOUT_SECONDS, value: "20"}
             - {name: STORAGE_ADAPTER, value: "local"}
             - {name: STORAGE_LOCAL_ROOT, value: "/var/media"}
+            - {name: TRACING_ENABLED, value: "false"}
+            - {name: WORKER_METRICS_PORT, value: "9465"}
           envFrom: [{secretRef: {name: worker-secrets}}]
+          ports: [{name: metrics, containerPort: 9465}]
           # `--live`: both loops of the worker go round, whatever the database does. A restart cannot repair a database outage;
           # it only makes the worker unready.
           startupProbe:

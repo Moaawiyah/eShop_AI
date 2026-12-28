@@ -1,0 +1,9 @@
+# `restricted` makes Kubernetes itself refuse root, added capabilities and privileged pods.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    app.kubernetes.io/part-of: eshop-monitoring
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.36

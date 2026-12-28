@@ -691,6 +691,7 @@ stacks and never touches them. The Helm charts (below) run in it. Results: [the 
 | `scripts/cluster.sh secrets [--rotate GROUP]` | Creates the rules of the API server, the namespace `eshop` and the Secrets of the application (below) |
 | `scripts/cluster.sh deploy` | Everything from zero: `up`, `images`, `secrets`, Argo CD and the application as `main` describes it ([GITOPS.md](GITOPS.md)) |
 | `scripts/cluster.sh argocd COMMAND` | Argo CD: `install`, `promote`, `check`, `verify`, `sync`, `unblock`, `status`, `proofs`, `ui`, `uninstall` ([GITOPS.md](GITOPS.md)) |
+| `scripts/cluster.sh monitoring COMMAND` | Prometheus, Alertmanager and Grafana: `up`, `status`, `ui`, `tracing on`, `tracing off`, `proofs`, `down` ([MONITORING.md](MONITORING.md)). Not yet run |
 | `scripts/cluster.sh rehearse COMMAND` | Breaks things while customers order, then compares orders, payments, stock and mails with what they were told (SHOP-091): `failures` (needs the monitoring), `rollback`, `bad-releases` ([GITOPS section 5](GITOPS.md#5-rollback)) |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
 | `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 11 minutes, an estimate until the next run; most of it for 21 backend and 10 frontend replacements under load; the check of the page content can fail there, see the results). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 8 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. Refuses while the application is installed (see Before the proofs) |
@@ -708,6 +709,8 @@ First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down
 - **Isolation:** the script uses its own `.cluster/<name>/kubeconfig` (git-ignored) and never reads or writes
   `~/.kube`. It refuses names other than `eshop` or `eshop-<word>`, and it changes or deletes only a cluster
   that was created from the same checkout. A second worktree needs its own `ESHOP_CLUSTER_NAME` and `ESHOP_CLUSTER_PORT`.
+  With another port, `deploy` still takes `publicOrigin` with port 30080 from `values-local.yaml`, so the backend refuses sign-in
+  and other changes from the browser: set it there too, in a local commit.
   After an interrupted `up`, run `down`, then `up`. The storefront port (30080) and the Kubernetes API listen on `127.0.0.1` only.
 - **Images:** the tag is the commit, so commit changes in `backend/` and `frontend/` first. Any finding
   of the gates stops the load, and so does a scan that doesn't finish. The official PostgreSQL, Redis and Mailpit images are
@@ -797,7 +800,8 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
   renders, validates against the pinned Kubernetes version (kubeconform), applies the project's rules
   (`scripts/chart_checks/`, tests in `tests/charts/`) and scans the result with Trivy. Every rule has a test that breaks
   the chart and expects a refusal.
-- **Picture of the cluster:** `tests/charts/pictures/` holds everything both charts render, with `@COMMIT@` as the image tag. Any
+- **Picture of the cluster:** `tests/charts/pictures/` holds everything both charts render, with `@COMMIT@` as the image tag,
+  and `eshop-app-tracing.yaml` the application with traces on. Any
   difference fails with a diff, so a pull request shows each change of the cluster's content. After an intended change run
   `scripts/check_charts.sh --update-pictures` and commit the result. Updating it doesn't satisfy the rules, which say what is wrong.
 - **Adding a workload or another object:** one template file, one entry per connection in the list of the chart it leads to, its
@@ -859,11 +863,10 @@ drops the old MFA and notification keys.
 | PostgreSQL | 5432 | M2 |
 | Redis | 6379 | M3 |
 | Mail catcher web UI and API (Mailpit) | 8025 (SMTP 1025), bound to 127.0.0.1 | M5 (ADV, SHOP-057) |
-| Grafana | 3001 | M8 |
-| Prometheus | 9090 | M8 |
-| OpenTelemetry Collector (OTLP gRPC / HTTP) | 4317 / 4318 | M8 |
-| Argo CD web page (`scripts/cluster.sh argocd ui`, only while it runs) | 8080, bound to 127.0.0.1 | M8 (SHOP-087) |
+| Grafana, Prometheus, Alertmanager, Jaeger (`scripts/cluster.sh monitoring ui`, only while it runs) | 3001, 9090, 9093, 16686, bound to 127.0.0.1 | M8 (SHOP-089) |
+| OpenTelemetry Collector (OTLP gRPC / HTTP) | 4317 / 4318, only inside the cluster | M8 (SHOP-089) |
 | Metrics of the API / the worker | 9464 / 9465, bound to 127.0.0.1, off by default | M8 (SHOP-088) |
+| Argo CD web page (`scripts/cluster.sh argocd ui`, only while it runs) | 8080, bound to 127.0.0.1 | M8 (SHOP-087) |
 | Watchdog: metrics, status, liveness | 9466, bound to 127.0.0.1 | M8 (SHOP-090) |
 | Storefront in the local Kubernetes cluster | 30080, bound to 127.0.0.1 | M8 (SHOP-085) |
 

@@ -103,15 +103,58 @@ class RenderedCharts(unittest.TestCase):
         self.assertIn({"name": "no-gosu", "configMap": {"name": "postgres-no-gosu", "defaultMode": 0o444}}, volumes)
 
     def test_connection_budget(self) -> None:
-        self.assertEqual(rules.connections(APP), 33)  # 2 x (10 + 1 for readiness), 10, 1
+        self.assertEqual(rules.connections(APP), 35)  # 2 x (10 + 1 for readiness), 10, 2 for the Watchdog, 1
 
     def test_settings_belong_to_the_version_of_the_pod(self) -> None:
         """In the pod template, not in a ConfigMap: after a failed update a restarted old pod keeps its own."""
         self.assertEqual([d["metadata"]["name"] for d in APP if d["kind"] == "ConfigMap"], [])
         run = render.template("eshop-app", *render.LOCAL["eshop-app"], "--set", "features.assistant=false")
         other = rules.workloads(render.parse(run.stdout))
-        for name, changed in (("backend", True), ("worker", False)):
+        for name, changed in (("backend", True), ("worker", False), ("watchdog", False)):
             self.assertEqual(PODS[name]["spec"]["template"] != other[name]["spec"]["template"], changed, name)
+
+    def test_metrics_are_on_and_tracing_is_off(self) -> None:
+        for name in ("backend", "worker"):
+            found = settings(name)
+            self.assertEqual((found["METRICS_ENABLED"], found["METRICS_HOST"], found["TRACING_ENABLED"]), ("true", "0.0.0.0", "false"))
+            self.assertNotIn("TRACING_OTLP_ENDPOINT", found)
+        for name, workload, key in (("backend-metrics", "backend", "METRICS_PORT"), ("worker-metrics", "worker", "WORKER_METRICS_PORT"),
+                                    ("watchdog-metrics", "watchdog", "WATCHDOG_PORT")):  # fmt: skip
+            service = named(APP, "Service", name)["spec"]
+            port = int(settings(workload)[key])
+            self.assertEqual([(p["port"], p["targetPort"]) for p in service["ports"]], [(port, port)])
+            self.assertEqual(service["selector"]["app.kubernetes.io/component"], workload)
+            self.assertIn(port, [p["containerPort"] for p in container(workload)["ports"]])
+            self.assertIn(("prometheus", workload, port), network.FROM_MONITORING)
+        self.assertEqual([p["port"] for p in named(APP, "Service", "backend")["spec"]["ports"]], [8000])  # not on the public one
+
+    def test_all_processes_agree_about_the_schedules(self) -> None:
+        """The worker runs them; the API and the Watchdog report a schedule that is late."""
+        found = [{key: value for key, value in settings(name).items() if key.startswith("SCHEDULE_")}
+                 for name in ("worker", "backend", "watchdog")]  # fmt: skip
+        self.assertEqual(found[0], found[1])
+        self.assertEqual(found[0], found[2])
+        self.assertEqual(set(found[0]), {name for name in declared_settings() if name.startswith("SCHEDULE_")})
+
+    def test_the_watchdog_has_accounts_of_its_own(self) -> None:
+        found = settings("watchdog")
+        self.assertTrue({found["WATCHDOG_POSTGRES_USER"], found["WATCHDOG_REDIS_USER"]}.isdisjoint(
+            {found["POSTGRES_USER"], found["REDIS_USER"], ROLES["migration role"], ROLES["superuser"]}))  # fmt: skip
+        self.assertEqual(found["WATCHDOG_POSTGRES_USER"], ROLES["watchdog role"])
+        self.assertEqual(set(HOLDERS["watchdog-secrets"]), {"WATCHDOG_POSTGRES_PASSWORD", "WATCHDOG_REDIS_PASSWORD"})
+
+    def test_the_watchdog_asks_the_metrics_port_of_the_api(self) -> None:
+        """Only the frontend may call port 8000: the backend trusts the address that its callers forward (risk K3)."""
+        port = settings("backend")["METRICS_PORT"]
+        self.assertEqual(settings("watchdog")["WATCHDOG_API_URL"], f"http://backend-metrics:{port}")
+        self.assertIn(("watchdog", "backend", int(port)), network.CONNECTIONS)
+        self.assertEqual([source for source, target, port in network.CONNECTIONS if (target, port) == ("backend", 8000)], ["frontend"])
+
+    def test_nothing_switches_on_another_exporter(self) -> None:
+        """With tracing on, the application refuses to start when any OTEL_* setting exists."""
+        run = render.template("eshop-app", *render.LOCAL["eshop-app"], "--set", "tracing.enabled=true")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertNotIn("OTEL_", run.stdout)
 
     def test_time_to_stop_covers_the_work(self) -> None:
         for name, delay in (("backend", probes.DRAIN_SECONDS), ("worker", 0)):
@@ -176,11 +219,13 @@ class SurroundingFiles(unittest.TestCase):
         self.assertIn(f"  name: {NAMESPACE}\n", (render.K8S / "namespace.yaml").read_text(encoding="utf-8"))
         server = settings("postgres")
         self.assertEqual(ROLES, {"superuser": server["POSTGRES_USER"], "application role": server["POSTGRES_APP_USER"],
-                                 "migration role": server["POSTGRES_MIGRATION_USER"]})  # fmt: skip
+                                 "migration role": server["POSTGRES_MIGRATION_USER"],
+                                 "watchdog role": settings("watchdog")["WATCHDOG_POSTGRES_USER"]})  # fmt: skip
 
     def test_every_setting_exists_in_the_application(self) -> None:
         """A misspelled name would be ignored by the application without a word."""
-        used = {key for name in ("backend", "worker", "migrate") for key in {*settings(name), *HOLDERS[f"{name}-secrets"]}}
+        used = {key for name in ("backend", "worker", "migrate", "watchdog")
+                for key in {*settings(name), *HOLDERS[f"{name}-secrets"]}}  # fmt: skip
         self.assertEqual(used - declared_settings() - LIBRARY_SWITCHES, set())
         code = [path for folder in ("src", "server") for path in (render.REPO / "frontend" / folder).rglob("*.*s")]
         source = "".join(path.read_text(encoding="utf-8") for path in code if ".test." not in path.name)

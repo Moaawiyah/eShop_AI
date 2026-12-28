@@ -1,0 +1,118 @@
+# promtool test rules (scripts/check_monitoring.sh). Just below and just above each limit. Each expression lists everything that fires, so nothing else may.
+rule_files: [../alerts.yml]
+evaluation_interval: 15s
+tests:
+  - name: 18 of 20 connections are allowed
+    interval: 15s
+    input_series:
+      - {series: 'eshop_db_pool_connections{job="worker", instance="a", state="in_use"}', values: '18x200'}
+      - {series: 'eshop_db_pool_limit{job="worker", instance="a"}', values: '20x200'}
+    promql_expr_test:
+      - expr: &firing 'ALERTS{alertstate="firing", alertname!="AlertingHeartbeat"}'
+        eval_time: 20m
+        exp_samples: []
+  - name: 19 of 20 connections are too many
+    interval: 15s
+    input_series:
+      - {series: 'eshop_db_pool_connections{job="worker", instance="a", state="in_use"}', values: '19x200'}
+      - {series: 'eshop_db_pool_limit{job="worker", instance="a"}', values: '20x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="DatabasePoolSaturated", alertstate="firing", severity="critical", job="worker"}', value: 1}
+  - name: slow answers, catalog, 16 in 5 minutes are too few to judge
+    interval: 15s
+    input_series:
+      - {series: 'eshop_http_request_duration_seconds_bucket{job="api", method="GET", route="/api/v1/products", le="0.3"}', values: '0x200'}
+      - {series: 'eshop_http_request_duration_seconds_count{job="api", method="GET", route="/api/v1/products"}', values: '0+0.8x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 19m
+        exp_samples: []
+  - name: slow answers, product, 16 in 5 minutes are too few to judge
+    interval: 15s
+    input_series:
+      - {series: 'eshop_http_request_duration_seconds_bucket{job="api", method="GET", route="/api/v1/products/{slug}", le="0.2"}', values: '0x200'}
+      - {series: 'eshop_http_request_duration_seconds_count{job="api", method="GET", route="/api/v1/products/{slug}"}', values: '0+0.8x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 19m
+        exp_samples: []
+  - name: slow answers, checkout, 16 in 5 minutes are too few to judge
+    interval: 15s
+    input_series:
+      - {series: 'eshop_http_request_duration_seconds_bucket{job="api", method="POST", route="/api/v1/orders", le="0.5"}', values: '0x200'}
+      - {series: 'eshop_http_request_duration_seconds_count{job="api", method="POST", route="/api/v1/orders"}', values: '0+0.8x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 19m
+        exp_samples: []
+  - name: slow answers, catalog, 40 in 5 minutes are enough
+    interval: 15s
+    input_series:
+      - {series: 'eshop_http_request_duration_seconds_bucket{job="api", method="GET", route="/api/v1/products", le="0.3"}', values: '0x200'}
+      - {series: 'eshop_http_request_duration_seconds_count{job="api", method="GET", route="/api/v1/products"}', values: '0+2x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 19m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="HighLatency", alertstate="firing", severity="warning", area="catalog"}', value: 1}
+  - name: slow answers, product, 40 in 5 minutes are enough
+    interval: 15s
+    input_series:
+      - {series: 'eshop_http_request_duration_seconds_bucket{job="api", method="GET", route="/api/v1/products/{slug}", le="0.2"}', values: '0x200'}
+      - {series: 'eshop_http_request_duration_seconds_count{job="api", method="GET", route="/api/v1/products/{slug}"}', values: '0+2x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 19m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="HighLatency", alertstate="firing", severity="warning", area="product"}', value: 1}
+  - name: slow answers, checkout, 40 in 5 minutes are enough
+    interval: 15s
+    input_series:
+      - {series: 'eshop_http_request_duration_seconds_bucket{job="api", method="POST", route="/api/v1/orders", le="0.5"}', values: '0x200'}
+      - {series: 'eshop_http_request_duration_seconds_count{job="api", method="POST", route="/api/v1/orders"}', values: '0+2x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 19m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="HighLatency", alertstate="firing", severity="warning", area="checkout"}', value: 1}
+  - name: slow answers, assistant, 16 in 5 minutes are too few to judge
+    interval: 15s
+    input_series:
+      - {series: 'eshop_assistant_turn_duration_seconds_bucket{job="api", le="1.0"}', values: '0x200'}
+      - {series: 'eshop_assistant_turn_duration_seconds_count{job="api"}', values: '0+0.8x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 19m
+        exp_samples: []
+  - name: slow answers, assistant, 40 in 5 minutes are enough
+    interval: 15s
+    input_series:
+      - {series: 'eshop_assistant_turn_duration_seconds_bucket{job="api", le="1.0"}', values: '0x200'}
+      - {series: 'eshop_assistant_turn_duration_seconds_count{job="api"}', values: '0+2x200'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 19m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="HighLatency", alertstate="firing", severity="warning", area="assistant"}', value: 1}
+  - name: 2 failed model calls are too few to judge
+    interval: 15s
+    input_series:
+      - {series: 'eshop_llm_requests_total{job="api", provider="mock", outcome="ok"}', values: '0x200'}
+      - {series: 'eshop_llm_requests_total{job="api", provider="mock", outcome="error"}', values: '0x20 2x180'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 8m
+        exp_samples: []
+  - name: 6 failed model calls are enough
+    interval: 15s
+    input_series:
+      - {series: 'eshop_llm_requests_total{job="api", provider="mock", outcome="ok"}', values: '0x200'}
+      - {series: 'eshop_llm_requests_total{job="api", provider="mock", outcome="error"}', values: '0x20 6x180'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="AiProviderErrors", alertstate="firing", severity="warning", provider="mock"}', value: 1}
