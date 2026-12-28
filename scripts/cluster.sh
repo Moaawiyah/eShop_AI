@@ -176,7 +176,8 @@ load() { # image reference on this computer
   local tar="$STATE/load.tar" arch found
   arch="$(docker version --format '{{.Server.Arch}}')"
   docker save --platform "linux/$arch" -o "$tar" "$1"
-  kind load image-archive "$tar" --name "$NAME"
+  # Not while `argocd unblock` ends a sync because an image is missing.
+  PYTHONPATH="$ROOT/scripts" python3 -m cluster_proofs.lock "$STATE" kind load image-archive "$tar" --name "$NAME"
   rm -f "$tar"
   found="$(docker exec "$NODE" crictl inspecti -o json "$1")"
   [[ "$found" =~ \"architecture\":\ *\"$arch\" ]] || die "$1 is not a linux/$arch image in the node"

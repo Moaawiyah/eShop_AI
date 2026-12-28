@@ -18,6 +18,8 @@ def definition_problems(name: str, application: dict[str, Any], source: Source) 
     expected, found = applications.wanted(name, source)["spec"], application["spec"]
     if found["source"] != expected["source"]:
         return [f"{name}: follows {applications.followed(application)}, or uses other values than in Git"]
+    if application["metadata"].get("finalizers"):
+        return [f"{name}: deleting it would delete the application too (finalizer)"]
     return [] if found == expected else [f"{name}: its definition was changed in the cluster"]
 
 

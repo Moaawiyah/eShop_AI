@@ -1391,7 +1391,11 @@ Another policy or binding can only refuse more, never allow more. How an approve
 - The project allows one repository, one namespace and the seven kinds of the charts. Argo CD does not see Secrets, roles and
   cluster-wide objects in Git: they are not applied, the sync goes on without them, and the Application shows a warning.
 - `scripts/cluster.sh argocd verify` reports missing or changed rules of the API server, existing Services, policies and addresses that
-  break them, and every manual change to Argo CD itself: settings, rights, programs, network rules and projects.
+  break them, and manual changes to Argo CD itself: every field of its settings, rights, Services, network rules and workloads
+  with their pods, its projects, and the entry for this cluster. It also reports what somebody added: another binding for an
+  account of Argo CD anywhere in the cluster, and another Secret, Application or pod in its namespace. It does not compare the
+  content of Argo CD's own Secrets, which it never reads, its definitions (CRDs), or a single running pod with its workload.
+- `scripts/cluster.sh argocd install` sets all of that back, except what somebody added: those objects stay, and `verify` names them.
 - `scripts/cluster.sh argocd proofs` tries forbidden changes and connections in the cluster. On 2026-12-27
   all 317 checks passed, with no forbidden connection open before, during or after a sync, a repair or a rollback.
 

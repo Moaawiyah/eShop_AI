@@ -54,6 +54,8 @@ class Broken(unittest.TestCase):
             ("other kinds", kind("*", "*")),
             ("other kinds", lambda p: p["spec"].pop("namespaceResourceWhitelist")),
             ("role with a token", spec(roles=[{"name": "ci"}])),
+            ("plain AppProjects", put(status={})),
+            ("plain AppProjects", put(apiVersion="v1")),
         ])  # fmt: skip
         self.expect("AppProject", "default", [("not closed", spec(sourceRepos=["*"])),
                                               ("not closed", spec(destinations=[here | {"namespace": "eshop"}]))])  # fmt: skip
@@ -84,8 +86,13 @@ class Broken(unittest.TestCase):
             ("prune", at(*automated, allowEmpty=True)),
             ("without a limit", at("spec", "syncPolicy", "retry", limit=-1)),
             ("without a limit", lambda app: app["spec"]["syncPolicy"].pop("retry")),
-            ("dangerous", lambda app: app["spec"]["syncPolicy"]["syncOptions"].append("Replace=true")),
-            ("dangerous", lambda app: app["spec"]["syncPolicy"]["syncOptions"].append("CreateNamespace=true")),
+            *(("other sync options", lambda app, option=option: app["spec"]["syncPolicy"]["syncOptions"].append(option))
+              for option in ("Replace=true", "CreateNamespace=true", "RespectIgnoreDifferences=true", "FailOnSharedResource=false", "New=true")),
+            ("other sync options", lambda app: app["spec"]["syncPolicy"].pop("syncOptions")),
+            ("nobody approved", put(operation={"sync": {"revision": "a" * 40, "syncOptions": ["Replace=true"]}})),
+            ("nobody approved", put(status={})),
+            ("not an Application", put(kind="ApplicationSet")),
+            ("not an Application", put(apiVersion="argoproj.io/v1beta1")),
             *(("nobody approved", at("spec", "source", **{key: {}})) for key in ("plugin", "kustomize", "directory", "chart", "ref")),
             ("nobody approved", at("spec", sourceHydrator={})),
             ("nobody approved", at("spec", "syncPolicy", managedNamespaceMetadata={})),

@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 from cluster_proofs.core import COMPONENT, Target, wait_until
+from cluster_proofs.lock import images_unchanged
 
 from .applications import APPLICATIONS, NAMESPACE, live, refresh, wait_for
 from .source import Refused
@@ -39,11 +40,7 @@ def require_no_migration(target: Target) -> None:
         raise Refused("the image is in the cluster now, so the migration starts by itself. Nothing was stopped")
 
 
-def unblock(target: Target) -> None:
-    application = live(target, NAME)
-    operation = application.get("status", {}).get("operationState", {})
-    if "operation" not in application or operation.get("phase") != "Running":
-        raise Refused(f"no sync of {NAME} is running. Nothing was stopped")
+def end_waiting_sync(target: Target, operation: dict[str, Any]) -> None:
     require_no_migration(target)
     # What `argocd app terminate-op` does. The tests refuse the change if that sync ended or another one began meanwhile.
     path = "/status/operationState"
@@ -54,6 +51,15 @@ def unblock(target: Target) -> None:
     if not wait_until(lambda: "operation" not in live(target, NAME), 120):
         raise Refused("Argo CD did not end the sync within 2 minutes: scripts/cluster.sh argocd status")
     print(f"==> The waiting sync of {NAME} was ended; no migration had started")
+
+
+def unblock(target: Target) -> None:
+    application = live(target, NAME)
+    operation = application.get("status", {}).get("operationState", {})
+    if "operation" not in application or operation.get("phase") != "Running":
+        raise Refused(f"no sync of {NAME} is running. Nothing was stopped")
+    with images_unchanged(target.state):  # `cluster.sh images` loads the missing one before the check or after the end
+        end_waiting_sync(target, operation)
     refresh(target, NAME)
     blocked = operation.get("syncResult", {}).get("revision") or operation.get("operation", {}).get("sync", {}).get("revision")
     if live(target, NAME)["status"]["sync"].get("revision") == blocked:

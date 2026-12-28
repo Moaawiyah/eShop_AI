@@ -6,12 +6,16 @@ import copy
 import json
 import subprocess
 import sys
+import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
+from cluster_proofs.lock import images_unchanged
 from gitops import unblock
 from test_gitops import MAIN, Base, healthy
 
@@ -23,6 +27,9 @@ OLDER = "e" * 40
 class Unblock(Base):
     def setUp(self) -> None:
         super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.target.state = Path(folder.name)
         self.images = ["docker.io/eshop-local/backend:" + "a" * 12]
         self.target.pods["migrate"] = [{"spec": {"containers": [{"image": IMAGE}]}, "status": {"containerStatuses": [copy.deepcopy(WAITING)]}}]
         self.target.node_exec = lambda *args: json.dumps({"images": [{"repoTags": self.images}, {"repoTags": None}]})
@@ -88,6 +95,40 @@ class Unblock(Base):
     def test_an_image_that_has_arrived_starts_by_itself(self) -> None:
         self.images.append(f"docker.io/{IMAGE}")
         self.nothing_stopped("starts by itself")
+
+    def load(self, start: threading.Event, seconds: float) -> threading.Thread:
+        """`cluster.sh images` puts the missing image into the node."""
+
+        def run() -> None:
+            with images_unchanged(self.target.state):
+                start.set()
+                time.sleep(seconds)
+                self.images.append(f"docker.io/{IMAGE}")
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        self.addCleanup(thread.join)
+        return thread
+
+    def test_an_image_that_is_just_being_loaded_is_waited_for(self) -> None:
+        start = threading.Event()
+        self.load(start, 0.5)
+        start.wait(5)
+        self.nothing_stopped("starts by itself")
+
+    def test_no_image_arrives_between_the_check_and_the_end(self) -> None:
+        inside, threads = [], []
+
+        def wait(*_: object) -> bool:
+            threads.append(self.load(threading.Event(), 0))
+            time.sleep(0.3)
+            inside.append(list(self.images))
+            return True
+
+        with mock.patch.object(unblock, "wait_until", side_effect=wait):
+            unblock.unblock(self.target)
+        threads[0].join(5)
+        self.assertEqual((f"docker.io/{IMAGE}" in inside[0], f"docker.io/{IMAGE}" in self.images), (False, True))
 
     def test_a_node_that_does_not_answer_is_no_missing_image(self) -> None:
         self.target.node_exec = mock.Mock(side_effect=subprocess.CalledProcessError(1, "docker"))

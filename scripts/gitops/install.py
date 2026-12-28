@@ -10,7 +10,7 @@ import tempfile
 from ipaddress import ip_address
 from pathlib import Path
 
-from cluster_proofs.core import REPO, Target, local_image, pins
+from cluster_proofs.core import REPO, Target, local_image, pins, wait_until
 from cluster_secrets import HOLDERS
 
 from . import images
@@ -64,7 +64,8 @@ def check_ready(target: Target) -> None:
         raise Refused(f"these Secrets are missing: {', '.join(missing)}. Create them: scripts/cluster.sh secrets")
 
 
-def install(target: Target) -> None:
+def apply_all(target: Target) -> None:
+    """All objects of Argo CD. Returns when Kubernetes knows its new kinds."""
     text = fitted(target)
 
     # Server side: one of the definitions is too large for the annotation that a normal `apply` writes. It also leaves
@@ -78,8 +79,13 @@ def install(target: Target) -> None:
         target.create({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": name, "namespace": NAMESPACE},
                        "stringData": {"auth": secrets.token_hex(24)}})  # fmt: skip
     apply(text)
-    target.kubectl("wait", "--for=condition=Established", "--timeout=60s",
-                   "crd/applications.argoproj.io", "crd/appprojects.argoproj.io")  # fmt: skip
+    wait = ("wait", "--for=condition=Established", "--timeout=10s", "crd/applications.argoproj.io", "crd/appprojects.argoproj.io")
+    # kubectl fails at once while a new definition has no status at all.
+    if not wait_until(lambda: target.kubectl(*wait, check=False).returncode == 0, 60):
+        raise Refused("Kubernetes does not accept the definitions of Argo CD: kubectl get crd")
+
+
+def wait_until_running(target: Target) -> None:
     for workload in RUNNING:
         target.kubectl("-n", NAMESPACE, "rollout", "status", workload, "--timeout=180s")
 

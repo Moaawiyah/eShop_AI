@@ -10,7 +10,7 @@ from pathlib import Path
 
 from cluster_proofs.core import REPO, Report, Target
 
-from . import admission, applications, images, install, proofs, unblock, verify, web
+from . import admission, applications, images, install, own, proofs, unblock, verify, web
 from .source import TAG_FILE, Refused, read_tag, resolve, tag_at
 
 
@@ -55,8 +55,10 @@ def run(target: Target, args: argparse.Namespace) -> int:
         images.check_tag(target, tag_at(source.commit))
         admission.apply(target)
         print("==> Installing Argo CD")
-        install.install(target)
+        install.apply_all(target)
         install.offer_local(target, source)
+        own.restore(target, source)
+        install.wait_until_running(target)
         print(f"==> Deploying commit {source.commit[:12]}{'' if source.is_main else ' (TEST SOURCE, not main)'}")
         applications.deploy(target, source)
     elif args.command == "verify":
