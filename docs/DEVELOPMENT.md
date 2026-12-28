@@ -707,6 +707,8 @@ First run, in this order: `tools --install`, `up`, `images`, `proofs`, and `down
 - **Isolation:** the script uses its own `.cluster/<name>/kubeconfig` (git-ignored) and never reads or writes
   `~/.kube`. It refuses names other than `eshop` or `eshop-<word>`, and it changes or deletes only a cluster
   that was created from the same checkout. A second worktree needs its own `ESHOP_CLUSTER_NAME` and `ESHOP_CLUSTER_PORT`.
+  With another port, `deploy` still takes `publicOrigin` with port 30080 from `values-local.yaml`, so the backend refuses sign-in
+  and other changes from the browser: set it there too, in a local commit.
   After an interrupted `up`, run `down`, then `up`. The storefront port (30080) and the Kubernetes API listen on `127.0.0.1` only.
 - **Images:** the tag is the commit, so commit changes in `backend/` and `frontend/` first. Any finding
   of the gates stops the load, and so does a scan that doesn't finish. The official PostgreSQL, Redis and Mailpit images are
