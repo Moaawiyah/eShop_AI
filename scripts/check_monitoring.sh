@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Static checks of the monitoring stack (SHOP-089). Called by scripts/check_charts.sh, so CI runs it in the same job; it
+# Static checks of the monitoring stack (SHOP-089). Called by scripts/check_charts.sh, in CI in a job of its own; it
 # can also run alone. It needs kubectl, the pinned Helm, Python and Docker, but no cluster.
 #
 #   scripts/check_monitoring.sh [<out-dir>]     (reports; default: a temporary folder)
@@ -36,7 +36,12 @@ if report="$(conform "$out/broken" 2>&1)"; then die "kubeconform accepted a miss
 [[ "$report" == *automountServiceAccountTokens* ]] || die "kubeconform failed for another reason: $report"
 
 say "Project rules, alerts, dashboards and mail, with their negative tests"
-python3 -m unittest discover -s "$ROOT/tests/monitoring"
+# Two files at a time: nearly all of the time is waiting for promtool in one file and for mails in another.
+rm -rf "$out/tests"; mkdir -p "$out/tests"
+# shellcheck disable=SC2016 -- expanded by the inner shell
+find "$ROOT/tests/monitoring" -maxdepth 1 -name 'test*.py' -exec basename {} \; | sort | xargs -P 2 -I{} bash -c '
+  code=0; python3 -m unittest discover -s "$1" -p "$2" >"$3/$2.log" 2>&1 || code=1
+  echo "--- $2"; cat "$3/$2.log"; exit "$code"' _ "$ROOT/tests/monitoring" {} "$out/tests"
 
 say "Trivy, manifests of the monitoring"
 "$ROOT/scripts/trivy_scan.sh" config "$out/trivy" "$out/manifests"

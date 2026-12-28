@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Static checks of the Argo CD manifests (SHOP-087). Called by scripts/check_charts.sh, so CI runs it in the same job;
-# it can also run alone. It needs kubectl, the pinned Helm, Python and Docker, but no cluster.
+# Static checks of the Argo CD manifests (SHOP-087). Called by scripts/check_charts.sh, in CI in a job of its own; it
+# can also run alone. It needs kubectl, the pinned Helm, Python and Docker, but no cluster.
 #
 #   scripts/check_argocd.sh [<out-dir>]     (reports; default: a temporary folder)
 #

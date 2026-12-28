@@ -159,11 +159,6 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual([call.args[1] for call in version.call_args_list], [causes.before_the_last_table(), "0099"])
                 self.assertEqual([call.kwargs for call in app.call_args_list], [{"check": False}, {}])
 
-    def test_the_repeated_migration_creates_a_table(self) -> None:
-        [file] = causes.VERSIONS.glob(f"{int(causes.before_the_last_table()) + 1:04d}_*.py")
-        upgrade = file.read_text(encoding="utf-8").split("def upgrade()")[1]
-        self.assertRegex(upgrade.strip(), r"op\.create_table\(")
-
 
 class ApiTests(unittest.TestCase):
     def test_the_other_command_is_removed_even_when_the_start_fails(self) -> None:

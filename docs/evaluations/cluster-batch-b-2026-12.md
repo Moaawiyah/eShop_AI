@@ -1,19 +1,22 @@
 # Helm Charts and Secrets in the Local Cluster: Batch B Evaluation (SHOP-086, SHOP-092)
 
 Measured on 2026-12-27 and 28 on the same computer as [Batch A](cluster-batch-a-2026-12.md): Apple M3, Docker Desktop with 8 GB (7,934 MiB
-usable), about 30 containers of other stacks running. Images were built from commit `adec6c7`, which contains pull request #194 and the repeated reads. Guide: `docs/DEVELOPMENT.md` section 7.4.
+usable), about 30 containers of other stacks running. Images were built from the commits named under "Result". Guide: `docs/DEVELOPMENT.md` section 7.4.
 
-A first run on 2026-12-26 without #194 (commit `d61e0fd`) passed 190 of 190 checks. A second run on 2026-12-27 (commit `e8bb6c0`) passed 232 of 232. The numbers below are from the third one or, where several runs are named, from all of them.
+A first run on 2026-12-26 without #194 (commit `d61e0fd`) passed 190 of 190 checks. A second run on 2026-12-27 (commit `e8bb6c0`) passed 232 of 232. The numbers below are from the runs of 2026-12-28 or, where several runs are named, from all of them.
 
 Repeat it with `scripts/cluster.sh up`, `images`, `proofs`, `proofs --operations`, `proofs --outages` and `proofs --lifecycle`. The proofs install the real
 charts with the real Secrets script in the namespace `eshop-proofs`. The copies of the manifests that Batch A used are gone.
 
 ## Result
 
-**245 of 246 checks passed:** 128 of 129 for the installed charts, 69 of 69 for operations, 39 of 39 for outages, 9 of 9 for
-creating and deleting clusters. **The failed check:** 8 of 13,212 pages during 21 backend replacements arrived without their
-content, see [Requests lost during updates](#requests-lost-during-updates). Two runs came before these: the installed charts passed
-129 of 129 while the load looked only at the status, and operations passed 67 of 68 because one check was wrong (see "Found on the way").
+**The last run of every part passed: 265 of 265 checks.** With commit `62cc808`, in which both servers end their connections before
+they stop: 148 of 148 for the installed charts and 69 of 69 for operations. With commit `adec6c7`, not repeated since: 39 of 39 for
+outages and 9 of 9 for creating and deleting clusters.
+
+**Failures before that, in commit `adec6c7`:** 128 of 129 for the installed charts, because 8 of 13,212 pages arrived without their
+content while the backend was replaced 21 times, see [Requests lost during updates](#requests-lost-during-updates). A run just before
+had passed 129 of 129, but its load looked only at the status. Operations first passed 67 of 68, because one check was wrong (see "Found on the way").
 In the first run the guide was also followed word for word in the namespace `eshop`; the smoke test passed there (8 steps).
 
 | Required proof | Evidence |
@@ -28,7 +31,7 @@ In the first run the guide was also followed word for word in the namespace `esh
 | Real visitor address | Two visitors with different addresses have separate limits, so the backend sees their addresses, not that of the node |
 | Redis 8.12.2 | Starts; the application may use only `eshop:` keys; `FLUSHALL`, `CONFIG`, `KEYS`, `ACL` and access without a password are refused |
 | Product images | The worker writes, the backend serves the same bytes through the storefront and cannot write. The image survives new pods and uninstalling |
-| Update | `helm upgrade` to another image tag with 8 visitors: then 20 more backend replacements: no 502, but 8 of 13,212 pages without their content. See [Requests lost during updates](#requests-lost-during-updates) |
+| Update | `helm upgrade` to another image tag with 8 visitors: then 20 more backend and 10 frontend replacements: every page complete, no change lost or doubled. See [Requests lost during updates](#requests-lost-during-updates) |
 | Data | 546 products after deleting the PostgreSQL pod and after uninstalling and installing `eshop-app` |
 | Secrets | Each pod holds only its own. 0 of 29 known values (among them the password, MFA secret and session token of an administrator) in logs, pod definitions, ConfigMaps, events or the release data of Helm |
 
@@ -38,7 +41,7 @@ The script was killed right after it had stored the first Secret, checked to hav
 
 | Group | Complete | Killed and repeated | Interruption for 8 visitors |
 |---|---|---|---|
-| `postgres` | Old password refused, new one works, 8 s | The same, 8 s | Latest two runs: 12 of 351 and 38 of 275 requests failed (34 answered 503, 16 were pages without their content). Earlier: 13 to 48 of 480 to 570 answered 503 (four runs) |
+| `postgres` | Old password refused, new one works, 8 s | The same, 8 s | Last run: 2 of 547 requests answered 503. The two before: 12 of 351 and 38 of 275 failed (34 answered 503, 16 were pages without their content). Earlier: 13 to 48 of 480 to 570 answered 503 (four runs) |
 | `redis` | The same, 8 s | The same, 9 s | Catalog pages: 0 to 9 of about 430. Everything that needs a session: 503 for about 10 s. Interrupted after the last Secret, `secrets` refuses and names `--rotate redis` |
 | `keys` | Staff still sign in with their second factor | See below | None seen |
 
@@ -97,17 +100,31 @@ fix looked only at the status, so they could not see this. The load now also che
 | Page | Pages | Cause |
 |---|---:|---|
 | Category page showed the error page | 8 | One read got no answer for 5 s, the frontend's time limit; the others waited for the same cached read. It began about 2 s after an old backend had stopped. A time-out is not repeated. **Why there was no answer is not known:** it didn't happen again in 110 more replacements |
-| Status page: "Backend unreachable" | 1 | The read failed at once. Probably the repeat met a second connection that closed in the same moment. A test outside the cluster shows that this happens (350 of 7,522 repeats, with all idle connections closed every 40 ms). Not proven for this page, because the frontend logs nothing when a page's read fails |
+| Status page: "Backend unreachable" | 1 | The read failed at once. Probably the repeat met a second connection that closed in the same moment. A test outside the cluster shows that this happens (350 of 7,522 repeats, with all idle connections closed every 40 ms). Not proven for this page, because the frontend logged nothing then when a page's read failed |
 | Status page: "Backend not ready" | 3 | True at that moment: the new backend's database check ran out of time while the computer was busy. No connection was lost |
 
-So the complete proof failed one check in its second run, and it can fail again until the frontend handles these cases.
+### After both servers end their connections in time
 
-**Still possible for a POST:** it is never repeated, because it could take effect twice. A sign-in, a cart change or an order sent in
-the moment the old backend closes its connections can answer 502, whether or not it took effect. How often was not measured,
-because these visitors only read.
+In the 6 s before it stops, a server now ends each answer with `Connection: close` (commit `62cc808`). The proof's visitors keep their
+connections as browsers do; before, each request opened a new one, so a loss at the storefront could not be seen. One run:
 
-**Changed since, not measured yet:** in the 6 s before it stops, the old backend now ends each answer with `Connection: close`, and
-the frontend logs a failed read of a page. The proof now also changes carts, signs in and signs out during the replacements:
+| Replaced | Replacements | Pages and product lists | Cart changes | Sign-ins and sign-outs | Lost, incomplete or doubled | Slowest page |
+|---|---:|---:|---:|---:|---:|---:|
+| Backend | 21 | 15,028 | 4,675 | 242 | **0** | 0.5 s |
+| Frontend | 10 | 6,255 | 2,145 | 110 | **0** | 0.6 s |
+
+**The repeat was not needed once:** the frontend logged 0 repeated and 0 failed reads, where the two full runs before had 72 and 82
+repeats. So no connection was seen to break off, and the repeat hides nothing. (The logs were copied every 2 s, so the last
+moments of a stopped frontend pod may be missing.) Without the cluster, the storefront lost
+0 of 77,185 requests in 100 stops, before the change 395 of 359,195.
+
+**Not settled: the read without any answer.** It did not appear in this run, but it had appeared only once in 131 replacements before,
+so 31 replacements without it prove nothing. Its cause is still unknown. If it returns, the proof saves the evidence listed below.
+
+**A POST** is still never repeated, because it could take effect twice. In this run none of the 176 sign-ins, 176 sign-outs and 6,820
+cart changes failed. If a connection does break off (see the gaps below), such a request can answer 502 whether or not it took effect.
+
+How the proof judges:
 
 - **What really happened** is compared with each answer. A trigger in the throwaway database records every cart change that is
   written; sign-ins and sign-outs are compared with the customer's list of sessions, which live in Redis. An answer "done" must
@@ -123,15 +140,6 @@ seconds and the frontend doesn't use the connection again before the stop signal
 drain file, so a stop there can still lose requests on kept connections. An assistant answer that needs more than 24 s after the
 frontend was told to stop is cut off.
 
-**The storefront drains too, not measured in the cluster yet:** without the cluster, 0 of 77,185 requests were lost in 100
-stops, before it 395 of 359,195. The proof's visitors now keep their connections as browsers do (before, each request opened a new
-one, so this loss could not be seen), and it also replaces the frontend 10 times under the same pages, cart changes and sign-ins.
-
-| Replaced | Replacements | Requests | Lost | Pages without content | Changes lost or doubled |
-|---|---:|---:|---:|---:|---:|
-| Backend, both servers drain | 21 | **not measured yet** | | | |
-| Frontend, both servers drain | 10 | **not measured yet** | | | |
-
 **Not covered: product pages.** `/p/<slug>` never finishes when the backend answers 500 (known fault, backlog M8-11). A visitor
 would wait 30 s for it, which looks like a lost request, so the load doesn't open product pages and proves nothing about them.
 
@@ -141,14 +149,15 @@ Mean (peak). "Other" is all of Docker minus the cluster.
 
 | Phase | Cluster, MiB | Other, MiB | All of Docker, MiB | CPU, cores | Connections |
 |---|---:|---:|---:|---:|---:|
-| Before installing | 823 (826) | 3,015 (3,051) | 3,838 (3,875) | 0.13 (0.34) | |
-| Idle | 1,596 (1,609) | 2,637 (2,661) | 4,232 (4,256) | 0.17 (0.27) | 8 (8) |
-| 8 visitors, 60 requests/s | 1,704 (1,734) | 2,645 (2,695) | 4,349 (4,424) | 2.29 (2.64) | 9 (9) |
-| The same during 21 replacements | 1,781 (2,017) | 2,716 (2,863) | 4,497 (4,647) | 2.49 (4.61) | 9 (13) |
-| 40 visitors during an update | 1,724 (1,961) | 2,730 (2,780) | 4,453 (4,638) | 2.50 (3.31) | 8 (11) |
+| Before installing | 1,091 (1,094) | 2,437 (2,483) | 3,528 (3,572) | 0.13 (0.17) | |
+| Idle | 2,023 (2,028) | 1,988 (2,017) | 4,012 (4,040) | 0.18 (0.41) | 9 (9) |
+| 8 visitors, 75 requests/s | 2,151 (2,188) | 1,932 (1,975) | 4,084 (4,124) | 2.14 (2.44) | 9 (9) |
+| The same and changes, 21 backend replacements | 2,161 (2,413) | 2,095 (2,235) | 4,256 (4,390) | 2.73 (5.07) | 12 (18) |
+| The same and changes, 10 frontend replacements | 2,165 (2,264) | 2,058 (2,155) | 4,224 (4,318) | 2.67 (3.66) | 9 (12) |
+| 40 visitors during an update | 2,227 (2,483) | 2,052 (2,139) | 4,279 (4,487) | 2.81 (4.15) | 11 (15) |
 
-- The highest value is 4,647 MiB (4,739 in the second run) of the 6,347 MiB budget (80%). No process was killed for lack of memory. Limits add up to 2,464 MiB, requests to 832 MiB.
-- The highest number of connections was 11 to 15, depending on the run, of 33 that the settings allow and 100 that
+- The highest value is 4,487 MiB (4,739 in an earlier run) of the 6,347 MiB budget (80%). No process was killed for lack of memory. Limits add up to 2,464 MiB, requests to 832 MiB.
+- The highest number of connections was 11 to 18, depending on the run (the last one had 18, 17 of them from the application; it also changes carts), of 33 that the settings allow and 100 that
   PostgreSQL offers. The count is taken twice a second, and a process opens connections only when
   requests overlap, so the peak depends on what the old and new pod do in the seconds they run together. The frontend
   keeps many of these pages in its cache, so this load does not push the database to its limit. The bound of 33 comes from the settings: 11 per API process, 10 per worker, 1 per migration run.
@@ -167,7 +176,8 @@ Mean (peak). "Other" is all of Docker minus the cluster.
 
 ## Still open
 
-- Reads that fail during an update in spite of the repeat (see above). The frontend logs them now; the next run shows whether any remain.
+- The cause of the one read that got no answer (see above).
+- Product pages during an update, until M8-11 is fixed.
 - A backend that starts during a database outage gets no visitors until the database is back, so visitors then do get the 502 after 10 s.
 - Mailpit v1.35.1 has 3 high findings with a fix: CVE-2026-124747 in three busybox packages of its Alpine base (`wget` with FTP).
   It is the newest release (checked on 2026-12-27), so there is nothing to move to yet. PostgreSQL has 2 critical and 30 high (see

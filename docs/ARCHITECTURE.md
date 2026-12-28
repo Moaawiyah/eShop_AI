@@ -2498,8 +2498,8 @@ promote by digest (section 10.3).
 
 ### 10.5b GitOps with Argo CD (SHOP-087)
 
-**Status:** run in the local kind cluster on 2026-12-27, and checked in CI without a cluster (`scripts/check_argocd.sh`, part of
-the job `Helm charts`). Use: [GITOPS.md](GITOPS.md).
+**Status:** run in the local kind cluster on 2026-12-27, and checked in CI without a cluster (`scripts/check_argocd.sh`, in
+the job `Cluster manifests (Argo CD and admission)`). Use: [GITOPS.md](GITOPS.md).
 
 | Part | Decision and reason |
 |---|---|
@@ -2520,8 +2520,8 @@ the job `Helm charts`). Use: [GITOPS.md](GITOPS.md).
 
 ### 10.5c Monitoring (SHOP-089)
 
-**Status:** written and checked without a cluster (`scripts/check_monitoring.sh`; the CI job `Helm charts` will run it, but has not
-yet). The live proofs in kind are not complete. Use, memory, connections and proofs: [MONITORING.md](MONITORING.md).
+**Status:** written and checked without a cluster (`scripts/check_monitoring.sh`, in CI the job
+`Cluster manifests (Monitoring)`, which has not completed a run yet). The live proofs in kind are not complete. Use, memory, connections and proofs: [MONITORING.md](MONITORING.md).
 
 | Part | Decision and reason |
 |---|---|
@@ -2540,7 +2540,7 @@ Diagram: [CICD_PIPELINE.md](CICD_PIPELINE.md). Decision: [ADR-0025](adr/0025-con
 | Stage | Workflow | Behaviour |
 |---|---|---|
 | Change detection | `ci.yml` `changes` | Path filter on pull requests; push, manual and scheduled runs run every job |
-| Verify | `ci.yml` | Lint, types and import contracts; four backend shards with PostgreSQL and Redis; combined coverage with an 80% gate per critical module (`scripts/coverage_gate.py`); AI evaluation; frontend; API drift; end-to-end split over four jobs; repository checks; Helm charts (always, section 10.5a) |
+| Verify | `ci.yml` | Lint, types and import contracts; four backend shards with PostgreSQL and Redis; combined coverage with an 80% gate per critical module (`scripts/coverage_gate.py`); AI evaluation; frontend; API drift; end-to-end split over four jobs; repository checks; charts, Argo CD and monitoring in three parallel jobs (always, sections 10.5a to 10.5c) |
 | Gate | `CI result`, `Security result`, `Gitleaks` | Required checks; both aggregators fail closed (only success, or a PR skip proven unnecessary) |
 | Scan | `security.yml`, `image-security.yml` | Secrets, dependencies, Trivy config and images (CRITICAL, fixable HIGH), CycloneDX SBOM |
 | Build once | `image-security.yml` | One build per image and architecture, layer cache in the GitHub Actions cache, archive exported |

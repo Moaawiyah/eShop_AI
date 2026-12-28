@@ -864,15 +864,27 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # Three jobs (the parts of scripts/check_charts.sh), because one after another they reached the 10-minute limit
+  # without a failure (SHOP-089). `CI result` needs all three.
   # SHOP-086: lint, render, validate against the pinned Kubernetes version, the project's rules with their
   # negative tests, and Trivy. No cluster. Always runs: the charts also depend on compose.yaml, the database
   # scripts and .env.example. kubeconform and Trivy are containers pinned by digest (scripts/check_charts.sh).
   charts:
-    name: Helm charts
+    name: Cluster manifests (${{ matrix.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: charts
+            name: Helm charts
+          - part: argocd
+            name: Argo CD and admission
+          - part: monitoring
+            name: Monitoring
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -892,10 +904,10 @@ jobs:
           mkdir "$RUNNER_TEMP/helm"
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/helm" --strip-components=1 linux-amd64/helm
           echo "$RUNNER_TEMP/helm" >> "$GITHUB_PATH"
-      - name: Check the charts
-        run: scripts/check_charts.sh "$RUNNER_TEMP/charts"
+      - name: Check (${{ matrix.name }})
+        run: scripts/check_charts.sh --only "${{ matrix.part }}" "$RUNNER_TEMP/charts"
       - name: Summary
-        if: always()
+        if: always() && matrix.part == 'charts'
         run: cat "$RUNNER_TEMP/charts/trivy/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
 
   ci-result:
@@ -924,7 +936,8 @@ jobs:
         # job succeeded and reported exactly "false" for the job's area (an empty or missing output is
         # not "false"). Push, manual and scheduled runs run every job, so any skip there fails, as do
         # a failed `changes` job, a failure, a cancellation and an unexpected skip. `changes`,
-        # `repository` and `charts` always run and must succeed.
+        # `repository` and `charts` always run and must succeed; a matrix job is only "success" when all its
+        # jobs are.
         run: |
           printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           if ! printf '%s' "$NEEDS" | jq -e --arg event "$EVENT" '
