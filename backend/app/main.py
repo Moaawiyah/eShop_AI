@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from argon2 import PasswordHasher
 from fastapi import FastAPI
@@ -12,6 +13,7 @@ from fastapi.telemetry import TelemetryConfig
 from starlette.middleware.cors import CORSMiddleware
 
 from app.api.body_limit import BodyLimitMiddleware
+from app.api.draining import DrainMiddleware, DrainSignal
 from app.api.errors import register_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.request_telemetry import route_templates
@@ -41,6 +43,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """
     settings: Settings = app.state.settings
     readiness: Readiness = app.state.readiness
+    drain: DrainSignal = app.state.drain
+    drain.forget_old()
     logger.info("Backend starting (environment=%s)", settings.app_env)
     security_audit: SecurityAuditQueue = app.state.security_audit
     security_audit.start()
@@ -60,16 +64,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("Backend shutting down")
 
 
-def _add_middleware(app: FastAPI, settings: Settings) -> None:
+def _add_middleware(app: FastAPI, settings: Settings, drain: DrainSignal) -> None:
     """Register middleware; `add_middleware` makes the last one added the outermost.
 
-    Request flow: security headers -> request context (correlation ID, access
-    log, last-resort 500) -> security-event audit (queues after the response) ->
-    CORS -> Origin check -> body limit -> routing. Headers are outermost so they
-    also cover the context middleware's own 500 response; CORS answers preflights
-    before the Origin check (which only sees unsafe methods anyway). The
-    same-origin proxy is the primary browser path; CORS covers direct calls in
-    development.
+    Request flow: draining (ends connections before a stop) -> security headers ->
+    request context (correlation ID, access log, last-resort 500) -> security-event
+    audit (queues after the response) -> CORS -> Origin check -> body limit -> routing.
+    Headers are outside the context middleware so they also cover its own 500 response;
+    CORS answers preflights before the Origin check (which only sees unsafe methods
+    anyway). The same-origin proxy is the primary browser path; CORS covers direct calls
+    in development.
     """
     app.add_middleware(BodyLimitMiddleware, unlimited=UPLOAD_ROUTES)
     app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.allowed_origins)
@@ -89,6 +93,7 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
         hsts=settings.app_env in SHARED_ENVIRONMENTS,
         docs_enabled=settings.api_docs_enabled,
     )
+    app.add_middleware(DrainMiddleware, signal=drain)
 
 
 # FastAPI's own spans and logs would hold exception messages, and an environment variable can switch
@@ -129,7 +134,8 @@ def create_app(
     wire_components(app, settings, clock=clock, password_hasher=password_hasher)
     app.state.security_audit = SecurityAuditQueue(app.state.database, app.state.rate_limiter)
     register_error_handlers(app)
-    _add_middleware(app, settings)
+    app.state.drain = DrainSignal(Path(settings.drain_file))
+    _add_middleware(app, settings, app.state.drain)
     app.include_router(api_router)
     for router in unversioned_routers():
         app.include_router(router)

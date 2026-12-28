@@ -80,6 +80,8 @@ class Settings(
     backend_host: str = "127.0.0.1"
     backend_port: int = Field(default=8000, ge=1, le=65535)
     shutdown_timeout_seconds: int = Field(default=20, ge=1, le=120)
+    # While this file exists, every answer ends its connection (`app.api.draining`).
+    drain_file: str = Field(default="/tmp/draining", pattern=r"^/")  # noqa: S108 - no content
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["json", "console"] = "json"
     # Browser origins allowed by CORS and the Origin check (NFR-SEC-009, SHOP-019).
