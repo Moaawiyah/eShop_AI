@@ -36,7 +36,7 @@ scripts/cluster.sh argocd verify
 | `ui` | Opens the web page on `http://127.0.0.1:8080` until Ctrl+C. User `admin`; the password is copied to the clipboard and never shown |
 | `admission` | Applies the rules of the API server for Services and network policies (section 2.1). `secrets` and `install` do it too |
 | `unblock` | Ends a sync that waits for a missing image, so that a merged revert is deployed at once. Refuses if a migration may have started. `cluster.sh images` waits meanwhile; do not load images past the script (`kind load`) at the same time |
-| `sync APPLICATION` | Starts a sync by hand, needed after a failed one or to remove an addition by hand (see Drift in section 3) |
+| `sync APPLICATION [--revision BRANCH \| --local REF]` | Starts a sync by hand, needed after a failed one or to remove an addition by hand (see Drift in section 3) |
 | `proofs --local REF` | Tries forbidden changes and connections, on a test source only (section 6) |
 | `uninstall` | Removes Argo CD. The application and its data stay |
 
@@ -105,8 +105,9 @@ A cluster that existed before this setting needs, after `argocd install`, a new 
 **Additions are different.** Argo CD compares only the fields that Git names. It neither repairs nor shows something that is added to
 an existing object, for example another container, a variable or `sessionAffinity`: the Application stays "Synced", and a normal
 sync keeps it. `argocd verify` finds it, because it compares every field, and `scripts/cluster.sh argocd sync APPLICATION` removes it after
-the sync; the pods concerned restart. An object with a name that is not in Git is not touched either; `verify` reports it, and you
-delete it by hand. Argo CD could notice more with Server-Side Diff (`controller.diff.server.side: "true"`, or for one Application the
+the sync; the pods concerned restart. A test source needs the same `--local` or `--revision` as its installation. If the cluster does
+not run the newest commit of its source, `sync` says so and removes nothing. An object with a name that is not in Git is not touched
+either; `verify` reports it, and you delete it by hand. Argo CD could notice more with Server-Side Diff (`controller.diff.server.side: "true"`, or for one Application the
 annotation `argocd.argoproj.io/compare-options: ServerSideDiff=true`). It is not switched on: it is not tried here, and it finds only
 what a server-side apply would change, so an added field that belongs to somebody else can stay unseen.
 

@@ -1435,8 +1435,13 @@ Another policy or binding can only refuse more, never allow more. How an approve
   break them, and manual changes to Argo CD itself: every field of its settings, rights, Services, network rules and workloads
   with their pods, its projects, and the entry for this cluster. The shop's workloads, Services, network policies and ConfigMaps are
   compared in the same way, because Argo CD doesn't notice an addition inside an existing object, for example a second container
-  that uses a Secret ([GITOPS.md](GITOPS.md) section 3). `verify` reports it only when somebody runs it. It also reports what somebody added: another binding for an
-  account of Argo CD anywhere in the cluster, and another Secret, Application or pod in its namespace. It does not compare the
+  that uses a Secret ([GITOPS.md](GITOPS.md) section 3). `verify` reports it only when somebody runs it. It does not compare
+  `Job/migrate`: that Job may rightly differ from Git, after a reverted failure or a commit that changes only the migration. So a Job
+  that somebody created by hand under this name is not noticed.
+- What `verify` and `sync` read from the cluster decides nothing on the administrator's computer: the commit comes from this
+  computer and must be a whole hash, the repository and the value files come from the checkout, and a chart with a link or path out of
+  its folder is refused before Helm reads it.
+- `verify` also reports what somebody added: another binding for an account of Argo CD anywhere in the cluster, and another Secret, Application or pod in its namespace. It does not compare the
   content of Argo CD's own Secrets, which it never reads, its definitions (CRDs), or a single running pod with its workload.
 - `scripts/cluster.sh argocd install` sets all of that back, except what somebody added: those objects stay, and `verify` names them.
   It also cannot change two fields that Kubernetes fixes for the life of an object: the role that a RoleBinding names (`roleRef`) and the

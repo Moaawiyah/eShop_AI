@@ -22,11 +22,14 @@ def parser() -> argparse.ArgumentParser:
     commands = main.add_subparsers(dest="command", required=True)
     for name, text in (("install", "install or update Argo CD and deploy; without options it follows main"),
                        ("tag", "show the image tag that the source asks for"),
-                       ("verify", "exit 1 unless the cluster runs exactly what Git says")):  # fmt: skip
+                       ("verify", "exit 1 unless the cluster runs exactly what Git says"),
+                       ("sync", "start a sync by hand, after a failed one; also removes additions by hand")):  # fmt: skip
         command = commands.add_parser(name, help=text)
         source = command.add_mutually_exclusive_group()
         source.add_argument("--revision", help="for a test: follow this pushed branch instead of main")
         source.add_argument("--local", metavar="REF", help="for a test: follow a commit of this computer, without pushing")
+        if name == "sync":
+            command.add_argument("application", choices=list(applications.APPLICATIONS))
         if name == "verify":
             command.add_argument("--wait", type=int, default=0, metavar="SECONDS", help="repeat until it is true, after a merge")
     commands.add_parser("proofs", help="prove the limits of Argo CD in the cluster; needs a test source").add_argument(
@@ -37,8 +40,6 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("admission", help="apply the rules of the API server for Services and network policies in this checkout")
     commands.add_parser("check", help="exit 1 unless the images of the tag in this checkout are in the cluster")
     commands.add_parser("status", help="source, sync and health of both Applications, and the pods of Argo CD")
-    commands.add_parser("sync", help="start a sync by hand, after a failed one; also removes additions by hand").add_argument(
-        "application", choices=list(applications.APPLICATIONS))  # fmt: skip
     commands.add_parser("unblock", help="end a sync that waits for a missing image, so that a revert is deployed at once")
     commands.add_parser("ui", help="web page on 127.0.0.1 until Ctrl+C").add_argument("--ui-port", type=int, default=8080)
     commands.add_parser("uninstall", help="remove Argo CD; the application and its data stay").add_argument(
@@ -94,7 +95,7 @@ def run(target: Target, args: argparse.Namespace) -> int:
         print(target.kubectl("-n", applications.NAMESPACE, "get", "pods", "-o", "wide").stdout, end="")
     elif args.command == "sync":
         applications.sync(target, args.application)
-        deployed.restore(target, args.application)
+        deployed.restore(target, args.application, resolve(args.revision, args.local))
     elif args.command == "unblock":
         unblock.unblock(target)
     elif args.command == "ui":

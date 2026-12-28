@@ -60,7 +60,7 @@ class Shop(unittest.TestCase):
         said = io.StringIO()
         with mock.patch.object(applications, "live", return_value=application), contextlib.redirect_stdout(said), mock.patch.object(
             type(server.target), "kubectl", side_effect=without_rollout):  # fmt: skip
-            deployed.restore(server.target, name)
+            deployed.restore(server.target, name, HERE)
         return said.getvalue()
 
     def test_what_git_says_is_no_difference(self) -> None:
