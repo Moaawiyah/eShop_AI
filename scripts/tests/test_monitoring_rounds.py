@@ -127,6 +127,10 @@ class RoundTests(unittest.TestCase):
         self.world.change("MonitoringPipelineFailing", True, 10)
         self.assertEqual(self.run_round(c=self.world.cause("c", "HighLatency area=catalog")), [])
 
+    def test_a_worker_without_its_schedule_is_also_not_ready(self) -> None:
+        """Its readiness needs a good turn of the scheduler (app/worker_health.py), so Kubernetes counts no available pod."""
+        self.assertEqual(CAUSES["missed schedule"].alerts, ("ScheduleOverdue", "WorkloadUnavailable container=worker"))
+
     def test_no_cause_is_dropped_and_none_disturbs_another_of_its_round(self) -> None:
         names = [name for group in rounds.ROUNDS for name in group]
         self.assertEqual(sorted(names), sorted(CAUSES))

@@ -18,6 +18,7 @@ from . import manifests
 from .manifests import APPLICATION, NAMESPACE, PART
 
 HEARTBEAT = "AlertingHeartbeat"
+CRASHED, TRIES = 139, 15  # 128 + SIGSEGV
 OWNER = "--field-manager=eshop-monitoring"
 MAIN = ("prometheus", "alertmanager", "kube-state-metrics", "grafana")
 TRACING = ("otel-collector", "jaeger")
@@ -68,11 +69,21 @@ def exists(target: Target, deployment: str) -> bool:
     return bool(target.kubectl("-n", NAMESPACE, "get", "deployment", deployment, "--ignore-not-found", "-o", "name").stdout)
 
 
+def fetch(target: Target, deployment: str, url: str) -> str:
+    """An answer, read from inside a pod of the monitoring; empty when there is none. The `wget` of these images (BusyBox) crashes now and
+    then on an answer that comes in pieces: 7 to 53 of 60 times on 2026-12-28, never on a short one. Only such a crash is repeated:
+    it says nothing about the program that was asked."""
+    for _ in range(TRIES):
+        run = target.kubectl("-n", NAMESPACE, "exec", f"deployment/{deployment}", "--", "wget", "-qO-", "-T", "10", url, check=False)
+        if run.returncode != CRASHED:
+            break
+    return str(run.stdout) if run.returncode == 0 else ""
+
+
 def ask(target: Target, deployment: str, url: str) -> Any:
     """One question to a program, from inside its own pod: no network rule and no open port is needed."""
-    run = target.kubectl("-n", NAMESPACE, "exec", f"deployment/{deployment}", "--", "wget", "-qO-", "-T", "10", url, check=False)
     try:
-        return json.loads(run.stdout)
+        return json.loads(fetch(target, deployment, url))
     except ValueError:
         raise Refused(f"{deployment} does not answer: kubectl -n {NAMESPACE} get pods") from None
 
