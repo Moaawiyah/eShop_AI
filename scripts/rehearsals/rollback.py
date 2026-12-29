@@ -22,10 +22,10 @@ from .work import Work
 SPACE = "eshop"
 LIMIT = 900  # AC-053: 15 minutes
 POLL = 180  # Argo CD looks into Git every three minutes; the rehearsal does not wait for that, so it is added
-# The way before that, on GitHub. Not measured here. The checks are real runs of 2026-12-28 (workflow CI; the others are faster):
+# The way before that, on GitHub. Not measured here. The checks are real runs of 2026-12-26 to 28 (workflow CI; the others are faster):
 REVERT = 120  # an assumption: decide, "Revert", open the pull request, and later merge it
 CHECKS = 360  # no application code, such as a tag alone: 4.9 and 6.0 minutes (runs 52266474881 and 52260478397)
-ALL_CHECKS = 756  # with application code: 8.7 to 12.6 minutes (the slowest success: run 52254669750)
+ALL_CHECKS = 780  # with application code: 8.7 to 13.0 minutes since 2026-12-26 (the slowest successes: runs 52045415130 and 52016858544)
 PAUSE = 60.0  # the longest time without any order, when the release also restarts Redis: everyone is signed out then
 
 

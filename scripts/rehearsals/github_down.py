@@ -4,6 +4,7 @@ afterwards the newer one again, while customers order. It runs the same commands
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import time
 
@@ -21,7 +22,27 @@ NAME = "GitHub away"
 def argocd(target: Target, *args: str) -> bool:
     command = [str(REPO / "scripts" / "cluster.sh"), "argocd", *args]
     env = os.environ | {"ESHOP_CLUSTER_NAME": target.cluster, "ESHOP_CLUSTER_PORT": str(target.port)}
-    return subprocess.run(command, env=env, check=False).returncode == 0
+    with subprocess.Popen(command, env=env, start_new_session=True) as run:
+        try:
+            return run.wait() == 0
+        except BaseException:  # a signal: the way back must not run beside this
+            end(run)
+            raise
+
+
+def end(run: subprocess.Popen[bytes], patience: float = 10) -> None:
+    """The script and everything it started: they are one process group. Returns when none of them runs any more."""
+    deadline = time.monotonic() + patience
+    number = signal.SIGTERM
+    while True:
+        run.poll()  # otherwise its own end is never noticed
+        try:
+            os.killpg(run.pid, number)
+        except (ProcessLookupError, PermissionError):  # macOS says the second when only ended ones are left
+            return
+        if time.monotonic() > deadline:
+            number = signal.SIGKILL
+        time.sleep(0.2)
 
 
 def change(target: Target, report: Report, crowd: Shoppers, name: str, commit: str) -> None:

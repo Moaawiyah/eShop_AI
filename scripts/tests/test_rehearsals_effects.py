@@ -15,7 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cluster_proofs.core import Report
 from gitops.source import Refused
-from rehearsals import books, imports, mails
+from rehearsals import books, imports, mails, work
 
 
 A, B = ("proof-a@example.test", mails.TITLES["password_reset"]), ("proof-b@example.test", mails.TITLES["password_reset"])
@@ -89,6 +89,33 @@ class MailTests(unittest.TestCase):
     def test_a_mail_that_came_twice_or_nothing_asked_for_fails(self) -> None:
         for inbox, accepted in (([("m2", A, "link-2"), ("m3", A, "link-2")], 1), ([], 1), ([("m2", A, "link-2")], 0), ([], 0)):
             self.assertEqual(len(self.prove(inbox, accepted)[0].failed), 1, inbox)
+
+    def test_the_text_counts_and_every_mail_must_come(self) -> None:
+        def post(*messages: tuple[str, str]) -> mails.Post:
+            return mails.Post(mock.Mock(kubectl=lambda *_: mock.Mock(stdout="".join(json.dumps({"ID": name, "Text": text}) for name, text in messages))), "eshop")
+
+        found = post(("a", "one"), ("b", "one"), ("c", "two")).texts(["a", "b", "c"])
+        self.assertEqual((found["a"] == found["b"], found["a"] == found["c"], "one" in str(found)), (True, False, False))
+        with self.assertRaisesRegex(RuntimeError, "did not return every mail"):
+            post(("a", "one")).texts(["a", "b"])
+
+    def test_a_full_mailbox_is_an_error(self) -> None:
+        for total, full in ((499, False), (500, True)):
+            post = mails.Post(mock.Mock(kubectl=lambda *_, n=total: mock.Mock(stdout=json.dumps({"total": n, "messages": []}))), "eshop")
+            with self.assertRaisesRegex(RuntimeError, "cannot be compared") if full else contextlib.nullcontext():
+                self.assertEqual(post.inbox(), [])
+
+    def test_only_a_clear_yes_counts_as_accepted(self) -> None:
+        kind = ("proof-a@example.test", mails.TITLES["password_reset"])
+        for status, expected in ((202, (1, 0)), (503, (0, 1)), (0, (0, 1)), (429, (0, 1))):
+            browser, asked = mock.Mock(csrf="t"), work.Work(mock.Mock())
+            browser.call.return_value = (status, None, {})
+            with mock.patch.object(work, "Browser", return_value=browser):
+                self.assertEqual(asked.ask(kind[0]), status == 202)
+            self.assertEqual((asked.accepted[kind], asked.unclear[kind]), expected, status)
+        browser.call.return_value = (400, None, {})
+        with mock.patch.object(work, "Browser", return_value=browser), self.assertRaisesRegex(RuntimeError, "refused: HTTP 400"):
+            work.Work(mock.Mock()).ask(kind[0])
 
     def test_an_id_that_could_be_an_option_or_a_path_is_refused(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "unexpected ID"):

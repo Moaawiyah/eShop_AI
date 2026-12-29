@@ -158,6 +158,14 @@ class ShopperTests(unittest.TestCase):
         self.assertEqual((len(shop.orders), judged(shop, buyer.attempts)), (8, []))
         self.assertEqual({order.status for order in shop.orders}, {"paid", "payment_failed"})
 
+    def test_the_third_order_is_sent_twice_like_a_double_click(self) -> None:
+        shop = Shop()
+        buyer = shopper(shop)
+        for _ in range(3):
+            buyer.buy()
+        self.assertEqual([shop.keys.count(attempt.key) for attempt in buyer.attempts], [1, 1, 2])
+        self.assertEqual(len(shop.orders), 3)
+
     def test_an_order_without_a_look_at_the_answer_is_found_again(self) -> None:
         shop = Shop()
         buyer = shopper(shop)

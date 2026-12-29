@@ -154,6 +154,16 @@ class RealAccountTests(unittest.TestCase):
         database.sql("CREATE TABLE t (x int); ALTER TABLE t OWNER TO eshop_watchdog", "eshop_test")
         self.assertEqual(database.unexpected(), "owns: something in the database eshop_test")
 
+    def test_a_second_call_changes_nothing_at_all(self) -> None:
+        """Seen live: the expiry went from none to `infinity`."""
+        everything = """SELECT to_jsonb(r) - 'rolpassword' FROM pg_authid r WHERE rolname = 'eshop_watchdog'; SELECT * FROM pg_db_role_setting ORDER BY 1, 2;
+            SELECT * FROM pg_shdepend WHERE refobjid = 'eshop_watchdog'::regrole ORDER BY 1, 2, 3, 4; SELECT datname, datacl FROM pg_database ORDER BY 1"""
+        database = self.start(watchdog=False)
+        database.repair()
+        first = database.sql(everything)
+        database.repair()
+        self.assertEqual(database.sql(everything), first)
+
     def test_before_the_migration_it_grants_nothing_in_the_tables(self) -> None:
         """`cluster.sh secrets` runs before the update: the migration then finds the account and grants the columns itself."""
         database = self.start(watchdog=False, version="0026")
@@ -173,6 +183,19 @@ class RealAccountTests(unittest.TestCase):
                 self.assertEqual([database.repair(), database.repair()], [watchdog_account.OPEN] * 2)
                 database.sql(undo)
                 self.assertEqual(database.repair(), "")
+
+    def test_a_server_that_logs_every_statement_does_not_log_the_password(self) -> None:
+        for setting in ("log_statement = 'all'", "log_min_duration_statement = 0"):
+            with self.subTest(setting):
+                database = self.start(watchdog=False)
+                database.sql(f"ALTER SYSTEM SET {setting}")
+                database.sql("SELECT pg_reload_conf()")
+                time.sleep(1)
+                database.sql("SELECT 'control'")
+                database.repair()
+                log = subprocess.run(["docker", "logs", database.id], capture_output=True, text=True, check=True)
+                self.assertIn("control", log.stdout + log.stderr)
+                self.assertNotIn(PASSWORD, log.stdout + log.stderr)
 
     def test_a_failure_neither_shows_the_password_nor_leaves_half_an_account(self) -> None:
         database = self.start(watchdog=False)

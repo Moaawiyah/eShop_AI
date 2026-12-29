@@ -101,7 +101,7 @@ SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'watchdog_user') AS m
 ALTER ROLE :"watchdog_user" RESET ALL;
 SELECT format('ALTER ROLE %I IN DATABASE %I RESET ALL', :'watchdog_user', d.datname) FROM pg_db_role_setting s
   JOIN pg_database d ON d.oid = s.setdatabase WHERE s.setrole = (SELECT oid FROM pg_roles WHERE rolname = :'watchdog_user') \gexec
-ALTER ROLE :"watchdog_user" VALID UNTIL 'infinity';
+SELECT format('ALTER ROLE %I VALID UNTIL %L', rolname, 'infinity') FROM pg_roles WHERE rolname = :'watchdog_user' AND rolvaliduntil < 'infinity' \gexec
 {create.replace("CREATE ROLE ", "ALTER ROLE ")}
 \endif
 COMMIT;

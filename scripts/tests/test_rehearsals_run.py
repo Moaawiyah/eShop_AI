@@ -158,7 +158,7 @@ class RollbackTests(Quiet):
 
     def test_the_time_of_the_rollback_is_the_whole_way_from_the_decision(self) -> None:
         self.assertTrue(self.back(240, 5.0, []))
-        self.assertIn("1296", str(self.report.measurements["x: seconds of the whole way"]), "with every check, over the limit: must be told")
+        self.assertIn("1320", str(self.report.measurements["x: seconds of the whole way"]), "with every check, over the limit: must be told")
         self.assertFalse(self.back(241, 5.0, []))
         self.assertFalse(self.back(100, None, []))
         self.assertFalse(self.back(100, 5.0, ["backend: not ready"]))
@@ -261,24 +261,80 @@ class BadReleaseTests(Quiet):
 
 
 class GithubDownTests(Quiet):
-    def prove(self, codes: list[bool]) -> list[tuple[str, ...]]:
-        """Runs it with these results of the four commands; returns the commands."""
-        calls: list[tuple[str, ...]] = []
+    def prove(self, results: list[bool | BaseException], ordered: float | None = 5.0, error: type[BaseException] | None = None) -> list[str]:
+        """Runs it with these results of its commands; returns what happened, in this order."""
+        events: list[str] = []
         people = mock.MagicMock()
-        people.__enter__.return_value = people
-        with mock.patch.multiple(github_down, books=mock.DEFAULT, Shoppers=mock.Mock(return_value=people), tag_at=lambda commit: commit, stops=mock.DEFAULT,
-                                 verify=mock.Mock(problems=mock.Mock(return_value=[])),
-                                 argocd=lambda _, *args: (calls.append(args), codes[len(calls) - 1])[1]) as fakes:  # type: ignore[func-returns-value]  # fmt: skip
-            github_down.prove(mock.Mock(), source.Source(source.LOCAL_REPOSITORY, "local", "b" * 40), HEAD, self.report)
-            fakes["books"].Books.return_value.prove.assert_called_once_with(self.report, github_down.NAME, people.attempts, [])
-        return calls
+        people.__enter__.return_value, people.__exit__.return_value = people, False
+        people.everyone_ordered.side_effect = [5.0, ordered, ordered]
+
+        def argocd(_: object, *args: str) -> bool:
+            events.append(f"{args[0]} {args[-1][0]}")
+            result = results.pop(0)
+            if isinstance(result, BaseException):
+                raise result
+            return result
+
+        with mock.patch.multiple(github_down, books=mock.DEFAULT, Shoppers=mock.Mock(return_value=people), tag_at=lambda commit: commit, argocd=argocd,
+                                 stops=mock.Mock(ignore=lambda: events.append("ignore signals")),
+                                 verify=mock.Mock(problems=mock.Mock(return_value=[]))) as fakes:  # fmt: skip
+            with self.assertRaises(error) if error else contextlib.nullcontext():
+                github_down.prove(mock.Mock(), source.Source(source.LOCAL_REPOSITORY, "local", "b" * 40), HEAD, self.report)
+            compared = fakes["books"].Books.return_value.prove.call_args_list
+            self.assertEqual(compared, [] if error else [mock.call(self.report, github_down.NAME, people.attempts, [])])
+        return events
+
+    WAY = ["install b", "verify b", "ignore signals", "install a", "verify a"]
 
     def test_there_and_back(self) -> None:
-        calls = self.prove([True] * 4)
-        self.assertEqual([(call[0], call[-1][0]) for call in calls], [("install", "b"), ("verify", "b"), ("install", "a"), ("verify", "a")])
-        self.assertEqual(self.failed(), [])
-        self.prove([True, True, True, False])
-        self.assertEqual(self.failed(), ["back to the newer one: install and verify"])
+        self.assertEqual((self.prove([True] * 4), self.failed()), (self.WAY, []))
+
+    def test_every_part_counts(self) -> None:
+        there, back = "to the older commit", "back to the newer one"
+        for number, name in enumerate((there, there, back, back)):
+            self.report = Report()
+            self.prove([each != number for each in range(4)])
+            self.assertEqual(self.failed(), [f"{name}: install and verify"], number)
+        self.report = Report()
+        self.prove([True] * 4, ordered=None)
+        self.assertEqual(self.failed(), [f"{there}: customers order", f"{back}: customers order"])
+
+    def test_the_way_back_runs_also_after_an_error_or_a_signal(self) -> None:
+        for error in (RuntimeError("x"), SystemExit(143)):
+            self.assertEqual(self.prove([error, True, True], error=type(error)), ["install b", "ignore signals", "install a", "verify a"])
+
+    def test_a_signal_ends_the_command_with_everything_it_started(self) -> None:
+        """`cluster.sh` starts Python. If only the shell ended, that would go on beside the way back."""
+        with tempfile.TemporaryDirectory() as folder:
+            script, beat = Path(folder) / "scripts" / "cluster.sh", Path(folder) / "beat"
+            script.parent.mkdir()
+            script.write_text(f"#!/bin/bash\n(for n in {{1..200}}; do date +%N >>'{beat}'; sleep 0.05; done) &\nwait\n", encoding="utf-8")
+            script.chmod(0o700)
+
+            def interrupted(run: subprocess.Popen[bytes], *_: object) -> int:
+                while not beat.exists():
+                    time.sleep(0.05)
+                raise SystemExit(143)
+
+            with mock.patch.object(github_down, "REPO", Path(folder)), mock.patch.object(subprocess.Popen, "wait", interrupted), self.assertRaises(SystemExit):
+                github_down.argocd(mock.Mock(cluster="c", port=1), "install")
+            size = beat.stat().st_size
+            time.sleep(0.5)
+            self.assertEqual(beat.stat().st_size, size)
+
+    def test_a_process_that_ignores_the_signal_is_ended_as_well(self) -> None:
+        with subprocess.Popen(["bash", "-c", "trap '' TERM; echo ready; for n in {1..200}; do sleep 0.1; done"], stdout=subprocess.PIPE, start_new_session=True) as run:
+            assert run.stdout
+            run.stdout.readline()
+            github_down.end(run, patience=0.3)
+            self.assertEqual(run.wait(5), -signal.SIGKILL)
+
+    def test_the_result_of_the_command_is_the_result(self) -> None:
+        for command, good in (("true", True), ("false", False)):
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(github_down, "REPO", Path(folder)):
+                (Path(folder) / "scripts").mkdir()
+                (Path(folder) / "scripts" / "cluster.sh").symlink_to(f"/usr/bin/{command}")
+                self.assertEqual(github_down.argocd(mock.Mock(cluster="c", port=1), "install"), good)
 
     def test_it_refuses_main_and_the_same_images(self) -> None:
         for old in (source.Source(source.REPOSITORY, "main", "b" * 40), HEAD):

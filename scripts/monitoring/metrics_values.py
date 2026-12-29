@@ -11,6 +11,7 @@ import time
 from chart_checks import services
 from cluster_proofs.browser import Browser
 from cluster_proofs.core import Report, Target, wait_until
+from watchdog_account import OWNER
 
 from . import contract, manifests, stack
 from .metrics_access import answer
@@ -49,8 +50,10 @@ AGREE = (
 
 
 def sql(target: Target, statement: str) -> int:
-    """As the superuser, inside the pod of PostgreSQL. Returns the one number that the statement asks for (0: none)."""
-    text = target.kubectl("-n", SHOP, "exec", "statefulset/postgres", "--", "psql", "-U", "postgres", "-d", "eshop", "--no-psqlrc",
+    """Inside the pod of PostgreSQL, as the migration role. Only the superuser sees what kind the connections of others are, so that question
+    is his, in the database `postgres`: `eshop` belongs to the other role. Returns the one number that the statement asks for (0: none)."""
+    user, database = ("postgres", "postgres") if "pg_stat_activity" in statement else (OWNER, "eshop")
+    text = target.kubectl("-n", SHOP, "exec", "statefulset/postgres", "--", "psql", "-U", user, "-d", database, "--no-psqlrc",
                           "-v", "ON_ERROR_STOP=1", "-qAtc", statement).stdout.strip()  # fmt: skip
     return int(text or 0)
 

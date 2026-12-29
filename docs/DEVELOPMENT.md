@@ -821,7 +821,7 @@ or an MFA or notification key is lost everywhere, the script changes nothing and
 Watchdog's password: in a running database each call also creates or repairs that one account, because a database from before the Watchdog has none
 ([GITOPS section 5](GITOPS.md#5-rollback)). It sets the password, attributes, connection limit, settings (all others are removed) and expiry (none), and grants the few
 columns it reads. If the account is a member of another role (or the other way round), owns something or has any further right, the script names that and changes
-nothing: somebody did it by hand and has to take it back.
+nothing: somebody did it by hand and has to take it back. One gap: in `eshop_test` and `eshop_perf` it accepts any right on the schema `public`, `CREATE` included.
 
 | Secret | Holds |
 |---|---|

@@ -162,7 +162,7 @@ rollback only after those 10 minutes. So remove objects in a separate pull reque
 ## 5. Rollback
 
 For whoever is on duty. The goal is 15 minutes from the decision until the older version runs (AC-053). With the slowest times seen it takes
-12.3 minutes if the release's tag was merged alone, and **18.9 minutes, over the goal, with application code**. GitHub's share of that is partly assumed.
+12.3 minutes if the release's tag was merged alone, and **19.3 minutes, over the goal, with application code**. GitHub's share of that is partly assumed.
 
 ### Decide first
 
@@ -200,10 +200,10 @@ git diff --stat OLD_TAG NEW_TAG -- backend/migrations/versions    # the two tags
 | Part | Tag alone | With application code | Where the number is from |
 |---|---|---|---|
 | Steps 1 to 4: decide, open the pull request, check the images, merge it | 2 min | 2 min | Assumed |
-| Required checks | up to 6 min | up to 12.6 min | CI runs of 2026-12-28 (4.9 and 6.0; 8.7 to 12.6), not measured in the rehearsal |
+| Required checks | up to 6 min | up to 13.0 min | CI runs of 2026-12-26 to 28 (4.9 and 6.0; 8.7 to 13.0), not measured in the rehearsal |
 | Argo CD looks into Git | up to 3 min | up to 3 min | Its setting. `scripts/cluster.sh argocd verify --wait 900` right after the merge asks it at once |
 | The older version runs, compared with Git | up to 1.3 min | up to 1.3 min | Measured on 2026-12-29: 9.5 to 78.2 s in eight rollbacks |
-| Together, with the slowest times seen | **12.3 min** | **18.9 min** | The goal is 15 |
+| Together, with the slowest times seen | **12.3 min** | **19.3 min** | The goal is 15 |
 
 **The rule: merge the tag of a release alone, in a pull request of its own,** as `argocd promote` asks for. Only then does a rollback keep to the goal:
 revert only that pull request. A revert that also touches `backend/` or `frontend/` runs every check, and with the slowest checks seen it takes longer than the goal.
@@ -276,8 +276,7 @@ scripts/cluster.sh rehearse bad-releases --old CURRENT       # missing image, fa
 scripts/cluster.sh rehearse github-down --old OTHER --current CURRENT  # the way without GitHub, and back
 ```
 
-`OTHER` needs other images and the same Services as `CURRENT`: objects that stay count as a failure there. On 2026-12-29 a script outside the repository did the same; the command
-itself has not run in a cluster yet.
+`OTHER` needs other images and the same Services as `CURRENT`: objects that stay count as a failure there. Run on 2026-12-29: 31.3 s, and 34.0 s back.
 
 **The Watchdog's account.** PostgreSQL makes it only together with a new database. A database from before the Watchdog doesn't have it. The Watchdog
 then reports the database as failed, `DependencyDown` fires without end although the shop works, and it silences other alerts, `MigrationFailed`
@@ -320,7 +319,8 @@ shop are missing; it needs the monitoring (SHOP-089).
 
 **Failures, run on 2026-12-28 and 29** (images `333729abf190`; three customers who order about every 6 s). Every failure begins with a hard
 stop (SIGKILL) while orders are open, except the last three. No order was lost or paid twice, and no row of an import doubled.
-Of mails only the number was compared then, and it was right: one lost and one doubled mail would not have been noticed. The rehearsal now compares each mail by its text.
+Of mails only the number was compared then, and it was right: one lost and one doubled mail would not have been noticed. The rehearsal now compares each mail by its text; "worker stopped" and "database stopped" were repeated with it (152 and 2 mails, each once). Two cases still pass: a request of a customer that is stored twice, if another request of the same customer
+got no clear answer; and a second copy that arrives only after the comparison.
 
 | Failure | Customers get | Alert after | They order again after |
 |---|---|---|---|
@@ -347,9 +347,8 @@ found mistakes in the proof and the limit of the import check ([DEVELOPMENT.md](
 
 The bad releases ran twice, the failed migration three times. The 63.6 and 78.2 s: the failed sync was still running when the revert came, and Argo CD reads a revert only after it; in the other run (14.2 s) it had
 ended before (concluded from the order of the messages, not measured by itself). A migration that fails halfway was not tried. The first time the mail about `MigrationFailed` was missing, because the Watchdog had no account in the older database
-(above); after it was created by hand every alert brought its mail. An earlier version of the command that does it now ran in
-a cluster the same day: `verify` named the missing account, `secrets` repaired it, the false alert ended after 410 s, and the mail came. Its later form, which keeps the superuser out
-of `eshop`, is **tested only against a PostgreSQL container so far**.
+(above); after it was created by hand every alert brought its mail. The command that does it now ran
+the same day: `verify` named the missing account, `secrets` repaired it, and the false alert ended after 410 and 429 s.
 
 ## 6. Testing a change before the merge
 
