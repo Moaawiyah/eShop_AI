@@ -984,8 +984,9 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 | E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | SHOP-089 merged with pull request #199, mails corrected with #203. In the certification on 2026-12-29 every cause passed in one run (73 of 73 checks); metrics Services 204 of 204 ([MONITORING](MONITORING.md) section 6, [SECURITY](SECURITY.md) section 16.1). SHOP-090: application part merged with pull request #197 ([ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-090-adr-0028-implemented)) |
 | F | SHOP-091 | Rollback rehearsal and runbook | Merged (#200). Eight failures, a real rollback, three bad releases and the way without GitHub rehearsed in the local cluster on 2026-12-28 and 29 while customers ordered; no order lost or paid twice. Rollback in the cluster 9.5 to 78.2 s; whole way with the slowest times seen 14.0 minutes for a tag alone, **19.3 with application code, over the goal of 15**; the checks come from CI runs and the real rollback, 2 minutes for a person are assumed. Measured with real pull requests (#201, #202) on 2026-12-29 for a tag alone: 575 s (9.6 minutes) with prepared steps, about 11.6 with 2 minutes for a person; with application code not measured ([GITOPS section 5](GITOPS.md#5-rollback)) |
 
-- **Certification:** finished on 2026-12-29 on `a11437f` by an agent that built none of M8. AC-052 and AC-056 passed, and AC-053 for a tag
-  alone. Not verified: a rollback with application code within 15 minutes. Deferred by the owner, not passed: Prometheus over
+- **Certification:** finished on 2026-12-29 by an agent that built none of M8: most checks on `478bf07`, the deployment,
+  metrics and all alerts again on `a11437f`, which differs only in alert mail settings, tests and documents. AC-052 and AC-056 passed, and AC-053 for a tag
+  alone. Not verified: a rollback with application code within 15 minutes. Not repeated: traces and the Collector. Deferred by the owner, not passed: Prometheus over
   hours, API load, Lighthouse and import throughput. **M8 is waiting for the owner's acceptance;** M9 does not start before it.
 
 - **Kubernetes risk register** (found by the M8 readiness audit). The names in brackets are the proof groups
