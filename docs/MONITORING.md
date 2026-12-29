@@ -116,9 +116,15 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
   `WatchdogStale`, `WorkloadUnavailable`) silences those about its own effects and no others. The whole table, with reasons, is
   `tests/monitoring/silence.py`; a test compares it with the real Alertmanager. Causes fire after 1 minute, effects after 2 or more. Lost work (`ImportFailed`,
   `DeadLettersGrowing`, `MigrationFailed`) is reported after the outage.
-- **Mails:** 30 s after the first alert, the end within 5 minutes, a reminder after 4 hours. Alerts of one name share their mails, at most one
-  every 5 minutes: if Redis fails and shortly after its return the database (both `DependencyDown`), the second mail comes up to 5 minutes
-  late, or not at all if the database is back before that. The alert itself is on time in Prometheus (seen on 2026-12-28).
+- **Mails:** 30 s after the first alert, the end within 5 minutes, a reminder after 4 hours. Each dependency
+  (`DependencyDown`), program (`TargetDown`), container (`WorkloadUnavailable`, `PodRestarting`), finding (`WatchdogFinding`) and source
+  (`MetricsSourceFailing`) has mails of its own, so a second problem is reported after 30 s too. The other alerts of one name share their mails, at
+  most one every 5 minutes: three late schedules or slow routes are one mail, and a second one can come up to 5 minutes late.
+  **The price:** one cause that restarts everything, such as a restart of the computer, can give one `PodRestarting` mail for each container, up to 7
+  for the shop, and a program that loses several kinds of numbers one mail for each.
+- **No mail is repeated when another outage ends.** Until 2026-12-29 that happened (seen in the cluster for `WorkloadUnavailable`): a silence covered only
+  a part of a shared mail, and its end brought an alert back that was already over. Now every name that can be silenced in part has separate
+  mails, and a test demands it of every new silence. The other names are always silenced as a whole, which repeats nothing (tried in containers with `HighLatency` and `ScheduleOverdue`).
 - **The alert that always fires**, `AlertingHeartbeat`, shows that alerting works. Nothing outside the cluster watches for it:
   when the whole computer is off, nobody is told.
 - **Limits:** a replaced Alertmanager pod forgets what it has sent. During an outage it can then repeat mails and also send some
@@ -136,6 +142,7 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
 |---|---|
 | Rules fire and end (promtool), and the tests notice more than 50 kinds of broken rules | `scripts/check_monitoring.sh`, in CI |
 | One outage with eight effects is one mail, and one at its end; every cause silences exactly the effects in the table: real Alertmanager and Mailpit in containers | `scripts/check_monitoring.sh`, in CI |
+| Two outages of one name: the second mail does not wait, and none is repeated; with the settings from before 2026-12-29 the repeated mail is found | `scripts/check_monitoring.sh`, in CI; not yet repeated in the cluster |
 | Dashboards load and every query answers; Grafana refuses anonymous visitors; pages load nothing from other hosts | By hand on 2026-12-27, containers with invented numbers and no internet |
 | The Collector drops attributes, events, scopes and messages that are not on its list | By hand on 2026-12-27, one trace with forbidden values |
 | Real causes in the cluster: alert, mail, recovery (`monitoring proofs`) | 2026-12-28: **64 of 66** checks in the run of all causes, then 14 of 14 for the three causes concerned. Details below |

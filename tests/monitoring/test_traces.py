@@ -56,7 +56,7 @@ class FilterTests(unittest.TestCase):
         Path(folder.name).chmod(0o755)
         (Path(folder.name) / "collector.yaml").write_text(settings, encoding="utf-8")
         name = f"eshop-trace-test-{uuid.uuid4().hex[:8]}"
-        self.addCleanup(subprocess.run, ["docker", "rm", "-f", name], capture_output=True, check=False)
+        self.addCleanup(subprocess.run, ["docker", "rm", "-f", "-v", name], capture_output=True, check=False)
         subprocess.run(["docker", "run", "-d", "--name", name, "--network=none", "--read-only", "--cap-drop=ALL", "--memory=128m",
                         "-v", f"{folder.name}:/etc/otelcol:ro", support.pins()["OTEL_COLLECTOR_IMAGE"], "--config=/etc/otelcol/collector.yaml"],
                        capture_output=True, check=True, timeout=120)  # fmt: skip

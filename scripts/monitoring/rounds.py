@@ -19,8 +19,8 @@ from . import manifests, stack
 from .causes import NO_MAIL, Cause
 
 PROOF = "alerts"
-MAIL_SECONDS = 60  # Alertmanager waits 30 s for more alerts of the same name
-END_SECONDS = 1500  # 15 minutes looking back, 5 until the next mail of the same name, and a margin (dead letters: causes.py)
+MAIL_SECONDS = 60  # Alertmanager waits 30 s for more alerts of the same group
+END_SECONDS = 1500  # 15 minutes looking back, 5 until the next mail of the same group, and a margin (dead letters: causes.py)
 LABELS = ("area", "dependency", "job", "component", "container", "source", "provider", "state")
 ROUNDS: tuple[tuple[str, ...], ...] = (  # their order: the shortest found with estimated times (docs/MONITORING.md section 6)
     ("mail catcher away",),  # alone: without mail nothing else can be checked

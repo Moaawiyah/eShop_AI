@@ -157,9 +157,9 @@ class RollbackTests(Quiet):
         return not self.failed()
 
     def test_the_time_of_the_rollback_is_the_whole_way_from_the_decision(self) -> None:
-        self.assertTrue(self.back(240, 5.0, []))
-        self.assertIn("1320", str(self.report.measurements["x: seconds of the whole way"]), "with every check, over the limit: must be told")
-        self.assertFalse(self.back(241, 5.0, []))
+        self.assertTrue(self.back(139, 5.0, []))
+        self.assertIn("1219", str(self.report.measurements["x: seconds of the whole way"]), "with every check, over the limit: must be told")
+        self.assertFalse(self.back(140, 5.0, []))
         self.assertFalse(self.back(100, None, []))
         self.assertFalse(self.back(100, 5.0, ["backend: not ready"]))
         self.assertFalse(self.back(100, 5.0, [], ("Deployment/worker in eshop: not as in Git",)), "Argo CD would say Synced")

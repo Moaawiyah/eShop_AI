@@ -16,7 +16,7 @@ class OriginTests(unittest.TestCase):
     def test_only_its_own_page_may_read_the_answers(self) -> None:
         deployment = next(d for d in manifests.documents() if (d["kind"], d["metadata"]["name"]) == ("Deployment", "prometheus"))
         name = f"eshop-origin-test-{uuid.uuid4().hex[:8]}"
-        self.addCleanup(subprocess.run, ["docker", "rm", "-f", name], capture_output=True, check=False)
+        self.addCleanup(subprocess.run, ["docker", "rm", "-f", "-v", name], capture_output=True, check=False)
         subprocess.run(["docker", "run", "-d", "--name", name, "--network=none", "--read-only", "--cap-drop=ALL", "--memory=320m", "--user=65534:65534",
                         "--tmpfs=/prometheus:uid=65534", "-v", f"{manifests.FOLDER / 'prometheus'}:/etc/prometheus:ro",
                         support.pins()["PROMETHEUS_IMAGE"], *deployment["spec"]["template"]["spec"]["containers"][0]["args"]],
