@@ -42,6 +42,7 @@ class FailureTests(Quiet):
         people.__enter__.return_value = people
         people.__exit__.side_effect = lambda *_: events.append("customers stop")
         people.everyone_ordered.side_effect = lambda *_: (events.append("ordered"), seconds)[1]  # type: ignore[func-returns-value]
+        people.lose_answers.side_effect = lambda: events.append("answers lost")
         people.seen.return_value = seen
         work = mock.MagicMock(accepted=1, unclear=0, running=None)
         work.start.side_effect = lambda kind, *_: events.append(f"work {kind}".strip())
@@ -63,7 +64,7 @@ class FailureTests(Quiet):
 
     def test_customers_order_before_meanwhile_and_after(self) -> None:
         events = self.rehearse("database away", Counter({503: 9}))
-        self.assertEqual(events, ["ordered", "work", "KILL", "away", "alert", "back", "ordered", "asks again", "customers stop"])
+        self.assertEqual(events, ["ordered", "work", "answers lost", "KILL", "away", "alert", "back", "ordered", "asks again", "customers stop"])
         self.assertEqual(self.failed(), [])
 
     def test_the_worker_is_stopped_in_the_middle_of_an_import(self) -> None:
@@ -81,6 +82,21 @@ class FailureTests(Quiet):
             self.report = Report()
             self.rehearse("database away", Counter({503: 1}), seconds)
             self.assertIn("customers order again within 60 s", self.failed())
+
+    def test_one_failure_that_stops_does_not_stop_the_others(self) -> None:
+        rounds, tried = mock.Mock(), list[str]()
+
+        def one(_: Any, __: Any, causes: dict[str, Any], ___: Any) -> None:
+            tried.extend(causes)
+            if "failed import" in causes:
+                raise RuntimeError("HTTP 502")
+
+        rounds.run.side_effect = one
+        with mock.patch.multiple(failures, monitoring=mock.Mock(return_value=rounds), Rehearsal=mock.DEFAULT, cause=mock.DEFAULT, replace=mock.DEFAULT) as fakes:
+            fakes["Rehearsal"].return_value.books.prove.return_value = 1
+            failures.run(mock.Mock(), self.report, list(failures.FAILURES), ("p", "s"))
+        self.assertEqual((tried, self.failed()), (list(failures.FAILURES), ["ran to its end"]))
+        rounds.settle.assert_called_once()
 
     def test_without_the_monitoring_it_refuses(self) -> None:
         with mock.patch.dict(sys.modules, {"monitoring": None, "monitoring.causes": None}), self.assertRaisesRegex(source.Refused, "monitoring"):

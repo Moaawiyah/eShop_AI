@@ -121,6 +121,24 @@ class ShopperTests(unittest.TestCase):
         self.assertEqual([line.split(" ", 1)[1] for line in lines], ["0 POST /reset", "503 POST /api/v1/orders", "502 PUT /b"])
         self.assertRegex(lines[0], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3} ")
 
+    def test_an_answer_can_be_lost_on_purpose(self) -> None:
+        """Not by luck: with few orders before the failure nobody would have reached the fifth one."""
+        shop = Shop()
+        buyer = shopper(shop)
+        buyer.lose = True
+        buyer.buy()
+        [attempt] = buyer.attempts
+        self.assertEqual((attempt.seen[0], buyer.lose, attempt.told_at > 0), (0, False, True))
+        self.assertEqual(ledger.summary(buyer.attempts, shop.orders)["stored although the answer was lost"], 1)
+
+    def test_a_new_customer_starts_without_the_token_from_before_the_sign_in(self) -> None:
+        """The session changes with the sign-in; the old token would give one refused request, like an error of the shop."""
+        person = mock.Mock(sign_in=mock.Mock(return_value=200))
+        person.browser.csrf = "old"
+        with mock.patch.object(shoppers, "Customer", return_value=person):
+            shoppers.Shoppers(mock.Mock(), Report(), [1], 1)
+        self.assertEqual(person.browser.csrf, "")
+
     def test_some_answers_are_never_asked_for_again(self) -> None:
         shop = Shop(*["lost", "ok"] * 10)
         buyer = shopper(shop)

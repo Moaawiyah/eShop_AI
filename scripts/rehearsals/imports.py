@@ -21,8 +21,10 @@ STATE = """select json_build_object('status', (select status from import_jobs wh
 
 
 def rows(source: str, count: int) -> list[dict[str, Any]]:
-    """Random names, because similar ones would be held for review as probable duplicates."""
-    return [{"external_id": f"{source}-{number}", "name": f"Proof {secrets.token_hex(12)}", "brand": "Proofbrand",
+    """Random names, because similar ones would be held for review as probable duplicates. A brand of its own: each new row is compared
+    with all products of its brand and category from other sources, so a second file of the same brand takes over 40 s to check, and
+    the storefront gives up after 10 s (HTTP 502, found on 2026-12-28)."""
+    return [{"external_id": f"{source}-{number}", "name": f"Proof {secrets.token_hex(12)}", "brand": f"Brand {source}",
              "category": "laptops-computers", "price_cents": 10_000 + number} for number in range(count)]  # fmt: skip
 
 

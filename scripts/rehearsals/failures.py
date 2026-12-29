@@ -5,6 +5,7 @@ work of the worker, and the comparison of what customers were told with what is 
 from __future__ import annotations
 
 import importlib
+import subprocess
 import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
@@ -38,16 +39,18 @@ class Failure:
         return not self.answers & FINE
 
 
-# The names are those of monitoring.causes.CAUSES; `backend away` and `failed import` are defined below.
+# The names are those of monitoring.causes.CAUSES; `backend away` and `failed import` are defined below. Two with the same alert
+# (`DependencyDown`, `TargetDown`) are far apart: Alertmanager writes the next mail of one name only 5 minutes after the last.
 FAILURES = {
-    "backend away": Failure(frozenset({502}), "backend"),
     "storefront away": Failure(frozenset({0}), "frontend"),
     "Redis away": Failure(frozenset({503}), "redis"),
-    "database away": Failure(frozenset({503}), "postgres"),
     "worker away": Failure(FINE, "worker", "import", 300),  # its lease of 60 s ends first, then 5,000 rows and 150 mails
     "failed import": Failure(FINE, work="failing import", effects=300),
     "broken assistant": Failure(FINE | {502}),  # restarts the API: a POST may meet the pod that is stopping
+    "database away": Failure(frozenset({503}), "postgres"),
+    "backend away": Failure(frozenset({502}), "backend"),
 }
+WATCHED = "monitoring away"  # the last one: nobody watches the shop, and it goes on
 
 
 def monitoring(module: str) -> Any:
@@ -91,6 +94,7 @@ class Rehearsal:
             self.report.add(name, "customers order before", shoppers.everyone_ordered(time.monotonic(), 60) is not None)
             work.start(failure.work, self.books, self.staff)
             hit = outages.processes(self.target, failure.crash, *PROCESSES[failure.crash]) if failure.crash else []
+            shoppers.lose_answers()
             with ExitStack() as problem:
                 if hit:
                     outages.signal(self.target, "KILL", hit)
@@ -123,7 +127,10 @@ def run(target: Target, report: Report, names: list[str], staff: tuple[str, str]
         work = Work(target)
         found = cause(name, work)
         wrapped = replace(found, run=lambda t, n=name, f=found, w=work: rehearsal.during(n, f.run, w))
-        rounds.run(target, report, {name: wrapped}, waiting)
+        try:
+            rounds.run(target, report, {name: wrapped}, waiting)
+        except (RuntimeError, subprocess.SubprocessError) as error:  # the others say something all the same
+            report.add(name, "ran to its end", False, str(error))
         people = rehearsal.shoppers
         rehearsal.books.prove(report, name, people.attempts, [person.customer.email for person in people.people])
     rounds.settle(target, report, waiting)
@@ -138,8 +145,9 @@ def prove(target: Target, names: list[str], report: Report, *, keep: bool) -> No
         deploy.install(target, report)
         staff = security.prove_mfa(target, report)
         stack.up(target, application=NAMESPACE)
-        run(target, report, names or list(FAILURES), staff)
-        if not names:  # the last one: nobody watches the shop, and it goes on
+        if chosen := [name for name in names or FAILURES if name != WATCHED]:
+            run(target, report, chosen, staff)
+        if not names or WATCHED in names:
             without_monitoring(target, report, proofs)
     finally:
         if not keep:
@@ -148,7 +156,7 @@ def prove(target: Target, names: list[str], report: Report, *, keep: bool) -> No
 
 
 def without_monitoring(target: Target, report: Report, proofs: Any) -> None:
-    name, ledger = "monitoring away", books.Books(target, NAMESPACE)
+    name, ledger = WATCHED, books.Books(target, NAMESPACE)
     with Shoppers(target, report, ledger.products) as shoppers:
         started = time.monotonic()
         proofs.prove_heartbeat(target, report)

@@ -20,7 +20,7 @@ def parser() -> argparse.ArgumentParser:
     main.add_argument("--state", type=Path, required=True, help=argparse.SUPPRESS)
     commands = main.add_subparsers(dest="command", required=True)
     broken = commands.add_parser("failures", help="in a throwaway copy of the shop with its own monitoring")
-    broken.add_argument("--only", action="append", choices=list(failures.FAILURES), help="one failure; may be repeated")
+    broken.add_argument("--only", action="append", choices=[*failures.FAILURES, failures.WATCHED], help="one failure; may be repeated")
     broken.add_argument("--keep", action="store_true", help="leave everything running")
     back = commands.add_parser("rollback", help="a release with a migration, and its rollback, in the deployed shop")
     back.add_argument("--old", metavar="REF", required=True, help="the commit that is deployed now with deploy --local")

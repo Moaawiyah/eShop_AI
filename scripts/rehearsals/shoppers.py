@@ -44,6 +44,7 @@ class Shopper:
         self.numbers, self.unclear = count(), 0
         self.mails = 0  # asked for, work.py
         self.stop = threading.Event()
+        self.lose = False  # the answer to the next order: Shoppers.lose_answers
         self.closing = 0.0  # after this moment an open order is given up
 
     def ask(self, method: str, path: str, body: object = None, **headers: str) -> tuple[int, dict[str, object]]:
@@ -78,11 +79,14 @@ class Shopper:
         self.stop.wait(self.pause)  # at the checkout: a failure that begins now meets the order itself
         attempt = Attempt(self.customer.email, secrets.token_hex(16), product, OUTCOMES[number % len(OUTCOMES)], total)
         self.attempts.append(attempt)
-        if number % LEAVES == LEAVES - 1:
+        if self.lose or number % LEAVES == LEAVES - 1:
             self.browser.leave("POST", ORDERS, self.body(attempt), Idempotency_Key=attempt.key)
             attempt.seen.append(0)
             self.unclear += 1
-            if self.unclear % GIVES_UP == 0:
+            if self.lose:
+                self.lose = False
+                time.sleep(min(AGAIN, self.pause))  # the failure begins now: asking again meets it
+            elif self.unclear % GIVES_UP == 0:
                 return
         while not self.send(attempt):
             first = len(attempt.seen) == 1
@@ -127,6 +131,7 @@ class Shoppers:
         for person in self.people:
             if person.customer.sign_in() != 200:
                 raise RuntimeError("a proof customer cannot sign in")
+            person.browser.csrf = ""  # it belonged to the session before
 
     @property
     def attempts(self) -> list[Attempt]:
@@ -157,6 +162,14 @@ class Shoppers:
         self.write_down()
         if self.errors and kind is None:
             raise RuntimeError("a proof customer stopped early") from self.errors[0]
+
+    def lose_answers(self) -> None:
+        """Returns when each customer has sent an order and left without its answer. A failure that begins now finds orders that are
+        stored and that nobody knows of; without this it would depend on luck."""
+        for person in self.people:
+            person.lose = True
+        if not wait_until(lambda: bool(self.errors) or not any(person.lose for person in self.people), 60, 0.05) or self.errors:
+            raise RuntimeError("the customers could not order before the failure")
 
     def everyone_ordered(self, since: float, seconds: float) -> float | None:
         """Seconds from `since` until each customer was told a new order; None: not in time."""
