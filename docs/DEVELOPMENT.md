@@ -348,7 +348,7 @@ leaves out those checks). `ALLOWED_ORIGINS` with `https://` only and `SESSION_CO
 there, so give it the same values as the API. Give the worker and the Watchdog the same `SCHEDULE_*`, `GATEKEEPER_*`, `AI_*`, `LLM_PROVIDER` and
 `INTEGRATION_ENABLED_PROVIDERS` values: it compares with them. The accounts are created with the first start of
 PostgreSQL and with each start of Redis when the passwords are in `.env`. On an existing PostgreSQL volume run
-`sql/watchdog_role.sql` once and `sql/watchdog_access.sql` for each database as the superuser, then
+`sql/watchdog_role.sql` once as the superuser and `sql/watchdog_access.sql` for each database as the migration role, which owns them, then
 `alembic downgrade 0027 && alembic upgrade head` (this only revokes and grants a few columns). In the local cluster `scripts/cluster.sh secrets` does all of that. An older volume
 also lacks two restrictions that the init scripts set for everyone; run as the superuser, the second line in each
 application database (also after restoring a backup from before them):
@@ -818,8 +818,10 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
 `scripts/cluster.sh secrets` creates random values, one Secret per workload. It never shows a value and keeps existing
 ones, so it can be repeated. A lost Secret gets shared values back from the others. If the database exists and a password
 or an MFA or notification key is lost everywhere, the script changes nothing and names the command that sets new ones. The exception is the
-Watchdog's password: in a running database each call also creates or repairs that one account, its limits and its rights, because a database from before the
-Watchdog has none ([GITOPS section 5](GITOPS.md#5-rollback)).
+Watchdog's password: in a running database each call also creates or repairs that one account, because a database from before the Watchdog has none
+([GITOPS section 5](GITOPS.md#5-rollback)). It sets the password, attributes, connection limit, settings (all others are removed) and expiry (none), and grants the few
+columns it reads. If the account is a member of another role (or the other way round), owns something or has any further right, the script names that and changes
+nothing: somebody did it by hand and has to take it back.
 
 | Secret | Holds |
 |---|---|

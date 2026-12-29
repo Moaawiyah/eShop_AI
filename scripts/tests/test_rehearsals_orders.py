@@ -4,6 +4,7 @@ storefront does. Without a cluster: a small shop in memory answers, and loses an
 from __future__ import annotations
 
 import sys
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -110,7 +111,7 @@ class ShopperTests(unittest.TestCase):
         """Afterwards somebody has to be able to say what a customer saw, and when."""
         report, crowd = Report(), shoppers.Shoppers(mock.Mock(), Report(), [1], 0)
         crowd.report, crowd.threads = report, []
-        now = shoppers.time.monotonic()
+        now = time.monotonic()
         person = mock.Mock(answers=[shoppers.Answer(now, 200, "GET", "/a"), shoppers.Answer(now + 1, 503, "POST", "/api/v1/orders")])
         crowd.people = [person]
         crowd.aside.append(shoppers.Answer(now - 1, 0, "POST", "/reset"))
@@ -214,6 +215,26 @@ class LedgerTests(unittest.TestCase):
             setattr(order, name, value)
             self.assertIn("differs from what was told", self.found(), name)
             setattr(order, name, old)
+
+    def test_everything_else_that_belongs_to_an_order(self) -> None:
+        for name, value, text in (
+            ("payments", [("declined", PRICE)], "payments"), ("payments", [("approved", PRICE + 1)], "payments"),
+            ("items", [(PRODUCT, 2)], "items"), ("items", [(PRODUCT + 1, 1)], "items"), ("items", [], "items"),
+            ("events", ["paid"], "status paid after"), ("events", ["pending_payment", "paid", "paid"], "status paid after"),
+            ("moved", [(PRODUCT, -2, "sale")], "stock"), ("moved", [(PRODUCT, -1, "adjustment")], "stock"), ("moved", [(PRODUCT + 1, -1, "sale")], "stock"),
+        ):  # fmt: skip
+            with self.subTest(name, value=value):
+                order = self.paid()
+                old = getattr(order, name)
+                setattr(order, name, value)
+                self.assertIn(f"order {order.number}: {text}", self.found())
+                setattr(order, name, old)
+
+    def test_the_same_key_with_another_order(self) -> None:
+        self.shop.remembers = False
+        attempt = next(attempt for attempt in self.buyer.attempts if attempt.status == "paid")
+        with self.assertRaisesRegex(RuntimeError, f"the same key gave the orders {attempt.number} and N4"):
+            self.buyer.send(attempt)
 
     def test_a_refused_attempt_must_not_be_stored(self) -> None:
         self.buyer.attempts[0].number, self.buyer.attempts[0].refused = "", "cart_changed"

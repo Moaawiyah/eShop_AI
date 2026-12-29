@@ -3,6 +3,7 @@ was proven with SHOP-087; new here are the orders, the alert that tells somebody
 
 from __future__ import annotations
 
+import contextlib
 import time
 from dataclasses import dataclass
 
@@ -11,7 +12,7 @@ from gitops import applications, unblock, verify
 from gitops.proofs.commits import Commits
 from gitops.source import LOCAL_REPOSITORY, TAG_FILE, Refused, Source, tag_at
 
-from . import books
+from . import books, stops
 from .failures import monitoring
 from .rollback import SPACE, Rehearsal
 from .work import Work
@@ -104,6 +105,13 @@ def rehearse(rehearsal: Rehearsal, name: str, release: Release, *, alerts: bool)
     books.prove_mails(rehearsal.books, report, name, mails, work.accepted, work.unclear, 120)
 
 
+def free(target: Target, commits: Commits) -> None:
+    """When it stops early. Argo CD may still wait for the image that does not exist, and would read the way back only after 10 minutes."""
+    commits.offer(commits.base)
+    with contextlib.suppress(Refused):  # it does not wait for one
+        unblock.unblock(target)
+
+
 def prove(target: Target, old: Source, report: Report, *, alerts: bool) -> None:
     if old.url != LOCAL_REPOSITORY:
         raise Refused("the rehearsal changes what is deployed, so it needs a test source: deploy --local REF")
@@ -113,9 +121,13 @@ def prove(target: Target, old: Source, report: Report, *, alerts: bool) -> None:
         raise Refused(f"start from a healthy shop, scripts/cluster.sh deploy --local REF: {'; '.join(found[:3])}")
     if not alerts:
         report.measurements["alerts"] = "NOT CHECKED: the monitoring did not run"
-    with Commits(target, old.commit) as commits:
+    with stops.safely(Commits(target, old.commit)) as commits:
         rehearsal = Rehearsal(target, report, old, commits)
         with rehearsal.shoppers as shoppers:
-            for name, release in releases(tag_at(old.commit)).items():
-                rehearse(rehearsal, name, release, alerts=alerts)
+            try:
+                for name, release in releases(tag_at(old.commit)).items():
+                    rehearse(rehearsal, name, release, alerts=alerts)
+            except BaseException:  # a signal too
+                free(target, commits)
+                raise
         rehearsal.books.prove(report, "bad releases", shoppers.attempts, [person.customer.email for person in shoppers.people])

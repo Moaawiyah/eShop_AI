@@ -15,7 +15,7 @@ from gitops import deployed, images, verify
 from gitops.proofs.commits import Commits
 from gitops.source import LOCAL_REPOSITORY, Refused, Source, tag_at
 
-from . import books
+from . import books, stops
 from .shoppers import Shoppers
 from .work import Work
 
@@ -103,7 +103,7 @@ def prove(target: Target, old: Source, new: str, report: Report) -> None:
         images.check_tag(target, tag_at(commit))
     if found := verify.problems(target, old):
         raise Refused(f"start with the older commit, scripts/cluster.sh deploy --local REF: {'; '.join(found[:3])}")
-    with Commits(target, old.commit) as commits:
+    with stops.safely(Commits(target, old.commit)) as commits:
         rehearsal = Rehearsal(target, report, old, commits)
         with rehearsal.shoppers as shoppers:
             report.add("rollback", "customers order before", shoppers.everyone_ordered(time.monotonic(), 60) is not None)

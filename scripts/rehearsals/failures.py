@@ -17,7 +17,7 @@ from cluster_proofs.core import NAMESPACE, Report, Target
 from cluster_proofs.sampler import Sampler
 from gitops.source import Refused
 
-from . import books
+from . import books, stops
 from .shoppers import Shoppers
 from .work import Work
 
@@ -150,6 +150,7 @@ def prove(target: Target, names: list[str], report: Report, *, keep: bool) -> No
         if not names or WATCHED in names:
             without_monitoring(target, report, proofs)
     finally:
+        stops.ignore()
         if not keep:
             stack.down(target)
             deploy.remove(target)

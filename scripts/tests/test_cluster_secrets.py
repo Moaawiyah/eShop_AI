@@ -17,6 +17,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
+import watchdog_account
 from cluster_secrets import HOLDERS
 
 STUB = f"""#!{sys.executable}
@@ -44,6 +45,10 @@ elif args[0] == "create" and json.loads(text)["kind"] == "ConfigMap":
         sys.exit("already there")
     marked[item["metadata"]["name"]] = item
     marks.write_text(json.dumps(marked))
+elif args[0] == "exec" and "refobjid" in text:
+    print(os.environ.get("STUB_EXTRA", ""), end="")
+elif args[0] == "exec" and "GRANT CONNECT ON DATABASE" in text:
+    print(os.environ.get("STUB_OPEN", ""), end="")
 elif args[0] == "get" and args[-1].startswith("jsonpath="):
     print("True" if args[2] in os.environ.get("STUB_READY", "").split() else "")
 elif args[0] == "get" and args[2] in os.environ.get("STUB_OBJECTS", "").split():
@@ -355,15 +360,35 @@ class ClusterSecretsTests(unittest.TestCase):
                 password = self.stored()["watchdog-secrets"]["WATCHDOG_POSTGRES_PASSWORD"]
                 self.assertEqual(self.stored()["postgres-secrets"]["WATCHDOG_POSTGRES_PASSWORD"], password)
                 sent = [text for call, text in calls if call[2] == "exec"]
-                self.assertIn(f"\\set watchdog_password '{password}'", sent[0])
-                self.assertIn("CREATE ROLE", sent[0])  # before `ALTER ROLE eshop_watchdog PASSWORD` of a rotation
-                self.assertEqual(len(sent), 2 if arguments else 1)
+                self.assertIn(f"\\set watchdog_password '{password}'", sent[1])
+                self.assertIn("CREATE ROLE", sent[1])  # before `ALTER ROLE eshop_watchdog PASSWORD` of a rotation
+                self.assertEqual(len(sent), 4 if arguments else 3)
+                self.assertFalse([text for text in (sent[0], sent[2]) if password in text])
+                users = [next(part for part in call if part.startswith("--username=")) for call, _ in calls if call[2] == "exec"]
+                self.assertEqual(users[:3], ["--username=eshop_migrator", "--username=postgres", "--username=eshop_migrator"])
+
+    def test_an_older_volume_is_named(self) -> None:
+        self.run_script()
+        for answer in ("open to everyone\n", ""):
+            code, output, _ = self.run_script(STUB_OBJECTS="data-postgres-0", STUB_READY="postgres-0", STUB_OPEN=answer)
+            self.assertEqual((code, 'docs/DEVELOPMENT.md, "An older volume"' in output), (0, bool(answer)), output)
+
+    def test_an_account_with_more_rights_is_refused_before_anything_changes(self) -> None:
+        self.run_script()
+        before = self.stored()
+        for arguments in ((), ("--rotate", "postgres")):
+            code, output, calls = self.run_script(*arguments, STUB_OBJECTS="data-postgres-0", STUB_READY="postgres-0",
+                                                  STUB_EXTRA="member: eshop_app and eshop_watchdog\nowns: \x1b[2Jx")  # fmt: skip
+            self.assertEqual((code, self.stored(), self.verbs(calls)), (1, before, ["exec"]), output)
+            self.assertIn("member: eshop_app", output)
+            self.assertNotIn("\x1b", output)
+            self.assertFalse([call for call, text in calls if '"ConfigMap"' in text])  # no mark of a rotation either
 
     def test_the_account_is_repaired_without_a_new_value_and_only_in_a_running_database(self) -> None:
         self.run_script()
         before = self.stored()
         code, output, calls = self.run_script(STUB_OBJECTS="data-postgres-0", STUB_READY="postgres-0")
-        self.assertEqual((code, self.verbs(calls), self.stored()), (0, ["exec"], before), output)
+        self.assertEqual((code, self.verbs(calls), self.stored()), (0, ["exec"] * 3, before), output)
         for objects, said in (("data-postgres-0", True), ("", False)):
             code, output, calls = self.run_script(STUB_OBJECTS=objects)
             self.assertEqual((code, self.verbs(calls), "not checked" in output), (0, [], said), output)
@@ -371,8 +396,13 @@ class ClusterSecretsTests(unittest.TestCase):
     def test_a_failure_in_the_database_stores_no_new_secret(self) -> None:
         self.before_the_watchdog()
         before = self.stored()
-        code, output, _ = self.run_script(STUB_OBJECTS="data-postgres-0", STUB_READY="postgres-0", STUB_FAIL="exec")
-        self.assertEqual((code, self.stored(), "(hidden)" in output), (1, before, True), output)
+        for command, sent in ((watchdog_account.AS_OWNER, False), (watchdog_account.SUPERUSER, True)):  # only the second one gets a password
+            with self.subTest(command):
+                code, output, calls = self.run_script(STUB_OBJECTS="data-postgres-0", STUB_READY="postgres-0",
+                                                      STUB_FAIL=" ".join(["exec -i postgres-0 --", *command]))  # fmt: skip
+                self.assertEqual((code, self.stored(), "(hidden)" in output), (1, before, sent), output)
+                self.assertEqual("watchdog_password" in calls[-1][1], sent)
+                self.assertNotRegex(output, r"[0-9a-f]{48}")
 
     def test_a_failing_kubectl_shows_no_value(self) -> None:
         for verb, args in (("create", ()), ("exec", ("--rotate", "all"))):

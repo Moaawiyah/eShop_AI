@@ -116,12 +116,20 @@ class Cluster:
         ready = 'jsonpath={.status.conditions[?(@.type=="Ready")].status}'
         return self.run("get", "pod", pod, "--ignore-not-found", "-o", ready).strip() == "True"
 
+    def psql(self, command: tuple[str, ...], text: str) -> str:
+        return self.run("exec", "-i", "postgres-0", "--", *command, stdin=text)
+
+    def refuse_a_changed_watchdog(self) -> None:
+        """Before anything changes: whoever gave the account more rights has to take them back."""
+        if extra := self.psql(watchdog_account.AS_OWNER, watchdog_account.unexpected()).splitlines():
+            shown = "; ".join(ascii(line[:120]) for line in extra[:5])  # names from the database
+            raise Refused(f"the account {watchdog_account.ROLE} has more than it needs, so somebody changed it by hand: {shown}. "
+                          "Take that back in PostgreSQL, then repeat this command")  # fmt: skip
+
     def set_watchdog_account(self, values: Values) -> None:
         """A database from before the Watchdog has none, and initdb never runs again."""
-        if not self.running("postgres-0"):
-            print(f"    {watchdog_account.ROLE}: not checked, the database does not run. Afterwards: scripts/cluster.sh argocd verify")
-            return
-        found = self.run("exec", "-i", "postgres-0", "--", *watchdog_account.PSQL, stdin=watchdog_account.statements(values["watchdog role"]))
+        self.psql(watchdog_account.SUPERUSER, watchdog_account.role(values["watchdog role"]))
+        found = self.psql(watchdog_account.AS_OWNER, watchdog_account.rights())
         print(f"    {watchdog_account.ROLE}: account and rights are set")
         if watchdog_account.OPEN in found:
             print("    This volume is from before two restrictions for everyone; they are not changed here: docs/DEVELOPMENT.md, \"An older volume\"")
@@ -176,6 +184,8 @@ def ensure(cluster: Cluster, rotate: str | None, generate: Callable[[str], str] 
     database = cluster.has("persistentvolumeclaim", "data-postgres-0")
     if database:
         refuse_if_lost(values, rotate)
+        if running := cluster.running("postgres-0"):
+            cluster.refuse_a_changed_watchdog()
     unfinished = cluster.unfinished()
     if unfinished and not rotate:
         group = unfinished[0] if len(unfinished) == 1 else "all"
@@ -188,8 +198,10 @@ def ensure(cluster: Cluster, rotate: str | None, generate: Callable[[str], str] 
             old = values.get(name, "")
             values[name] = generate(name) + (f",{old}" if old and name in SEALING else "")
     cluster.private |= set(values.values())
-    if database:
+    if database and running:
         cluster.set_watchdog_account(values)
+    elif database:
+        print(f"    {watchdog_account.ROLE}: not checked, the database does not run. Afterwards: scripts/cluster.sh argocd verify")
     if rotate in ("postgres", "all") and database:
         cluster.set_role_passwords(values)
     staged = rotate in ("keys", "all")

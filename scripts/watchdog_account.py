@@ -1,6 +1,9 @@
 """The Watchdog's account in PostgreSQL (SHOP-090, SHOP-091). A new volume gets it from initdb; a database from before the Watchdog
 gets it here, by `scripts/cluster.sh secrets`, with the same files and rights. Without it the Watchdog calls the database failed, and
-that alert silences others. It may be repeated: it sets the password, the limits and the rights of this one role again."""
+that alert silences others. It may be repeated: it sets the password, the limits and the settings of this one role again.
+
+The superuser never enters the database of the application: the migration role owns that one and could have put a function or a view in
+its way. Whatever happens there, happens as the migration role."""
 
 from __future__ import annotations
 
@@ -17,11 +20,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SQL = REPO / "deployment" / "docker" / "postgres" / "sql"
 MIGRATION = REPO / "backend" / "migrations" / "versions" / "0028_watchdog_reader_grants.py"
-ROLE, DATABASE = "eshop_watchdog", "eshop"
-# Through the socket inside the pod, where the server asks the superuser for no password.
-PSQL = ("psql", "--no-psqlrc", "--quiet", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", "--username=postgres",
-        "--dbname=postgres", "--file=-")  # fmt: skip
+ROLE, DATABASE, OWNER = "eshop_watchdog", "eshop", "eshop_migrator"
+# Through the socket inside the pod, where the server asks for no password.
+PSQL = ("psql", "--no-psqlrc", "--quiet", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", "--file=-")
+SUPERUSER = (*PSQL, "--username=postgres", "--dbname=postgres")
+AS_OWNER = (*PSQL, f"--username={OWNER}", f"--dbname={DATABASE}")
 OPEN = "open to everyone"
+SAFE = "SET search_path = pg_catalog, pg_temp;"
 # Runs in the pod of the Watchdog, with its own password, and says one word: never the text of an error.
 PROBE = """
 import json, os, sys, psycopg
@@ -48,39 +53,80 @@ def columns() -> dict[str, str]:
     raise RuntimeError(f"{MIGRATION.name} has no COLUMNS")
 
 
-def statements(password: str) -> str:
-    """For psql's standard input. The first line keeps the statements out of the server log, also when one of them fails."""
+def unexpected() -> str:
+    """For AS_OWNER, changes nothing: one line for each membership, owned object or right that a new account does not have."""
+    known = ", ".join(f"('{table}', '{name.strip()}')" for table, names in columns().items() for name in names.split(","))
+    ours = f"('{DATABASE}', '{DATABASE}_test', '{DATABASE}_perf')"  # a new volume opens all three
+    return f"""{SAFE}
+WITH me AS (SELECT oid FROM pg_roles WHERE rolname = '{ROLE}'),
+known AS (SELECT a.attrelid, a.attnum FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+          WHERE c.relnamespace = to_regnamespace('public') AND (c.relname, a.attname) IN ({known})),
+uses AS (SELECT d.*, b.datname FROM pg_shdepend d JOIN me ON d.refobjid = me.oid LEFT JOIN pg_database b ON b.oid = d.dbid
+         WHERE d.refclassid = 'pg_authid'::regclass)
+SELECT 'member: ' || m.roleid::regrole || ' and ' || m.member::regrole FROM pg_auth_members m, me WHERE me.oid IN (m.roleid, m.member)
+UNION ALL
+SELECT CASE deptype WHEN 'o' THEN 'owns: ' ELSE 'right on: ' END || coalesce(pg_describe_object(classid, objid, objsubid), 'something')
+       || coalesce(' in the database ' || datname, '')
+FROM (SELECT classid, deptype, datname, CASE WHEN datname IS NULL OR datname = current_database() THEN objid END AS objid, objsubid FROM uses u
+      WHERE deptype = 'o' OR NOT (
+        (dbid = 0 AND classid = 'pg_database'::regclass AND objid IN (SELECT oid FROM pg_database WHERE datname IN {ours}))
+        OR (classid = 'pg_namespace'::regclass AND datname IN {ours} AND objid = CASE WHEN datname = current_database() THEN to_regnamespace('public') ELSE 2200 END)
+        OR (datname = current_database() AND classid = 'pg_class'::regclass AND EXISTS (SELECT 1 FROM known k WHERE (k.attrelid, k.attnum) = (u.objid, u.objsubid)))
+      )) extra
+UNION ALL
+SELECT 'right: ' || g.privilege_type || CASE WHEN g.is_grantable THEN ', and may pass it on,' ELSE '' END || ' on ' || g.what FROM (
+  SELECT x.*, 'database ' || datname AS what, 'CONNECT' AS good FROM pg_database, aclexplode(datacl) x
+  UNION ALL SELECT x.*, 'schema public', 'USAGE' FROM pg_namespace, aclexplode(nspacl) x WHERE nspname = 'public'
+  UNION ALL SELECT x.*, 'column ' || attname, 'SELECT' FROM pg_attribute JOIN known USING (attrelid, attnum), aclexplode(attacl) x
+) g JOIN me ON g.grantee = me.oid WHERE g.privilege_type <> g.good OR g.is_grantable;
+"""
+
+
+def role(password: str) -> str:
+    """For SUPERUSER. The first line keeps the statements out of the server log, also when one of them fails."""
     if not re.fullmatch(r"[0-9a-f]{48}", password) or password.endswith("\n"):
         raise ValueError("unexpected password format")
-    create, access = ((SQL / name).read_text(encoding="utf-8") for name in ("watchdog_role.sql", "watchdog_access.sql"))
+    create = (SQL / "watchdog_role.sql").read_text(encoding="utf-8")
     if create.count("CREATE ROLE ") != 1:
         raise RuntimeError("watchdog_role.sql does not create exactly one role")
-    grants = "\n".join(f"GRANT SELECT ({names}) ON {table} TO {ROLE};" for table, names in columns().items())
     return rf"""SET log_statement = 'none'; SET log_min_error_statement = 'panic'; SET log_min_duration_statement = -1;
+{SAFE}
 \set watchdog_user {ROLE}
 \set watchdog_password '{password}'
-\set db {DATABASE}
 BEGIN;
 SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'watchdog_user') AS missing \gset
 \if :missing
 {create}
 \else
+ALTER ROLE :"watchdog_user" RESET ALL;
+SELECT format('ALTER ROLE %I IN DATABASE %I RESET ALL', :'watchdog_user', d.datname) FROM pg_db_role_setting s
+  JOIN pg_database d ON d.oid = s.setdatabase WHERE s.setrole = (SELECT oid FROM pg_roles WHERE rolname = :'watchdog_user') \gexec
+ALTER ROLE :"watchdog_user" VALID UNTIL 'infinity';
 {create.replace("CREATE ROLE ", "ALTER ROLE ")}
 \endif
 COMMIT;
-\unset watchdog_password
-{access}
+"""
+
+
+def rights() -> str:
+    """For AS_OWNER: into the database, its schema, and the columns if the migration that grants them has already run."""
+    access = (SQL / "watchdog_access.sql").read_text(encoding="utf-8")
+    grants = "\n".join(f"GRANT SELECT ({names}) ON public.{table} TO {ROLE};" for table, names in columns().items())
+    return rf"""{SAFE}
+\set watchdog_user {ROLE}
+\set db {DATABASE}
 \set granted false
 SELECT to_regclass('public.alembic_version') IS NOT NULL AS migrated \gset
 \if :migrated
-SELECT coalesce(max(version_num) >= '{MIGRATION.name[:4]}', false) AS granted FROM alembic_version \gset
+SELECT EXISTS (SELECT 1 FROM public.alembic_version WHERE version_num >= '{MIGRATION.name[:4]}') AS granted \gset
 \endif
+SELECT '{OPEN}' WHERE has_database_privilege('public', 'postgres', 'CONNECT') OR has_function_privilege('public', 'lo_creat(integer)', 'EXECUTE');
+{access}
 \if :granted
 BEGIN;
 {grants}
 COMMIT;
 \endif
-SELECT '{OPEN}' WHERE has_database_privilege('public', 'postgres', 'CONNECT') OR has_function_privilege('public', 'lo_creat(integer)', 'EXECUTE');
 """
 
 

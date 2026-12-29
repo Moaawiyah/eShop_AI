@@ -161,7 +161,7 @@ rollback only after those 10 minutes. So remove objects in a separate pull reque
 
 ## 5. Rollback
 
-For whoever is on duty. The goal is 15 minutes from the decision until the older version runs (AC-053). In the slowest case it takes
+For whoever is on duty. The goal is 15 minutes from the decision until the older version runs (AC-053). With the slowest times seen it takes
 12.3 minutes if the release's tag was merged alone, and **18.9 minutes, over the goal, with application code**. GitHub's share of that is partly assumed.
 
 ### Decide first
@@ -199,14 +199,14 @@ git diff --stat OLD_TAG NEW_TAG -- backend/migrations/versions    # the two tags
 
 | Part | Tag alone | With application code | Where the number is from |
 |---|---|---|---|
-| Decide, open the pull request, merge it | 2 min | 2 min | Assumed |
+| Steps 1 to 4: decide, open the pull request, check the images, merge it | 2 min | 2 min | Assumed |
 | Required checks | up to 6 min | up to 12.6 min | CI runs of 2026-12-28 (4.9 and 6.0; 8.7 to 12.6), not measured in the rehearsal |
 | Argo CD looks into Git | up to 3 min | up to 3 min | Its setting. `scripts/cluster.sh argocd verify --wait 900` right after the merge asks it at once |
-| The older version runs, compared with Git | up to 1.3 min | up to 1.3 min | Measured on 2026-12-29: 9.5 to 78.2 s in seven rollbacks |
-| Together, the slowest case | **12.3 min** | **18.9 min** | The goal is 15 |
+| The older version runs, compared with Git | up to 1.3 min | up to 1.3 min | Measured on 2026-12-29: 9.5 to 78.2 s in eight rollbacks |
+| Together, with the slowest times seen | **12.3 min** | **18.9 min** | The goal is 15 |
 
 **The rule: merge the tag of a release alone, in a pull request of its own,** as `argocd promote` asks for. Only then does a rollback keep to the goal:
-revert only that pull request. A revert that also touches `backend/` or `frontend/` runs every check, and in the slowest case it takes longer than the goal.
+revert only that pull request. A revert that also touches `backend/` or `frontend/` runs every check, and with the slowest checks seen it takes longer than the goal.
 A repeated check adds its whole time again.
 
 **GitHub is slow or down.** The shop keeps running, and without a bad release there is nothing to do but wait. If the bad release
@@ -220,8 +220,8 @@ scripts/cluster.sh argocd verify --local OLD_COMMIT
 `argocd status` then says TEST SOURCE, and nothing from `main` is deployed. When GitHub works again, merge the revert as above and run
 `scripts/cluster.sh argocd install`, which returns to `main`. In that order: the other way round brings the bad release back.
 If the bad release waits for a missing image, run `argocd unblock` first. Tried on 2026-12-29 while customers ordered: 31 s until `verify`
-was clean, and 33 s for the way back to the newer commit. The cluster already followed a test source then, so the change from `main` to
-the local commit and back to `main` is **not tried**.
+was clean, and 33 s for the way back to the newer commit. The change from `main` to a local
+commit (`9906e16`) took 28.6 s and the way back to `main` 32 s with `verify`, also with customers ordering.
 
 **Some objects stay.** If the release added a Service or a network rule of `eshop-data`, a rollback leaves it there: Argo CD has no right to delete a
 Service, and it removes nothing of `eshop-data`. The older version runs all the same, but `eshop-data` stays OutOfSync and `argocd verify` ends with
@@ -273,7 +273,11 @@ scripts/cluster.sh argocd install --local CURRENT            # a commit whose im
 scripts/cluster.sh monitoring up
 scripts/cluster.sh secrets                                   # OLD is from before the Watchdog: its account, see below
 scripts/cluster.sh rehearse bad-releases --old CURRENT       # missing image, failed migration, worker that does not start
+scripts/cluster.sh rehearse github-down --old OTHER --current CURRENT  # the way without GitHub, and back
 ```
+
+`OTHER` needs other images and the same Services as `CURRENT`: objects that stay count as a failure there. On 2026-12-29 a script outside the repository did the same; the command
+itself has not run in a cluster yet.
 
 **The Watchdog's account.** PostgreSQL makes it only together with a new database. A database from before the Watchdog doesn't have it. The Watchdog
 then reports the database as failed, `DependencyDown` fires without end although the shop works, and it silences other alerts, `MigrationFailed`
@@ -283,9 +287,24 @@ among them. `argocd verify` names it, and this repairs it, as often as you like:
 scripts/cluster.sh secrets
 ```
 
-It creates the account with the files that a new database uses (`deployment/docker/postgres/sql/watchdog_*.sql`), sets its password and limits, and
-grants the columns of migration `0028` if that has already run. Nothing else in the database changes. Best run it before the update that brings the Watchdog.
+It creates the account with the files that a new database uses (`deployment/docker/postgres/sql/watchdog_*.sql`), sets its password, limits and settings, and
+grants the columns of migration `0028` if that has already run. Nothing else in the database changes. An account with more than that (a membership, an owned
+object, a further right) is refused by name. Best run it before the update that brings the Watchdog.
 `deploy` includes it; Argo CD can't do it, because it has no right to run anything in a pod.
+
+**What stays.** `failures` works in a throwaway copy and removes it. `rollback` and `bad-releases` order in the shop itself: their customers
+(`...@example.test`), orders, payments, stock movements and mails stay in its database. For a clean shop delete the cluster (`scripts/cluster.sh down`).
+
+**Stopping one.** Ctrl+C, `kill` and a closed terminal end the rehearsal, and it still puts everything back; that takes some minutes and can't be interrupted.
+After `kill -9` or a crash of the computer nothing is put back:
+
+```bash
+scripts/cluster.sh proofs down                               # after `failures`: the throwaway copy
+scripts/cluster.sh monitoring down                           # after `failures`: its monitoring
+scripts/cluster.sh argocd install --local OLD                # after `rollback` and `bad-releases`: the version from before
+scripts/cluster.sh argocd unblock                            # only if it hangs on the release without its image
+scripts/cluster.sh argocd verify --local OLD
+```
 
 The result files `.cluster/eshop/rehearsal-*.json` also hold the time and path of every answer other than 200, 201 and 202. After each
 rollback every object is compared with Git, as `argocd verify` does. If you repeat a sync by hand meanwhile, it needs the same source:
@@ -300,7 +319,8 @@ compared with what they were told. `scripts/cluster.sh rehearse failures` does t
 shop are missing; it needs the monitoring (SHOP-089).
 
 **Failures, run on 2026-12-28 and 29** (images `333729abf190`; three customers who order about every 6 s). Every failure begins with a hard
-stop (SIGKILL) while orders are open, except the last three. No order was lost or paid twice, and no mail and no row of an import doubled.
+stop (SIGKILL) while orders are open, except the last three. No order was lost or paid twice, and no row of an import doubled.
+Of mails only the number was compared then, and it was right: one lost and one doubled mail would not have been noticed. The rehearsal now compares each mail by its text.
 
 | Failure | Customers get | Alert after | They order again after |
 |---|---|---|---|
@@ -308,25 +328,28 @@ stop (SIGKILL) while orders are open, except the last three. No order was lost o
 | Storefront stopped | No answer | 188 s | 10 s |
 | Redis stopped | 503; signed out afterwards | 76 s | 8 s |
 | Database stopped | 503 | 91 s | 5 s |
-| Worker stopped during an import of 5,000 rows, with 150 mails waiting | A working shop | 76 s | No pause; import and mails complete 19 s after its return |
-| Import fails for good | A working shop | 61 s | No pause; complete 24 s after staff repeated it |
-| Assistant broken | A working shop | 163 s | No pause |
-| Monitoring stopped | A working shop | `monitoring status` reports it | No pause |
+| Worker stopped during an import of 5,000 rows, with 150 mails waiting | A working shop | 76 s | Never stopped; import and mails complete 19 s after its return |
+| Import fails for good | A working shop | 61 s | Never stopped; complete 24 s after staff repeated it |
+| Assistant broken | A working shop | 163 s | Never stopped |
+| Monitoring stopped | A working shop | `monitoring status` reports it | Never stopped |
 
-The times to the alert count from the start of the failure, the others from the end of its cause. It took five runs: the first ones also
+The times to the alert count from the start of the failure, the others from the end of its cause. "Never stopped": orders succeeded meanwhile; the longest gap between two orders was not measured. It took five runs: the first ones also
 found mistakes in the proof and the limit of the import check ([DEVELOPMENT.md](DEVELOPMENT.md), "Known limit").
 
-**Rollbacks, run on 2026-12-29** while three customers ordered. No order was lost or paid twice, no mail doubled, and every object had the older content again.
+**Rollbacks, run on 2026-12-29** while three customers ordered. No order was lost or paid twice, the number of mails was right, and every object had the older content again.
 
 | Rolled back | Alert after | Older version runs after | Longest time without an order |
 |---|---|---|---|
 | Healthy release with a migration (`15daf9c`, `9906e16`) | Without the monitoring | 25.5 s | 12.6 s; customers had to sign in again |
 | Release without its image, with `argocd unblock` | 139 to 150 s | 9.5 and 12.7 s | 12.6 s |
-| Worker that does not start | 92 s | 26.1 and 26.3 s | 12.6 s |
-| Failed migration | 135 to 155 s | 14.2 and 78.2 s | 12.6 s |
+| Release with a worker that does not start | 92 s | 26.1 and 26.3 s | 12.6 s |
+| Migration that fails before it changes anything | 135 to 155 s | 14.2, 63.6 and 78.2 s | 12.6 s |
 
-The bad releases ran twice. The first time the mail about `MigrationFailed` was missing, because the Watchdog had no account in the older database
-(above); after it was created by hand every alert brought its mail. The command that does it now is **not run in a cluster yet**.
+The bad releases ran twice, the failed migration three times. The 63.6 and 78.2 s: the failed sync was still running when the revert came, and Argo CD reads a revert only after it; in the other run (14.2 s) it had
+ended before (concluded from the order of the messages, not measured by itself). A migration that fails halfway was not tried. The first time the mail about `MigrationFailed` was missing, because the Watchdog had no account in the older database
+(above); after it was created by hand every alert brought its mail. An earlier version of the command that does it now ran in
+a cluster the same day: `verify` named the missing account, `secrets` repaired it, the false alert ended after 410 s, and the mail came. Its later form, which keeps the superuser out
+of `eshop`, is **tested only against a PostgreSQL container so far**.
 
 ## 6. Testing a change before the merge
 

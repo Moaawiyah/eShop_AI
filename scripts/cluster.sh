@@ -38,7 +38,7 @@ Usage: scripts/cluster.sh COMMAND [OPTIONS]
   proofs [ARGS]       install the charts in throwaway namespaces and prove them (scripts/cluster_proofs);
                       --operations proves updates, rotations and recovery, --outages failing
                       migrations and database outages, --lifecycle the cluster itself
-  rehearse COMMAND    failures, rollback, bad-releases: break things while customers order (rehearse --help, docs/GITOPS.md)
+  rehearse COMMAND    failures, rollback, bad-releases, github-down: break things while customers order (rehearse --help, docs/GITOPS.md)
   down [--yes]        delete the cluster and its data (asks first)
   -h, --help          this text
 
@@ -301,8 +301,9 @@ case "$COMMAND" in
   proofs) need_cluster; check_tools
           PYTHONPATH="$ROOT/scripts" exec python3 -m cluster_proofs --cluster "$NAME" --port "$PORT" --state "$STATE" "$@" ;;
   rehearse) case "${1:-}" in ""|-h|--help) set -- --help ;; *) need_cluster; check_tools ;; esac
-            [[ "$1" != failures ]] || load_monitoring  # it installs its own
-            PYTHONPATH="$ROOT/scripts" python3 -m rehearsals --cluster "$NAME" --port "$PORT" --state "$STATE" "$@" ;;
+            [[ "$1" != failures ]] || (load_monitoring)  # it installs its own; the brackets: its trap must run before `exec`
+            # `exec`: a signal for this script has to reach the program, which then puts everything back.
+            PYTHONPATH="$ROOT/scripts" exec python3 -m rehearsals --cluster "$NAME" --port "$PORT" --state "$STATE" "$@" ;;
   down) [[ $# -eq 0 || ( $# -eq 1 && "$1" = --yes ) ]] || die "unknown option: $1"; down "${1:-}" ;;
   -h|--help) usage ;;
   *) usage >&2; die "unknown command: ${COMMAND:-(none)}" ;;
