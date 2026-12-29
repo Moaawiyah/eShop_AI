@@ -40,7 +40,7 @@ spec:
           livenessProbe: {httpGet: {path: /api/health, port: 3000}, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 6}
           resources:
             requests: {cpu: 50m, memory: 128Mi}
-            limits: {cpu: 1, memory: 320Mi}
+            limits: {cpu: 1, memory: 384Mi}  # more than GOMEMLIMIT needs: room for its own files, which it reads again and again otherwise
           volumeMounts:
             - {name: config, mountPath: /etc/grafana/grafana.ini, subPath: grafana.ini, readOnly: true}
             - {name: config, mountPath: /etc/grafana/provisioning/datasources/datasource.yaml, subPath: datasource.yaml, readOnly: true}

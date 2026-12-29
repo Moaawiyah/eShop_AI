@@ -98,6 +98,18 @@ class FailureTests(Quiet):
         self.assertEqual((tried, self.failed()), (list(failures.FAILURES), ["ran to its end"]))
         rounds.settle.assert_called_once()
 
+    def test_answers_are_lost_on_purpose_before_the_monitoring_is_away(self) -> None:
+        events: list[str] = []
+        people, proofs = mock.MagicMock(), mock.Mock()
+        people.__enter__.return_value = people
+        people.lose_answers.side_effect = lambda: events.append("answers lost")
+        people.everyone_ordered.return_value = 5.0
+        people.seen.return_value = Counter({201: 3})
+        proofs.prove_heartbeat.side_effect = lambda *_: events.append("away")
+        with mock.patch.multiple(failures, Shoppers=mock.Mock(return_value=people), books=mock.DEFAULT):
+            failures.without_monitoring(mock.Mock(), self.report, proofs)
+        self.assertEqual((events, self.failed()), (["answers lost", "away"], []))
+
     def test_without_the_monitoring_it_refuses(self) -> None:
         with mock.patch.dict(sys.modules, {"monitoring": None, "monitoring.causes": None}), self.assertRaisesRegex(source.Refused, "monitoring"):
             failures.cause("Redis away", Work(mock.Mock()))

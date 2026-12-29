@@ -11,6 +11,8 @@ from typing import Any
 from cluster_proofs.changes import psql
 from cluster_proofs.core import Report, Target, wait_until
 
+from gitops.source import Refused
+
 from .ledger import Attempt, Order, problems, summary
 
 PRODUCTS = """select json_agg(product_id) from (select i.product_id from inventory_items i join products p on p.id = i.product_id
@@ -34,6 +36,8 @@ class Books:
 
     def __init__(self, target: Target, namespace: str) -> None:
         self.target, self.namespace = target, namespace
+        if not psql(target, PRODUCTS, namespace).strip():
+            raise Refused(f"the shop has no products: kubectl -n {namespace} exec deployment/backend -- python -m app.seed demo")
         self.products: list[int] = self.read(PRODUCTS)
         self.before = self.stock()
 

@@ -158,6 +158,7 @@ def prove(target: Target, names: list[str], report: Report, *, keep: bool) -> No
 def without_monitoring(target: Target, report: Report, proofs: Any) -> None:
     name, ledger = WATCHED, books.Books(target, NAMESPACE)
     with Shoppers(target, report, ledger.products) as shoppers:
+        shoppers.lose_answers()
         started = time.monotonic()
         proofs.prove_heartbeat(target, report)
         report.add(name, "customers order meanwhile", shoppers.everyone_ordered(started, 60) is not None)

@@ -6,8 +6,10 @@ import sys
 import unittest
 from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from gitops.source import Refused
 from rehearsals import books, imports
 
 
@@ -27,6 +29,12 @@ class MailTests(unittest.TestCase):
         self.assertIn("4 arrived", self.found(sent=8, arrived=9))
         self.assertIn("1 mails pending", self.found(sent=8, arrived=8, pending=1))
         self.assertIn("1 mails failed", self.found(sent=8, arrived=8, failed=1))
+
+
+class EmptyShopTests(unittest.TestCase):
+    def test_a_shop_without_products_says_how_to_get_some(self) -> None:
+        with mock.patch.object(books, "psql", return_value=""), self.assertRaisesRegex(Refused, "app.seed demo"):
+            books.Books(mock.Mock(), "eshop")
 
 
 class ImportTests(unittest.TestCase):

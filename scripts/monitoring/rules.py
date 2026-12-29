@@ -12,8 +12,8 @@ from . import network
 
 # Workload -> pinned image, user, highest memory request and limit in MiB. The sum of the limits of the first four is the
 # most that the monitoring can take; the rest is off by default.
-WORKLOADS = {"prometheus": ("PROMETHEUS_IMAGE", 65534, 128, 320), "alertmanager": ("ALERTMANAGER_IMAGE", 65534, 32, 96),
-             "kube-state-metrics": ("KUBE_STATE_METRICS_IMAGE", 65534, 32, 96), "grafana": ("GRAFANA_IMAGE", 472, 128, 320)}  # fmt: skip
+WORKLOADS = {"prometheus": ("PROMETHEUS_IMAGE", 65534, 128, 256), "alertmanager": ("ALERTMANAGER_IMAGE", 65534, 32, 96),
+             "kube-state-metrics": ("KUBE_STATE_METRICS_IMAGE", 65534, 32, 96), "grafana": ("GRAFANA_IMAGE", 472, 128, 384)}  # fmt: skip
 TRACING = {"otel-collector": ("OTEL_COLLECTOR_IMAGE", 10001, 48, 128), "jaeger": ("JAEGER_IMAGE", 10001, 64, 256)}
 KINDS = {"ConfigMap", "Deployment", "Namespace", "NetworkPolicy", "Role", "RoleBinding", "Service", "ServiceAccount"}
 READ = [{"apiGroups": [""], "resources": ["pods"], "verbs": ["list", "watch"]},

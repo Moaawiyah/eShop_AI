@@ -2530,7 +2530,7 @@ there, but not all in one run. Use, memory, connections and proofs: [MONITORING.
 | kube-state-metrics | Two Roles instead of a ClusterRole: list and watch pods, Deployments and StatefulSets in `eshop` and `monitoring`. Ten metrics are exported |
 | Alerts | 18 names, tested with promtool. A cause silences only its own effects in Alertmanager (table: `tests/monitoring/silence.py`). Missing numbers are an alert of their own; one alert always fires |
 | Contract | A test reads `catalog.py` and refuses alerts and dashboards with an unknown metric, label or value |
-| Grafana | Only the data source for Prometheus starts. The other 15 of its image were a process each and used up its memory limit of 320 MiB; a test compares the list with the image |
+| Grafana | Only the data source for Prometheus starts. The other 15 of its image were a process each and used up its memory limit (then 320 MiB, now 384); a test compares the list with the image |
 | Traces | Collector and Jaeger in a separate folder, off by default. The Collector keeps only the attributes of section 5.2 |
 | Watchdog | Its pod, Secret and network rules are in the chart `eshop-app`; the process is in section 5.3. It asks the API on `backend-metrics:9464`; port 8000 accepts the frontend only |
 

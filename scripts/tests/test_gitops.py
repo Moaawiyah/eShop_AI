@@ -236,8 +236,11 @@ class VerifyTests(Base):
             mock.patch.object(verify.admission, "unapproved", return_value=self.unapproved),
             mock.patch.object(verify.own, "problems", return_value=self.own),
             mock.patch.object(verify.deployed, "problems", return_value=self.deployed),
+            mock.patch.object(verify.deployed, "rendered", return_value=self.chart),
         ):
             return verify.problems(self.target, at)
+
+    chart: tuple[dict[str, Any], ...] = ({"kind": "Deployment", "metadata": {"name": "watchdog"}},)
 
     rules: tuple[str, ...] = ()
     unapproved: tuple[str, ...] = ()
@@ -248,6 +251,12 @@ class VerifyTests(Base):
         self.rules, self.unapproved, self.own = ("a rule is missing",), ("a Service is not approved",), ("a role was changed",)
         self.deployed = ("a container was added",)
         self.assertEqual(self.problems(), ["a rule is missing", "a Service is not approved", "a role was changed", "a container was added"])
+
+    def test_a_commit_from_before_the_watchdog_needs_none(self) -> None:
+        self.target.pods["watchdog"] = []
+        self.assertEqual(self.problems(), ["watchdog: no pod"])
+        self.chart = ()  # a rollback past the release that brought it
+        self.assertEqual(self.problems(), [])
 
     def test_a_cluster_like_git(self) -> None:
         self.assertEqual(self.problems(), [])

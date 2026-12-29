@@ -33,22 +33,31 @@ Mails arrive in Mailpit, like those of the shop ([runbooks](runbooks/README.md))
 
 | Part | Memory: request | Limit | Highest measured: own memory / with file cache | Why |
 |---|---|---|---|---|
-| Prometheus | 128 MiB | 320 MiB | 69 / 164 MiB | Collects every 15 s, evaluates the rules |
-| Grafana | 128 MiB | 320 MiB | 191 / **320 MiB, its limit** | Seven dashboards |
-| Alertmanager | 32 MiB | 96 MiB | 18 / 54 MiB | Groups alerts, sends mail |
-| kube-state-metrics | 32 MiB | 96 MiB | 12 / 48 MiB | Pods, restarts, limits |
+| Prometheus | 128 MiB | 256 MiB | 69 / 164 MiB | Collects every 15 s, evaluates the rules |
+| Grafana | 128 MiB | 384 MiB | 191 / **320 MiB, its limit until 2026-12-29** | Seven dashboards |
+| Alertmanager | 32 MiB | 96 MiB | 18 / 62 MiB | Groups alerts, sends mail |
+| kube-state-metrics | 32 MiB | 96 MiB | 12 / 69 MiB | Pods, restarts, limits |
 | **Always on** | **320 MiB** | **832 MiB** | | |
 | Collector, off by default | 48 MiB | 128 MiB | 26 MiB in a container test | Second filter for traces |
 | Jaeger, off by default | 64 MiB | 256 MiB | 17 MiB almost empty, in a container test | At most 2,000 traces, in memory |
 
 Measured in the cluster on 2026-12-28, once a minute, during the proofs and 13 minutes of demo traffic with the dashboards opened
-14 times. The Watchdog belongs to the shop's chart: request 96 MiB, limit 256 MiB.
+14 times, and in a short run on 2026-12-29. The Watchdog belongs to the shop's chart: request 96 MiB, limit 256 MiB.
 
-- **Grafana uses all of its limit.** About 180 to 190 MiB are its own, the rest is file cache, which the kernel takes back when it is needed. In
+- **Grafana used all of its former limit of 320 MiB.** About 180 to 190 MiB are its own, the rest is file cache, which the kernel takes back when it is needed. In
   that test nothing had to wait for memory. Before, its image started 15 data sources that nobody uses, each as a process of its own; Grafana then
   read its files again and again, and once Kubernetes restarted it because it did not answer. `disable_plugins` in
   `monitoring/grafana/grafana.ini` switches them off. The restart did not come back in any later trial, **not even with the old settings**, so
-  what is shown is that the shortage is gone, not that this prevents the restart.
+  it is not shown that this prevents the restart.
+- **320 MiB were tight for Grafana in a fresh cluster.** On 2026-12-29 its first pod used the whole limit from the start and read its
+  files again and again while the dashboards were opened; after 7 seconds four panels of the seventh dashboard were still empty. It was not
+  restarted or ended. The better test above used a replaced pod in a cluster that had run for hours, so it was too favourable.
+  Since then 64 MiB moved from Prometheus (peak 164 of 320 MiB) to Grafana; the total is unchanged. **That did not end the reading:** in a
+  fresh cluster (2026-12-29, all seven dashboards three times) Grafana with 384 MiB again used its whole limit and read 26 million pages a second
+  time, 107 GB from the disk in about 7 minutes. Its own memory was 141 to 174 MiB. It worked all the same: 21 of 21 pictures complete, 104 to
+  106 s for each round, about 5 s of waiting in all, no restart. The likely reason is the disk of Docker's virtual machine, which reads 8 MiB ahead for each missing
+  page of a program file of 472 MB; this was not tested with another setting. Prometheus with 256 MiB: its own memory
+  at most 61 MiB; with file cache it reached the limit once, in a session of 40 minutes. No restart.
 - **Prometheus after a whole day is not measured.** The longest run was 84 minutes; after 36 minutes with the real shop it had 2,821 series.
 
 - **Data:** 24 hours or 512 MB. It is in the pod: a replaced Prometheus pod starts empty.
@@ -130,7 +139,7 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
 | Dashboards load and every query answers; Grafana refuses anonymous visitors; pages load nothing from other hosts | By hand on 2026-12-27, containers with invented numbers and no internet |
 | The Collector drops attributes, events, scopes and messages that are not on its list | By hand on 2026-12-27, one trace with forbidden values |
 | Real causes in the cluster: alert, mail, recovery (`monitoring proofs`) | 2026-12-28: **64 of 66** checks in the run of all causes, then 14 of 14 for the three causes concerned. Details below |
-| The three metrics Services in the real shop: rights of Argo CD, connections, numbers compared with PostgreSQL (`monitoring proofs --services`) | 2026-12-28: 174 of 174 checks. One search in it was too weak and has to be repeated: [SECURITY](SECURITY.md) section 16.1, condition 6 |
+| The three metrics Services in the real shop: rights of Argo CD, connections, numbers compared with PostgreSQL (`monitoring proofs --services`) | 2026-12-29: 204 of 204 checks, after demo traffic with 37 orders. A first run on 2026-12-28 had a search for IDs that was too weak ([SECURITY](SECURITY.md) section 16.1, condition 6) |
 
 `monitoring proofs --services` is the only proof that uses the real shop. It needs `monitoring up`, starts three pods and
 one network rule in `monitoring` and removes them again, also when it is interrupted ([SECURITY](SECURITY.md) section 16.1). It leaves two finished

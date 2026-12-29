@@ -201,8 +201,8 @@ git diff --stat OLD_TAG NEW_TAG -- backend/migrations/versions    # the two tags
 | Decide, open the pull request, merge it | 2 min | 2 min | Assumed |
 | Required checks | up to 6 min | up to 12.6 min | CI runs of 2026-12-28 (4.9 and 6.0; 8.7 to 12.6), not measured in the rehearsal |
 | Argo CD looks into Git | up to 3 min | up to 3 min | Its setting. `scripts/cluster.sh argocd verify --wait 900` right after the merge asks it at once |
-| The older version runs, compared with Git | open | open | The rehearsal below; not run in a cluster yet |
-| Without the last row | **11 min** | **17.6 min** | The goal is 15 |
+| The older version runs, compared with Git | up to 1.3 min | up to 1.3 min | Measured on 2026-12-29: 9.5 to 78.2 s in seven rollbacks |
+| Together, the slowest case | **12.3 min** | **18.9 min** | The goal is 15 |
 
 So a rollback keeps to the goal only if the release's tag was merged alone, as `argocd promote` asks for: then revert only that pull
 request. A revert that also touches `backend/` or `frontend/` runs every check, and in the slowest case it takes longer than the goal.
@@ -218,8 +218,23 @@ scripts/cluster.sh argocd verify --local OLD_COMMIT
 
 `argocd status` then says TEST SOURCE, and nothing from `main` is deployed. When GitHub works again, merge the revert as above and run
 `scripts/cluster.sh argocd install`, which returns to `main`. In that order: the other way round brings the bad release back.
-If the bad release waits for a missing image, run `argocd unblock` first. **Not tried as a rollback yet**; tried is a missing Git server
-during a sync (the status at the top of this page).
+If the bad release waits for a missing image, run `argocd unblock` first. Tried on 2026-12-29 while customers ordered: 31 s until `verify`
+was clean, and 33 s for the way back to the newer commit. The cluster already followed a test source then, so the change from `main` to
+the local commit and back to `main` is **not tried**.
+
+**Some objects stay.** If the release added a Service or a network rule of `eshop-data`, a rollback leaves it there: Argo CD has no right to delete a
+Service, and it removes nothing of `eshop-data`. The older version runs all the same, but `eshop-data` stays OutOfSync and `argocd verify` ends with
+`NAME in eshop: unknown to Git`; `argocd install --local` gives up after 7 minutes. Compare the names with the release, then remove them yourself:
+
+```bash
+export KUBECONFIG=$PWD/.cluster/eshop/kubeconfig
+kubectl -n eshop delete service NAME
+kubectl -n eshop delete networkpolicy NAME
+```
+
+Tried on 2026-12-29 with the step from `cc270ab` back to `9906e16`, before the Watchdog and the metrics. The older version ran after 3 min 15 s, three Services
+(`backend-metrics`, `worker-metrics`, `watchdog-metrics`) and five network rules (`watchdog-to-*`, `alertmanager-to-mailpit-in`) stayed, and
+after they were removed `verify` was clean.
 
 Don't use the rollback button of the web page, `kubectl rollout undo` or `helm rollback`: Git would still name the newer
 version, and Argo CD returns to it.
@@ -248,12 +263,37 @@ scripts/cluster.sh up && scripts/cluster.sh images
 scripts/cluster.sh rehearse failures                         # in a throwaway copy with its own monitoring, removed at the end
 scripts/cluster.sh images NEW_TAG
 scripts/cluster.sh deploy --local OLD
+export KUBECONFIG=$PWD/.cluster/eshop/kubeconfig
+kubectl -n eshop exec deployment/backend -- python -m app.seed demo    # products to order; a new shop has none
 scripts/cluster.sh rehearse rollback --old OLD --new NEW     # a real release with a migration, and back
 scripts/cluster.sh images CURRENT_TAG
 scripts/cluster.sh argocd install --local CURRENT            # a commit whose images have the metrics
 scripts/cluster.sh monitoring up
+                                                             # here the Watchdog's account, see below
 scripts/cluster.sh rehearse bad-releases --old CURRENT       # missing image, failed migration, worker that does not start
 ```
+
+**The Watchdog's account.** PostgreSQL makes it only together with a new database. A database that an older release made (as here: `OLD` is from
+before the Watchdog) doesn't have it. The Watchdog then reports the database as failed, `DependencyDown` fires without end although the shop works,
+and it silences other alerts, `MigrationFailed` among them. `argocd verify` doesn't notice. Create it once:
+
+```bash
+export KUBECONFIG=$PWD/.cluster/eshop/kubeconfig
+kubectl -n eshop exec -i postgres-0 -- bash -s <<'POD'
+set -euo pipefail
+sql=/opt/eshop/sql
+p() { psql -v ON_ERROR_STOP=1 --no-psqlrc --username "$POSTGRES_USER" "$@"; }
+p -d postgres -v watchdog_user=eshop_watchdog -c '\getenv watchdog_password WATCHDOG_POSTGRES_PASSWORD' -f $sql/watchdog_role.sql
+p -d postgres -v db="$POSTGRES_APP_DB" -v watchdog_user=eshop_watchdog -f $sql/watchdog_access.sql
+p -d "$POSTGRES_APP_DB" <<'SQL'
+GRANT SELECT (id, status, attempts, run_at, locked_until, started_at, finished_at, dead_lettered_at, discarded_at) ON jobs TO eshop_watchdog;
+GRANT SELECT (schedule_name, slot_start) ON job_schedule_slots TO eshop_watchdog;
+GRANT SELECT (started_at, last_beat_at, state) ON worker_heartbeats TO eshop_watchdog;
+SQL
+POD
+```
+
+The columns are those of migration `0028`, which grants nothing while the account is missing.
 
 The result files `.cluster/eshop/rehearsal-*.json` also hold the time and path of every answer other than 200, 201 and 202. After each
 rollback every object is compared with Git, as `argocd verify` does. If you repeat a sync by hand meanwhile, it needs the same source:
@@ -279,11 +319,22 @@ stop (SIGKILL) while orders are open, except the last three. No order was lost o
 | Worker stopped during an import of 5,000 rows, with 150 mails waiting | A working shop | 76 s | No pause; import and mails complete 19 s after its return |
 | Import fails for good | A working shop | 61 s | No pause; complete 24 s after staff repeated it |
 | Assistant broken | A working shop | 163 s | No pause |
-| Monitoring stopped | A working shop | `monitoring status` reports it | To be repeated: 3 of 12 requests were refused because of a mistake in the proof |
+| Monitoring stopped | A working shop | `monitoring status` reports it | No pause |
 
-The times to the alert count from the start of the failure, the others from the end of its cause. It took three runs: the first ones also
-found mistakes in the proof and the limit of the import check ([DEVELOPMENT.md](DEVELOPMENT.md), "Known limit"). **`rollback`,
-`bad-releases` and the way without GitHub are not run in a cluster yet.**
+The times to the alert count from the start of the failure, the others from the end of its cause. It took five runs: the first ones also
+found mistakes in the proof and the limit of the import check ([DEVELOPMENT.md](DEVELOPMENT.md), "Known limit").
+
+**Rollbacks, run on 2026-12-29** while three customers ordered. No order was lost or paid twice, no mail doubled, and every object had the older content again.
+
+| Rolled back | Alert after | Older version runs after | Longest time without an order |
+|---|---|---|---|
+| Healthy release with a migration (`15daf9c`, `9906e16`) | Without the monitoring | 25.5 s | 12.6 s; customers had to sign in again |
+| Release without its image, with `argocd unblock` | 139 to 150 s | 9.5 and 12.7 s | 12.6 s |
+| Worker that does not start | 92 s | 26.1 and 26.3 s | 12.6 s |
+| Failed migration | 135 to 155 s | 14.2 and 78.2 s | 12.6 s |
+
+The bad releases ran twice. The first time the mail about `MigrationFailed` was missing, because the Watchdog had no account in the older database
+(above); with the account every alert brought its mail.
 
 ## 6. Testing a change before the merge
 
