@@ -19,6 +19,8 @@ import sys
 from collections.abc import Callable, Iterable
 from typing import Any
 
+import watchdog_account
+
 NAMESPACE = "eshop"
 MONITORING = "monitoring"
 NAMESPACES = (NAMESPACE, "eshop-proofs", MONITORING)  # the second is the throwaway one of `cluster.sh proofs`
@@ -110,6 +112,28 @@ class Cluster:
             self.run("replace" if name in existing else "create", "-f", "-", stdin=json.dumps(manifest))
             print(f"    {name}: {'updated' if name in existing else 'created'} ({', '.join(keys)})")
 
+    def running(self, pod: str) -> bool:
+        ready = 'jsonpath={.status.conditions[?(@.type=="Ready")].status}'
+        return self.run("get", "pod", pod, "--ignore-not-found", "-o", ready).strip() == "True"
+
+    def psql(self, command: tuple[str, ...], text: str) -> str:
+        return self.run("exec", "-i", "postgres-0", "--", *command, stdin=text)
+
+    def refuse_a_changed_watchdog(self) -> None:
+        """Before anything changes: whoever gave the account more rights has to take them back."""
+        if extra := self.psql(watchdog_account.AS_OWNER, watchdog_account.unexpected()).splitlines():
+            shown = "; ".join(ascii(line[:120]) for line in extra[:5])  # names from the database
+            raise Refused(f"the account {watchdog_account.ROLE} has more than it needs, so somebody changed it by hand: {shown}. "
+                          "Take that back in PostgreSQL, then repeat this command")  # fmt: skip
+
+    def set_watchdog_account(self, values: Values) -> None:
+        """A database from before the Watchdog has none, and initdb never runs again."""
+        self.psql(watchdog_account.SUPERUSER, watchdog_account.role(values["watchdog role"]))
+        found = self.psql(watchdog_account.AS_OWNER, watchdog_account.rights())
+        print(f"    {watchdog_account.ROLE}: account and rights are set")
+        if watchdog_account.OPEN in found:
+            print("    This volume is from before two restrictions for everyone; they are not changed here: docs/DEVELOPMENT.md, \"An older volume\"")
+
     def set_role_passwords(self, values: Values) -> None:
         """Through the socket inside the pod, where the server asks for no password. The first line keeps the
         statements out of the server log, also when one of them fails."""
@@ -143,7 +167,8 @@ def current(existing: dict[str, dict[str, Any]], replacing: tuple[str, ...]) -> 
 
 def refuse_if_lost(values: Values, rotate: str | None) -> None:
     """What an existing database was made with cannot be invented again; that needs a decision."""
-    lost = [name for name in (*ROLES, *SEALING) if name not in values]
+    # A new one is no loss for the Watchdog: its account is set again below, or for the first time.
+    lost = [name for name in (*ROLES, *SEALING) if name not in values and name != "watchdog role"]
     groups = {group for group in ("postgres", "keys") if set(GROUPS[group]) & set(lost)}
     if groups <= {rotate} or rotate == "all":
         return
@@ -159,6 +184,8 @@ def ensure(cluster: Cluster, rotate: str | None, generate: Callable[[str], str] 
     database = cluster.has("persistentvolumeclaim", "data-postgres-0")
     if database:
         refuse_if_lost(values, rotate)
+        if running := cluster.running("postgres-0"):
+            cluster.refuse_a_changed_watchdog()
     unfinished = cluster.unfinished()
     if unfinished and not rotate:
         group = unfinished[0] if len(unfinished) == 1 else "all"
@@ -171,6 +198,10 @@ def ensure(cluster: Cluster, rotate: str | None, generate: Callable[[str], str] 
             old = values.get(name, "")
             values[name] = generate(name) + (f",{old}" if old and name in SEALING else "")
     cluster.private |= set(values.values())
+    if database and running:
+        cluster.set_watchdog_account(values)
+    elif database:
+        print(f"    {watchdog_account.ROLE}: not checked, the database does not run. Afterwards: scripts/cluster.sh argocd verify")
     if rotate in ("postgres", "all") and database:
         cluster.set_role_passwords(values)
     staged = rotate in ("keys", "all")

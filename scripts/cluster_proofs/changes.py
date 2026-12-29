@@ -12,6 +12,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
+from watchdog_account import OWNER
+
 from .browser import Customer, KeptBrowser
 from .core import NAMESPACE, Report, Target
 from .evidence import Evidence
@@ -58,10 +60,11 @@ class Outcome:
                 "happened": self.happened.total(), "happened_without_answer": self.happened.total() - statuses[done]}  # fmt: skip
 
 
-def psql(target: Target, sql: str) -> str:
-    """As the superuser in the pod of the database: the application's role may not create a trigger."""
-    return target.kubectl("-n", NAMESPACE, "exec", "-i", "postgres-0", "--", "psql", "--no-psqlrc", "-qAt", "--set=ON_ERROR_STOP=1",
-                          "--username=postgres", "--dbname=eshop", stdin=sql).stdout.strip()  # fmt: skip
+def psql(target: Target, sql: str, namespace: str = NAMESPACE) -> str:
+    """As the migration role, in the pod of the database: it owns everything in `eshop`. Never as the superuser, who would run whatever
+    that role left there."""
+    return target.kubectl("-n", namespace, "exec", "-i", "postgres-0", "--", "psql", "--no-psqlrc", "-qAt", "--set=ON_ERROR_STOP=1",
+                          f"--username={OWNER}", "--dbname=eshop", stdin=sql).stdout.strip()  # fmt: skip
 
 
 class Changes:

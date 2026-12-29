@@ -52,7 +52,12 @@ Measured in the cluster on 2026-12-28, once a minute, during the proofs and 13 m
 - **320 MiB were tight for Grafana in a fresh cluster.** On 2026-12-29 its first pod used the whole limit from the start and read its
   files again and again while the dashboards were opened; after 7 seconds four panels of the seventh dashboard were still empty. It was not
   restarted or ended. The better test above used a replaced pod in a cluster that had run for hours, so it was too favourable.
-  Since then 64 MiB moved from Prometheus (peak 164 of 320 MiB) to Grafana; the total is unchanged. **Not measured in the cluster yet.**
+  Since then 64 MiB moved from Prometheus (peak 164 of 320 MiB) to Grafana; the total is unchanged. **That did not end the reading:** in a
+  fresh cluster (2026-12-29, all seven dashboards three times) Grafana with 384 MiB again used its whole limit and read 26 million pages a second
+  time, 107 GB from the disk in about 7 minutes. Its own memory was 141 to 174 MiB. It worked all the same: 21 of 21 pictures complete, 104 to
+  106 s for each round, about 5 s of waiting in all, no restart. The likely reason is the disk of Docker's virtual machine, which reads 8 MiB ahead for each missing
+  page of a program file of 472 MB; this was not tested with another setting. Prometheus with 256 MiB: its own memory
+  at most 61 MiB; with file cache it reached the limit once, in a session of 40 minutes. No restart.
 - **Prometheus after a whole day is not measured.** The longest run was 84 minutes; after 36 minutes with the real shop it had 2,821 series.
 
 - **Data:** 24 hours or 512 MB. It is in the pod: a replaced Prometheus pod starts empty.
@@ -111,7 +116,9 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
   `WatchdogStale`, `WorkloadUnavailable`) silences those about its own effects and no others. The whole table, with reasons, is
   `tests/monitoring/silence.py`; a test compares it with the real Alertmanager. Causes fire after 1 minute, effects after 2 or more. Lost work (`ImportFailed`,
   `DeadLettersGrowing`, `MigrationFailed`) is reported after the outage.
-- **Mails:** 30 s after the first alert, the end within 5 minutes, a reminder after 4 hours.
+- **Mails:** 30 s after the first alert, the end within 5 minutes, a reminder after 4 hours. Alerts of one name share their mails, at most one
+  every 5 minutes: if Redis fails and shortly after its return the database (both `DependencyDown`), the second mail comes up to 5 minutes
+  late, or not at all if the database is back before that. The alert itself is on time in Prometheus (seen on 2026-12-28).
 - **The alert that always fires**, `AlertingHeartbeat`, shows that alerting works. Nothing outside the cluster watches for it:
   when the whole computer is off, nobody is told.
 - **Limits:** a replaced Alertmanager pod forgets what it has sent. During an outage it can then repeat mails and also send some

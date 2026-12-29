@@ -205,6 +205,70 @@ class DeploymentTests(Base):
         with self.refused("is not healthy after 0 s"):
             applications.wait_for(self.target, "eshop-app", 0)
 
+    def left(self, name: str, *resources: tuple[str, str, bool]) -> None:
+        """As Argo CD reports objects that are not in Git any more."""
+        status = self.target.live[name]["status"]
+        status["sync"]["status"] = "OutOfSync"
+        status["resources"] = [{"kind": "Deployment", "name": "backend", "status": "Synced"}] + [
+            {"kind": kind, "namespace": "eshop", "name": name, "status": "OutOfSync"} | ({"requiresPruning": True} if extra else {}) for kind, name, extra in resources]  # fmt: skip
+
+    def test_objects_that_stay_are_named_at_once_and_the_application_is_deployed_all_the_same(self) -> None:
+        """Seen live: `install` waited 7 minutes for eshop-data and never went on to eshop-app."""
+        self.left("eshop-data", ("NetworkPolicy", "watchdog-to-redis-in", True))
+        self.left("eshop-app", ("Service", "worker-metrics", True), ("Service", "backend-metrics", True))
+        with mock.patch.object(applications.time, "sleep", side_effect=AssertionError("it waited")), self.assertRaises(source.Refused) as error:
+            applications.deploy(self.target, MAIN)
+        self.assertIn("apply -f - <<eshop-app", self.target.calls)
+        for text in (f"commit {MAIN.commit[:12]} runs", "delete networkpolicy watchdog-to-redis-in", "delete service backend-metrics worker-metrics", "argocd verify"):
+            self.assertIn(text, str(error.exception))
+
+    def test_only_safe_names_get_into_a_command(self) -> None:
+        """The text comes from the cluster, and somebody will copy it."""
+        good = {"kind": "Service", "namespace": "eshop", "name": "worker-metrics"}
+        bad = [{"kind": "service; curl evil x", "namespace": "eshop", "name": "x"}, {"kind": "Service", "namespace": "eshop", "name": "x; rm -rf ~"},
+               {"kind": "Service", "namespace": "eshop", "name": "--all"}, {"kind": "Service", "namespace": "eshop", "name": "x\n  rm -rf ~"},
+               {"kind": "Service", "namespace": "kube-system", "name": "kube-dns"}, {"kind": "PersistentVolumeClaim", "namespace": "eshop", "name": "data-postgres-0"},
+               {"kind": "Service", "namespace": "eshop"}, {"kind": "Service", "namespace": "eshop", "name": "a\x1b[2J\u202e"}]  # fmt: skip
+        lines = str(applications.Stays("c" * 40, [good, *bad])).splitlines()
+        self.assertEqual([line.strip() for line in lines if "kubectl" in line], ["kubectl -n eshop delete service worker-metrics"])
+        self.assertEqual(len([line for line in lines if "no command for this one" in line]), len(bad))
+        self.assertEqual(len(lines), len(bad) + 3)  # nothing began a line of its own
+        self.assertTrue("".join(lines).isascii() and "\x1b" not in "".join(lines))
+        with self.refused("not a whole commit hash"):
+            applications.Stays("c; rm -rf ~", [good])
+
+    def test_another_commit_than_the_asked_one_is_not_called_running(self) -> None:
+        self.left("eshop-data", ("NetworkPolicy", "a", True))
+        for name in applications.APPLICATIONS:
+            with self.subTest(name):
+                self.target.live[name]["status"]["sync"]["revision"] = "f" * 40
+                with self.assertRaisesRegex(source.Refused, f"{name}: Argo CD compared commit 'ffffffffffff' and not cccccccccccc") as error:
+                    applications.deploy(self.target, MAIN)
+                self.assertNotIn("runs", str(error.exception))
+                self.target.live[name]["status"]["sync"]["revision"] = MAIN.commit
+
+    def test_a_sync_that_still_runs_is_waited_for(self) -> None:
+        """Until its end nobody knows whether something stays."""
+        self.left("eshop-data", ("NetworkPolicy", "a", True))
+        self.target.live["eshop-data"]["status"]["operationState"]["phase"] = "Running"
+        with self.refused("eshop-data is not healthy after 0 s"):
+            applications.wait_for(self.target, "eshop-data", 0)
+
+    def test_other_differences_are_still_waited_for(self) -> None:
+        cases = [("eshop-data", ("NetworkPolicy", "a", True), ("Service", "redis", False)),  # a real change is on its way
+                 ("eshop-app", ("Deployment", "watchdog", True)),  # Argo CD removes that itself
+                 ("eshop-app",)]  # fmt: skip
+        for name, *resources in cases:
+            with self.subTest(name), self.refused(f"{name} is not healthy after 0 s"):
+                self.setUp()
+                self.left(name, *resources)
+                applications.wait_for(self.target, name, 0)
+        self.setUp()
+        self.left("eshop-data", ("Service", "a", True))
+        self.target.live["eshop-data"]["status"]["health"]["status"] = "Progressing"
+        with self.refused("is not healthy after 0 s"):
+            applications.wait_for(self.target, "eshop-data", 0)
+
     def test_a_failed_sync_ends_the_wait_at_once(self) -> None:
         self.target.live["eshop-app"]["status"]["operationState"] |= {"phase": "Failed", "message": "job migrate failed"}
         with self.refused("failed and is not repeated: job migrate failed"):
@@ -236,9 +300,14 @@ class VerifyTests(Base):
             mock.patch.object(verify.admission, "unapproved", return_value=self.unapproved),
             mock.patch.object(verify.own, "problems", return_value=self.own),
             mock.patch.object(verify.deployed, "problems", return_value=self.deployed),
+            mock.patch.object(verify.deployed, "rendered", return_value=self.chart),
+            mock.patch.object(verify.watchdog_account, "problems", return_value=self.account),
         ):
             return verify.problems(self.target, at)
 
+    chart: tuple[dict[str, Any], ...] = ({"kind": "Deployment", "metadata": {"name": "watchdog"}},)
+
+    account: tuple[str, ...] = ()
     rules: tuple[str, ...] = ()
     unapproved: tuple[str, ...] = ()
     own: tuple[str, ...] = ()
@@ -248,6 +317,19 @@ class VerifyTests(Base):
         self.rules, self.unapproved, self.own = ("a rule is missing",), ("a Service is not approved",), ("a role was changed",)
         self.deployed = ("a container was added",)
         self.assertEqual(self.problems(), ["a rule is missing", "a Service is not approved", "a role was changed", "a container was added"])
+
+    def test_a_commit_from_before_the_watchdog_needs_none(self) -> None:
+        self.target.pods["watchdog"] = []
+        self.assertEqual(self.problems(), ["watchdog: no pod"])
+        self.chart = ()  # a rollback past the release that brought it
+        self.account = ("nobody asks",)
+        self.assertEqual(self.problems(), [])
+
+    def test_the_account_of_the_watchdog_is_part_of_it(self) -> None:
+        self.account = ("watchdog: its account is missing",)
+        self.assertEqual(self.problems(), ["watchdog: its account is missing"])
+        self.target.pods["watchdog"] = []  # nobody to ask
+        self.assertEqual(self.problems(), ["watchdog: no pod"])
 
     def test_a_cluster_like_git(self) -> None:
         self.assertEqual(self.problems(), [])

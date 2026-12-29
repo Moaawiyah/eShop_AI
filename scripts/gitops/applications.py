@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import Any
 
 from cluster_proofs.core import REPO, Target, wait_until
 
-from .source import BRANCH, LOCAL_BRANCH, REPOSITORY, Refused, Source
+from .source import BRANCH, LOCAL_BRANCH, REPOSITORY, Refused, Source, checked
 
 FOLDER = REPO / "deployment" / "argocd"
 NAMESPACE = "argocd"
@@ -20,6 +21,9 @@ GIVE_UP = 120  # Degraded for so long: Kubernetes itself has already waited 10 m
 # "none": this commit needed no sync, because the cluster already matched it. After the revert of a commit whose migration failed,
 # and after installing Argo CD again.
 DONE = {("Synced", "Healthy", "Succeeded"), ("Synced", "Healthy", "none")}
+# What a rollback leaves: Argo CD removes nothing of `eshop-data`, and it has no right to delete a Service.
+STAYING = {"eshop-app": {"Service"}}
+REMOVABLE = ("NetworkPolicy", "Service")
 REFRESH = "argocd.argoproj.io/refresh"
 Object = dict[str, Any]
 
@@ -97,6 +101,34 @@ def state(application: Object) -> tuple[str, str, str]:
     return status["sync"].get("status", "Unknown"), status.get("health", {}).get("status", "Unknown"), phase
 
 
+class Stays(Refused):
+    """The commit runs, and objects are left that Argo CD may not remove. No success: somebody has to look at them."""
+
+    def __init__(self, commit: str, found: list[Object]) -> None:
+        self.commit, self.found = checked(commit), found
+        safe = [r for r in found if removable(r)]
+        lines = [f"  kubectl -n eshop delete {kind.lower()} {' '.join(names)}" for kind in REMOVABLE
+                 if (names := sorted({r["name"] for r in safe if r["kind"] == kind}))]  # fmt: skip
+        lines += [f"  {ascii(str(r.get('kind'))[:60])} {ascii(str(r.get('name'))[:120])} in {ascii(str(r.get('namespace'))[:60])}: no command for this one, "
+                  "it may hold data. Ask first" for r in found if r not in safe]  # fmt: skip
+        super().__init__("\n".join([f"commit {commit[:12]} runs, but these objects are not in it, and Argo CD may not remove them. Compare the names "
+                                    "with the release that brought them, then:", *lines, "  scripts/cluster.sh argocd verify"]))  # fmt: skip
+
+
+def removable(resource: Object) -> bool:
+    """The text comes from the cluster and ends in a command to copy: only two kinds without data, and only names that Kubernetes allows."""
+    name = resource.get("name")
+    return (resource.get("kind") in REMOVABLE and resource.get("namespace") == "eshop" and isinstance(name, str) and len(name) <= 253
+            and re.fullmatch(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?", name) is not None)  # fmt: skip
+
+
+def left_over(name: str, application: Object) -> list[Object]:
+    """When nothing else differs from Git. Whatever Argo CD removes by itself is not part of it."""
+    different = [r for r in application["status"].get("resources", []) if r.get("status") == "OutOfSync"]
+    known = STAYING.get(name)
+    return different if all(r.get("requiresPruning") and (known is None or r.get("kind") in known) for r in different) else []
+
+
 def wait_for(target: Target, name: str, seconds: float, pause: float = 3) -> None:
     deadline, shown = time.monotonic() + seconds, ""
     degraded = 0.0
@@ -106,6 +138,8 @@ def wait_for(target: Target, name: str, seconds: float, pause: float = 3) -> Non
         if found in DONE:
             print(f"    {name}: Synced, Healthy, commit {application['status']['sync']['revision'][:12]}", flush=True)
             return
+        if found[:2] == ("OutOfSync", "Healthy") and found[2] in ("Succeeded", "none") and (stays := left_over(name, application)):
+            raise Stays(application["status"]["sync"]["revision"], stays)
         if (text := ", ".join(found)) != shown:
             print(f"    {name}: {text}", flush=True)
             shown = text
@@ -123,10 +157,20 @@ def wait_for(target: Target, name: str, seconds: float, pause: float = 3) -> Non
 
 def deploy(target: Target, source: Source) -> None:
     apply_projects(target, source)
+    stays: list[Object] = []
     for name, seconds in APPLICATIONS.items():
         put(target, wanted(name, source))
         refresh(target, name)
-        wait_for(target, name, seconds)
+        try:
+            wait_for(target, name, seconds)
+        except Stays as error:  # the others are deployed all the same
+            print(f"    {name}: Healthy, commit {error.commit[:12]}, with objects that are not in it", flush=True)
+            stays += error.found
+    if stays:
+        for name in APPLICATIONS:  # both, before anybody reads that this commit runs
+            if (seen := live(target, name)["status"]["sync"].get("revision")) != source.commit:
+                raise Refused(f"{name}: Argo CD compared commit {ascii(str(seen)[:12])} and not {source.commit[:12]}: scripts/cluster.sh argocd verify")
+        raise Stays(source.commit, stays)
 
 
 def start_sync(target: Target, name: str) -> None:

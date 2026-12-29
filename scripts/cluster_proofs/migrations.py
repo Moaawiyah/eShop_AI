@@ -5,6 +5,8 @@ from __future__ import annotations
 import subprocess
 from typing import Any
 
+from watchdog_account import OWNER
+
 from . import deploy
 from .browser import Customer
 from .core import COMPONENT, NAMESPACE, Report, Target, wait_until
@@ -19,9 +21,9 @@ VERSION = "select version_num from alembic_version"
 
 
 def admin(target: Target, sql: str) -> str:
-    """As the superuser in the pod of PostgreSQL, which needs no password there."""
+    """As the migration role in the pod of PostgreSQL, which needs no password there."""
     return target.kubectl("-n", NAMESPACE, "exec", "postgres-0", "--", "psql", "--no-psqlrc", "-At", "-v", "ON_ERROR_STOP=1",
-                          "--username=postgres", "--dbname=eshop", "-c", sql).stdout.strip()  # fmt: skip
+                          f"--username={OWNER}", "--dbname=eshop", "-c", sql).stdout.strip()  # fmt: skip
 
 
 def set_version(target: Target, revision: str) -> None:
@@ -77,7 +79,7 @@ def prove_two_at_once(target: Target, report: Report, head: str, before: str) ->
     target.create(migration_pod(target, "proof-down", "alembic", "downgrade", before))
     undone = ended(target, "proof-down") == "Succeeded" and admin(target, VERSION) == before
     holder = ["kubectl", f"--kubeconfig={target.state / 'kubeconfig'}", f"--context=kind-{target.cluster}", "-n", NAMESPACE,
-              "exec", "postgres-0", "--", "psql", "--username=postgres", "--dbname=eshop", "-c",
+              "exec", "postgres-0", "--", "psql", f"--username={OWNER}", "--dbname=eshop", "-c",
               f"select pg_advisory_lock({LOCK_KEY}), pg_sleep({HOLD_SECONDS})"]  # fmt: skip
     names = ("proof-first", "proof-second")
     with subprocess.Popen(holder, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL):

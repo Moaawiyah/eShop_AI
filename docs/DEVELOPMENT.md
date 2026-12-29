@@ -348,8 +348,8 @@ leaves out those checks). `ALLOWED_ORIGINS` with `https://` only and `SESSION_CO
 there, so give it the same values as the API. Give the worker and the Watchdog the same `SCHEDULE_*`, `GATEKEEPER_*`, `AI_*`, `LLM_PROVIDER` and
 `INTEGRATION_ENABLED_PROVIDERS` values: it compares with them. The accounts are created with the first start of
 PostgreSQL and with each start of Redis when the passwords are in `.env`. On an existing PostgreSQL volume run
-`sql/watchdog_role.sql` once and `sql/watchdog_access.sql` for each database as the superuser, then
-`alembic downgrade 0027 && alembic upgrade head` (this only revokes and grants a few columns). An older volume
+`sql/watchdog_role.sql` once as the superuser and `sql/watchdog_access.sql` for each database as the migration role, which owns them, then
+`alembic downgrade 0027 && alembic upgrade head` (this only revokes and grants a few columns). In the local cluster `scripts/cluster.sh secrets` does all of that. An older volume
 also lacks two restrictions that the init scripts set for everyone; run as the superuser, the second line in each
 application database (also after restoring a backup from before them):
 
@@ -692,6 +692,7 @@ stacks and never touches them. The Helm charts (below) run in it. Results: [the 
 | `scripts/cluster.sh deploy` | Everything from zero: `up`, `images`, `secrets`, Argo CD and the application as `main` describes it ([GITOPS.md](GITOPS.md)) |
 | `scripts/cluster.sh argocd COMMAND` | Argo CD: `install`, `promote`, `check`, `verify`, `sync`, `unblock`, `status`, `proofs`, `ui`, `uninstall` ([GITOPS.md](GITOPS.md)) |
 | `scripts/cluster.sh monitoring COMMAND` | Prometheus, Alertmanager and Grafana: `up`, `status`, `ui`, `tracing on`, `tracing off`, `proofs`, `down` ([MONITORING.md](MONITORING.md)) |
+| `scripts/cluster.sh rehearse COMMAND` | Breaks things while customers order, then compares orders, payments, stock and mails with what they were told (SHOP-091): `failures` (needs the monitoring), `rollback`, `bad-releases` ([GITOPS section 5](GITOPS.md#5-rollback)) |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
 | `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 10 minutes, most of it for 21 backend and 10 frontend replacements under load). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 8 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. Refuses while the application is installed (see Before the proofs) |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
@@ -816,7 +817,11 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
 
 `scripts/cluster.sh secrets` creates random values, one Secret per workload. It never shows a value and keeps existing
 ones, so it can be repeated. A lost Secret gets shared values back from the others. If the database exists and a password
-or an MFA or notification key is lost everywhere, the script changes nothing and names the command that sets new ones.
+or an MFA or notification key is lost everywhere, the script changes nothing and names the command that sets new ones. The exception is the
+Watchdog's password: in a running database each call also creates or repairs that one account, because a database from before the Watchdog has none
+([GITOPS section 5](GITOPS.md#5-rollback)). It sets the password, attributes, connection limit, settings (all others are removed) and expiry (none), and grants the few
+columns it reads. If the account is a member of another role (or the other way round), owns something or has any further right, the script names that and changes
+nothing: somebody did it by hand and has to take it back. One gap: in `eshop_test` and `eshop_perf` it accepts any right on the schema `public`, `CREATE` included.
 
 | Secret | Holds |
 |---|---|
@@ -1070,6 +1075,10 @@ Text in a used column or `spec.*` column name that the database cannot store (NU
 surrogate, both possible only in JSON) makes the row invalid.
 `source` (query/field, default `file-import`) names the origin: products are matched on `(source,
 external_id)`; `admin`, `demo` and `perf` are reserved.
+
+**Known limit.** The check compares every new row with all products of the same brand and category from other sources. With 5,000 such
+rows and 5,000 such products it takes more than 47 s, and the storefront gives up after 10 s with HTTP 502 (measured on 2026-12-29).
+Until that is repaired, split such a file into small ones (not measured). A file with a new brand is not affected: 5,000 rows took 0.4 s.
 
 **Row verdict.** The dry run and the job apply the same rules to the rows in file order, and a key
 that one row releases or takes (GTIN, brand + MPN) counts for the later rows, whatever the batch size:

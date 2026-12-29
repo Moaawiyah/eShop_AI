@@ -27,11 +27,27 @@ class Browser:
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
         self.csrf = ""
 
-    def call(self, method: str, path: str, body: Any = None, **headers: str) -> tuple[int, Any, dict[str, str]]:
+    def _request(self, method: str, path: str, body: Any, headers: dict[str, str]) -> urllib.request.Request:
         data = None if body is None else json.dumps(body).encode()
         sent = {"Origin": self.origin, "X-CSRF-Token": self.csrf, "Content-Type": "application/json"}
         sent |= {name.replace("_", "-"): value for name, value in headers.items()}
-        request = urllib.request.Request(self.origin + path, data=data, method=method, headers=sent)
+        return urllib.request.Request(self.origin + path, data=data, method=method, headers=sent)
+
+    def leave(self, method: str, path: str, body: Any, **headers: str) -> None:
+        """Sends the request and closes the connection a moment later without having looked at the answer."""
+        request = self._request(method, path, body, headers)
+        self.jar.add_cookie_header(request)
+        connection = http.client.HTTPConnection(self.origin.removeprefix("http://"), timeout=5)
+        try:
+            connection.request(method, path, json.dumps(body).encode(), dict(request.header_items()))
+            time.sleep(0.3)
+        except (OSError, http.client.HTTPException):
+            pass  # not even sent
+        finally:
+            connection.close()
+
+    def call(self, method: str, path: str, body: Any = None, **headers: str) -> tuple[int, Any, dict[str, str]]:
+        request = self._request(method, path, body, headers)
         try:
             response = self._open(request)
             raw = response.read()

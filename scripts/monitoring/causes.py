@@ -14,6 +14,7 @@ from cluster_proofs import deploy, migrations, outages
 from cluster_proofs.browser import Browser
 from cluster_proofs.core import NAMESPACE, Target
 from cluster_proofs.schema_versions import before_the_last_table
+from watchdog_account import OWNER
 
 from .causes_api import broken_assistant, hanging_api
 
@@ -39,8 +40,8 @@ with psycopg.connect(host="postgres", dbname="eshop", user="eshop_app", password
 
 
 def sql(target: Target, statement: str) -> None:
-    """As the superuser, inside the pod of PostgreSQL."""
-    target.kubectl("-n", NAMESPACE, "exec", "statefulset/postgres", "--", "psql", "-U", "postgres", "-d", "eshop",
+    """As the migration role, which owns the tables, inside the pod of PostgreSQL."""
+    target.kubectl("-n", NAMESPACE, "exec", "statefulset/postgres", "--", "psql", "-U", OWNER, "-d", "eshop",
                    "-v", "ON_ERROR_STOP=1", "-qc", statement)  # fmt: skip
 
 

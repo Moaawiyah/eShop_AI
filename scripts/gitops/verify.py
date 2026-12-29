@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+import watchdog_account
 from cluster_proofs.core import COMPONENT, Target
 
 from . import admission, applications, deployed, images, own
+from .contents import named
 from .source import Source, tag_at
 
 APPLICATION_NAMESPACE = "eshop"
@@ -44,6 +46,12 @@ def pod_problems(target: Target, component: str, tag: str) -> list[str]:
     return problems
 
 
+def parts(source: Source) -> list[str]:
+    """The charts before SHOP-090 have no Watchdog: a rollback to one of them needs no pod of it."""
+    watched = "Deployment/watchdog" in named(deployed.rendered("eshop-app", source))
+    return [component for component in WORKLOADS if component != "watchdog" or watched]
+
+
 def problems(target: Target, source: Source) -> list[str]:
     found: list[str] = []
     for name in applications.APPLICATIONS:
@@ -55,9 +63,11 @@ def problems(target: Target, source: Source) -> list[str]:
         if (revision := application.get("status", {}).get("sync", {}).get("revision", "")) != source.commit:
             found.append(f"{name}: uses commit {revision[:12] or '(none)'}, Git is at {source.commit[:12]}")
     found += [*admission.problems(target), *admission.unapproved(target), *own.problems(target, source), *deployed.problems(target, source)]
-    tag = tag_at(source.commit)
-    for component in WORKLOADS:
-        found += pod_problems(target, component, tag)
+    tag, components = tag_at(source.commit), parts(source)
+    for component in components:
+        found += (missing := pod_problems(target, component, tag))
+        if component == "watchdog" and not missing:
+            found += watchdog_account.problems(target, APPLICATION_NAMESPACE)
     if not found:
-        print(f"    commit {source.commit[:12]}, image tag {tag}: backend, worker, frontend and Watchdog run exactly that")
+        print(f"    commit {source.commit[:12]}, image tag {tag}: {', '.join(components)} run exactly that")
     return found
