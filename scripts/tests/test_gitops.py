@@ -205,6 +205,38 @@ class DeploymentTests(Base):
         with self.refused("is not healthy after 0 s"):
             applications.wait_for(self.target, "eshop-app", 0)
 
+    def left(self, name: str, *resources: tuple[str, str, bool]) -> None:
+        """As Argo CD reports objects that are not in Git any more."""
+        status = self.target.live[name]["status"]
+        status["sync"]["status"] = "OutOfSync"
+        status["resources"] = [{"kind": "Deployment", "name": "backend", "status": "Synced"}] + [
+            {"kind": kind, "name": name, "status": "OutOfSync"} | ({"requiresPruning": True} if extra else {}) for kind, name, extra in resources]  # fmt: skip
+
+    def test_objects_that_stay_are_named_at_once_and_the_application_is_deployed_all_the_same(self) -> None:
+        """Seen live: `install` waited 7 minutes for eshop-data and never went on to eshop-app."""
+        self.left("eshop-data", ("NetworkPolicy", "watchdog-to-redis-in", True))
+        self.left("eshop-app", ("Service", "worker-metrics", True), ("Service", "backend-metrics", True))
+        with mock.patch.object(applications.time, "sleep", side_effect=AssertionError("it waited")), self.assertRaises(source.Refused) as error:
+            applications.deploy(self.target, MAIN)
+        self.assertIn("apply -f - <<eshop-app", self.target.calls)
+        for text in (f"commit {MAIN.commit[:12]} runs", "delete networkpolicy watchdog-to-redis-in", "delete service backend-metrics worker-metrics", "argocd verify"):
+            self.assertIn(text, str(error.exception))
+
+    def test_other_differences_are_still_waited_for(self) -> None:
+        cases = [("eshop-data", ("NetworkPolicy", "a", True), ("Service", "redis", False)),  # a real change is on its way
+                 ("eshop-app", ("Deployment", "watchdog", True)),  # Argo CD removes that itself
+                 ("eshop-app",)]  # fmt: skip
+        for name, *resources in cases:
+            with self.subTest(name), self.refused(f"{name} is not healthy after 0 s"):
+                self.setUp()
+                self.left(name, *resources)
+                applications.wait_for(self.target, name, 0)
+        self.setUp()
+        self.left("eshop-data", ("Service", "a", True))
+        self.target.live["eshop-data"]["status"]["health"]["status"] = "Progressing"
+        with self.refused("is not healthy after 0 s"):
+            applications.wait_for(self.target, "eshop-data", 0)
+
     def test_a_failed_sync_ends_the_wait_at_once(self) -> None:
         self.target.live["eshop-app"]["status"]["operationState"] |= {"phase": "Failed", "message": "job migrate failed"}
         with self.refused("failed and is not repeated: job migrate failed"):
@@ -237,11 +269,13 @@ class VerifyTests(Base):
             mock.patch.object(verify.own, "problems", return_value=self.own),
             mock.patch.object(verify.deployed, "problems", return_value=self.deployed),
             mock.patch.object(verify.deployed, "rendered", return_value=self.chart),
+            mock.patch.object(verify.watchdog_account, "problems", return_value=self.account),
         ):
             return verify.problems(self.target, at)
 
     chart: tuple[dict[str, Any], ...] = ({"kind": "Deployment", "metadata": {"name": "watchdog"}},)
 
+    account: tuple[str, ...] = ()
     rules: tuple[str, ...] = ()
     unapproved: tuple[str, ...] = ()
     own: tuple[str, ...] = ()
@@ -256,7 +290,14 @@ class VerifyTests(Base):
         self.target.pods["watchdog"] = []
         self.assertEqual(self.problems(), ["watchdog: no pod"])
         self.chart = ()  # a rollback past the release that brought it
+        self.account = ("nobody asks",)
         self.assertEqual(self.problems(), [])
+
+    def test_the_account_of_the_watchdog_is_part_of_it(self) -> None:
+        self.account = ("watchdog: its account is missing",)
+        self.assertEqual(self.problems(), ["watchdog: its account is missing"])
+        self.target.pods["watchdog"] = []  # nobody to ask
+        self.assertEqual(self.problems(), ["watchdog: no pod"])
 
     def test_a_cluster_like_git(self) -> None:
         self.assertEqual(self.problems(), [])

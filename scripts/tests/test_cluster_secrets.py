@@ -44,6 +44,8 @@ elif args[0] == "create" and json.loads(text)["kind"] == "ConfigMap":
         sys.exit("already there")
     marked[item["metadata"]["name"]] = item
     marks.write_text(json.dumps(marked))
+elif args[0] == "get" and args[-1].startswith("jsonpath="):
+    print("True" if args[2] in os.environ.get("STUB_READY", "").split() else "")
 elif args[0] == "get" and args[2] in os.environ.get("STUB_OBJECTS", "").split():
     print(args[2])
 elif args[0] in ("create", "replace"):
@@ -333,6 +335,44 @@ class ClusterSecretsTests(unittest.TestCase):
         for padding in range(355, 395, 5):  # moves the cut through the last value
             code, output, _ = self.run_script(STUB_FAIL="create", STUB_PADDING=str(padding))
             self.assertEqual((code, "(hidden)" in output), (1, True), padding)
+
+    def before_the_watchdog(self) -> None:
+        """The Secrets of a cluster from before SHOP-090."""
+        self.run_script()
+        items = json.loads((self.home / "secrets.json").read_text(encoding="utf-8"))
+        del items["watchdog-secrets"], items["postgres-secrets"]["data"]["WATCHDOG_POSTGRES_PASSWORD"]
+        del items["redis-secrets"]["data"]["WATCHDOG_REDIS_PASSWORD"]
+        self.write(items)
+
+    def test_a_database_from_before_the_watchdog_gets_its_account(self) -> None:
+        """It was refused as a lost password, and the rotation that this named changed a role that did not exist."""
+        for arguments in ((), ("--rotate", "postgres")):
+            with self.subTest(arguments):
+                self.before_the_watchdog()
+                code, output, calls = self.run_script(*arguments, STUB_OBJECTS="data-postgres-0", STUB_READY="postgres-0")
+                self.assertEqual(code, 0, output)
+                self.assertIn("eshop_watchdog: account and rights are set", output)
+                password = self.stored()["watchdog-secrets"]["WATCHDOG_POSTGRES_PASSWORD"]
+                self.assertEqual(self.stored()["postgres-secrets"]["WATCHDOG_POSTGRES_PASSWORD"], password)
+                sent = [text for call, text in calls if call[2] == "exec"]
+                self.assertIn(f"\\set watchdog_password '{password}'", sent[0])
+                self.assertIn("CREATE ROLE", sent[0])  # before `ALTER ROLE eshop_watchdog PASSWORD` of a rotation
+                self.assertEqual(len(sent), 2 if arguments else 1)
+
+    def test_the_account_is_repaired_without_a_new_value_and_only_in_a_running_database(self) -> None:
+        self.run_script()
+        before = self.stored()
+        code, output, calls = self.run_script(STUB_OBJECTS="data-postgres-0", STUB_READY="postgres-0")
+        self.assertEqual((code, self.verbs(calls), self.stored()), (0, ["exec"], before), output)
+        for objects, said in (("data-postgres-0", True), ("", False)):
+            code, output, calls = self.run_script(STUB_OBJECTS=objects)
+            self.assertEqual((code, self.verbs(calls), "not checked" in output), (0, [], said), output)
+
+    def test_a_failure_in_the_database_stores_no_new_secret(self) -> None:
+        self.before_the_watchdog()
+        before = self.stored()
+        code, output, _ = self.run_script(STUB_OBJECTS="data-postgres-0", STUB_READY="postgres-0", STUB_FAIL="exec")
+        self.assertEqual((code, self.stored(), "(hidden)" in output), (1, before, True), output)
 
     def test_a_failing_kubectl_shows_no_value(self) -> None:
         for verb, args in (("create", ()), ("exec", ("--rotate", "all"))):

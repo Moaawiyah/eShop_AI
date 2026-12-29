@@ -19,5 +19,5 @@ Fires after 1 minute, reported by the readiness check of the API (`eshop_depende
 1. `kubectl -n eshop get pods`: is `postgres-0` or `redis` running and ready?
 2. `kubectl -n eshop logs statefulset/postgres --tail=50` or `deployment/redis`.
 3. `kubectl -n eshop describe pod postgres-0`: a full volume or `OOMKilled`?
-4. The shop works, and only the Watchdog says `database` (`kubectl -n eshop logs statefulset/postgres` shows `password authentication failed for user "eshop_watchdog"`): the database is older than the Watchdog and lacks its account. Create it: [GITOPS](../GITOPS.md) section 5, "The Watchdog's account". Until then other alerts are silent, `MigrationFailed` too.
+4. The shop works, and only the Watchdog says `database` (`kubectl -n eshop logs statefulset/postgres` shows `password authentication failed for user "eshop_watchdog"`): the database is older than the Watchdog and lacks its account. Repair it: `scripts/cluster.sh secrets` ([GITOPS](../GITOPS.md) section 5, "The Watchdog\'s account"). Until then other alerts are silent, `MigrationFailed` too.
 5. The API and the worker recover by themselves; do not restart them. Failed jobs are repeated, dead letters may follow: [DeadLettersGrowing](DeadLettersGrowing.md).

@@ -20,6 +20,8 @@ GIVE_UP = 120  # Degraded for so long: Kubernetes itself has already waited 10 m
 # "none": this commit needed no sync, because the cluster already matched it. After the revert of a commit whose migration failed,
 # and after installing Argo CD again.
 DONE = {("Synced", "Healthy", "Succeeded"), ("Synced", "Healthy", "none")}
+# What a rollback leaves: Argo CD removes nothing of `eshop-data`, and it has no right to delete a Service.
+STAYING = {"eshop-app": {"Service"}}
 REFRESH = "argocd.argoproj.io/refresh"
 Object = dict[str, Any]
 
@@ -97,6 +99,24 @@ def state(application: Object) -> tuple[str, str, str]:
     return status["sync"].get("status", "Unknown"), status.get("health", {}).get("status", "Unknown"), phase
 
 
+class Stays(Refused):
+    """The commit runs, and objects are left that Argo CD may not remove. No success: somebody has to look at them."""
+
+    def __init__(self, commit: str, found: dict[str, list[str]]) -> None:
+        self.commit, self.found = commit, found
+        lines = [f"  kubectl -n eshop delete {kind.lower()} {' '.join(sorted(names))}" for kind, names in sorted(found.items())]
+        super().__init__("\n".join([f"commit {commit[:12]} runs, but these objects are not in it, and Argo CD may not remove them. Compare the names "
+                                    "with the release that brought them, then:", *lines, "  scripts/cluster.sh argocd verify"]))  # fmt: skip
+
+
+def left_over(name: str, application: Object) -> dict[str, list[str]]:
+    """Kind -> names, when nothing else differs from Git. Whatever Argo CD removes by itself is not part of it."""
+    different = [r for r in application["status"].get("resources", []) if r.get("status") == "OutOfSync"]
+    if not all(r.get("requiresPruning") and r["kind"] in STAYING.get(name, {r["kind"]}) for r in different):
+        return {}
+    return {kind: [r["name"] for r in different if r["kind"] == kind] for kind in {r["kind"] for r in different}}
+
+
 def wait_for(target: Target, name: str, seconds: float, pause: float = 3) -> None:
     deadline, shown = time.monotonic() + seconds, ""
     degraded = 0.0
@@ -106,6 +126,8 @@ def wait_for(target: Target, name: str, seconds: float, pause: float = 3) -> Non
         if found in DONE:
             print(f"    {name}: Synced, Healthy, commit {application['status']['sync']['revision'][:12]}", flush=True)
             return
+        if found[:2] == ("OutOfSync", "Healthy") and found[2] in ("Succeeded", "none") and (stays := left_over(name, application)):
+            raise Stays(application["status"]["sync"]["revision"], stays)
         if (text := ", ".join(found)) != shown:
             print(f"    {name}: {text}", flush=True)
             shown = text
@@ -123,10 +145,18 @@ def wait_for(target: Target, name: str, seconds: float, pause: float = 3) -> Non
 
 def deploy(target: Target, source: Source) -> None:
     apply_projects(target, source)
+    stays: dict[str, list[str]] = {}
     for name, seconds in APPLICATIONS.items():
         put(target, wanted(name, source))
         refresh(target, name)
-        wait_for(target, name, seconds)
+        try:
+            wait_for(target, name, seconds)
+        except Stays as error:  # the others are deployed all the same
+            print(f"    {name}: Healthy, commit {error.commit[:12]}, with objects that are not in it", flush=True)
+            for kind, names in error.found.items():
+                stays.setdefault(kind, []).extend(names)
+    if stays:
+        raise Stays(source.commit, stays)
 
 
 def start_sync(target: Target, name: str) -> None:

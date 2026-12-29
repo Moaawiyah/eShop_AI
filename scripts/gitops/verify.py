@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import watchdog_account
 from cluster_proofs.core import COMPONENT, Target
 
 from . import admission, applications, deployed, images, own
@@ -64,7 +65,9 @@ def problems(target: Target, source: Source) -> list[str]:
     found += [*admission.problems(target), *admission.unapproved(target), *own.problems(target, source), *deployed.problems(target, source)]
     tag, components = tag_at(source.commit), parts(source)
     for component in components:
-        found += pod_problems(target, component, tag)
+        found += (missing := pod_problems(target, component, tag))
+        if component == "watchdog" and not missing:
+            found += watchdog_account.problems(target, APPLICATION_NAMESPACE)
     if not found:
         print(f"    commit {source.commit[:12]}, image tag {tag}: {', '.join(components)} run exactly that")
     return found

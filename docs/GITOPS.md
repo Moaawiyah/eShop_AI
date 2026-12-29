@@ -161,7 +161,8 @@ rollback only after those 10 minutes. So remove objects in a separate pull reque
 
 ## 5. Rollback
 
-For whoever is on duty. The goal is 15 minutes from the decision until the older version runs (AC-053).
+For whoever is on duty. The goal is 15 minutes from the decision until the older version runs (AC-053). In the slowest case it takes
+12.3 minutes if the release's tag was merged alone, and **18.9 minutes, over the goal, with application code**. GitHub's share of that is partly assumed.
 
 ### Decide first
 
@@ -204,8 +205,8 @@ git diff --stat OLD_TAG NEW_TAG -- backend/migrations/versions    # the two tags
 | The older version runs, compared with Git | up to 1.3 min | up to 1.3 min | Measured on 2026-12-29: 9.5 to 78.2 s in seven rollbacks |
 | Together, the slowest case | **12.3 min** | **18.9 min** | The goal is 15 |
 
-So a rollback keeps to the goal only if the release's tag was merged alone, as `argocd promote` asks for: then revert only that pull
-request. A revert that also touches `backend/` or `frontend/` runs every check, and in the slowest case it takes longer than the goal.
+**The rule: merge the tag of a release alone, in a pull request of its own,** as `argocd promote` asks for. Only then does a rollback keep to the goal:
+revert only that pull request. A revert that also touches `backend/` or `frontend/` runs every check, and in the slowest case it takes longer than the goal.
 A repeated check adds its whole time again.
 
 **GitHub is slow or down.** The shop keeps running, and without a bad release there is nothing to do but wait. If the bad release
@@ -224,7 +225,8 @@ the local commit and back to `main` is **not tried**.
 
 **Some objects stay.** If the release added a Service or a network rule of `eshop-data`, a rollback leaves it there: Argo CD has no right to delete a
 Service, and it removes nothing of `eshop-data`. The older version runs all the same, but `eshop-data` stays OutOfSync and `argocd verify` ends with
-`NAME in eshop: unknown to Git`; `argocd install --local` gives up after 7 minutes. Compare the names with the release, then remove them yourself:
+`NAME in eshop: unknown to Git`. `argocd install` ends with an error too; it says that the commit runs, names these objects and the commands. Compare
+the names with the release, then remove them yourself:
 
 ```bash
 export KUBECONFIG=$PWD/.cluster/eshop/kubeconfig
@@ -269,31 +271,21 @@ scripts/cluster.sh rehearse rollback --old OLD --new NEW     # a real release wi
 scripts/cluster.sh images CURRENT_TAG
 scripts/cluster.sh argocd install --local CURRENT            # a commit whose images have the metrics
 scripts/cluster.sh monitoring up
-                                                             # here the Watchdog's account, see below
+scripts/cluster.sh secrets                                   # OLD is from before the Watchdog: its account, see below
 scripts/cluster.sh rehearse bad-releases --old CURRENT       # missing image, failed migration, worker that does not start
 ```
 
-**The Watchdog's account.** PostgreSQL makes it only together with a new database. A database that an older release made (as here: `OLD` is from
-before the Watchdog) doesn't have it. The Watchdog then reports the database as failed, `DependencyDown` fires without end although the shop works,
-and it silences other alerts, `MigrationFailed` among them. `argocd verify` doesn't notice. Create it once:
+**The Watchdog's account.** PostgreSQL makes it only together with a new database. A database from before the Watchdog doesn't have it. The Watchdog
+then reports the database as failed, `DependencyDown` fires without end although the shop works, and it silences other alerts, `MigrationFailed`
+among them. `argocd verify` names it, and this repairs it, as often as you like:
 
 ```bash
-export KUBECONFIG=$PWD/.cluster/eshop/kubeconfig
-kubectl -n eshop exec -i postgres-0 -- bash -s <<'POD'
-set -euo pipefail
-sql=/opt/eshop/sql
-p() { psql -v ON_ERROR_STOP=1 --no-psqlrc --username "$POSTGRES_USER" "$@"; }
-p -d postgres -v watchdog_user=eshop_watchdog -c '\getenv watchdog_password WATCHDOG_POSTGRES_PASSWORD' -f $sql/watchdog_role.sql
-p -d postgres -v db="$POSTGRES_APP_DB" -v watchdog_user=eshop_watchdog -f $sql/watchdog_access.sql
-p -d "$POSTGRES_APP_DB" <<'SQL'
-GRANT SELECT (id, status, attempts, run_at, locked_until, started_at, finished_at, dead_lettered_at, discarded_at) ON jobs TO eshop_watchdog;
-GRANT SELECT (schedule_name, slot_start) ON job_schedule_slots TO eshop_watchdog;
-GRANT SELECT (started_at, last_beat_at, state) ON worker_heartbeats TO eshop_watchdog;
-SQL
-POD
+scripts/cluster.sh secrets
 ```
 
-The columns are those of migration `0028`, which grants nothing while the account is missing.
+It creates the account with the files that a new database uses (`deployment/docker/postgres/sql/watchdog_*.sql`), sets its password and limits, and
+grants the columns of migration `0028` if that has already run. Nothing else in the database changes. Best run it before the update that brings the Watchdog.
+`deploy` includes it; Argo CD can't do it, because it has no right to run anything in a pod.
 
 The result files `.cluster/eshop/rehearsal-*.json` also hold the time and path of every answer other than 200, 201 and 202. After each
 rollback every object is compared with Git, as `argocd verify` does. If you repeat a sync by hand meanwhile, it needs the same source:
@@ -334,7 +326,7 @@ found mistakes in the proof and the limit of the import check ([DEVELOPMENT.md](
 | Failed migration | 135 to 155 s | 14.2 and 78.2 s | 12.6 s |
 
 The bad releases ran twice. The first time the mail about `MigrationFailed` was missing, because the Watchdog had no account in the older database
-(above); with the account every alert brought its mail.
+(above); after it was created by hand every alert brought its mail. The command that does it now is **not run in a cluster yet**.
 
 ## 6. Testing a change before the merge
 

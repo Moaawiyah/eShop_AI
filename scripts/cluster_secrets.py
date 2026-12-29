@@ -19,6 +19,8 @@ import sys
 from collections.abc import Callable, Iterable
 from typing import Any
 
+import watchdog_account
+
 NAMESPACE = "eshop"
 MONITORING = "monitoring"
 NAMESPACES = (NAMESPACE, "eshop-proofs", MONITORING)  # the second is the throwaway one of `cluster.sh proofs`
@@ -110,6 +112,20 @@ class Cluster:
             self.run("replace" if name in existing else "create", "-f", "-", stdin=json.dumps(manifest))
             print(f"    {name}: {'updated' if name in existing else 'created'} ({', '.join(keys)})")
 
+    def running(self, pod: str) -> bool:
+        ready = 'jsonpath={.status.conditions[?(@.type=="Ready")].status}'
+        return self.run("get", "pod", pod, "--ignore-not-found", "-o", ready).strip() == "True"
+
+    def set_watchdog_account(self, values: Values) -> None:
+        """A database from before the Watchdog has none, and initdb never runs again."""
+        if not self.running("postgres-0"):
+            print(f"    {watchdog_account.ROLE}: not checked, the database does not run. Afterwards: scripts/cluster.sh argocd verify")
+            return
+        found = self.run("exec", "-i", "postgres-0", "--", *watchdog_account.PSQL, stdin=watchdog_account.statements(values["watchdog role"]))
+        print(f"    {watchdog_account.ROLE}: account and rights are set")
+        if watchdog_account.OPEN in found:
+            print("    This volume is from before two restrictions for everyone; they are not changed here: docs/DEVELOPMENT.md, \"An older volume\"")
+
     def set_role_passwords(self, values: Values) -> None:
         """Through the socket inside the pod, where the server asks for no password. The first line keeps the
         statements out of the server log, also when one of them fails."""
@@ -143,7 +159,8 @@ def current(existing: dict[str, dict[str, Any]], replacing: tuple[str, ...]) -> 
 
 def refuse_if_lost(values: Values, rotate: str | None) -> None:
     """What an existing database was made with cannot be invented again; that needs a decision."""
-    lost = [name for name in (*ROLES, *SEALING) if name not in values]
+    # A new one is no loss for the Watchdog: its account is set again below, or for the first time.
+    lost = [name for name in (*ROLES, *SEALING) if name not in values and name != "watchdog role"]
     groups = {group for group in ("postgres", "keys") if set(GROUPS[group]) & set(lost)}
     if groups <= {rotate} or rotate == "all":
         return
@@ -171,6 +188,8 @@ def ensure(cluster: Cluster, rotate: str | None, generate: Callable[[str], str] 
             old = values.get(name, "")
             values[name] = generate(name) + (f",{old}" if old and name in SEALING else "")
     cluster.private |= set(values.values())
+    if database:
+        cluster.set_watchdog_account(values)
     if rotate in ("postgres", "all") and database:
         cluster.set_role_passwords(values)
     staged = rotate in ("keys", "all")
