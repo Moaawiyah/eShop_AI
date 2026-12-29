@@ -16,7 +16,7 @@ from pathlib import Path
 
 import silence
 import support
-from monitoring import manifests
+from monitoring import manifests, rounds
 
 SETTINGS = manifests.FOLDER / "alertmanager" / "alertmanager.yml"
 TIMES = (("group_wait: 30s", "group_wait: 3s"), ("group_interval: 5m", "group_interval: 3s"))
@@ -25,6 +25,8 @@ EFFECTS = silence.labels("HighErrorRate", "MetricsSourceFailing source=database"
 WORKER = silence.labels("TargetDown job=worker", "WorkerStale state=hung", "ScheduleOverdue schedule=session_cleanup", "WatchdogFinding component=queue",
                         "WorkloadUnavailable container=worker", "PodRestarting container=worker")  # fmt: skip
 OUTAGE = silence.labels("DependencyDown dependency=database")[0]
+GROUPS = "group_by: [alertname, dependency, job, container, component]"
+SHARED = (GROUPS, "group_by: [alertname]")  # as it was until 2026-12-29: different outages of one name in one mail
 
 
 def docker(*args: str, stdin: str | None = None) -> str:
@@ -37,14 +39,14 @@ def docker(*args: str, stdin: str | None = None) -> str:
 class Stack:
     """Alertmanager and Mailpit, removed at the end whatever happens."""
 
-    def __init__(self, test: unittest.TestCase) -> None:
+    def __init__(self, test: unittest.TestCase, *edits: tuple[str, str]) -> None:
         self.started: datetime | None = None
         self.name = f"eshop-mail-test-{uuid.uuid4().hex[:8]}"
         folder = tempfile.TemporaryDirectory(dir=Path(__file__).parent)
         test.addCleanup(folder.cleanup)
         Path(folder.name).chmod(0o755)
         text = SETTINGS.read_text(encoding="utf-8")
-        for before, after in TIMES:
+        for before, after in (*TIMES, *edits):
             test.assertEqual(text.count(before), 1)
             text = text.replace(before, after)
         (Path(folder.name) / "alertmanager.yml").write_text(text, encoding="utf-8")
@@ -56,7 +58,7 @@ class Stack:
             ("alerts", ["--user=65534:65534", "--tmpfs=/data:uid=65534", "-v", f"{folder.name}:/etc/alertmanager:ro", support.pins()["ALERTMANAGER_IMAGE"],
                         "--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/data", "--cluster.listen-address="]),
         ):  # fmt: skip
-            test.addCleanup(subprocess.run, ["docker", "rm", "-f", f"{self.name}-{part}"], capture_output=True, check=False)
+            test.addCleanup(subprocess.run, ["docker", "rm", "-f", "-v", f"{self.name}-{part}"], capture_output=True, check=False)
             docker("run", "-d", "--name", f"{self.name}-{part}", *locked, *arguments)
         for _ in range(60):
             try:
@@ -75,8 +77,12 @@ class Stack:
         which Alertmanager learns about the outage."""
         now = datetime.now(UTC)
         self.started = self.started or now
-        content = [{"labels": labels, "startsAt": self.started.isoformat(),
-                    "endsAt": (now + timedelta(minutes=0 if ended else 5)).isoformat()} for labels in alerts]  # fmt: skip
+        self.report(*((labels, self.started, now if ended else None) for labels in alerts))
+
+    def report(self, *alerts: tuple[dict[str, str], datetime, datetime | None]) -> None:
+        """Each alert with its own begin and end; one without an end still fires."""
+        later = datetime.now(UTC) + timedelta(minutes=5)
+        content = [{"labels": labels, "startsAt": began.isoformat(), "endsAt": (end or later).isoformat()} for labels, began, end in alerts]
         self.fetch("alerts", "http://127.0.0.1:9093/api/v2/alerts", "--header=Content-Type: application/json", f"--post-data={json.dumps(content)}")
 
     def silenced(self) -> set[str]:
@@ -116,7 +122,7 @@ class MailTests(unittest.TestCase):
         subjects = stack.settled(2)
         self.assertEqual(len(subjects), 2, subjects)
         self.assertIn("[FIRING:1] TargetDown", subjects[0])
-        self.assertIn("[FIRING:1] WatchdogFinding (gatekeeper", subjects[1])
+        self.assertIn("[FIRING:1] WatchdogFinding gatekeeper (", subjects[1])
 
     def test_every_cause_silences_its_own_effects_and_nothing_else(self) -> None:
         """Every cause together with every other alert. Two causes are never sent together, except as a pair of their own."""
@@ -137,6 +143,53 @@ class MailTests(unittest.TestCase):
         wanted = len({alert["alertname"] for alert in EFFECTS})
         subjects = stack.settled(wanted)
         self.assertEqual(len(subjects), wanted, subjects)
+
+    def second_outage(self, *edits: tuple[str, str]) -> list[str]:
+        """The mails of the certification run of 2026-12-29: the worker was away and is back, the storefront is away, and a stuck
+        worker comes and goes meanwhile. Like Prometheus, this reports an alert that has ended again and again (15 minutes there)."""
+        stack = Stack(self, *edits)
+        worker, storefront, stuck = silence.labels("WorkloadUnavailable container=worker", "WorkloadUnavailable container=frontend", "WorkerStale state=hung")
+        times: dict[int, tuple[dict[str, str], datetime, datetime | None]] = {}
+        for number, (alert, ends) in enumerate(((worker, False), (worker, True), (stuck, False), (storefront, False), (stuck, True)), 1):
+            now = datetime.now(UTC)
+            times[id(alert)] = (alert, times[id(alert)][1], now) if ends else (alert, now, None)
+            deadline = time.monotonic() + 60
+            while len(stack.mails()) < number and time.monotonic() < deadline:
+                stack.report(*times.values())
+                time.sleep(0.5)
+        for _ in range(10):  # three more rounds for one too many
+            stack.report(*times.values())
+            time.sleep(1)
+        return stack.mails()
+
+    def test_the_end_of_one_outage_repeats_no_mail_about_another(self) -> None:
+        subjects = self.second_outage()
+        self.assertEqual(len(subjects), 5, subjects)
+        self.assertEqual(rounds.about(subjects, "FIRING"), {"WorkloadUnavailable": 2, "WorkerStale": 1})
+        self.assertEqual(rounds.about(subjects, "RESOLVED"), {"WorkloadUnavailable": 1, "WorkerStale": 1})
+
+    def test_the_count_of_the_live_proof_finds_a_repeated_mail(self) -> None:
+        """With the old settings the storefront is reported twice, and the count that the live proof uses shows it."""
+        subjects = self.second_outage(SHARED)
+        self.assertEqual(rounds.about(subjects, "FIRING"), {"WorkloadUnavailable": 3, "WorkerStale": 1}, subjects)
+
+    def test_a_second_outage_of_the_same_name_does_not_wait(self) -> None:
+        """The time between two mails of a group is much longer here than the time the second mail may take."""
+        slow = (TIMES[1][1], "group_interval: 90s")
+        stack = Stack(self, slow)
+        told = 0
+        for first, second in ((("DependencyDown dependency=redis",), ("DependencyDown dependency=database",)),
+                              (("TargetDown job=kube-state-metrics", "WorkloadUnavailable container=frontend", "WatchdogFinding component=gatekeeper"),
+                               ("TargetDown job=alertmanager", "WorkloadUnavailable container=mailpit", "WatchdogFinding component=api"))):  # fmt: skip
+            stack.started = None
+            for alerts in (first, second):
+                stack.send(*silence.labels(*alerts))
+                told += len(alerts)
+                deadline = time.monotonic() + 30
+                while rounds.about(stack.mails(), "FIRING").total() < told and time.monotonic() < deadline:
+                    time.sleep(0.5)
+                self.assertEqual(rounds.about(stack.mails(), "FIRING").total(), told, (alerts, stack.mails()))
+            stack.send(*silence.labels(*first, *second), ended=True)
 
 
 class SettingsTests(unittest.TestCase):

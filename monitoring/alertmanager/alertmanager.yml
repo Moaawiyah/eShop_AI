@@ -1,5 +1,8 @@
-# One outage, one mail (SHOP-089). Two rules see to that:
-# - alerts of the same name are one mail, however many pods or routes they name;
+# One outage, one mail (SHOP-089). Three rules see to that:
+# - alerts of the same name are one mail, however many pods, routes or schedules they name: one cause often has several of them;
+# - except the four names below, where each dependency, program, workload or finding is an outage of its own, with its own mails.
+#   In a shared mail the second one waits up to 5 minutes. It is also told twice when the end of a silence lets an older alert,
+#   already over, back into the group (seen on 2026-12-29; test_mail.py);
 # - an alert about a cause silences the alerts about its effects. Causes fire after 1 minute and stay for 6 more, effects
 #   need at least 2 minutes and look back 5 at most. So a cause is always there first and leaves last.
 # Lost work (ImportFailed: 15 minutes, DeadLettersGrowing: an hour) looks back further: silent during the outage, reported after it.
@@ -20,6 +23,8 @@ route:
       receiver: mailpit-heartbeat
       group_wait: 0s
       repeat_interval: 12h
+    - matchers: ['alertname =~ "DependencyDown|TargetDown|WorkloadUnavailable|WatchdogFinding"']
+      group_by: [alertname, dependency, job, container, component]
 receivers:
   - name: mailpit
     email_configs: [{to: operator@eshop.example.test, send_resolved: true}]

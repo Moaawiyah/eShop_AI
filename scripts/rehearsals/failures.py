@@ -40,7 +40,7 @@ class Failure:
 
 
 # The names are those of monitoring.causes.CAUSES; `backend away` and `failed import` are defined below. Two with the same alert
-# (`DependencyDown`, `TargetDown`) are far apart: Alertmanager writes the next mail of one name only 5 minutes after the last.
+# (`DependencyDown`, `TargetDown`) are far apart: alerts and mails are compared by name, so the first has to be over.
 FAILURES = {
     "storefront away": Failure(frozenset({0}), "frontend"),
     "Redis away": Failure(frozenset({503}), "redis"),
