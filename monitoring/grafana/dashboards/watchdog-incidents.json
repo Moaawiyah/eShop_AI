@@ -469,6 +469,10 @@
       {
        "type": "value",
        "options": {
+        "0": {
+         "text": "Yes",
+         "color": "green"
+        },
         "1": {
          "text": "Firing",
          "color": "red"
@@ -505,7 +509,7 @@
       "uid": "prometheus"
      },
      "editorMode": "code",
-     "expr": "max by (alertname) (ALERTS{alertstate=\"firing\", alertname!=\"AlertingHeartbeat\"})",
+     "expr": "max by (alertname) (ALERTS{alertstate=\"firing\", alertname!=\"AlertingHeartbeat\"}) or on () label_replace(vector(0), \"alertname\", \"No alert\", \"\", \"\")",
      "legendFormat": "{{alertname}}",
      "instant": false,
      "range": true

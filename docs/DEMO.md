@@ -54,8 +54,8 @@ PY
 | 6:30 | Security and CI story | Show [CICD_PIPELINE.md](CICD_PIPELINE.md): required checks (`CI result`, `Gitleaks`, `Security result`) fail closed; Gitleaks, pip-audit, npm audit and Trivy (images and config) with SBOMs; 80% coverage gate on seven critical modules; negative tests that proved each gate blocks a merge ([evaluation](evaluations/ci-cd-2026-12.md)). Images are non-root and read-only with all capabilities dropped (`python3 tests/e2e/stack/check_stack.py`). |
 | 7:15 | Performance | [performance baseline](evaluations/performance-baseline-2026-12.md): listing and search p95 169 ms, product detail 16 ms, cart and checkout 23 ms, 0% errors, 10,000-record import at about 18,700 records/min, Lighthouse mobile 99 to 100. Say what the figures are: one shared laptop, not a capacity claim. |
 
-Close with the limits: local only, mock AI, simulated payments, no Kubernetes or cloud yet (M8 and later are
-planned). Known gaps are listed in [releases/v0.2.0.md](releases/v0.2.0.md).
+Close with the limits: local only, mock AI, simulated payments, no cloud (M9 and later are planned). The shop also runs in a local
+Kubernetes cluster with Argo CD and monitoring (M8, in review); this script does not show it. Known gaps are listed in [releases/v0.2.0.md](releases/v0.2.0.md).
 
 ## Reset the demo data
 

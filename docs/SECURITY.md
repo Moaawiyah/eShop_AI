@@ -1457,20 +1457,30 @@ Another policy or binding can only refuse more, never allow more. How an approve
   all 317 checks passed, with no forbidden connection open before, during or after a sync, a repair or a rollback.
 
 **The three metrics Services: the ten conditions of 2026-12-28.** "Live" is `scripts/cluster.sh monitoring proofs --services`
-(`scripts/monitoring/metrics_access.py` and `metrics_values.py`). **It is written but has not run in the cluster yet.**
+(`scripts/monitoring/metrics_access.py` and `metrics_values.py`). **On 2026-12-28 all 174 checks passed** (92 about rights, 39 about connections, 43
+about numbers), with the shop deployed from commit `84e6050`. **One part has to be repeated: the search for IDs, condition 6.**
 
 | Condition | How it is enforced | What proves it |
 |---|---|---|
 | 1. Local kind cluster and shop namespace only | The Role is in `eshop` only; the exception is not valid elsewhere | `tests/argocd/test_access.py`; live: creating them in four other namespaces is refused |
 | 2. ClusterIP only, nothing public | The API server refuses every other type, `externalIPs` and load balancer addresses | `tests/charts/test_metrics_services.py`, `tests/admission`; live: refused, and no connection from this computer or one beside the cluster |
 | 3. Selectors and ports of their own pods | The API server knows one port and one selector for each name | `tests/admission`: another port, port of the pod, second port, other or wider selector, other name, new and as a change; live: the same |
-| 4. Least rights, no delete, no wildcard | get, list, watch, create, patch | `tests/argocd/test_access.py` (exact list), `tests/admission` with the real Role; live: every verb |
-| 5. Only authorized monitoring workloads connect | NetworkPolicies: 9464 accepts Prometheus and the Watchdog, 9465 and 9466 Prometheus only | `tests/charts/test_metrics_services.py`; live: 26 forbidden connections, by name and by address. From `monitoring` and a third namespace only the rules of the receivers can refuse; the pods in `eshop` are already stopped by their own rules. That the receivers also refuse a pod of their own namespace is tried by `scripts/cluster.sh proofs` in the throwaway copy, with the same policies and a pod that may leave (not run with these three Services yet) |
-| 6. No passwords, tokens, customer data, conversations or sensitive URLs | Labels have fixed values, everything else becomes `other` | `backend/tests/integration/test_metrics_privacy.py`: the real answers of all three after traffic full of markers; live: also none of the cluster's Secrets |
+| 4. Least rights, no delete, no wildcard | get, list, watch, create, patch. The condition would also allow `update`; Argo CD does not need it, so it stays refused | `tests/argocd/test_access.py` (exact list), `tests/admission` with the real Role; live: every verb, `update` and `delete` refused |
+| 5. Only authorized monitoring workloads connect | NetworkPolicies: 9464 accepts Prometheus and, by design, the project's own Watchdog, which asks the API there whether it is ready; 9465 and 9466 Prometheus only | `tests/charts/test_metrics_services.py`; live: 26 forbidden connections, by name and by address. From `monitoring` and a third namespace only the rules of the receivers can refuse; the pods in `eshop` are already stopped by their own rules. That the receivers also refuse a pod of their own namespace is tried by `scripts/cluster.sh proofs` in the throwaway copy, with the same policies and a pod that may leave (`talker`): 2026-12-28, refused on 9464, 9465 and 9466 (181 of 181 checks in that run) |
+| 6. No passwords, tokens, customer data, conversations or sensitive URLs | Labels have fixed values, everything else becomes `other` | `backend/tests/integration/test_metrics_privacy.py`: the real answers of all three after traffic full of markers; live: no marker, no address and none of the cluster's Secrets. **Open: the live search for IDs** missed about half of all random UUIDs and nearly all order numbers, and the answers were not kept. It is corrected and has to run in the cluster again. What it finds and what not: below the table |
 | 7. Bounded labels | Closed sets (`catalog.py`); a wrong method counts as `unmatched`; `sample_limit` for each target | `test_telemetry_metrics.py` (every metric), `test_request_telemetry.py` (unknown paths, methods, codes); live: no new series |
 | 8. Expiry stays 2027-03-12 | `security/exceptions.toml` | `tests/argocd/test_access.py` compares the day of both entries; `scripts/security_gate.py check` only refuses one that has passed or is too far away |
-| 9. Restrictions verified in the running cluster | | Live only: **open** |
-| 10. Prometheus reads all three, metrics are filled | | Live only: **open**. `up`, named metrics above 0, five numbers and the finished jobs compared with PostgreSQL |
+| 9. Restrictions verified in the running cluster | | Live, 2026-12-28: **met.** Forbidden rights and Services refused (92 checks), forbidden connections refused (39 checks). Open connections as a control show that Prometheus, the Watchdog, both test pods outside `eshop` and a computer beside the cluster can connect at all |
+| 10. Prometheus reads all three, metrics are filled | | Live, 2026-12-28: **met.** `up` is 1 for all three, the named metrics are above 0, five numbers and the finished jobs agree with PostgreSQL. The number of orders was 0 on both sides, so that comparison says little |
+
+**What the search of condition 6 finds, and what not** (`scripts/monitoring/metrics_private.py`). It looks at the label values. Checked
+with 20,000 random values of each kind (`scripts/tests/test_metrics_private.py`), it finds all UUIDs in any form, order numbers, tracking numbers, payment
+references, recovery codes, worker names, hexadecimal text from 12 characters, numbers from 5 digits, and 24 small letters. Of base64
+tokens it can miss a few: about 2 in 1,000 with 8 bytes, hardly any with 16. **It is a second look, not the protection, and it does not find every
+ID:** an ID that looks like a word, a number of up to 4 digits, random text shorter than 10 characters, or a person's name is not
+noticed. The protection is the contract: a label accepts only its listed values, and everything else becomes `other`. The live
+proof plants one invented example of each kind in a copy of the real answer, and each has to be found. It keeps the three answers in
+`.cluster/eshop/metrics-answers` (mode 600, not in Git, never with a Secret in them), so that a better search can be repeated on them.
 
 **What the live proof changes, a few minutes (estimate).** Nothing in the rules: no network policy in `eshop` and no rule of the API
 server is added or changed. It starts one pod each in `eshop`, `monitoring` and a namespace of its own; the one in `monitoring`,
@@ -1505,7 +1515,7 @@ needs an independent security and QA review before Batch C is merged, and both e
 
 ### 16.2 Monitoring (SHOP-089)
 
-Written and checked on a developer's computer; no CI run and no complete run in the cluster yet ([MONITORING.md](MONITORING.md)). `scripts/monitoring/rules.py` and
+Checked in CI and run in the cluster on 2026-12-28; what was not shown there: [MONITORING.md](MONITORING.md) section 6. `scripts/monitoring/rules.py` and
 `network.py` hold every right and connection by hand, and CI compares them exactly.
 
 - **Rights in Kubernetes:** one account, kube-state-metrics, may list and watch pods, Deployments and StatefulSets in the namespaces
@@ -1522,7 +1532,7 @@ Written and checked on a developer's computer; no CI run and no complete run in 
 - **Pages:** Services inside the cluster only, opened by a port-forward on `127.0.0.1`. Prometheus and Alertmanager have no sign-in,
   so whoever controls the cluster can read them and silence alerts, and while `monitoring ui` runs, every program on this
   computer. Prometheus allows no other web page to read its answers. Grafana needs a password: random, in a Secret, copied to the
-  clipboard, never printed. Anonymous access, sign-up, sharing, plugins, usage reports and update checks are off.
+  clipboard, never printed. Anonymous access, sign-up, sharing, the installation of plugins, usage reports and update checks are off. Of the data sources in its image only the one for Prometheus starts.
 - **Content:** no label names a person (section 14); numbers about orders and queues are internal. Mails contain metric labels only
   and stay in Mailpit.
 - **Traces:** the Collector drops every attribute that is not on the list, all events and links, status texts and the trace state

@@ -265,7 +265,25 @@ application would be false. `bad-releases` and `failures` run with the monitorin
 
 Customers order the whole time through the published port. Afterwards each order, payment, stock movement and mail is
 compared with what they were told. `scripts/cluster.sh rehearse failures` does the same while parts of a throwaway copy of the
-shop are missing; it needs the monitoring (SHOP-089). **Not run in a cluster yet**: the measured times will be added here.
+shop are missing; it needs the monitoring (SHOP-089).
+
+**Failures, run on 2026-12-28 and 29** (images `333729abf190`; three customers who order about every 6 s). Every failure begins with a hard
+stop (SIGKILL) while orders are open, except the last three. No order was lost or paid twice, and no mail and no row of an import doubled.
+
+| Failure | Customers get | Alert after | They order again after |
+|---|---|---|---|
+| API stopped | 502 | 86 s | 6 s |
+| Storefront stopped | No answer | 188 s | 10 s |
+| Redis stopped | 503; signed out afterwards | 76 s | 8 s |
+| Database stopped | 503 | 91 s | 5 s |
+| Worker stopped during an import of 5,000 rows, with 150 mails waiting | A working shop | 76 s | No pause; import and mails complete 19 s after its return |
+| Import fails for good | A working shop | 61 s | No pause; complete 24 s after staff repeated it |
+| Assistant broken | A working shop | 163 s | No pause |
+| Monitoring stopped | A working shop | `monitoring status` reports it | To be repeated: 3 of 12 requests were refused because of a mistake in the proof |
+
+The times to the alert count from the start of the failure, the others from the end of its cause. It took three runs: the first ones also
+found mistakes in the proof and the limit of the import check ([DEVELOPMENT.md](DEVELOPMENT.md), "Known limit"). **`rollback`,
+`bad-releases` and the way without GitHub are not run in a cluster yet.**
 
 ## 6. Testing a change before the merge
 
