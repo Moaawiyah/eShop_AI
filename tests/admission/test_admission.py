@@ -4,6 +4,8 @@ Called by scripts/check_argocd.sh; needs Docker and kubectl."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -18,9 +20,10 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 from chart_checks import network, services
-from cluster_proofs.core import Target, pins, wait_until
+from cluster_proofs.core import Report, Target, pins, wait_until
 from gitops import admission, admission_cases
 from gitops.proofs import limits
+from monitoring import metrics_access
 
 NAME = f"eshop-admission-test-{os.getpid()}"
 ARGOCD = "--as=system:serviceaccount:argocd:argocd-application-controller"
@@ -104,7 +107,7 @@ class Admission(unittest.TestCase):
                 self.refused(case.manifest, case.reason)
 
     def test_2_the_approved_objects_are_accepted_and_nothing_can_change_them(self) -> None:
-        approved = [admission.service(name) for name in services.expected()] + [admission.policy(name) for name in network.expected()]
+        approved = [admission.service(name) for name in services.expected()] + [admission.policy(name) for name in network.approved()]
         for manifest in approved:
             with self.subTest(manifest["metadata"]["name"]):
                 self.assertEqual(send(manifest, ARGOCD), (True, ""))
@@ -115,6 +118,31 @@ class Admission(unittest.TestCase):
         for manifest in approved:
             self.assertEqual(limits.send(target, manifest, ARGOCD)[0], True, manifest["metadata"]["name"])
         self.assertEqual(admission.problems(target) + admission.unapproved(target), [])
+
+    def test_2_the_three_metrics_services_with_exactly_the_rights_of_argo_cd(self) -> None:
+        """The live proof itself, here with an account that has only the real Role (docs/SECURITY.md 16.1). Without the rules or with
+        one more right it fails."""
+        for name in services.expected():
+            self.assertEqual(send(admission.service(name)), (True, ""))
+        account = "--as=system:serviceaccount:limited:argocd-application-controller"
+        role = (REPO / "deployment" / "argocd" / "install" / "access-services.yaml").read_text(encoding="utf-8")
+        self.assertEqual(role.count("namespace: argocd}"), 1)
+        role = role.replace("namespace: argocd}", "namespace: limited}")
+        self.addCleanup(target.kubectl, "-n", "eshop", "delete", "role,rolebinding", "argocd-services")
+
+        def failed() -> list[str]:
+            report = Report()
+            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(metrics_access, "ARGOCD", account):
+                metrics_access.prove_rights(target, report)
+            self.assertGreater(len(report.checks), 80)
+            return [f"{check.name}: {check.detail}" for check in report.failed]
+
+        target.kubectl("apply", "-f", "-", stdin=role)
+        self.assertTrue(wait_until(lambda: "yes" in target.kubectl("-n", "eshop", "auth", "can-i", "patch", "services", account, check=False).stdout, 20))
+        self.assertEqual(failed(), [])
+        target.kubectl("apply", "-f", "-", stdin=role.replace("create, patch]", "create, patch, delete]"))
+        self.assertTrue(wait_until(lambda: "yes" in target.kubectl("-n", "eshop", "auth", "can-i", "delete", "services", account, check=False).stdout, 20))
+        self.assertEqual(len(failed()), 4)  # the right itself, and each of the three Services
 
     def test_3_the_way_around_through_the_status(self) -> None:
         """Kubernetes itself refuses this, because no Service here can be a LoadBalancer."""
@@ -228,14 +256,20 @@ class Addresses(unittest.TestCase):
 
 
 class Text(unittest.TestCase):
+    def test_traces_need_no_other_rules(self) -> None:
+        """The two connections to the Collector are approved all the time, and the charts have them only while traces are on."""
+        traces = {f"{name}-to-otel-collector-out" for name in network.TO_COLLECTOR}
+        self.assertEqual(network.approved().keys() - network.expected().keys(), traces)
+        self.assertEqual({name: admission.connection(network.approved()[name])["port"] for name in traces}, dict.fromkeys(traces, "4318"))
+
     def test_everything_approved_is_filled_in(self) -> None:
         text = admission.text()
         self.assertNotRegex(text, "@[A-Z]+@")
-        for name in [*services.APPROVED, *network.expected()]:
+        for name in [*services.APPROVED, *network.approved()]:
             self.assertIn(f"'{name}'", text)
 
     def test_a_policy_that_the_rules_cannot_express_is_refused(self) -> None:
-        good = network.expected()["worker-to-redis-in"]
+        good = network.approved()["worker-to-redis-in"]
         self.assertEqual(admission.connection(good)["port"], "6379")
         [rule] = good["ingress"]
         everybody = {"ipBlock": {"cidr": "0.0.0.0/0"}}

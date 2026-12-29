@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import re
 import sys
+import tomllib
 import unittest
 from collections.abc import Callable
 from pathlib import Path
@@ -12,6 +14,7 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 import security_gate
+from chart_checks import services
 from gitops import render, rules_access
 from gitops.rules_access import ROLES, access_problems
 
@@ -66,6 +69,12 @@ class Agreed(unittest.TestCase):
         for waiver in waivers:
             for limit in ("local kind cluster only", "not valid for AWS, EKS, staging or production", "Remove when", "Do not renew"):
                 self.assertIn(limit, waiver.justification)
+
+    def test_the_expiry_stays_on_the_day_that_the_owner_approved(self) -> None:
+        """Condition 8 of 2026-12-28. The gate itself only refuses a day that has passed or is too far away."""
+        waivers = [w for w in security_gate.load(security_gate.DEFAULT_FILE, security_gate.date.today())[0] if w.id == "KSV-0056"]
+        self.assertEqual({w.paths: w.expires for w in waivers},
+                         {(f"{INSTALL}/{name}.yaml",): security_gate.date(2027, 3, 12) for name in ("access", "access-services")})  # fmt: skip
 
     def test_nobody_may_delete_a_service_or_touch_the_rules_of_the_api_server(self) -> None:
         everything = {right[:3] for rights in ROLES.values() for right in rights}
@@ -122,6 +131,23 @@ class Broken(unittest.TestCase):
         documents.append(next(d for d in documents if d["metadata"]["name"] == "argocd-view" and d["kind"] == "Role"))
         self.assertIn("Role: more or fewer than agreed", access_problems(documents))
         self.assertEqual(set(rules_access.ACCOUNTS.values()), {rules_access.CONTROLLER, rules_access.SERVER})
+
+
+class Texts(unittest.TestCase):
+    def test_the_accepted_risk_names_every_service(self) -> None:
+        """Whoever approves a new Service also has to look at the exception that lets Argo CD change it."""
+        exceptions = tomllib.loads((REPO / "security" / "exceptions.toml").read_text(encoding="utf-8"))["exceptions"]
+        path = "deployment/argocd/install/access-services.yaml"
+        reason = next(e["justification"] for e in exceptions if e.get("paths") == [path])
+        row = next(line for line in (REPO / "docs" / "SECURITY.md").read_text(encoding="utf-8").splitlines() if line.startswith("| Argo CD may change Services"))
+        for text in (reason.split("(")[1].split(";")[0], row):
+            named = set(re.findall(r"[a-z]+(?:-metrics)?", text))
+            self.assertEqual(services.expected().keys() - named, set())
+        self.assertIn("eight Services", reason)
+        self.assertIn("exactly these three: backend-metrics, worker-metrics and watchdog-metrics", reason)
+        for text in (reason, row):
+            self.assertIn("2026-12-28", text)  # the day on which the owner approved the last three
+        self.assertEqual(len(services.expected()), 8)
 
 
 if __name__ == "__main__":

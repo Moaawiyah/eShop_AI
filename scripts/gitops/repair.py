@@ -63,11 +63,11 @@ def restore(target: Target, name: str, source: Source) -> None:
     for key, (live, wanted) in different.items():
         require_deployed(target, name, source)  # again: something may have been merged meanwhile
         set_back(target, deployed.SPACE, key, live, wanted)
+        if key.startswith("StatefulSet/"):  # at once: when anything below stops the command, the next one sees no difference here
+            replace_stuck(target, key.removeprefix("StatefulSet/"))
     if refused:
         raise Refused("additions by hand may still be there:\n" + "\n".join(refused))
     for key in different:
-        if key.startswith("StatefulSet/"):
-            replace_stuck(target, key.removeprefix("StatefulSet/"))
         if key.startswith(deployed.STARTS_PODS):
             target.kubectl("-n", deployed.SPACE, "rollout", "status", key.lower(), "--timeout=300s", timeout=320)
 

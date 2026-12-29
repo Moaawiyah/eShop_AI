@@ -170,7 +170,7 @@ class BrokenCharts(unittest.TestCase):
             ("does not run before", lambda: self.workload("migrate")["metadata"]["annotations"].update(
                 {"helm.sh/hook": "post-install,post-upgrade"})),
             ("does not end by itself", lambda: self.workload("migrate")["spec"].pop("activeDeadlineSeconds")),
-            ("83 database connections", lambda: self.setting("backend", "DATABASE_POOL_SIZE").update(value="30")),
+            ("85 database connections", lambda: self.setting("backend", "DATABASE_POOL_SIZE").update(value="30")),
         ]  # fmt: skip
         for expected, change in cases:
             with self.subTest(expected=expected):
@@ -190,7 +190,7 @@ class BrokenCharts(unittest.TestCase):
     def test_every_single_network_policy_is_needed(self) -> None:
         documents = self.data + self.app
         policies = [d for d in documents if d["kind"] == "NetworkPolicy"]
-        self.assertEqual(len(policies), 18)
+        self.assertEqual(len(policies), 28)
         for policy in policies:
             rest = [d for d in documents if d is not policy]
             if policy["metadata"]["name"].endswith("-default-deny"):  # each chart brings one
@@ -213,6 +213,10 @@ class BrokenCharts(unittest.TestCase):
             ("worker-to-mailpit-out", lambda s: out(s)[0]["ports"][0].update(endPort=65535)),
             ("worker-to-mailpit-out", lambda s: out(s)[0]["ports"][0].update(protocol="UDP")),
             ("worker-to-mailpit-out", lambda s: out(s)[0]["ports"][0].pop("port")),
+            ("prometheus-to-backend-in", lambda s: s["ingress"][0]["from"][0].pop("namespaceSelector")),
+            ("prometheus-to-backend-in", lambda s: s["ingress"][0]["from"][0].pop("podSelector")),
+            ("prometheus-to-worker-in", lambda s: s["ingress"][0]["ports"].append({"port": 8000, "protocol": "TCP"})),
+            ("alertmanager-to-mailpit-in", lambda s: s["ingress"][0]["ports"][0].update(port=8025)),
             ("frontend-to-backend-in", lambda s: s["ingress"][0].pop("from")),
             ("frontend-to-backend-in", lambda s: s["ingress"][0]["from"].append(anywhere)),
             ("frontend-to-backend-in", lambda s: s["ingress"][0]["from"][0].update(namespaceSelector={})),
@@ -227,6 +231,14 @@ class BrokenCharts(unittest.TestCase):
                 self.setUp()
                 change(self.named(name, "NetworkPolicy")["spec"])
                 self.assertNotEqual(network.differences(self.data + self.app), [])
+
+    def test_the_way_to_the_collector_is_open_only_with_tracing(self) -> None:
+        documents = self.data + self.app
+        self.assertEqual(len(network.differences(documents, tracing=True)), 2)
+        traced = render.parse(render.template("eshop-app", *render.LOCAL["eshop-app"], "--set", "tracing.enabled=true").stdout)
+        self.assertEqual(network.differences(self.data + traced, tracing=True), [])
+        self.assertEqual(sorted(network.differences(self.data + traced)),
+                         [f"{name}-to-otel-collector-out: not in ADR-0027" for name in ("backend", "worker")])  # fmt: skip
 
     def test_a_new_policy_or_one_for_another_namespace_is_noticed(self) -> None:
         extra = {"kind": "NetworkPolicy", "metadata": {"name": "x"}, "spec": {

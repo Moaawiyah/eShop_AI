@@ -1,6 +1,6 @@
 # Argo CD and the Services of the application, kept apart from access.yaml: Trivy reports this as KSV-0056 too, and the
-# owner accepted it separately on 2026-12-27, for the local kind cluster only (security/exceptions.toml, docs/SECURITY.md
-# 16.1). Which Services are possible at all is decided by the API server: deployment/kubernetes/admission.yaml.
+# owner accepted it separately on 2026-12-27, and on 2026-12-28 for the three metrics Services too, for the local kind cluster
+# only (security/exceptions.toml, docs/SECURITY.md 16.1). Which Services are possible at all is decided by the API server: deployment/kubernetes/admission.yaml.
 # No `delete`: a Service that disappears from Git stays, and the Application shows it as a difference.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

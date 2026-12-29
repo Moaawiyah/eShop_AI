@@ -14,7 +14,10 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_admission as server
-from gitops import applications, deployed, repair, source
+from chart_checks import render, services
+from cluster_proofs.pods import pod
+from gitops import applications, deployed, own, repair, source
+from monitoring.metrics_strangers import PLACES, SHOP
 
 HERE = source.resolve(local="HEAD")
 POD = "/spec/template/spec"
@@ -27,6 +30,7 @@ ADDITIONS: tuple[tuple[str, str, str, Any], ...] = (
     ("eshop-app", "deployment/frontend", f"{POD}/terminationGracePeriodSeconds", 31),
     ("eshop-app", "service/backend", "/spec/sessionAffinity", "ClientIP"),
     ("eshop-app", "service/frontend", "/spec/sessionAffinity", "ClientIP"),
+    ("eshop-app", "service/backend-metrics", "/spec/sessionAffinity", "ClientIP"),
     ("eshop-data", "statefulset/postgres", f"{POD}/containers/0/env/-", {"name": "X", "value": "1"}),
     ("eshop-data", "configmap/redis-start", "/data/more", "x"),
 )
@@ -84,6 +88,50 @@ class Shop(unittest.TestCase):
         add("service/backend", "/spec/sessionAffinity", "ClientIP")
         self.restore("eshop-app")
         self.assertEqual(json.loads(kubectl("get", "service", "backend", "-o", "json"))["spec"], before)
+
+    def test_the_monitoring_leaves_no_difference(self) -> None:
+        """SHOP-089: its three Services come with the chart, and `monitoring up` adds only a Role and a RoleBinding here."""
+        names = {"Service/backend-metrics", "Service/worker-metrics", "Service/watchdog-metrics"}
+        self.assertLessEqual({name.removeprefix("Service/") for name in names}, services.APPROVED.keys())
+        self.assertLessEqual(names, deployed.named(deployed.rendered("eshop-app", HERE)).keys())
+        self.assertLessEqual(names, set(kubectl("get", "services", "-o", "jsonpath={range .items[*]}Service/{.metadata.name} {end}").split()))
+        server.target.kubectl("create", "namespace", "monitoring")
+        try:
+            server.target.kubectl("apply", "--server-side", "-f", str(own.MONITORING))
+            self.assertEqual(self.problems(), [])
+        finally:
+            server.target.kubectl("delete", "namespace", "monitoring", "--wait=false")
+
+    def test_a_pod_that_a_killed_proof_left_behind_is_named(self) -> None:
+        """`monitoring down` removes it (metrics_strangers.py)."""
+        [name] = [name for name, space in PLACES.items() if space == SHOP]
+        kubectl("create", "serviceaccount", "default")  # no controller makes it here
+        try:
+            server.target.create(pod(name, component=name, namespace=SHOP, image="x", command=["x"]))
+            self.assertEqual(self.problems(), [f"Pod/{name} in eshop: does not belong to a workload in Git"])
+        finally:
+            kubectl("delete", "pod", name, "--ignore-not-found", "--grace-period=0", "--force")
+            kubectl("delete", "serviceaccount", "default")
+        self.assertEqual(self.problems(), [])
+
+    def test_tracing_is_a_difference_until_it_is_off(self) -> None:
+        def install(value: str) -> dict[str, Any]:
+            chart = server.REPO / "deployment" / "helm" / "eshop-app"
+            files = (part for file in ("values-image.yaml", "values-local.yaml") for part in ("--values", str(chart / file)))
+            run = render.template(chart, *files, "--set", f"tracing.enabled={value}")
+            self.assertEqual(run.returncode, 0, run.stderr)
+            kubectl("apply", "-f", "-", stdin=run.stdout)
+            return deployed.named(render.parse(run.stdout))
+
+        on = install("true")
+        try:
+            found = " ".join(self.problems())
+            self.assertIn("Deployment/backend in eshop: not as in Git", found)
+            self.assertEqual(found.count("NetworkPolicy/"), 2, found)
+        finally:
+            off = install("false")
+            kubectl("delete", *(name.lower() for name in on.keys() - off.keys()))  # Argo CD does this: prune
+        self.assertEqual(self.problems(), [])
 
     def test_an_addition_that_the_api_server_does_not_compare_is_an_error(self) -> None:
         """The rules refuse the object of Git here, as after an update without `argocd admission`."""

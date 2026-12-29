@@ -35,6 +35,12 @@ features:
   assistant: false        # with the mock provider only: no network, no key, no cost
   notifications: false    # mail to the local catcher
 
+# Traces to the Collector of the monitoring stack (ADR-0028). Off in Git; `scripts/cluster.sh monitoring tracing on`
+# switches it on for a while. Metrics have no switch: their ports are closed for everybody but Prometheus.
+tracing:
+  enabled: false
+  sampleRatio: 1          # share of the requests, 0 to 1
+
 media:                    # product images: the worker writes, the backend only reads
   size: 1Gi
   storageClassName: ""    # empty: the default class of the cluster
@@ -49,6 +55,9 @@ resources:
   worker:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {cpu: "1", memory: 448Mi}
+  watchdog:
+    requests: {cpu: 20m, memory: 96Mi}
+    limits: {cpu: 250m, memory: 256Mi}
   frontend:               # the limit of compose.yaml: twice the peak of 100 parallel visitors
     requests: {cpu: 100m, memory: 192Mi}
     limits: {cpu: "2", memory: 768Mi}

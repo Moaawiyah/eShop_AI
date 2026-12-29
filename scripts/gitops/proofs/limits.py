@@ -34,7 +34,7 @@ def send(target: Target, manifest: admission.Object, *options: str) -> tuple[boo
     if name in admission.approved_names():
         change = json.dumps([{"op": "replace", "path": "/spec", "value": manifest["spec"]}])
         run = target.kubectl("-n", "eshop", "patch", kind, name, "--type=json", "-p", change, "--dry-run=server", *options, check=False)
-    else:
+    if name not in admission.approved_names() or "(NotFound)" in run.stderr:  # those for traces exist only while traces are on
         run = target.kubectl("create", "--dry-run=server", "-f", "-", *options, stdin=json.dumps(manifest), check=False)
     return run.returncode == 0, run.stderr.strip()
 
@@ -43,7 +43,7 @@ def prove(target: Target, report: Report) -> None:
     found = admission.problems(target) + admission.unapproved(target)
     report.add(PROOF, "the rules are as in Git and every existing object fulfils them", not found, "; ".join(found)[:300])
     approved = [admission.service(name) for name in approved_services.expected()]
-    approved += [admission.policy(name) for name in network.expected()]
+    approved += [admission.policy(name) for name in network.approved()]
     refused = [f"{d['metadata']['name']}: {text}" for d in approved for good, text in [send(target, d, account(CONTROLLER))] if not good]
     report.add(PROOF, f"Argo CD may apply all {len(approved)} approved objects", not refused, "; ".join(refused)[:300])
     wanted = admission.revision(admission.text())

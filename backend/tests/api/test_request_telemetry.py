@@ -4,24 +4,33 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 from collections.abc import AsyncIterator, Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx2 as httpx
 import pytest
 from fastapi import FastAPI
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from app.api.request_telemetry import route_templates
 from app.core.settings import Settings
 from app.core.telemetry import metrics, tracing
-from app.core.telemetry.catalog import HTTP_DURATION, HTTP_IN_PROGRESS, HTTP_REQUESTS
+from app.core.telemetry.catalog import (
+    HTTP_DURATION,
+    HTTP_IN_PROGRESS,
+    HTTP_METHODS,
+    HTTP_REQUESTS,
+    STATUS_CLASSES,
+)
 from app.main import create_app
 from app.platform.telemetry import PrometheusMetrics
-from tests.telemetry_support import KeptSpans, value
+from tests.telemetry_support import KeptSpans, parse, value
 
 pytestmark = pytest.mark.anyio
 CANARY = "canary-ada-example"
+ROOT = Path(__file__).resolve().parents[3]
 
 
 @pytest.fixture
@@ -86,6 +95,52 @@ async def test_no_part_of_the_request_becomes_a_label_or_an_attribute(
     assert count("unmatched", "4xx", "other") == 1
     assert CANARY not in recorded().exposition().decode()
     assert CANARY not in kept.dump()
+
+
+async def test_no_client_can_create_series_without_end(
+    observed_app: FastAPI, http: httpx.AsyncClient
+) -> None:
+    """Every known route with every method and code, then unknown ones: the second part adds
+    nothing, and all together stay far below the limit at which Prometheus refuses the answer."""
+
+    @observed_app.api_route("/t/code/{code}", methods=["GET", "POST"])
+    async def answer(code: int) -> Response:
+        return Response(status_code=code)
+
+    methods = [*sorted(HTTP_METHODS), "BREW"]
+    templates = {path for _, path in observed_app.state.route_templates.values()}
+    paths = [re.sub(r"\{\w+\}", "1", path) for path in sorted(templates)] + ["/t/code/204", "/x"]
+    for path in paths:
+        for method in methods:
+            await http.request(method, path)
+    for code in (200, 302, 404, 503, 799):
+        await http.get(f"/t/code/{code}")
+    before = parse(recorded().exposition())
+    for number in range(100):
+        await http.request(f"BREW{number}", f"/{CANARY}/{number}?q={number}")
+        await http.get(f"/t/code/{200 + number * 5}")
+        await http.get(f"/api/v1/products/{CANARY}-{number}")
+    after = parse(recorded().exposition())
+    assert len(after) == len(before)
+    for name, allowed in {
+        "method": HTTP_METHODS | {"other"},
+        "status_class": STATUS_CLASSES | {"other"},
+        "route": templates | {"unmatched", "other"},
+    }.items():
+        assert {dict(labels)[name] for _, labels in after if name in dict(labels)} <= allowed
+    settings = (ROOT / "monitoring" / "prometheus" / "prometheus.yml").read_text(encoding="utf-8")
+    limit = re.search(r"job_name: api\n +sample_limit: (\d+)", settings)
+    assert limit is not None
+    assert len(after) < int(limit[1]) / 2, len(after)
+
+
+async def test_a_wrong_method_on_a_known_path_is_unmatched(http: httpx.AsyncClient) -> None:
+    """Not `other`: that is a route the map of templates does not know."""
+    assert (await http.put("/api/v1/products")).status_code == 405
+    await http.request("BREW", "/api/v1/products")
+    assert count("unmatched", "4xx", "PUT") == 1
+    assert count("unmatched", "4xx", "other") == 1
+    assert 'route="other"' not in recorded().exposition().decode()
 
 
 async def test_a_response_cut_off_after_its_first_line_is_an_error(

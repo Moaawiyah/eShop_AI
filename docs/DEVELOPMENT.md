@@ -687,10 +687,11 @@ stacks and never touches them. The Helm charts (below) run in it. Results: [the 
 |---|---|
 | `scripts/cluster.sh tools [--install]` | Checks kind, Helm and `kubectl` against `deployment/kubernetes/versions.env`. `--install` downloads kind and Helm from their official releases into `~/.local/bin` after a checksum check |
 | `scripts/cluster.sh up` | Creates the cluster (about 30 s). If it exists, starts it when stopped and changes nothing else |
-| `scripts/cluster.sh images [COMMIT]` | Builds both images for this computer from the checked-out or the given commit, scans them, loads them and the pinned PostgreSQL, Redis, Mailpit and Argo CD images. Nothing is published |
+| `scripts/cluster.sh images [COMMIT]` | Builds both images for this computer from the checked-out or the given commit, scans them, loads them and the pinned PostgreSQL, Redis, Mailpit and Argo CD images. An image with a file that its own user cannot read is refused. Nothing is published |
 | `scripts/cluster.sh secrets [--rotate GROUP]` | Creates the rules of the API server, the namespace `eshop` and the Secrets of the application (below) |
 | `scripts/cluster.sh deploy` | Everything from zero: `up`, `images`, `secrets`, Argo CD and the application as `main` describes it ([GITOPS.md](GITOPS.md)) |
 | `scripts/cluster.sh argocd COMMAND` | Argo CD: `install`, `promote`, `check`, `verify`, `sync`, `unblock`, `status`, `proofs`, `ui`, `uninstall` ([GITOPS.md](GITOPS.md)) |
+| `scripts/cluster.sh monitoring COMMAND` | Prometheus, Alertmanager and Grafana: `up`, `status`, `ui`, `tracing on`, `tracing off`, `proofs`, `down` ([MONITORING.md](MONITORING.md)) |
 | `scripts/cluster.sh status` | Node, pods and memory in use |
 | `scripts/cluster.sh proofs` | Installs the charts in a throwaway namespace, checks them and deletes it (about 10 minutes, most of it for 21 backend and 10 frontend replacements under load). `--keep` leaves it running. `--operations` proves rotations, failed updates and recovery instead (about 8 minutes), `--outages` failing migrations, database outages and a stuck worker (about 12 minutes), `--lifecycle` creating and deleting clusters. Refuses while the application is installed (see Before the proofs) |
 | `scripts/cluster.sh down [--yes]` | Deletes the cluster and its data after you type its name |
@@ -794,11 +795,15 @@ kubectl --namespace eshop port-forward deployment/mailpit 8025   # mail: http://
   database has never been used, delete the volume and start again:
   `kubectl -n eshop scale statefulset/postgres --replicas=0`, `kubectl -n eshop delete pvc data-postgres-0`, then the
   same `scale` command with `--replicas=1`.
-- **Checks:** `scripts/check_charts.sh` needs the pinned Helm and Docker, takes about 40 s and also runs in CI. It lints,
+- **Checks:** `scripts/check_charts.sh --only charts` needs the pinned Helm and Docker and takes about 40 s. Without `--only` the
+  script also runs the parts `argocd` and `monitoring` (together about 8 minutes); CI runs the three in parallel jobs. It lints,
   renders, validates against the pinned Kubernetes version (kubeconform), applies the project's rules
   (`scripts/chart_checks/`, tests in `tests/charts/`) and scans the result with Trivy. Every rule has a test that breaks
   the chart and expects a refusal.
-- **Picture of the cluster:** `tests/charts/pictures/` holds everything both charts render, with `@COMMIT@` as the image tag. Any
+  The schemas come from GitHub: only when nothing but their download fails, the validation is repeated, at most twice
+  (`scripts/kubeconform.sh`).
+- **Picture of the cluster:** `tests/charts/pictures/` holds everything both charts render, with `@COMMIT@` as the image tag,
+  and `eshop-app-tracing.yaml` the application with traces on. Any
   difference fails with a diff, so a pull request shows each change of the cluster's content. After an intended change run
   `scripts/check_charts.sh --update-pictures` and commit the result. Updating it doesn't satisfy the rules, which say what is wrong.
 - **Adding a workload or another object:** one template file, one entry per connection in the list of the chart it leads to, its
@@ -815,11 +820,12 @@ or an MFA or notification key is lost everywhere, the script changes nothing and
 
 | Secret | Holds |
 |---|---|
-| `postgres-secrets` | Superuser, application and migration password (to create the roles) |
-| `redis-secrets` | Redis password |
+| `postgres-secrets` | Superuser, application, migration and Watchdog password (to create the roles) |
+| `redis-secrets` | Redis passwords of the application and of the Watchdog |
 | `migrate-secrets` | Migration password; no other application workload has it |
 | `backend-secrets` | Application and Redis password, keys for log pseudonyms, notifications, MFA and the assistant |
 | `worker-secrets` | Application and Redis password, keys for log pseudonyms and notifications |
+| `watchdog-secrets` | The Watchdog's own passwords: in PostgreSQL it reads a few columns, in Redis it may only `PING` |
 
 The frontend and Mailpit have none. Rotation, which restarts the workloads that use the values:
 
@@ -860,11 +866,10 @@ drops the old MFA and notification keys.
 | PostgreSQL | 5432 | M2 |
 | Redis | 6379 | M3 |
 | Mail catcher web UI and API (Mailpit) | 8025 (SMTP 1025), bound to 127.0.0.1 | M5 (ADV, SHOP-057) |
-| Grafana | 3001 | M8 |
-| Prometheus | 9090 | M8 |
-| OpenTelemetry Collector (OTLP gRPC / HTTP) | 4317 / 4318 | M8 |
-| Argo CD web page (`scripts/cluster.sh argocd ui`, only while it runs) | 8080, bound to 127.0.0.1 | M8 (SHOP-087) |
+| Grafana, Prometheus, Alertmanager, Jaeger (`scripts/cluster.sh monitoring ui`, only while it runs) | 3001, 9090, 9093, 16686, bound to 127.0.0.1 | M8 (SHOP-089) |
+| OpenTelemetry Collector (OTLP gRPC / HTTP) | 4317 / 4318, only inside the cluster | M8 (SHOP-089) |
 | Metrics of the API / the worker | 9464 / 9465, bound to 127.0.0.1, off by default | M8 (SHOP-088) |
+| Argo CD web page (`scripts/cluster.sh argocd ui`, only while it runs) | 8080, bound to 127.0.0.1 | M8 (SHOP-087) |
 | Watchdog: metrics, status, liveness | 9466, bound to 127.0.0.1 | M8 (SHOP-090) |
 | Storefront in the local Kubernetes cluster | 30080, bound to 127.0.0.1 | M8 (SHOP-085) |
 
@@ -1244,7 +1249,7 @@ POSTGRES_DB=eshop_perf uv run python -m perf benchmark --output result.json
 | End-to-end tests | `npm test` in `tests/e2e/` against a running stack (section 10.4; ADR-0013) | **Available now** (storefront, account, cart, wishlist, simulated checkout, orders and the back office) |
 | AI evaluation suites | `tests/ai/` runner defined in SHOP-069 | M6 |
 | Local Kubernetes | `scripts/cluster.sh up`, `images`, `proofs`, `down` (section 7.4) | **Available now** (`deploy` and `argocd`: [GITOPS.md](GITOPS.md)) |
-| Helm chart checks | `scripts/check_charts.sh` (section 7.4; no cluster needed) | **Available now** |
+| Checks of charts, Argo CD and monitoring | `scripts/check_charts.sh`, or one part with `--only charts`, `argocd` or `monitoring` (section 7.4; no cluster needed) | **Available now** |
 
 A new module, or a new call between modules, needs the "Calls modules" column of ARCHITECTURE 3.3,
 the module's contract in `backend/pyproject.toml` and the digest in

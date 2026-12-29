@@ -109,6 +109,52 @@ class Repair(Base):
             self.sync()
         self.assertEqual(len(self.patches()), 1)
 
+    def stuck_database(self) -> None:
+        """An addition in PostgreSQL's StatefulSet, whose pod never got ready with it."""
+        database = {"kind": "StatefulSet", "metadata": {"name": "postgres"}, "spec": {"containers": 1}}
+        self.different = ({"StatefulSet/postgres": (database | {"spec": {"containers": 2}}, database), **self.different[0]}, [])
+        self.target.answers = {
+            "get statefulset/postgres": json.dumps({"metadata": {"generation": 2}, "status": {"observedGeneration": 2, "updateRevision": "new"}}),
+            "get pod/postgres-0": json.dumps({"metadata": {"labels": {"controller-revision-hash": "old"}},
+                                              "status": {"conditions": [{"type": "Ready", "status": "False"}]}}),
+        }  # fmt: skip
+
+    def replaced(self) -> bool:
+        """The pod was deleted, and only after the StatefulSet was set back."""
+        found = [text for call in self.target.calls for text in ("patch statefulset/postgres", "delete pod/postgres-0") if text in call]
+        self.assertEqual(found[:1], ["patch statefulset/postgres"])
+        return found[1:] == ["delete pod/postgres-0"]
+
+    def test_the_command_replaces_a_stuck_pod_before_it_waits(self) -> None:
+        self.stuck_database()
+        self.sync()
+        self.assertTrue(self.replaced())
+        calls = self.target.calls
+        [deleted] = [i for i, call in enumerate(calls) if "delete pod/postgres-0" in call]
+        self.assertLess(deleted, min(i for i, call in enumerate(calls) if "rollout status" in call))
+
+    def test_a_stuck_pod_is_replaced_although_something_else_stops_the_command(self) -> None:
+        """QA-087-R1: the next `sync` sees no difference in the StatefulSet any more, so it would never replace the pod."""
+        self.stuck_database()
+        self.different = (self.different[0], ["Deployment/backend in eshop: cannot be compared with Git: refused"])
+        with self.refused("Deployment/backend.*cannot be compared"):
+            self.sync()
+        self.assertTrue(self.replaced())
+        self.assertEqual(len(self.patches()), 1)
+
+        self.target.calls.clear()
+        self.stuck_database()
+        original = repair.set_back
+
+        def merged(*args: Any) -> None:  # right after the first object
+            original(*args)
+            self.app["status"]["sync"]["revision"] = "e" * 40
+
+        with mock.patch.object(repair, "set_back", side_effect=merged), self.refused("repeat"):
+            self.sync()
+        self.assertTrue(self.replaced())
+        self.assertEqual(self.patches(), [])
+
     def test_a_failed_sync_changes_nothing(self) -> None:
         self.app["status"]["operationState"] |= {"phase": "Failed", "message": "job migrate failed"}
         with self.refused("failed and is not repeated: job migrate failed"):

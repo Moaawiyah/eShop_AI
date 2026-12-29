@@ -23,6 +23,7 @@ Watchdog process** from the backend image.
 ### Metrics and alerts
 
 - Prometheus v3.17.0, Grafana v13.4.0, Alertmanager v0.35.1 and kube-state-metrics v2.21.0.
+  Update 2026-12-27 (SHOP-089): Grafana is pinned to 13.4.1, a patch release that closes seven vulnerabilities.
 - Metrics are served on a separate internal port, never through the storefront. No label holds a user, email,
   address or search text.
 - Dashboards and alert rules are files in `monitoring/`. Data is kept for 24 hours, with a size limit.

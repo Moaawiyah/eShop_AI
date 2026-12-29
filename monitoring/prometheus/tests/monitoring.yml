@@ -1,0 +1,144 @@
+# promtool test rules (scripts/check_monitoring.sh). Each expression lists everything that fires, so nothing else may.
+rule_files: [../alerts.yml]
+evaluation_interval: 15s
+tests:
+  - name: a source of numbers fails
+    interval: 15s
+    input_series:
+      - {series: 'eshop_sample_ok{job="watchdog", source="budgets"}', values: '1x20 0x20 1x160'}
+    promql_expr_test:
+      - expr: &firing 'ALERTS{alertstate="firing", alertname!="AlertingHeartbeat"}'
+        eval_time: 6m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MetricsSourceFailing", alertstate="firing", severity="warning", source="budgets"}', value: 1}
+      - expr: *firing
+        eval_time: 11m
+        exp_samples: []
+  - name: the Watchdog stops checking
+    interval: 15s
+    input_series:
+      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x20 300x30 750+15x150'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 6m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 10m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WatchdogStale", alertstate="firing", severity="warning"}', value: 1}
+      - expr: *firing
+        eval_time: 20m
+        exp_samples: []
+  # One alert: it is not also a TargetDown.
+  - name: the Watchdog is gone, and back
+    interval: 15s
+    input_series:
+      - {series: 'up{job="watchdog", instance="watchdog"}', values: '1x20 0x20 1x160'}
+      - {series: 'eshop_watchdog_last_round_timestamp_seconds{job="watchdog"}', values: '0+15x20 stale _x19 615+15x160'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 6m30s
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WatchdogStale", alertstate="firing", severity="warning"}', value: 1}
+      - expr: *firing
+        eval_time: 15m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="WatchdogStale", alertstate="firing", severity="warning"}', value: 1}
+      - expr: *firing
+        eval_time: 17m
+        exp_samples: []
+  - name: a mail cannot be sent
+    interval: 15s
+    input_series:
+      - {series: 'alertmanager_notifications_failed_total{job="alertmanager", integration="email", reason="other"}', values: '0x20 1x180'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 7m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MonitoringPipelineFailing", alertstate="firing", severity="critical"}', value: 1}
+      - expr: *firing
+        eval_time: 11m
+        exp_samples: []
+  - name: Prometheus cannot hand over alerts
+    interval: 15s
+    input_series:
+      - {series: 'prometheus_notifications_errors_total{job="prometheus", alertmanager="a"}', values: '0x20 0+1x20 20x160'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MonitoringPipelineFailing", alertstate="firing", severity="critical"}', value: 1}
+      - expr: *firing
+        eval_time: 16m
+        exp_samples: []
+  - name: a rule cannot be evaluated
+    interval: 15s
+    input_series:
+      - {series: 'prometheus_rule_evaluation_failures_total{job="prometheus", rule_group="g"}', values: '0x20 0+1x20 20x160'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MonitoringPipelineFailing", alertstate="firing", severity="critical"}', value: 1}
+      - expr: *firing
+        eval_time: 16m
+        exp_samples: []
+  - name: Prometheus knows no Alertmanager
+    interval: 15s
+    input_series:
+      - {series: 'prometheus_notifications_alertmanagers_discovered{job="prometheus"}', values: '1x20 0x20 1x160'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 5m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 7m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MonitoringPipelineFailing", alertstate="firing", severity="critical", job="prometheus"}', value: 1}
+      - expr: *firing
+        eval_time: 11m
+        exp_samples: []
+  # Without any metric of the application only the missing targets fire: no comparison takes "no data" for a problem.
+  - name: no data at all
+    interval: 15s
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 10m
+        exp_samples:
+          - {labels: '{alertname="AlertingHeartbeat"}', value: 1}
+          - {labels: '{alertname="TargetDown"}', value: 4}
+          - {labels: '{alertname="WatchdogStale"}', value: 1}
+      - expr: count(ALERTS{alertname="AlertingHeartbeat", alertstate="firing"})
+        eval_time: 0m
+        exp_samples: [{labels: '{}', value: 1}]
+  - name: the text of a mail
+    interval: 15s
+    input_series:
+      - {series: 'eshop_db_server_connections{job="api"}', values: '90x40'}
+      - {series: 'eshop_db_server_connections_limit{job="api"}', values: '100x40'}
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: DatabaseConnectionsHigh
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: More than 80% of the database connections are in use
+              description: PostgreSQL has had more than 80% of its connections in use for 2 minutes.
+              impact: At 100% new requests fail.
+              action: "Find out who holds them: the pools allow 35 together, so the rest comes from somewhere else."
+              runbook_url: https://github.com/Moaawiyah/eShop_AI/blob/main/docs/runbooks/DatabaseConnectionsHigh.md

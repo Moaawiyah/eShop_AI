@@ -1,0 +1,190 @@
+# promtool test rules (scripts/check_monitoring.sh). Each expression lists everything that fires, so nothing else may.
+rule_files: [../alerts.yml]
+evaluation_interval: 15s
+tests:
+  - name: both attempts fail, and a good release follows
+    interval: 15s
+    input_series:
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-aaaaa", uid="a", phase="Failed"}', values: '_x21 1x59 stale _x118'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-bbbbb", uid="b", phase="Failed"}', values: '_x23 1x57 stale _x118'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-ccccc", uid="c", phase="Running"}', values: '_x82 1x1 0x116'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-ccccc", uid="c", phase="Succeeded"}', values: '_x82 0x1 1x116'}
+    promql_expr_test:
+      - expr: &firing 'ALERTS{alertstate="firing", alertname!="AlertingHeartbeat"}'
+        eval_time: 7m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m30s
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+      - expr: *firing
+        eval_time: 20m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+      - expr: *firing
+        eval_time: 22m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 40m
+        exp_samples: []
+  # The second attempt takes 6 minutes.
+  - name: one attempt fails and the second succeeds, a later release fails
+    interval: 15s
+    input_series:
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-aaaaa", uid="a", phase="Failed"}', values: '_x20 1x79 stale _x99'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-bbbbb", uid="b", phase="Running"}', values: '_x21 1x23 0x54 stale _x99'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-bbbbb", uid="b", phase="Succeeded"}', values: '_x21 0x23 1x54 stale _x99'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-ccccc", uid="c", phase="Failed"}', values: '_x101 1x98'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-ddddd", uid="d", phase="Failed"}', values: '_x103 1x96'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 7m30s
+        exp_samples: []
+      - expr: *firing
+        eval_time: 9m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 11m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 14m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 24m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 26m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 29m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+  # After the revert the failed pods stay, but nothing is left to do.
+  - name: Argo CD repeats, gives up, and the commit is reverted
+    interval: 15s
+    input_series:
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-aaaaa", uid="a", phase="Failed"}', values: '_x20 1x4 stale _x174'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-bbbbb", uid="b", phase="Failed"}', values: '_x21 1x3 stale _x174'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-ccccc", uid="c", phase="Failed"}', values: '_x29 1x5 stale _x164'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-ddddd", uid="d", phase="Failed"}', values: '_x30 1x4 stale _x164'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-eeeee", uid="e", phase="Failed"}', values: '_x43 1x156'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-fffff", uid="f", phase="Failed"}', values: '_x44 1x155'}
+      - {series: 'argocd_app_info{job="argocd", name="eshop-data", dest_namespace="eshop", sync_status="Synced"}', values: '1x200'}
+      - {series: 'argocd_app_info{job="argocd", name="eshop-app", dest_namespace="eshop", sync_status="Synced"}', values: '1x18 stale _x119 1x61'}
+      - {series: 'argocd_app_info{job="argocd", name="eshop-app", dest_namespace="eshop", sync_status="OutOfSync"}', values: '_x19 1x119 stale _x60'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 6m30s
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+      - expr: *firing
+        eval_time: 10m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+      - expr: *firing
+        eval_time: 30m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+      - expr: *firing
+        eval_time: 36m
+        exp_samples: []
+  - name: the time is up during the second attempt
+    interval: 15s
+    input_series:
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-aaaaa", uid="a", phase="Failed"}', values: '_x20 1x180'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-bbbbb", uid="b", phase="Running"}', values: '_x21 1x19 stale _x159'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 8m
+        exp_samples: []
+      - expr: *firing
+        eval_time: 11m30s
+        exp_samples: []
+      - expr: *firing
+        eval_time: 13m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+  # Its pod is removed then, and nothing says that it failed.
+  - name: the migration hangs until its time is up
+    interval: 15s
+    input_series:
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-aaaaa", uid="a", phase="Running"}', values: '_x20 1x40 stale _x139'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 12m30s
+        exp_samples: []
+      - expr: *firing
+        eval_time: 13m30s
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+      - expr: *firing
+        eval_time: 30m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+  # One alert, not also PodRestarting.
+  - name: the image of the migration is missing
+    interval: 15s
+    input_series:
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-aaaaa", uid="a", phase="Pending"}', values: '_x20 1x40 stale _x139'}
+      - {series: 'kube_pod_container_status_waiting_reason{job="kube-state-metrics", namespace="eshop", pod="migrate-1", container="migrate", reason="ErrImageNeverPull"}', values: '_x20 1x40 stale _x139'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-bbbbb", uid="b", phase="Succeeded"}', values: '_x100 1x100'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 6m30s
+        exp_samples: []
+      - expr: *firing
+        eval_time: 8m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+      - expr: *firing
+        eval_time: 12m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+      - expr: *firing
+        eval_time: 20m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+      - expr: *firing
+        eval_time: 26m
+        exp_samples: []
+  - name: the migration failed and then the numbers of Kubernetes disappear
+    interval: 15s
+    input_series:
+      - {series: 'up{job="kube-state-metrics", instance="kube-state-metrics"}', values: '1x60 0x40 1x100'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="backend"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="backend"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="frontend"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="frontend"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="worker"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="worker"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="watchdog"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="watchdog"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="redis"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="redis"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_spec_replicas{job="kube-state-metrics", namespace="eshop", deployment="mailpit"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_deployment_status_replicas_available{job="kube-state-metrics", namespace="eshop", deployment="mailpit"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_statefulset_replicas{job="kube-state-metrics", namespace="eshop", statefulset="postgres"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_statefulset_status_replicas_ready{job="kube-state-metrics", namespace="eshop", statefulset="postgres"}', values: '1x60 stale _x39 1x100'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-aaaaa", uid="a", phase="Failed"}', values: '_x20 1x40 stale _x139'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-bbbbb", uid="b", phase="Failed"}', values: '_x22 1x38 stale _x139'}
+      - {series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="eshop", pod="migrate-ccccc", uid="c", phase="Succeeded"}', values: '_x120 1x80'}
+    promql_expr_test:
+      - expr: *firing
+        eval_time: 10m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+      - expr: *firing
+        eval_time: 23m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+          - {labels: 'ALERTS{alertname="TargetDown", alertstate="firing", severity="warning", job="kube-state-metrics", instance="kube-state-metrics"}', value: 1}
+      - expr: *firing
+        eval_time: 29m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MigrationFailed", alertstate="firing", severity="warning", namespace="eshop"}', value: 1}
+      - expr: *firing
+        eval_time: 31m
+        exp_samples: []

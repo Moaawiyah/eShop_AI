@@ -108,11 +108,13 @@ class ClusterSecretsTests(unittest.TestCase):
     def test_first_run_gives_each_workload_only_what_it_needs(self) -> None:
         code, output, calls = self.run_script()
         self.assertEqual(code, 0, output)
-        self.assertEqual(self.verbs(calls), ["create"] * 5)
+        self.assertEqual(self.verbs(calls), ["create"] * 6)
         found = self.stored()
         self.assertEqual({name: set(data) for name, data in found.items()}, {
-            "postgres-secrets": {"POSTGRES_PASSWORD", "POSTGRES_APP_PASSWORD", "POSTGRES_MIGRATION_PASSWORD"},
-            "redis-secrets": {"REDIS_PASSWORD"},
+            "postgres-secrets": {"POSTGRES_PASSWORD", "POSTGRES_APP_PASSWORD", "POSTGRES_MIGRATION_PASSWORD",
+                                 "WATCHDOG_POSTGRES_PASSWORD"},
+            "redis-secrets": {"REDIS_PASSWORD", "WATCHDOG_REDIS_PASSWORD"},
+            "watchdog-secrets": {"WATCHDOG_POSTGRES_PASSWORD", "WATCHDOG_REDIS_PASSWORD"},
             "migrate-secrets": {"POSTGRES_MIGRATION_PASSWORD"},
             "worker-secrets": {"POSTGRES_PASSWORD", "REDIS_PASSWORD", "LOG_PSEUDONYM_KEY", "NOTIFICATION_ENCRYPTION_KEY"},
             "backend-secrets": {"POSTGRES_PASSWORD", "REDIS_PASSWORD", "LOG_PSEUDONYM_KEY", "NOTIFICATION_ENCRYPTION_KEY",
@@ -133,7 +135,7 @@ class ClusterSecretsTests(unittest.TestCase):
         before = self.stored()
         code, output, calls = self.run_script(STUB_OBJECTS="data-postgres-0")
         self.assertEqual((code, self.verbs(calls), self.stored()), (0, [], before), output)
-        self.assertEqual(output.count("unchanged"), 5)
+        self.assertEqual(output.count("unchanged"), 6)
 
     def test_a_lost_secret_gets_the_shared_values_back(self) -> None:
         self.run_script()
@@ -163,7 +165,7 @@ class ClusterSecretsTests(unittest.TestCase):
             arguments = ("--rotate", group) if group else ()
             code, output, calls = self.run_script(*arguments, STUB_OBJECTS="data-postgres-0")
             self.assertEqual(code, expected, output)
-            self.assertEqual(self.verbs(calls), [] if expected else ["exec"] + ["create"] * 5)  # the database too
+            self.assertEqual(self.verbs(calls), [] if expected else ["exec"] + ["create"] * 6)  # the database too
             self.assertEqual("--rotate all" in output, expected == 1, output)
 
     def test_it_refuses_when_the_database_would_be_locked_out_or_secrets_disagree(self) -> None:
@@ -180,7 +182,7 @@ class ClusterSecretsTests(unittest.TestCase):
         self.assertEqual((code, self.verbs(calls)), (1, []))
         self.assertIn("--rotate redis", output)
         self.assertEqual(self.run_script("--rotate", "redis")[0], 0)  # which repairs it
-        self.assertEqual(self.stored()["redis-secrets"], {"REDIS_PASSWORD": self.stored()["worker-secrets"]["REDIS_PASSWORD"]})
+        self.assertEqual(self.stored()["redis-secrets"]["REDIS_PASSWORD"], self.stored()["worker-secrets"]["REDIS_PASSWORD"])
 
     def changed(self, group: str, **env: str) -> tuple[set[str], dict, dict, list[tuple[list[str], str]]]:
         self.run_script()
@@ -191,22 +193,24 @@ class ClusterSecretsTests(unittest.TestCase):
         return {f"{n}/{k}" for n in after for k in after[n] if after[n][k] != before[n][k]}, before, after, calls
 
     def test_rotating_the_database_passwords(self) -> None:
-        objects = "data-postgres-0 backend worker redis"
+        objects = "data-postgres-0 backend worker redis watchdog"
         changed, _, after, calls = self.changed("postgres", STUB_OBJECTS=objects)
         self.assertEqual(changed, {"postgres-secrets/POSTGRES_PASSWORD", "postgres-secrets/POSTGRES_APP_PASSWORD",
                                    "postgres-secrets/POSTGRES_MIGRATION_PASSWORD", "backend-secrets/POSTGRES_PASSWORD",
-                                   "migrate-secrets/POSTGRES_MIGRATION_PASSWORD", "worker-secrets/POSTGRES_PASSWORD"})  # fmt: skip
+                                   "migrate-secrets/POSTGRES_MIGRATION_PASSWORD", "worker-secrets/POSTGRES_PASSWORD",
+                                   "postgres-secrets/WATCHDOG_POSTGRES_PASSWORD", "watchdog-secrets/WATCHDOG_POSTGRES_PASSWORD"})  # fmt: skip
         self.assertEqual(self.verbs(calls)[0], "exec")  # the database first: repeating repairs a broken-off run
         sql = next(text for arguments, text in calls if arguments[2] == "exec").splitlines()
         self.assertIn("log_min_error_statement = 'panic'", sql[0])
         self.assertIn(f"ALTER ROLE eshop_migrator PASSWORD '{after['migrate-secrets']['POSTGRES_MIGRATION_PASSWORD']}';", sql)
-        self.assertEqual(len(sql), 4)
+        self.assertEqual(len(sql), 5)
         restarted = [arguments[4] for arguments, _ in calls if arguments[2:4] == ["rollout", "restart"]]
-        self.assertEqual(restarted, ["deployment/worker", "deployment/backend"])
+        self.assertEqual(restarted, ["deployment/worker", "deployment/backend", "deployment/watchdog"])
 
     def test_rotating_redis_restarts_the_server_first(self) -> None:
         changed, _, _, calls = self.changed("redis", STUB_OBJECTS="backend worker redis")
-        self.assertEqual(changed, {f"{n}-secrets/REDIS_PASSWORD" for n in ("redis", "backend", "worker")})
+        self.assertEqual(changed, {f"{n}-secrets/REDIS_PASSWORD" for n in ("redis", "backend", "worker")}
+                         | {f"{n}-secrets/WATCHDOG_REDIS_PASSWORD" for n in ("redis", "watchdog")})  # fmt: skip
         restarted = [arguments[4] for arguments, _ in calls if arguments[2:4] == ["rollout", "restart"]]
         self.assertEqual(restarted, ["deployment/redis", "deployment/worker", "deployment/backend"])
 
@@ -235,7 +239,7 @@ class ClusterSecretsTests(unittest.TestCase):
         restart = lambda name: [f"restart deployment/{name}", f"status deployment/{name}"]  # noqa: E731
         self.assertEqual(self.verbs(calls)[0], "exec")
         self.assertEqual(self.steps(calls)[1:], [
-            "postgres-secrets", "redis-secrets", "migrate-secrets", "worker-secrets",
+            "postgres-secrets", "redis-secrets", "watchdog-secrets", "migrate-secrets", "worker-secrets",
             *restart("redis"), *restart("worker"), "backend-secrets", *restart("backend")])  # fmt: skip
 
     def test_the_hint_names_one_command_that_repairs_everything(self) -> None:
@@ -247,13 +251,22 @@ class ClusterSecretsTests(unittest.TestCase):
             code, output, calls = self.run_script(STUB_OBJECTS="data-postgres-0")
             self.assertEqual((code, self.verbs(calls), expected in output), (1, [], True), output)
         self.assertEqual(self.run_script("--rotate", "all", STUB_OBJECTS="data-postgres-0")[0], 0)
-        self.assertEqual(self.run_script(STUB_OBJECTS="data-postgres-0")[1].count("unchanged"), 5)
+        self.assertEqual(self.run_script(STUB_OBJECTS="data-postgres-0")[1].count("unchanged"), 6)
 
     def test_the_proofs_have_their_own_namespace_and_no_other_is_possible(self) -> None:
         for arguments, namespace in (((), "eshop"), (("--namespace", "eshop-proofs"), "eshop-proofs")):
             _, _, calls = self.run_script(*arguments)
             self.assertEqual({call[1] for call, _ in calls}, {f"--namespace={namespace}"})
         self.assertEqual(self.run_script("--namespace", "kube-system")[::2], (2, []))
+
+    def test_the_monitoring_gets_only_the_password_of_grafana(self) -> None:
+        code, output, calls = self.run_script("--namespace", "monitoring")
+        self.assertEqual((code, self.verbs(calls)), (0, ["create"]), output)
+        self.assertEqual({name: set(data) for name, data in self.stored().items()},
+                         {"grafana-secrets": {"GF_SECURITY_ADMIN_PASSWORD", "GF_SECURITY_SECRET_KEY"}})  # fmt: skip
+        code, output, calls = self.run_script("--namespace", "monitoring", STUB_OBJECTS="grafana-secrets")
+        self.assertEqual((code, self.verbs(calls)), (0, []), output)
+        self.assertEqual(self.run_script("--namespace", "monitoring", "--rotate", "all")[::2], (2, []))
 
     def test_an_interrupted_rotation_loses_no_key(self) -> None:
         self.run_script()

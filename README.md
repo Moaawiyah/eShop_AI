@@ -17,7 +17,8 @@ observability, AWS and agentic AI. It runs **locally** in Docker with one comman
 > until Alpine ships the aarch64 busybox fix for CVE-2026-124747. Deferred: SHOP-009, SHOP-060,
 > SHOP-072, SHOP-074 (needs paid API approval) and SHOP-125. **M8 has started:** the
 > application runs in a local Kubernetes cluster from Helm charts ([guide](docs/DEVELOPMENT.md), section 7.4). Argo CD
-> ([guide](docs/GITOPS.md)) is written and checked in CI, and has not run in it yet. **Planned, not built:** the observability stack, AWS staging and the DevOps AI assistant.
+> ([guide](docs/GITOPS.md)) deploys them, and Prometheus, Alertmanager and Grafana watch over it ([guide](docs/MONITORING.md)). All of this is
+> local and still in review; the guides say what was proven and what is open. **Planned, not built:** AWS staging and the DevOps AI assistant.
 
 ## Screenshots
 
@@ -257,6 +258,7 @@ vulnerability privately.
 | [Decisions](docs/DECISIONS.md) | Index of Architecture Decision Records |
 | [Security](docs/SECURITY.md) | Security baseline, threat model, incident response |
 | [Development Guide](docs/DEVELOPMENT.md) | Setup, commands and workflow |
+| [Monitoring Guide](docs/MONITORING.md) | Metrics, dashboards, alerts and [runbooks](docs/runbooks/README.md) of the local cluster |
 | [GitOps Guide](docs/GITOPS.md) | Deployment, promotion and rollback in the local cluster with Argo CD |
 | [Contributing](CONTRIBUTING.md) | Branches, commits, reviews and Definition of Done |
 

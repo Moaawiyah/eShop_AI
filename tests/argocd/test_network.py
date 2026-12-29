@@ -51,19 +51,20 @@ class Applied(unittest.TestCase):
     def test_argo_cd_renders_the_same(self) -> None:
         """With the Helm in its image and the options that Argo CD passes. Its version of Kubernetes has had several forms."""
         image = pins()["ARGOCD_IMAGE"]
-        for application, kubernetes in itertools.product(render.applications(), ("1.36", pins()["KUBERNETES_VERSION"])):
-            name, source = application["metadata"]["name"], application["spec"]["source"]
-            files = [part for file in source["helm"].get("valueFiles", []) for part in ("--values", f"/repo/{source['path']}/{file}")]
+        looks = [(a, file, look) for a in render.applications() for file, look in picture.LOOKS[a["metadata"]["name"]].items()]
+        for (application, file, look), kubernetes in itertools.product(looks, ("1.36", pins()["KUBERNETES_VERSION"])):
+            source = application["spec"]["source"]
+            files = [part for values in source["helm"].get("valueFiles", []) for part in ("--values", f"/repo/{source['path']}/{values}")]
             kinds = [part for kind in picture.CLUSTER for part in ("--api-versions", kind)]
             run = subprocess.run(
                 ["docker", "run", "--rm", "--network", "none", "--entrypoint", "helm", "--workdir", f"/repo/{source['path']}",
                  "--volume", f"{REPO / 'deployment'}:/repo/deployment:ro", image, "template",
                  source["helm"]["releaseName"], ".", "--namespace", application["spec"]["destination"]["namespace"],
-                 "--kube-version", kubernetes, *files, *kinds, "--include-crds"],
+                 "--kube-version", kubernetes, *files, *look, *kinds, "--include-crds"],
                 capture_output=True, text=True, check=False)  # fmt: skip
-            with self.subTest(name=name, kubernetes=kubernetes):
+            with self.subTest(picture=file, kubernetes=kubernetes):
                 self.assertEqual(run.returncode, 0, run.stderr)
-                self.assertEqual(picture.without_commit(run.stdout), (picture.PICTURES / f"{name}.yaml").read_text(encoding="utf-8"))
+                self.assertEqual(picture.without_commit(run.stdout), (picture.PICTURES / f"{file}.yaml").read_text(encoding="utf-8"))
 
     def test_files_that_change_the_application(self) -> None:
         """Argo CD adds them to the source of the Application, for example a parameter or a plugin."""

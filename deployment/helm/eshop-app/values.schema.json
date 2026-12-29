@@ -11,6 +11,7 @@
     "frontend",
     "hosts",
     "features",
+    "tracing",
     "media",
     "resources"
   ],
@@ -153,6 +154,24 @@
         }
       }
     },
+    "tracing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "sampleRatio"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "sampleRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
     "media": {
       "type": "object",
       "additionalProperties": false,
@@ -176,6 +195,7 @@
         "migrate",
         "backend",
         "worker",
+        "watchdog",
         "frontend"
       ],
       "properties": {
@@ -186,6 +206,9 @@
           "$ref": "#/$defs/resources"
         },
         "worker": {
+          "$ref": "#/$defs/resources"
+        },
+        "watchdog": {
           "$ref": "#/$defs/resources"
         },
         "frontend": {

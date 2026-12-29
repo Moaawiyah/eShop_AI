@@ -42,6 +42,18 @@ class Verify(unittest.TestCase):
     def test_the_installation_is_no_difference(self) -> None:
         self.assertEqual(self.problems(), [])
 
+    def test_the_monitoring_is_no_difference_and_its_rights_are_compared(self) -> None:
+        kubectl("create", "namespace", "monitoring")
+        kubectl("apply", "--server-side", "-f", str(own.MONITORING))
+        try:
+            self.assertEqual(self.problems(), [])
+            more = json.dumps([{"op": "add", "path": "/rules/0/resources/-", "value": "secrets"}])
+            kubectl("-n", "eshop", "patch", "role", "kube-state-metrics", "--type=json", "-p", more)
+            self.assertEqual(self.problems(), ["Role/kube-state-metrics in eshop: missing or changed by hand"])
+        finally:
+            kubectl("-n", "eshop", "delete", "role,rolebinding", "kube-state-metrics")
+            kubectl("delete", "namespace", "monitoring", "--wait=false")
+
     def test_changes_by_hand(self) -> None:
         def add(path: str, value: Any) -> str:
             return json.dumps([{"op": "add", "path": path, "value": value}])

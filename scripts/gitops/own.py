@@ -5,8 +5,9 @@ field can be compared, also one that Git does not mention."""
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
-from cluster_proofs.core import Target
+from collections.abc import Iterable, Iterator
+
+from cluster_proofs.core import REPO, Target
 
 from . import install, render
 from .applications import APPLICATIONS, FOLDER, NAMESPACE, objects
@@ -22,6 +23,7 @@ KUBERNETES = {"ConfigMap/kube-root-ca.crt"}  # in every namespace
 CLUSTER = "in-cluster"  # the only Secret in Git: which cluster and namespace Argo CD may use; nothing secret
 SECRETS = {"argocd-secret", "argocd-redis", "argocd-initial-admin-secret"}  # their values are never read
 SERVER = "Deployment/argocd-server"
+MONITORING = REPO / "monitoring" / "kubernetes" / "access.yaml"  # may be installed or not; when it is, then exactly like this
 
 
 def completed(target: Target, space: str, wanted: list[Object]) -> list[Object]:
@@ -42,12 +44,20 @@ def in_git(target: Target, source: Source) -> list[Object]:
     return documents + (render.file("local-source.yaml") if source.url != REPOSITORY else [])
 
 
+def of_the_monitoring(target: Target, space: str, live: Iterable[str]) -> dict[str, Object]:
+    """Its Role and RoleBinding in `eshop` (SHOP-089), as far as they exist: `cluster.sh monitoring` installs them, not Argo CD."""
+    found = [d for d in render.parse(MONITORING.read_text(encoding="utf-8"))
+             if space == "eshop" and d["metadata"]["namespace"] == space and f"{d['kind']}/{d['metadata']['name']}" in live]  # fmt: skip
+    return named(completed(target, space, found)) if found else {}
+
+
 def compared(target: Target, every: list[Object]) -> Iterator[tuple[str, str, Object | None, Object | None]]:
     """Namespace, name, the object in the cluster and the one in Git, for every kind in KINDS and the Secret in Git."""
     for space, kinds in SPACES.items():
         wanted = named(completed(target, space, [d for d in every if d["kind"] in kinds and d["metadata"].get("namespace") == space]))
         names = ",".join(KINDS[kind] for kind in kinds)
         live = named(objects(target.kubectl("-n", space, "get", names, "-o", "json").stdout))
+        wanted |= of_the_monitoring(target, space, live)
         for name in sorted((live.keys() | wanted.keys()) - KUBERNETES):
             yield space, name, live.get(name), wanted.get(name)
     [cluster] = completed(target, NAMESPACE, [d for d in every if (d["kind"], d["metadata"]["name"]) == ("Secret", CLUSTER)])

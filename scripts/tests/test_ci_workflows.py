@@ -135,9 +135,19 @@ class ChartJobTests(unittest.TestCase):
         self.assertLess(job.index("sha256sum"), job.index("tar -xzf"))
         self.assertIn("scripts/check_charts.sh", job)
         script = (WORKFLOWS.parents[1] / "scripts" / "check_charts.sh").read_text(encoding="utf-8")
-        for step in ("helm lint --strict", "-strict", "tests/charts", "trivy_scan.sh\" config"):
+        for step in ("helm lint --strict", "conform \"$out/rendered\"", "scripts/check_argocd.sh", "scripts/check_monitoring.sh", "tests/charts", "trivy_scan.sh\" config"):
             self.assertIn(step, script)
         self.assertNotIn("|| true", script)
+
+    def test_every_part_has_its_own_job_with_the_same_limit(self) -> None:
+        job = jobs("ci.yml")["charts"]
+        script = (WORKFLOWS.parents[1] / "scripts" / "check_charts.sh").read_text(encoding="utf-8")
+        parts = re.findall(r"^if wanted (\w+); then ", script, re.M)
+        self.assertEqual(parts, ["charts", "argocd", "monitoring"])
+        self.assertEqual(re.findall(r"^          - part: (\w+)$", job, re.M), parts)
+        self.assertIn('scripts/check_charts.sh --only "${{ matrix.part }}"', job)
+        self.assertIn("\n    timeout-minutes: 10\n", job)
+        self.assertNotRegex(job, r"continue-on-error|exclude:|\n    if:")
 
 
 class LogScanPathFilterTests(unittest.TestCase):

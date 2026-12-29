@@ -77,6 +77,18 @@ class Own(unittest.TestCase):
     def test_the_installation_itself(self) -> None:
         self.assertEqual(self.problems(), [])
 
+    def test_the_monitoring_is_known_and_compared_too(self) -> None:
+        parts = [d for d in render.parse(own.MONITORING.read_text(encoding="utf-8")) if d["metadata"]["namespace"] == "eshop"]
+        self.assertEqual([d["kind"] for d in parts], ["Role", "RoleBinding"])
+        self.live += copy.deepcopy(parts)
+        self.assertEqual(self.problems(), [])
+        self.named("Role", "kube-state-metrics")["rules"][0]["resources"].append("secrets")
+        self.named("RoleBinding", "kube-state-metrics")["subjects"].append({"kind": "ServiceAccount", "name": "argocd-server", "namespace": "argocd"})
+        self.assertEqual(self.problems(), [f"{kind}/kube-state-metrics in eshop: missing or changed by hand" for kind in ("Role", "RoleBinding")])
+        self.live = [d for d in self.live if d["metadata"]["name"] != "kube-state-metrics"]
+        self.add("Role", "kube-state-metrics", rules=[])  # the name is known in `eshop` only
+        self.assertEqual(self.problems(), ["Role/kube-state-metrics in argocd: unknown to Git"])
+
     def test_one_change_by_hand(self) -> None:
         def container(name: str) -> Any:
             kind = "StatefulSet" if name.endswith("controller") else "Deployment"

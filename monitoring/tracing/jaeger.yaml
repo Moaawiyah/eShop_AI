@@ -1,0 +1,27 @@
+# Keeps the newest traces in memory and shows them: scripts/cluster.sh monitoring ui jaeger.
+service:
+  extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+  telemetry:
+    metrics: {level: none}
+    logs: {encoding: json}
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [jaeger_storage_exporter]
+extensions:
+  healthcheckv2:
+    use_v2: true
+    http: {endpoint: "0.0.0.0:13133"}
+  jaeger_storage:
+    backends:
+      memory: {memory: {max_traces: 2000}}
+  jaeger_query:
+    storage: {traces: memory}
+    http: {endpoint: "127.0.0.1:16686"}  # the port-forward ends inside the pod; no other pod can reach it
+    grpc: {endpoint: "127.0.0.1:16685"}
+receivers:
+  otlp:
+    protocols:
+      grpc: {endpoint: "0.0.0.0:4317"}
+exporters:
+  jaeger_storage_exporter: {trace_storage: memory}

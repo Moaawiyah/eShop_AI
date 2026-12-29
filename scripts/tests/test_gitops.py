@@ -306,7 +306,7 @@ class InstallTests(Base):
         pin = install.pins()
         self.target.loaded = {f"eshop-local/{pin[key].split('@')[0]}": "x" for key in ("ARGOCD_IMAGE", "REDIS_IMAGE")}
         self.target.answers = {"get secrets": "secret/postgres-secrets\n"}
-        with self.refused("missing: redis-secrets, migrate-secrets"):
+        with self.refused("missing: redis-secrets, watchdog-secrets"):
             install.check_ready(self.target)
         self.target.answers = {"get secrets": "\n".join(f"secret/{name}" for name in install.HOLDERS)}
         install.check_ready(self.target)
