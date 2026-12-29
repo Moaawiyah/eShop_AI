@@ -15,10 +15,10 @@ observability, AWS and agentic AI. It runs **locally** in Docker with one comman
 > the defects found by the M0–M7 audit; `v0.1.0-portfolio` and `v0.2.0` stay available. Images are on GHCR for amd64:
 > `ghcr.io/moaawiyah/eshop-ai-backend` and `ghcr.io/moaawiyah/eshop-ai-frontend`; arm64 publishing is deferred
 > until Alpine ships the aarch64 busybox fix for CVE-2026-124747. Deferred: SHOP-009, SHOP-060,
-> SHOP-072, SHOP-074 (needs paid API approval) and SHOP-125. **M8 has started:** the
+> SHOP-072, SHOP-074 (needs paid API approval) and SHOP-125. **M8 is built and certified, and waits for the owner's acceptance:** the
 > application runs in a local Kubernetes cluster from Helm charts ([guide](docs/DEVELOPMENT.md), section 7.4). Argo CD
 > ([guide](docs/GITOPS.md)) deploys them, and Prometheus, Alertmanager and Grafana watch over it ([guide](docs/MONITORING.md)). All of this is
-> local and still in review; the guides say what was proven and what is open. **Planned, not built:** AWS staging and the DevOps AI assistant.
+> local; the guides say what was proven and what is open. **Planned, not built:** AWS staging and the DevOps AI assistant.
 
 ## Screenshots
 

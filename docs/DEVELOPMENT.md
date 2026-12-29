@@ -4,8 +4,8 @@
 |---|---|
 | Version | 0.2 |
 | Jira | SHOP-004; setup and verification commands completed in SHOP-020 |
-| Milestone | M0 to M7 complete, accepted 2026-12-19 (release `v0.2.1`); M8 in progress (Batch A) |
-| Last updated | 2026-12-19 |
+| Milestone | M0 to M7 complete, accepted 2026-12-19 (release `v0.2.1`); M8 certified on 2026-12-29, waiting for the owner's acceptance |
+| Last updated | 2026-12-29 |
 | Related | [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](../CONTRIBUTING.md) |
 
 > **Status:** the backend, the frontend and the basic Docker Compose stack
