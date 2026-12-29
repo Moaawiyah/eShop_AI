@@ -11,6 +11,7 @@ import tempfile
 import time
 import unittest
 import uuid
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -25,8 +26,20 @@ EFFECTS = silence.labels("HighErrorRate", "MetricsSourceFailing source=database"
 WORKER = silence.labels("TargetDown job=worker", "WorkerStale state=hung", "ScheduleOverdue schedule=session_cleanup", "WatchdogFinding component=queue",
                         "WorkloadUnavailable container=worker", "PodRestarting container=worker")  # fmt: skip
 OUTAGE = silence.labels("DependencyDown dependency=database")[0]
-GROUPS = "group_by: [alertname, dependency, job, container, component]"
+GROUPS = "group_by: [alertname, dependency, job, namespace, container, component, source]"
 SHARED = (GROUPS, "group_by: [alertname]")  # as it was until 2026-12-29: different outages of one name in one mail
+# Two problems that end, two others of the same names, and a cause that silences only the first two.
+PARTS = (("WorkloadUnavailable container=worker, WatchdogFinding component=queue",
+          "WorkloadUnavailable container=frontend, WatchdogFinding component=gatekeeper", "WorkerStale state=hung"),
+         ("PodRestarting container=postgres, MetricsSourceFailing source=database",
+          "PodRestarting container=frontend, MetricsSourceFailing source=pool", "DependencyDown dependency=database"))  # fmt: skip
+WHOLE = ("HighLatency area=catalog, ScheduleOverdue schedule=session_cleanup", "HighLatency area=assistant, ScheduleOverdue schedule=other",
+         "DependencyDown dependency=database")  # fmt: skip
+
+
+def names(case: tuple[str, str, str]) -> list[str]:
+    """Of the two problems and of the cause."""
+    return [alert.split()[0] for alerts in (case[0], case[2]) for alert in alerts.split(", ")]
 
 
 def docker(*args: str, stdin: str | None = None) -> str:
@@ -137,41 +150,53 @@ class MailTests(unittest.TestCase):
                     stack.send(*alerts, ended=True)
 
     def test_without_the_outage_each_problem_is_one_mail(self) -> None:
-        """So the silence above comes from the outage. Two routes or two pods of one alert are still one mail."""
+        """So the silence above comes from the outage. Two routes of one alert are still one mail; two containers are two."""
         stack = Stack(self)
         stack.send(*EFFECTS)
-        wanted = len({alert["alertname"] for alert in EFFECTS})
+        wanted = len({(alert["alertname"], alert.get("container")) for alert in EFFECTS})
         subjects = stack.settled(wanted)
         self.assertEqual(len(subjects), wanted, subjects)
 
-    def second_outage(self, *edits: tuple[str, str]) -> list[str]:
-        """The mails of the certification run of 2026-12-29: the worker was away and is back, the storefront is away, and a stuck
-        worker comes and goes meanwhile. Like Prometheus, this reports an alert that has ended again and again (15 minutes there)."""
+    def second_outage(self, case: tuple[str, str, str], *edits: tuple[str, str], shut: bool = False) -> tuple[Counter[str], Counter[str]]:
+        """The course of the certification run of 2026-12-29: one problem comes and goes, then a cause that silences it comes, a second
+        problem of the same name, and the cause goes. `shut`: the cause silences both, so it comes last. Like Prometheus, this
+        reports an alert that has ended again and again (15 minutes there). Returns the mails about a begin and about an end."""
         stack = Stack(self, *edits)
-        worker, storefront, stuck = silence.labels("WorkloadUnavailable container=worker", "WorkloadUnavailable container=frontend", "WorkerStale state=hung")
-        times: dict[int, tuple[dict[str, str], datetime, datetime | None]] = {}
-        for number, (alert, ends) in enumerate(((worker, False), (worker, True), (stuck, False), (storefront, False), (stuck, True)), 1):
+        old, new, cause = (silence.labels(*alerts.split(", ")) for alerts in case)
+        middle = ((new, False), (cause, False)) if shut else ((cause, False), (new, False))
+        times: dict[str, tuple[dict[str, str], datetime, datetime | None]] = {}
+        wanted = 0
+        for alerts, ends in ((old, False), (old, True), *middle, (cause, True)):
             now = datetime.now(UTC)
-            times[id(alert)] = (alert, times[id(alert)][1], now) if ends else (alert, now, None)
+            for alert in alerts:
+                key = silence.name(alert)
+                times[key] = (alert, times[key][1], now) if ends else (alert, now, None)
+            wanted += len(alerts)
             deadline = time.monotonic() + 60
-            while len(stack.mails()) < number and time.monotonic() < deadline:
+            while len(stack.mails()) < wanted and time.monotonic() < deadline:
                 stack.report(*times.values())
                 time.sleep(0.5)
         for _ in range(10):  # three more rounds for one too many
             stack.report(*times.values())
             time.sleep(1)
-        return stack.mails()
+        return rounds.about(stack.mails(), "FIRING"), rounds.about(stack.mails(), "RESOLVED")
 
     def test_the_end_of_one_outage_repeats_no_mail_about_another(self) -> None:
-        subjects = self.second_outage()
-        self.assertEqual(len(subjects), 5, subjects)
-        self.assertEqual(rounds.about(subjects, "FIRING"), {"WorkloadUnavailable": 2, "WorkerStale": 1})
-        self.assertEqual(rounds.about(subjects, "RESOLVED"), {"WorkloadUnavailable": 1, "WorkerStale": 1})
+        for case in PARTS:
+            with self.subTest(case=case):
+                name, other, cause = names(case)
+                self.assertEqual(self.second_outage(case), ({name: 2, other: 2, cause: 1}, {name: 1, other: 1, cause: 1}))
 
     def test_the_count_of_the_live_proof_finds_a_repeated_mail(self) -> None:
-        """With the old settings the storefront is reported twice, and the count that the live proof uses shows it."""
-        subjects = self.second_outage(SHARED)
-        self.assertEqual(rounds.about(subjects, "FIRING"), {"WorkloadUnavailable": 3, "WorkerStale": 1}, subjects)
+        """With the old settings the second problem is reported twice, and the count that the live proof uses shows it."""
+        for case in PARTS:
+            with self.subTest(case=case):
+                name, other, cause = names(case)
+                self.assertEqual(self.second_outage(case, SHARED)[0], {name: 3, other: 3, cause: 1})
+
+    def test_a_shared_mail_that_is_silenced_as_a_whole_is_not_repeated(self) -> None:
+        name, other, cause = names(WHOLE)
+        self.assertEqual(self.second_outage(WHOLE, shut=True), ({name: 2, other: 2, cause: 1}, {name: 1, other: 1, cause: 1}))
 
     def test_a_second_outage_of_the_same_name_does_not_wait(self) -> None:
         """The time between two mails of a group is much longer here than the time the second mail may take."""
@@ -203,6 +228,22 @@ class SettingsTests(unittest.TestCase):
         route, heartbeat = "  ", "      "
         self.assertEqual(times, [(route, "group_wait", "30s"), (route, "group_interval", "5m"), (route, "repeat_interval", "4h"),
                                  (heartbeat, "group_wait", "0s"), (heartbeat, "repeat_interval", "12h")])  # fmt: skip
+
+    def test_what_can_be_silenced_in_part_has_its_own_mails(self) -> None:
+        """Otherwise the end of the silence repeats the mail about the rest of the group."""
+        text = SETTINGS.read_text(encoding="utf-8")
+        own = re.findall(r"""- matchers: \['alertname =~ "(.*)"'\]\n +group_by: \[(.*)\]""", text)
+        self.assertEqual(len(own), 1)
+        apart, labels = own[0][0].split("|"), own[0][1].split(", ")
+        rules = re.findall(r"target_matchers: \[(.*)\](?:\n    equal: \[(.*)\])?", text)
+        self.assertEqual(len(rules), text.count("target_matchers:"))
+        for target, equal in rules:
+            wanted = dict(re.findall(r'(\w+) =~? "?([\w|]*)', target))
+            told = (set(wanted) | set(filter(None, equal.split(", ")))) - {"alertname"}
+            if told:
+                with self.subTest(target=target):
+                    self.assertLessEqual(set(wanted["alertname"].split("|")), set(apart))
+                    self.assertLessEqual(told, set(labels))
 
     def test_the_table_knows_every_alert(self) -> None:
         rules = (manifests.FOLDER / "prometheus" / "alerts.yml").read_text(encoding="utf-8")

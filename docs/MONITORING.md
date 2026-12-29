@@ -117,12 +117,14 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
   `tests/monitoring/silence.py`; a test compares it with the real Alertmanager. Causes fire after 1 minute, effects after 2 or more. Lost work (`ImportFailed`,
   `DeadLettersGrowing`, `MigrationFailed`) is reported after the outage.
 - **Mails:** 30 s after the first alert, the end within 5 minutes, a reminder after 4 hours. Each dependency
-  (`DependencyDown`), program (`TargetDown`), workload (`WorkloadUnavailable`) and finding (`WatchdogFinding`) has mails of its own, so a second outage
-  is reported after 30 s too. All other alerts of one name share their mails, at most one every 5 minutes, because one cause often has
-  several of them: three late schedules or restarted pods are one mail. A second one of such a name can therefore come up to 5 minutes late.
-- **A repeated mail is still possible for two names,** `PodRestarting` and `MetricsSourceFailing`: one pod restarted and is well again, another one still
-  restarts, and an outage that silences only the first one ends within about 15 minutes. Then the mail about the second comes once more. Until 2026-12-29 this
-  also happened to `WorkloadUnavailable`, seen in the cluster and repeated in containers.
+  (`DependencyDown`), program (`TargetDown`), container (`WorkloadUnavailable`, `PodRestarting`), finding (`WatchdogFinding`) and source
+  (`MetricsSourceFailing`) has mails of its own, so a second problem is reported after 30 s too. The other alerts of one name share their mails, at
+  most one every 5 minutes: three late schedules or slow routes are one mail, and a second one can come up to 5 minutes late.
+  **The price:** one cause that restarts everything, such as a restart of the computer, can give one `PodRestarting` mail for each container, up to 7
+  for the shop, and a program that loses several kinds of numbers one mail for each.
+- **No mail is repeated when another outage ends.** Until 2026-12-29 that happened (seen in the cluster for `WorkloadUnavailable`): a silence covered only
+  a part of a shared mail, and its end brought an alert back that was already over. Now every name that can be silenced in part has separate
+  mails, and a test demands it of every new silence. The other names are always silenced as a whole, which repeats nothing (tried in containers with `HighLatency` and `ScheduleOverdue`).
 - **The alert that always fires**, `AlertingHeartbeat`, shows that alerting works. Nothing outside the cluster watches for it:
   when the whole computer is off, nobody is told.
 - **Limits:** a replaced Alertmanager pod forgets what it has sent. During an outage it can then repeat mails and also send some

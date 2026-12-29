@@ -8,7 +8,7 @@ A container was restarted, or it cannot start. The migration is not meant: [Migr
 
 ## Trigger and end
 
-Restart within the last 5 minutes, or waiting with `CrashLoopBackOff`, `ErrImageNeverPull`, `ErrImagePull`, `ImagePullBackOff`, `InvalidImageName`, `CreateContainerConfigError`, `CreateContainerError` or `RunContainerError`, for 3 minutes. Ends about 5 minutes after the last restart. While a part of the shop has too few ready pods, only [WorkloadUnavailable](WorkloadUnavailable.md) sends a mail. All containers share their mails, and in a rare case one comes twice ([MONITORING](../MONITORING.md)).
+Restart within the last 5 minutes, or waiting with `CrashLoopBackOff`, `ErrImageNeverPull`, `ErrImagePull`, `ImagePullBackOff`, `InvalidImageName`, `CreateContainerConfigError`, `CreateContainerError` or `RunContainerError`, for 3 minutes. Ends about 5 minutes after the last restart. While a part of the shop has too few ready pods, only [WorkloadUnavailable](WorkloadUnavailable.md) sends a mail. Each container has a mail of its own.
 
 ## Impact
 

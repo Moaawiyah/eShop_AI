@@ -162,7 +162,7 @@ rollback only after those 10 minutes. So remove objects in a separate pull reque
 ## 5. Rollback
 
 For whoever is on duty. The goal is 15 minutes from the decision until the older version runs (AC-053). With the slowest times seen it takes
-12.3 minutes if the release's tag was merged alone, and **19.3 minutes, over the goal, with application code**. GitHub's share of that is partly assumed.
+**14.0 minutes if the release's tag was merged alone**, one minute under the goal, and **19.3 minutes, over the goal, with application code**. The time of a person (2 minutes) is assumed.
 **Measured once with real pull requests, on 2026-12-29, for a tag alone: 9.6 minutes** with prepared steps, about 11.6 with 2 minutes for a person. With application code it is not measured.
 
 ### Decide first
@@ -201,10 +201,10 @@ git diff --stat OLD_TAG NEW_TAG -- backend/migrations/versions    # the two tags
 | Part | Tag alone | With application code | Where the number is from |
 |---|---|---|---|
 | Steps 1 to 4: decide, open the pull request, check the images, merge it | 2 min | 2 min | Assumed |
-| Required checks | up to 6 min | up to 13.0 min | CI runs of 2026-12-26 to 28 (4.9 and 6.0; 8.7 to 13.0), not measured in the rehearsal |
+| Required checks | up to 7.7 min | up to 13.0 min | Tag alone: 461 s in the real rollback of 2026-12-29, 4.9 to 6.0 min in other runs. With application code: CI runs of 2026-12-26 to 28 (8.7 to 13.0) |
 | Argo CD looks into Git | up to 3 min | up to 3 min | Its setting. `scripts/cluster.sh argocd verify --wait 900` right after the merge asks it at once |
 | The older version runs, compared with Git | up to 1.3 min | up to 1.3 min | Measured on 2026-12-29: 9.5 to 78.2 s in eight rollbacks |
-| Together, with the slowest times seen | **12.3 min** | **19.3 min** | The goal is 15 |
+| Together, with the slowest times seen | **14.0 min** | **19.3 min** | The goal is 15 |
 
 **The real rollback.** Pull request #201 released a tag, #202 took it back on 2026-12-29. From the decision to a clean `argocd verify`, with a paid order before it:
 

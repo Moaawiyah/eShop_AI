@@ -8,7 +8,7 @@ A program answers, but some of its numbers are missing. The label `source` says 
 
 ## Trigger and end
 
-For 2 minutes. Ends when the numbers are back. When the program itself does not answer, that is [TargetDown](TargetDown.md) or [WatchdogStale](WatchdogStale.md). All sources share their mails, and in a rare case one comes twice ([MONITORING](../MONITORING.md)).
+For 2 minutes. Ends when the numbers are back. When the program itself does not answer, that is [TargetDown](TargetDown.md) or [WatchdogStale](WatchdogStale.md). Each source has a mail of its own.
 
 ## Impact
 
