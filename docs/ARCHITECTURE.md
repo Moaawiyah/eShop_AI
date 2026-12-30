@@ -363,8 +363,9 @@ flowchart LR
   trivy --> e2e["E2E on Compose<br/>M7"]:::approved
   e2e --> review{"Review and<br/>required checks"}:::approved
   review -->|"merge to main,<br/>then a version tag"| publish["Publish image<br/>version tags only, GHCR (ADR-0025)"]:::approved
-  publish --> deploycfg["Update deployment config<br/>kind, by hand in a pull request, M8"]:::approved
-  deploycfg --> cloudcfg["Update deployment config<br/>cloud, M10"]:::deferred
+  review -->|"merge to main"| localimg["Build, scan and load<br/>ARM64 image locally, M8"]:::approved
+  localimg --> deploycfg["Update deployment config<br/>kind, by hand in a pull request, M8"]:::approved
+  publish --> cloudcfg["Update deployment config<br/>cloud, M10"]:::deferred
 ```
 
 ### 2.8 GitOps Deployment Flow
