@@ -10,8 +10,8 @@
 | Last updated | 2026-12-22 |
 | Owner | Project owner |
 
-> **Implementation status (2026-12-19):** the requirements of M1 to M7 are
-> implemented except the deferred ones; later milestones are **planned**.
+> **Implementation status (2026-12-30):** the requirements of M1 to M8 are
+> implemented except the deferred ones and the limits in the M8 acceptance record; later milestones are **planned**.
 > This document specifies requirements and does not track their status:
 > delivery order, status and deferrals are in `docs/ROADMAP.md`.
 

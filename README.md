@@ -9,16 +9,17 @@ observability, AWS and agentic AI. It runs **locally** in Docker with one comman
 > adapter is disabled and gated; no paid API is used), and the project is **local only**: it is not deployed
 > to AWS or any cloud and is not production-ready for real commerce.
 
-> **Status (2026-12-19): M0 to M7 are complete and accepted by the owner** (Docker, integration testing, security
+> **Status (2026-12-30): M0 to M8 are complete and accepted by the owner** (Docker, integration testing, security
 > scanning, mature CI/CD and the MVP release in M7). The current release is
 > [v0.2.1](https://github.com/Moaawiyah/eShop_AI/releases/tag/v0.2.1) ([notes](docs/releases/v0.2.1.md)), which fixes
 > the defects found by the M0–M7 audit; `v0.1.0-portfolio` and `v0.2.0` stay available. Images are on GHCR for amd64:
 > `ghcr.io/moaawiyah/eshop-ai-backend` and `ghcr.io/moaawiyah/eshop-ai-frontend`; arm64 publishing is deferred
 > until Alpine ships the aarch64 busybox fix for CVE-2026-124747. Deferred: SHOP-009, SHOP-060,
-> SHOP-072, SHOP-074 (needs paid API approval) and SHOP-125. **M8 is built and certified, and waits for the owner's acceptance:** the
+> SHOP-072, SHOP-074 (needs paid API approval) and SHOP-125. **M8 was accepted on 2026-12-30 with
+> documented limitations** ([record](docs/ROADMAP.md#m8-acceptance-record)) and is newer than the release: the
 > application runs in a local Kubernetes cluster from Helm charts ([guide](docs/DEVELOPMENT.md), section 7.4). Argo CD
 > ([guide](docs/GITOPS.md)) deploys them, and Prometheus, Alertmanager and Grafana watch over it ([guide](docs/MONITORING.md)). All of this is
-> local; the guides say what was proven and what is open. **Planned, not built:** AWS staging and the DevOps AI assistant.
+> local; the guides say what was proven and what is open. No milestone is active. **Planned, not built:** AWS staging and the DevOps AI assistant.
 
 ## Screenshots
 
@@ -57,9 +58,10 @@ pictures show the design on `main` (SHOP-127), which is newer than `v0.2.1`. Ful
 - Local Kubernetes: one scripted kind cluster with pinned tools, and automated proofs for network policies, rootless
   PostgreSQL, secret isolation and memory. Helm charts, checked in CI, and a script that creates and rotates their
   secrets (SHOP-086, SHOP-092). Argo CD, with rights in one namespace only and no access to Secrets, is
-  checked in CI and proven in the local cluster (SHOP-087).
+  checked in CI and proven in the local cluster (SHOP-087). Prometheus, Alertmanager, Grafana, OpenTelemetry traces on
+  demand and the Watchdog (SHOP-088 to SHOP-090), and a rehearsed rollback (SHOP-091).
 
-**Planned** (not implemented): Prometheus, Grafana and OpenTelemetry; Terraform and
+**Planned** (not implemented): Terraform and
 cost-approved AWS staging; DevOps AI assistant; semantic retrieval (deferred, ADR-0023); a real LLM provider
 (needs paid API approval).
 
@@ -127,7 +129,7 @@ A 5 to 8 minute walkthrough is in [docs/DEMO.md](docs/DEMO.md).
 - Evaluation and prompt-injection suites in CI on the mock provider (`tests/ai/`).
 
 **Planned or not done:** semantic retrieval (deferred, ADR-0023), real-provider evaluation and
-first-token latency measurement (needs paid API approval, SHOP-074), Prometheus AI metrics (M8),
+first-token latency measurement (needs paid API approval, SHOP-074),
 MCP over HTTP (out of scope, ADR-0021) and the DevOps AI assistant (M11). Limits and behaviour:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) section 9.3.
 
@@ -157,13 +159,13 @@ flowchart LR
   ([ADR-0003](docs/adr/0003-internal-sdk-and-provider-abstraction.md)).
 - **Gatekeeper:** one place for inbound rate limits, outbound API quotas and
   AI token budgets, with defined fallbacks.
-- **Watchdog (planned, M8):** aggregates dependency health, queue and dead-letter depth;
+- **Watchdog (M8):** aggregates dependency health, queue and dead-letter depth;
   it reports, it never remediates on its own.
 
 The containers that run today (frontend, backend, worker, PostgreSQL, Redis, Mailpit) and the backend modules
 are in [ARCHITECTURE.md section 2.5a](docs/ARCHITECTURE.md#25a-running-system-as-implemented-m7); the CI/CD
 pipeline diagram is in [docs/CICD_PIPELINE.md](docs/CICD_PIPELINE.md). More diagrams (checkout, imports,
-AI/MCP, GitOps, incidents) are in [Architecture](docs/ARCHITECTURE.md); GitOps and AWS diagrams are planned designs.
+AI/MCP, GitOps, incidents) are in [Architecture](docs/ARCHITECTURE.md); AWS diagrams are planned designs.
 
 ## Technology Stack
 
@@ -174,8 +176,8 @@ AI/MCP, GitOps, incidents) are in [Architecture](docs/ARCHITECTURE.md); GitOps a
 | AI | LangGraph, MCP, provider-independent LLM interface, deterministic mock provider |
 | Quality | Ruff, mypy, pytest, ESLint, Prettier |
 | DevOps | Docker, Docker Compose, GitHub Actions, Gitleaks, Dependabot, pip-audit, npm audit, Trivy |
-| Platform (planned, M8 and M9) | kind, Helm, Argo CD, Terraform |
-| Observability | Structured JSON logs (implemented); Prometheus, Grafana, OpenTelemetry (planned, M8) |
+| Platform | kind, Helm, Argo CD (local, implemented); Terraform (planned, M9) |
+| Observability | Structured JSON logs (implemented); Prometheus, Alertmanager, Grafana, OpenTelemetry (local cluster, implemented) |
 | Cloud (deferred) | AWS: IAM, VPC, ECR, RDS, S3, CloudFront, CloudWatch, Secrets Manager; compute platform chosen after a cost review |
 
 Technologies are introduced milestone by milestone, never ahead of need.

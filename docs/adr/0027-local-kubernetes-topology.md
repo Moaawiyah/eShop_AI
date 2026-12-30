@@ -6,6 +6,7 @@
 | Date | 2026-12-19 |
 | Deciders | Project owner, approved 2026-12-19 (decisions 1 to 5 and 8 of the SHOP-084 proposal) |
 | Jira | SHOP-084 |
+| Implementation | Complete; M8 accepted by the project owner on 2026-12-30 |
 
 ## Context
 

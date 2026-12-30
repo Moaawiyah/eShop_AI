@@ -10,13 +10,13 @@
 | Last updated | 2026-11-25 |
 | Related | [PRD](PRD.md) v0.3 · [Roadmap](ROADMAP.md) v0.2 · [Decisions](DECISIONS.md) · [Security](SECURITY.md) |
 
-> **Implementation status (2026-12-18, M7):** the modular monolith, the frontend, the worker, the
+> **Implementation status (2026-12-30, M8):** the modular monolith, the frontend, the worker, the
 > internal SDK, the Gatekeeper, the assistant (deterministic mock provider) and the local Docker
 > Compose stack are implemented; sections 2.5a, 10.4, 10.5 and 10.6 describe what runs today.
-> M8 has started: a local kind cluster exists (SHOP-085, ADR-0027), and the Helm charts run in it
+> M8 is complete: a local kind cluster exists (SHOP-085, ADR-0027), and the Helm charts run in it
 > (SHOP-086, section 10.5a). Argo CD deploys them from Git
 > (SHOP-087, section 10.5b). The monitoring stack watches over it
-> (SHOP-089, section 10.5c). M8 was certified on 2026-12-29 and waits for the owner's acceptance. AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
+> (SHOP-089, section 10.5c). The owner accepted M8 on 2026-12-30 with documented limitations (ROADMAP, M8 acceptance record). AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
 > and are referenced by ID rather than repeated here.
 
 ## Status Legend
@@ -253,7 +253,6 @@ flowchart LR
     redis[("redis<br/>M3")]:::approved
     worker["worker<br/>M5"]:::approved
     mail["mail catcher (Mailpit)<br/>ADR-0019"]:::approved
-    obs["observability profile<br/>optional, M8"]:::proposed
   end
   vols[("named volumes<br/>local data, git-ignored")]
   envf[".env file<br/>git-ignored"]
@@ -268,15 +267,16 @@ flowchart LR
   pg --- vols
   envf -.-> api
   envf -.-> worker
-  api -.-> obs
 ```
+
+Monitoring (M8) runs only in the local kind cluster (section 10.5c), not in Docker Compose.
 
 ### 2.5a Running System as Implemented (M7)
 
 What `scripts/up.sh --seed` starts today (Docker Compose project `eshop`, ports bound to `127.0.0.1`,
 hardened images: non-root, read-only root file system, all capabilities dropped). Nothing here is
-deployed to a cloud account. The same images also run in the local kind cluster with the Helm charts (ADR-0027, section 10.5a). Observability
-and AWS are planned.
+deployed to a cloud account. The same images also run in the local kind cluster with the Helm charts (ADR-0027, section 10.5a),
+with monitoring beside it (section 10.5c). AWS is planned.
 
 ```mermaid
 flowchart LR
@@ -523,9 +523,9 @@ flowchart LR
   classDef deferred fill:#f1f5f9,stroke:#64748b,color:#0f172a,stroke-dasharray:5 5
 
   apps["Backend, worker, frontend<br/>logs, metrics, traces"]:::approved
-  wd["Watchdog<br/>dependency health, queue and DLQ depth, M8"]:::proposed
+  wd["Watchdog<br/>dependency health, queue and DLQ depth, M8"]:::approved
   collect["Prometheus and OpenTelemetry Collector, M8<br/>CloudWatch, M10"]:::proposed
-  rules["Alert rules as code"]:::proposed
+  rules["Alert rules as code"]:::approved
   alert["Alertmanager or CloudWatch alarm"]:::proposed
   notify["Notification manager<br/>in-app and local mail, ADV"]:::proposed
   opsai["DevOps AI assistant<br/>read-only, M11"]:::proposed
@@ -2409,7 +2409,7 @@ Design: streaming reports a turn; it does not change it.
 | Monitoring and alerts | Health checks, M1; application metrics, M8 (SHOP-088, implemented) | Prometheus, Grafana, Alertmanager, M8 (SHOP-089, implemented; certified in the local cluster on 2026-12-29, [ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
 | Logging | Structured JSON with correlation IDs, M1 | `kubectl logs` in M8, no aggregation (ADR-0028); CloudWatch Logs, M10 | Approved |
 | Tracing | Application spans over OTLP, M8, off by default (SHOP-088, implemented) | Collector and Jaeger, M8 (ADR-0028) | Approved (local) |
-| Rollback | Revert-based, M7 | Rehearsed Argo CD or Helm rollback, M8; cloud runbooks, M10 | Proposed |
+| Rollback | Revert-based, M7 | Argo CD rollback by a revert, M8 (SHOP-091: rehearsed, 575 s for a tag alone, [GITOPS](GITOPS.md) section 5); cloud runbooks, M10 | Approved (local) |
 
 ### 10.2 Environments
 

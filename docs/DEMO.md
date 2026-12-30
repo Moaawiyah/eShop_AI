@@ -55,7 +55,7 @@ PY
 | 7:15 | Performance | [performance baseline](evaluations/performance-baseline-2026-12.md): listing and search p95 169 ms, product detail 16 ms, cart and checkout 23 ms, 0% errors, 10,000-record import at about 18,700 records/min, Lighthouse mobile 99 to 100. Say what the figures are: one shared laptop, not a capacity claim. |
 
 Close with the limits: local only, mock AI, simulated payments, no cloud (M9 and later are planned). The shop also runs in a local
-Kubernetes cluster with Argo CD and monitoring (M8, certified, not yet accepted); this script does not show it. Known gaps are listed in [releases/v0.2.0.md](releases/v0.2.0.md).
+Kubernetes cluster with Argo CD and monitoring (M8, accepted 2026-12-30); this script does not show it. Known gaps are listed in [releases/v0.2.0.md](releases/v0.2.0.md).
 
 ## Reset the demo data
 

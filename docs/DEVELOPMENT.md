@@ -4,8 +4,8 @@
 |---|---|
 | Version | 0.2 |
 | Jira | SHOP-004; setup and verification commands completed in SHOP-020 |
-| Milestone | M0 to M7 complete, accepted 2026-12-19 (release `v0.2.1`); M8 certified on 2026-12-29, waiting for the owner's acceptance |
-| Last updated | 2026-12-29 |
+| Milestone | M0 to M7 complete, accepted 2026-12-19 (release `v0.2.1`); M8 complete, accepted 2026-12-30 with documented limitations; no milestone active |
+| Last updated | 2026-12-30 |
 | Related | [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](../CONTRIBUTING.md) |
 
 > **Status:** the backend, the frontend and the basic Docker Compose stack
@@ -475,7 +475,7 @@ git ls-files .env.example                 # must list the file
 | Sessions and limits | + `redis` | M3 (SHOP-030) |
 | Jobs | + `worker` (SHOP-052, implemented), `mailpit` mail catcher (SHOP-057, ADR-0019, implemented) | M5 |
 | Full stack | Modes (dev, test, e2e, perf), the `mail` profile and the one-command launch `scripts/up.sh` (section 7.3) | M7 (SHOP-076, implemented) |
-| Observability | Optional profile, or the kind cluster | M8 |
+| Observability | Only in the local kind cluster, not in Docker Compose ([MONITORING](MONITORING.md)) | M8 (SHOP-089, implemented) |
 
 **Basic, data, and sessions and limits stages — implemented (SHOP-122,
 SHOP-022, SHOP-030).** `compose.yaml`

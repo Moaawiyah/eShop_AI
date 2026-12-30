@@ -45,8 +45,10 @@ the agent rules below and never overrides `CLAUDE.md`.
 M0 to M7 are complete: the owner gave the final acceptance on 2026-12-19, after the release of `v0.2.1`
 (`docs/ROADMAP.md` section 7, M7 acceptance record). `v0.1.0-portfolio`, `v0.2.0` and `v0.2.1` are published
 (amd64 images; arm64 deferred, CVE-2026-124747). Deferred: SHOP-009, SHOP-060, SHOP-072, SHOP-074, SHOP-125.
-M8 (local Kubernetes, Helm, Argo CD, monitoring and Watchdog) has started: the owner approved ADR-0027, ADR-0028 and
-Batch A (SHOP-084, SHOP-085) on 2026-12-19. Do not start a later batch or install further tools without approval.
+M8 (local Kubernetes, Helm, Argo CD, monitoring and Watchdog) is complete: the owner accepted it on 2026-12-30 with
+documented limitations (`docs/ROADMAP.md` section 7, M8 acceptance record). No milestone is active. Do not start M9,
+AWS research, planning or provisioning before the owner starts M9 explicitly, and do not raise Docker's memory above 8 GB
+or install further tools without approval.
 SHOP-128 (real-world catalog) runs separately from M8: ADR-0029 and Phase 1 are approved, and Phase 2 starts only after
 the owner reviews the Phase 1 pull request. The catalog profiles `synthetic` and `realworld` are never mixed
 (`CLAUDE.md` section 3); the `realworld` profile is not implemented yet.
