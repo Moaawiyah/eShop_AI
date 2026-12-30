@@ -1458,7 +1458,7 @@ Another policy or binding can only refuse more, never allow more. How an approve
 
 **The three metrics Services: the ten conditions of 2026-12-28.** "Live" is `scripts/cluster.sh monitoring proofs --services`
 (`scripts/monitoring/metrics_access.py` and `metrics_values.py`). **On 2026-12-29 all 204 checks passed** (92 about rights, 39 about connections, 73
-about numbers), with the shop deployed from commit `11253fb` and 37 demo orders placed before. A first run on 2026-12-28 passed 174 of 174, but its search for IDs was too weak.
+about numbers), with the shop deployed from commit `11253fb` and 37 demo orders placed before, and again in the certification on `478bf07` and `a11437f`. A first run on 2026-12-28 passed 174 of 174, but its search for IDs was too weak.
 
 | Condition | How it is enforced | What proves it |
 |---|---|---|
@@ -1516,7 +1516,7 @@ independent security and QA reviews of the final state came before the merge (pu
 
 ### 16.2 Monitoring (SHOP-089)
 
-Checked in CI and run in the cluster on 2026-12-28; what was not shown there: [MONITORING.md](MONITORING.md) section 6. `scripts/monitoring/rules.py` and
+Checked in CI and run in the cluster, last on 2026-12-29; what was not shown there: [MONITORING.md](MONITORING.md) section 6. `scripts/monitoring/rules.py` and
 `network.py` hold every right and connection by hand, and CI compares them exactly.
 
 - **Rights in Kubernetes:** one account, kube-state-metrics, may list and watch pods, Deployments and StatefulSets in the namespaces

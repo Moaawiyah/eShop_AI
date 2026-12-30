@@ -1,9 +1,10 @@
 # GitOps with Argo CD (local cluster)
 
-> **Status (2026-12-28): run in the local cluster (SHOP-087).** First deployment, promotion, repair of manual changes, rollback, a
+> **Status (2026-12-29): run in the local cluster (SHOP-087).** First deployment, promotion, repair of manual changes, rollback, a
 > failed migration, missing images, pods that don't start until "Degraded" (about 10 minutes; an object removed in the same
 > commit stays until the new pods work), a silent database and a missing Git server during a sync, and uninstalling and
-> installing again were tried with `--local`. Following `main` itself begins with the merge, so an outage of GitHub is not tried.
+> installing again were tried with `--local`. The certification then deployed `main` from GitHub into two new clusters
+> and took a release back with a real pull request (section 5). An outage of GitHub itself while Argo CD follows `main` is not tried.
 
 Argo CD runs in the local kind cluster and makes it equal to the `main` branch on GitHub. To change what runs, you merge
 a pull request. Design and reasons: [ARCHITECTURE.md](ARCHITECTURE.md) section 10.5b and

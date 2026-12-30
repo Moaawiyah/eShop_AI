@@ -3,8 +3,8 @@
 Prometheus, Alertmanager, Grafana and kube-state-metrics beside the shop in kind; traces on demand
 ([ADR-0028](adr/0028-local-observability-and-watchdog.md)). Local only: no cloud, no public page, no message leaves the computer.
 
-**Status:** run in the local cluster on 2026-12-28 and checked in CI (`scripts/check_monitoring.sh`, job `Cluster manifests (Monitoring)`).
-Every cause of section 6 has passed there, but **in two runs: no single run of all causes has passed without a failure yet**. What was not
+**Status:** checked in CI (`scripts/check_monitoring.sh`, job `Cluster manifests (Monitoring)`) and run in the local cluster. On 2026-12-29 the
+independent certification passed all causes of section 6 in one run on `a11437f`: **73 of 73 checks**. What was not
 shown live is listed there too. The Watchdog (SHOP-090, [ARCHITECTURE](ARCHITECTURE.md) section 5.3) is part of the shop's chart.
 
 ## 1. Commands
@@ -58,7 +58,7 @@ Measured in the cluster on 2026-12-28, once a minute, during the proofs and 13 m
   106 s for each round, about 5 s of waiting in all, no restart. The likely reason is the disk of Docker's virtual machine, which reads 8 MiB ahead for each missing
   page of a program file of 472 MB; this was not tested with another setting. Prometheus with 256 MiB: its own memory
   at most 61 MiB; with file cache it reached the limit once, in a session of 40 minutes. No restart.
-- **Prometheus after a whole day is not measured.** The longest run was 84 minutes; after 36 minutes with the real shop it had 2,821 series.
+- **Prometheus after a whole day is not measured.** The longest run was 98 minutes, with at most 167 of 256 MiB and no restart; after 36 minutes with the real shop it had 2,821 series.
 
 - **Data:** 24 hours or 512 MB. It is in the pod: a replaced Prometheus pod starts empty.
 - **Argo CD does not manage the monitoring.** It would need rights in more namespaces, and its rights may not grow. So a manual
@@ -142,11 +142,11 @@ Rules: `monitoring/prometheus/alerts.yml`; one page each: [runbooks](runbooks/RE
 |---|---|
 | Rules fire and end (promtool), and the tests notice more than 50 kinds of broken rules | `scripts/check_monitoring.sh`, in CI |
 | One outage with eight effects is one mail, and one at its end; every cause silences exactly the effects in the table: real Alertmanager and Mailpit in containers | `scripts/check_monitoring.sh`, in CI |
-| Two outages of one name: the second mail does not wait, and none is repeated; with the settings from before 2026-12-29 the repeated mail is found | `scripts/check_monitoring.sh`, in CI; not yet repeated in the cluster |
+| Two outages of one name: the second mail does not wait, and none is repeated; with the settings from before 2026-12-29 the repeated mail is found | `scripts/check_monitoring.sh`, in CI. In the cluster on 2026-12-29: no repeated mail in the complete run on `a11437f`; before the correction there was one in each of two runs |
 | Dashboards load and every query answers; Grafana refuses anonymous visitors; pages load nothing from other hosts | By hand on 2026-12-27, containers with invented numbers and no internet |
 | The Collector drops attributes, events, scopes and messages that are not on its list | By hand on 2026-12-27, one trace with forbidden values |
-| Real causes in the cluster: alert, mail, recovery (`monitoring proofs`) | 2026-12-28: **64 of 66** checks in the run of all causes, then 14 of 14 for the three causes concerned. Details below |
-| The three metrics Services in the real shop: rights of Argo CD, connections, numbers compared with PostgreSQL (`monitoring proofs --services`) | 2026-12-29: 204 of 204 checks, after demo traffic with 37 orders. A first run on 2026-12-28 had a search for IDs that was too weak ([SECURITY](SECURITY.md) section 16.1, condition 6) |
+| Real causes in the cluster: alert, mail, recovery (`monitoring proofs`) | 2026-12-29, certification on `a11437f`: **73 of 73** checks in one run, 98.7 minutes, no part repeated. Details below |
+| The three metrics Services in the real shop: rights of Argo CD, connections, numbers compared with PostgreSQL (`monitoring proofs --services`) | 2026-12-29: 204 of 204 checks, after demo traffic with 37 orders, and again in the certification on `478bf07` and `a11437f` with 28 orders. A first run on 2026-12-28 had a search for IDs that was too weak ([SECURITY](SECURITY.md) section 16.1, condition 6) |
 
 `monitoring proofs --services` is the only proof that uses the real shop. It needs `monitoring up`, starts three pods and
 one network rule in `monitoring` and removes them again, also when it is interrupted ([SECURITY](SECURITY.md) section 16.1). It leaves two finished
@@ -154,41 +154,44 @@ clean-up jobs behind and creates no account and no order. **Nobody may use the s
 one more fails the check. It keeps the three answers of the metrics Services in `.cluster/eshop/metrics-answers` until `cluster.sh down`
 or the next run; the command to search them again is at the top of `scripts/monitoring/metrics_private.py`.
 
+**Don't run it right after an update during which customers ordered: the comparison of orders can then fail although no order is lost.**
+Prometheus counts for each process, the query in PostgreSQL counts by time since the newest process started. For about 3 seconds the old and the new pod
+both take orders, and those of the old pod are missing in the first number. Measured on 2026-12-29: Prometheus 21, PostgreSQL 27; the six are exactly the orders
+that the old pod took after the new process had started, and all 45 orders of the test are in the database. To get a comparison that counts, replace the API pod while nobody orders, order again, then run it.
+
 `monitoring proofs` installs a throwaway copy of the shop and needs the cluster without the real one, like
 `scripts/cluster.sh proofs`. `--only NAME` runs one cause. Three causes need a trick, only in the copy: for `AiProviderErrors` and the slow assistant, the API starts with a command
 that makes the mock provider wait and then fail; for the API that hangs, its process is stopped, again after each restart.
 
 Causes that do not disturb each other run in one round (`scripts/monitoring/rounds.py`). A round waits only for old alerts with
-the same name or with a silencing rule between them. Measured on 2026-12-28, in seconds after the
+the same name or with a silencing rule between them. Measured in the certification on 2026-12-29 (`a11437f`), in seconds after the
 cause began:
 
 | Round | Cause | Alert: fires after |
 |---|---|---|
-| 1 | mail catcher away | `WorkloadUnavailable` (mailpit) 193, `MonitoringPipelineFailing` 599 |
-| 2 | hanging API | `TargetDown` (api) 86, `WatchdogFinding` (api) 178 |
-| 3 | failed migration | `MigrationFailed` 127 |
-| 3 | missing numbers | `MetricsSourceFailing` (database) 158 |
-| 3 | restarted worker | `PodRestarting` (worker) 203 |
-| 3 | failing catalog | `HighErrorRate` 127 |
-| 4 | broken assistant | `AiProviderErrors` 158, `HighLatency` (assistant) 442 |
-| 4 | missed schedule | `ScheduleOverdue` 341 and 421, `WorkloadUnavailable` (worker) 284 |
+| 1 | mail catcher away | `WorkloadUnavailable` (mailpit) 198, `MonitoringPipelineFailing` 599 |
+| 2 | hanging API | `TargetDown` (api) 91, `WatchdogFinding` (api) 183 |
+| 3 | failed migration | `MigrationFailed` 163 |
+| 3 | missing numbers | `MetricsSourceFailing` (database) 163 |
+| 3 | restarted worker | `PodRestarting` (worker) 208 |
+| 3 | failing catalog | `HighErrorRate` 162 |
+| 4 | broken assistant | `AiProviderErrors` 153, `HighLatency` (assistant) 437 |
+| 4 | missed schedule | `ScheduleOverdue` 336, `WorkloadUnavailable` (worker) 290 |
 | 4 | failed import | `ImportFailed` 21, `DeadLettersGrowing` 36 |
-| 4 | too many connections | `DatabaseConnectionsHigh` 157 |
+| 4 | too many connections | `DatabaseConnectionsHigh` 152 |
 | 5 | no sign of life of the worker | `WorkerStale` (hung) 163 |
-| 5 | storefront away | `WorkloadUnavailable` (frontend) 208 |
-| 6 | worker away | `TargetDown` (worker) 87, `WatchdogFinding` (queue) 478 |
+| 5 | storefront away | `WorkloadUnavailable` (frontend) 203 |
+| 6 | worker away | `TargetDown` (worker) 92, `WatchdogFinding` (queue) 483 |
 | 6 | slow catalog | `HighLatency` (catalog) 330 |
-| 7 | Watchdog away | `WatchdogStale` 132 |
+| 7 | Watchdog away | `WatchdogStale` 133 |
 | 7 | full pool | `DatabasePoolSaturated` (api) 76 |
 | 7 | Redis away | `DependencyDown` (redis) 76 |
-| 8 | database away | `DependencyDown` (database) 81 |
+| 8 | database away | `DependencyDown` (database) 71 |
 
-The run took 84 minutes without round 5, installation and removal included; round 5 and one cause of round 4 alone took 30. **A complete run is
-estimated at 100 minutes or more.** One cause at a time would take about 240 minutes (estimate).
+**A complete run takes about 100 minutes** (98.7 measured). One cause at a time would take about 240 minutes (estimate).
 
-**The two checks that failed.** Without its schedule the worker is not ready, so `WorkloadUnavailable` (worker) fires too. That is right, but the
-proof did not expect it in round 4, and round 5 did not start because this alert still fired. The proof now demands both alerts.
-**Round 4 has not passed as a whole since then:** only the missed schedule was repeated, alone.
+**Runs before it did not pass as a whole:** 64 of 66 on 2026-12-28, because the proof did not expect the second, correct alert of the missed
+schedule; 72 of 73 on 2026-12-29 (`478bf07`), because one mail came twice. Both are corrected (section 5 has the mails).
 
 **Three alerts do not follow "fires, is mailed, ends":**
 
@@ -201,7 +204,7 @@ proof did not expect it in round 4, and round 5 did not start because this alert
 While the mail catcher is away, no mail can arrive: the proof checks its two alerts and their end, not their mails.
 
 **Not shown in the cluster,** only with promtool: `MigrationFailed` for a migration that hangs, whose image is missing, or that ends by a revert in Argo CD;
-`HighLatency` for the product page and the checkout; `WorkerStale` (`never_started`); kube-state-metrics without rights.
+`HighLatency` for the product page and the checkout; `WorkerStale` (`never_started`); `MetricsSourceFailing` for every source except the database, so also kube-state-metrics without rights.
 
 A mail that
 cannot be sent counts as failed only after 5.5 minutes (measured with the real Alertmanager), so `MonitoringPipelineFailing`

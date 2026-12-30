@@ -15,8 +15,8 @@
 > Compose stack are implemented; sections 2.5a, 10.4, 10.5 and 10.6 describe what runs today.
 > M8 has started: a local kind cluster exists (SHOP-085, ADR-0027), and the Helm charts run in it
 > (SHOP-086, section 10.5a). Argo CD deploys them from Git
-> (SHOP-087, section 10.5b). The monitoring stack ran in the cluster on 2026-12-28
-> (SHOP-089, section 10.5c). AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
+> (SHOP-087, section 10.5b). The monitoring stack watches over it
+> (SHOP-089, section 10.5c). M8 was certified on 2026-12-29 and waits for the owner's acceptance. AWS and the DevOps AI assistant are **planned**. Individual sections carry their own status. Requirements are specified in the PRD
 > and are referenced by ID rather than repeated here.
 
 ## Status Legend
@@ -2406,7 +2406,7 @@ Design: streaming reports a turn; it does not change it.
 | Kubernetes | kind, M8 ([ADR-0027](adr/0027-local-kubernetes-topology.md)) | Cloud only if UD-01 selects Kubernetes | Approved (local) |
 | Helm | Charts, M8 (SHOP-086: checked in CI and proven in the local cluster, section 10.5a) | Per-environment values, M10 | Approved |
 | Argo CD | kind, M8 (SHOP-087: checked in CI and proven in the local cluster, section 10.5b) | Cloud only if Kubernetes-based | Approved (local) |
-| Monitoring and alerts | Health checks, M1; application metrics, M8 (SHOP-088, implemented) | Prometheus, Grafana, Alertmanager, M8 (SHOP-089: written, no CI run and no complete run in the cluster yet, [ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
+| Monitoring and alerts | Health checks, M1; application metrics, M8 (SHOP-088, implemented) | Prometheus, Grafana, Alertmanager, M8 (SHOP-089, implemented; certified in the local cluster on 2026-12-29, [ADR-0028](adr/0028-local-observability-and-watchdog.md)); CloudWatch, M10 | Approved (local) |
 | Logging | Structured JSON with correlation IDs, M1 | `kubectl logs` in M8, no aggregation (ADR-0028); CloudWatch Logs, M10 | Approved |
 | Tracing | Application spans over OTLP, M8, off by default (SHOP-088, implemented) | Collector and Jaeger, M8 (ADR-0028) | Approved (local) |
 | Rollback | Revert-based, M7 | Rehearsed Argo CD or Helm rollback, M8; cloud runbooks, M10 | Proposed |
@@ -2466,7 +2466,7 @@ promote by digest (section 10.3).
 
 ### 10.5a Helm Charts (SHOP-086)
 
-**Status:** checked in CI (`scripts/check_charts.sh`) and run in the local cluster on 2026-12-28 with `scripts/cluster.sh proofs`
+**Status:** checked in CI (`scripts/check_charts.sh`) and run in the local cluster on 2026-12-28 and 29 with `scripts/cluster.sh proofs`
 ([results](evaluations/cluster-batch-b-2026-12.md)). Use: `docs/DEVELOPMENT.md` section 7.4.
 
 | Chart | Content |
@@ -2520,8 +2520,8 @@ the job `Cluster manifests (Argo CD and admission)`). Use: [GITOPS.md](GITOPS.md
 
 ### 10.5c Monitoring (SHOP-089)
 
-**Status:** checked in CI (`scripts/check_monitoring.sh`, job `Cluster manifests (Monitoring)`) and run in kind on 2026-12-28. Every cause passed
-there, but not all in one run. Use, memory, connections and proofs: [MONITORING.md](MONITORING.md).
+**Status:** checked in CI (`scripts/check_monitoring.sh`, job `Cluster manifests (Monitoring)`) and run in kind. On 2026-12-29 every cause passed
+there in one run (73 of 73 checks). Use, memory, connections and proofs: [MONITORING.md](MONITORING.md).
 
 | Part | Decision and reason |
 |---|---|
