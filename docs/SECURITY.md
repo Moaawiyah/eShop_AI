@@ -6,15 +6,21 @@
 | Version | 0.1 — Draft |
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-004 |
-| Milestone | Written in M0; maintained through M7 |
-| Last updated | 2026-12-25 |
+| Milestone | Written in M0; maintained through M8 |
+| Last updated | 2026-12-30 |
 | Related | [PRD](PRD.md) section 13 · [Architecture](ARCHITECTURE.md) section 12 · [ADR-0004](adr/0004-cookie-sessions-and-csrf.md) · [`.claude/rules/security.md`](../.claude/rules/security.md) |
 
-> **Implementation status (2026-12-19, M7):** the application controls of M1
+> **Implementation status (2026-12-30, M8):** the application controls of M1
 > to M7 are implemented; each section and table row states its own status and
 > the task behind it. For Kubernetes, the controls are proven in a local test
-> cluster with the Helm charts (M8 Batches A and B, section 16). AWS and the DevOps AI assistant are
+> cluster with Helm charts, Argo CD and monitoring (M8, section 16). AWS and the DevOps AI assistant are
 > **planned**.
+
+> **What the acceptance of M8 means for security.** The owner accepted M8 on 2026-12-30 with the documented
+> limitations ([ROADMAP](ROADMAP.md), M8 acceptance record). **That is not an acceptance of every remaining security
+> risk.** 148 findings and 11 verification gaps of all milestones, M0 to M7 included, stay open and postponed. The
+> four exceptions keep their end dates (Pillow 2027-01-21, `gcp-service-account` 2027-02-12, both KSV-0056
+> 2027-03-12), and no new one was added. Nothing in the acceptance covers AWS, staging or a public address.
 
 Normative rules live in `CLAUDE.md` section 11 and
 `.claude/rules/security.md`; requirements live in PRD section 13
@@ -1568,7 +1574,8 @@ Principles for SHOP-094 and later:
 
 ## 18. Incident Response
 
-**Status: Planned** (procedure defined now; tooling from M8).
+**Status:** the procedure is defined; not rehearsed as an incident. Local monitoring, alerts and runbooks exist since M8 ([MONITORING](MONITORING.md));
+everything for a public deployment is **planned**.
 
 | Severity | Examples | Target response |
 |---|---|---|

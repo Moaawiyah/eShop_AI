@@ -6,8 +6,8 @@
 | Version | 0.2 — Draft |
 | Status | Approved by the project owner (2026-11-28, M0 exit); changes through pull requests |
 | Jira | SHOP-002, SHOP-003, SHOP-004, SHOP-006, SHOP-007, SHOP-008, SHOP-009, SHOP-124 |
-| Current milestone | M8 — Local Kubernetes, Helm, Argo CD, Monitoring and Watchdog (started 2026-12-19, resumed 2026-12-26 after the M0 to M7 remediation; batches A to F merged; certification finished on 2026-12-29, waiting for the owner's acceptance) |
-| Last updated | 2026-12-29 |
+| Current milestone | None. M8 is complete and accepted by the owner (2026-12-30, with documented limitations). M9 starts only when the owner starts it explicitly |
+| Last updated | 2026-12-30 |
 | Related | `docs/PRD.md` v0.3, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/rules/` |
 
 > **Implementation status:** M0 is closed (2026-11-28): SHOP-001 to
@@ -34,10 +34,11 @@
 > authorized the start of M7 (M6 acceptance record, section 7). M7 is
 > **complete**: the project owner gave the **final acceptance of M0 to M7** on
 > 2026-12-19, after `v0.2.1` was published with the fixes of the M0–M7 audit
-> (M7 acceptance record, section 7). **M8 is built and certified (2026-12-29) and waits for the owner's acceptance:** the owner approved the
+> (M7 acceptance record, section 7). **M8 is complete:** certified on 2026-12-29 and
+> **accepted by the project owner on 2026-12-30 with the documented limitations** (M8 acceptance record, section 7). The owner had approved the
 > SHOP-084 decisions (ADR-0027, ADR-0028) and Batch A on 2026-12-19, and
 > batches A to F on 2026-12-26 (M8 batches, section 7). M8 was paused in between
-> for the M0 to M7 remediation. All six batches are merged. Everything from M9 on is **planned**.
+> for the M0 to M7 remediation. **No milestone is active.** Everything from M9 on is **planned**, and M9 needs the owner's explicit start.
 
 ## 1. How to Read This Roadmap
 
@@ -977,17 +978,17 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 
 | Batch | Tasks | Content | Status |
 |---|---|---|---|
-| A | SHOP-084, SHOP-085 | ADR-0027, ADR-0028, pinned tools, cluster scripts and proofs | SHOP-084 done; SHOP-085 implemented and proven again on 2026-12-26 with the current `main`: 92 of 92 checks passed ([report](evaluations/cluster-batch-a-2026-12.md)); merged with pull request #167 |
-| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | Merged with pull requests #194 and #195; in the cluster on 2026-12-28, 265 of 265 checks passed in the last run of each part (charts, operations, clusters, outages); open: rare reads without an answer whose cause is unknown ([report](evaluations/cluster-batch-b-2026-12.md)) |
-| C | SHOP-087 | Argo CD | Merged with pull request #198 after independent security and QA reviews; run and proven in the local cluster ([GITOPS](GITOPS.md)) |
-| D | SHOP-088 | Metrics and traces | Merged with pull request #196 ([ARCHITECTURE section 5.2](ARCHITECTURE.md#52-metrics-and-traces-shop-088-adr-0028-implemented)) |
-| E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | SHOP-089 merged with pull request #199, mails corrected with #203. In the certification on 2026-12-29 every cause passed in one run (73 of 73 checks); metrics Services 204 of 204 ([MONITORING](MONITORING.md) section 6, [SECURITY](SECURITY.md) section 16.1). SHOP-090: application part merged with pull request #197 ([ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-090-adr-0028-implemented)) |
-| F | SHOP-091 | Rollback rehearsal and runbook | Merged (#200). Eight failures, a real rollback, three bad releases and the way without GitHub rehearsed in the local cluster on 2026-12-28 and 29 while customers ordered; no order lost or paid twice. Rollback in the cluster 9.5 to 78.2 s; whole way with the slowest times seen 14.0 minutes for a tag alone, **19.3 with application code, over the goal of 15**; the checks come from CI runs and the real rollback, 2 minutes for a person are assumed. Measured with real pull requests (#201, #202) on 2026-12-29 for a tag alone: 575 s (9.6 minutes) with prepared steps, about 11.6 with 2 minutes for a person; with application code not measured ([GITOPS section 5](GITOPS.md#5-rollback)) |
+| A | SHOP-084, SHOP-085 | ADR-0027, ADR-0028, pinned tools, cluster scripts and proofs | **Accepted.** SHOP-084 done, pull request #166; SHOP-085 implemented and proven again on 2026-12-26 with the current `main`: 92 of 92 checks passed ([report](evaluations/cluster-batch-a-2026-12.md)); merged with pull request #167 |
+| B | SHOP-086, SHOP-092 | Helm charts, secrets script, chart checks in CI | **Accepted.** Merged with pull requests #193, #194 and #195; in the cluster on 2026-12-28, 265 of 265 checks passed in the last run of each part (charts, operations, clusters, outages); open: rare reads without an answer whose cause is unknown ([report](evaluations/cluster-batch-b-2026-12.md)) |
+| C | SHOP-087 | Argo CD | **Accepted.** Merged with pull request #198 after independent security and QA reviews; run and proven in the local cluster ([GITOPS](GITOPS.md)) |
+| D | SHOP-088 | Metrics and traces | **Accepted.** Merged with pull request #196 ([ARCHITECTURE section 5.2](ARCHITECTURE.md#52-metrics-and-traces-shop-088-adr-0028-implemented)) |
+| E | SHOP-089, SHOP-090 | Prometheus, Grafana, Alertmanager, Watchdog | **Accepted.** SHOP-089 merged with pull request #199, mails corrected with #203. In the certification on 2026-12-29 every cause passed in one run (73 of 73 checks); metrics Services 204 of 204 ([MONITORING](MONITORING.md) section 6, [SECURITY](SECURITY.md) section 16.1). SHOP-090: application part merged with pull request #197 ([ARCHITECTURE section 5.3](ARCHITECTURE.md#53-watchdog-shop-090-adr-0028-implemented)) |
+| F | SHOP-091 | Rollback rehearsal and runbook | **Accepted, limits in the record below.** Merged (#200). Eight failures, a real rollback, three bad releases and the way without GitHub rehearsed in the local cluster on 2026-12-28 and 29 while customers ordered; no order lost or paid twice. Rollback in the cluster 9.5 to 78.2 s; whole way with the slowest times seen 14.0 minutes for a tag alone, **19.3 with application code, over the goal of 15**; the checks come from CI runs and the real rollback, 2 minutes for a person are assumed. Measured with real pull requests (#201, #202) on 2026-12-29 for a tag alone: 575 s (9.6 minutes) with prepared steps, about 11.6 with 2 minutes for a person; with application code not measured ([GITOPS section 5](GITOPS.md#5-rollback)) |
 
 - **Certification:** finished on 2026-12-29 by an agent that built none of M8: most checks on `478bf07`, the deployment,
   metrics and all alerts again on `a11437f`, which differs only in alert mail settings, tests, rehearsal scripts and documents. AC-052 and AC-056 passed, and AC-053 for a tag
   alone. Not verified: a rollback with application code within 15 minutes. Not repeated: traces and the Collector. Deferred by the owner, not passed: Prometheus over
-  hours, API load, Lighthouse and import throughput. **M8 is waiting for the owner's acceptance;** M9 does not start before it.
+  hours, API load, Lighthouse and import throughput. **The owner accepted M8 on 2026-12-30** (M8 acceptance record below).
 
 - **Kubernetes risk register** (found by the M8 readiness audit). The names in brackets are the proof groups
   that `scripts/cluster.sh proofs` prints; last run 2026-12-29 with the charts, in the certification
@@ -1020,7 +1021,49 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
 - **Definition of Done (additional):** cluster can be recreated from
   scratch with one documented command.
 - **Exit criteria:** application deploys to kind from Git via Argo CD,
-  with dashboards and alerts working and a rehearsed rollback.
+  with dashboards and alerts working and a rehearsed rollback. **Met** in the
+  certification of 2026-12-29.
+
+#### M8 acceptance record
+
+- **Final acceptance:** **SHOP-084 to SHOP-092 accepted by the project owner on
+  2026-12-30, with the documented limitations.** M8 is complete. No milestone is
+  active; M9 starts only when the owner starts it explicitly.
+- **Certified commit:** `a11437fbc84e65c356589d1ee2fd5fcf3d8b53cd`. Most checks ran
+  on `478bf07`; the deployment, the metrics Services and all alerts ran again on
+  `a11437f`, which differs in alert mail settings, tests, rehearsal scripts and
+  documents. Since then `main` changed only in documents (`d66efc1`).
+- **Pull requests:** #166, #167 and #193 to #204. #201 and #202 are the release and
+  the real rollback of the certification.
+- **Result:** of 85 points 78 PASS, 2 PARTIAL, 4 DEFERRED, 1 NOT VERIFIED and 0 FAIL.
+  AC-052 and AC-056 pass. AC-053 passes for a release that changes the image tag
+  alone. All alerts in one run: 73 of 73 checks.
+- **Not PASS, and not counted as passed:**
+
+  | Point | Result | State |
+  |---|---|---|
+  | Rollback with application code within 15 minutes (part of AC-053) | NOT VERIFIED | Estimate 19.3 minutes, over the requirement |
+  | Failures and recovery in one certified run | PARTIAL | Worker, database and backend repeated (39 of 39). Storefront, Redis, import, assistant, monitoring, bad releases and the way without GitHub rest on Batch F |
+  | Orders in PostgreSQL and in the metrics just after the API is replaced | PARTIAL | 27 and 21; no order is lost, the two count different periods ([MONITORING](MONITORING.md) section 6) |
+  | API load (AC-030), measured again after M8 | DEFERRED | By the owner; limits unchanged |
+  | Lighthouse (AC-031), measured again after M8 | DEFERRED | By the owner; limits unchanged |
+  | Import throughput (AC-026), measured again after M8 | DEFERRED | By the owner; limits unchanged |
+  | Prometheus over hours | DEFERRED | By the owner. Longest run 98 minutes, at most 167 of 256 MiB |
+
+- **Rollback:** the real one, through pull request #202, took 575 s (9.6 minutes) from the
+  decision to a clean check with prepared steps, about 11.6 minutes with 2 minutes for a person, for a tag alone.
+  **The requirement of 15 minutes is unchanged** ([GITOPS](GITOPS.md) section 5).
+- **Further limits:** one computer and one node, simulated payments, mock assistant. Traces and
+  the Collector were not repeated in the certification. Some alerts fired only in rule tests
+  ([MONITORING](MONITORING.md) section 6).
+- **This is not an acceptance of every remaining security risk.** 148 findings (11 medium, 100 low,
+  37 informational) and 11 verification gaps stay open and postponed, those of M0 to M7
+  included. The four security exceptions keep their dates and no new one was added
+  ([SECURITY](SECURITY.md) section 15.2).
+- **Not covered:** AWS, staging and any public address. For a public deployment 13 findings,
+  3 gaps and 10 missing parts are still in the way.
+- **Reports:** M8 final acceptance report, acceptance matrix, security report, rollback evidence, technical
+  debt list and AWS readiness report. The owner has them; they are not part of this repository.
 
 ### M9 — AWS Architecture Evaluation, Terraform, Cost Analysis and Approved Cloud Infrastructure
 
@@ -1222,8 +1265,8 @@ and no stage that costs money starts without explicit approval.
 | PostgreSQL | Container | In-cluster | Managed database or approved lower-cost alternative |
 | Redis | Container | In-cluster | Decided in M9 by cost (managed, self-hosted or removed for staging) |
 | Argo CD | — | Yes | Only if UD-01 selects a Kubernetes-based platform |
-| Prometheus and Grafana | Optional profile | Yes | Not by default; CloudWatch first |
-| OpenTelemetry | Optional collector | Yes | Export to the approved AWS backend |
+| Prometheus and Grafana | — | Yes | Not by default; CloudWatch first |
+| OpenTelemetry | — | Yes, off by default | Export to the approved AWS backend |
 | Mail catcher | Container | Optional | Not deployed |
 | LLM provider | Mock | Mock | Mock by default; real provider only with approval |
 | Secrets | `.env` | Kubernetes Secrets created locally | Approved managed secrets service |
