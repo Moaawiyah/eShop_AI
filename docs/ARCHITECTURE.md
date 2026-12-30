@@ -363,7 +363,8 @@ flowchart LR
   trivy --> e2e["E2E on Compose<br/>M7"]:::approved
   e2e --> review{"Review and<br/>required checks"}:::approved
   review -->|"merge to main,<br/>then a version tag"| publish["Publish image<br/>version tags only, GHCR (ADR-0025)"]:::approved
-  publish --> deploycfg["Update deployment config<br/>M8 kind, M10 cloud"]:::deferred
+  publish --> deploycfg["Update deployment config<br/>kind, by hand in a pull request, M8"]:::approved
+  deploycfg --> cloudcfg["Update deployment config<br/>cloud, M10"]:::deferred
 ```
 
 ### 2.8 GitOps Deployment Flow
@@ -524,9 +525,10 @@ flowchart LR
 
   apps["Backend, worker, frontend<br/>logs, metrics, traces"]:::approved
   wd["Watchdog<br/>dependency health, queue and DLQ depth, M8"]:::approved
-  collect["Prometheus and OpenTelemetry Collector, M8<br/>CloudWatch, M10"]:::proposed
+  collect["Prometheus and OpenTelemetry Collector<br/>local cluster, M8"]:::approved
+  cw["CloudWatch metrics and alarms, M10"]:::proposed
   rules["Alert rules as code"]:::approved
-  alert["Alertmanager or CloudWatch alarm"]:::proposed
+  alert["Alertmanager<br/>local mail, M8"]:::approved
   notify["Notification manager<br/>in-app and local mail, ADV"]:::proposed
   opsai["DevOps AI assistant<br/>read-only, M11"]:::proposed
   report["Summary, incident report,<br/>remediation suggestions, Jira draft"]:::proposed
@@ -535,6 +537,8 @@ flowchart LR
   fix["Manual remediation"]
 
   apps --> collect
+  apps -.-> cw
+  cw -.-> notify
   wd --> collect
   collect --> rules
   rules -->|"threshold breached"| alert

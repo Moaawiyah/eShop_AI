@@ -1574,7 +1574,8 @@ Principles for SHOP-094 and later:
 
 ## 18. Incident Response
 
-**Status: Planned** (procedure defined now; tooling from M8).
+**Status:** the procedure is defined; not rehearsed as an incident. Local monitoring, alerts and runbooks exist since M8 ([MONITORING](MONITORING.md));
+everything for a public deployment is **planned**.
 
 | Severity | Examples | Target response |
 |---|---|---|

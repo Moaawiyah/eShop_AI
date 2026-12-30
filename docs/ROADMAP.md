@@ -1051,7 +1051,7 @@ Items marked "Batch A" move into M7 Batch A (M6 hardening, M6 acceptance record 
   | Prometheus over hours | DEFERRED | By the owner. Longest run 98 minutes, at most 167 of 256 MiB |
 
 - **Rollback:** the real one, through pull request #202, took 575 s (9.6 minutes) from the
-  decision to a clean check, about 11.6 minutes with 2 minutes for a person, for a tag alone.
+  decision to a clean check with prepared steps, about 11.6 minutes with 2 minutes for a person, for a tag alone.
   **The requirement of 15 minutes is unchanged** ([GITOPS](GITOPS.md) section 5).
 - **Further limits:** one computer and one node, simulated payments, mock assistant. Traces and
   the Collector were not repeated in the certification. Some alerts fired only in rule tests
@@ -1265,8 +1265,8 @@ and no stage that costs money starts without explicit approval.
 | PostgreSQL | Container | In-cluster | Managed database or approved lower-cost alternative |
 | Redis | Container | In-cluster | Decided in M9 by cost (managed, self-hosted or removed for staging) |
 | Argo CD | — | Yes | Only if UD-01 selects a Kubernetes-based platform |
-| Prometheus and Grafana | Optional profile | Yes | Not by default; CloudWatch first |
-| OpenTelemetry | Optional collector | Yes | Export to the approved AWS backend |
+| Prometheus and Grafana | — | Yes | Not by default; CloudWatch first |
+| OpenTelemetry | — | Yes, off by default | Export to the approved AWS backend |
 | Mail catcher | Container | Optional | Not deployed |
 | LLM provider | Mock | Mock | Mock by default; real provider only with approval |
 | Secrets | `.env` | Kubernetes Secrets created locally | Approved managed secrets service |
